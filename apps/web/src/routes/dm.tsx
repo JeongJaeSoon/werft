@@ -39,8 +39,6 @@ export interface DmSearch {
    * thread: it was opened from the list, so that is where it goes back to.
    */
   readonly threads?: true;
-  /** No address has it any more: the composer still asks. */
-  readonly new?: true;
 }
 
 export function dmSearch(search: Record<string, unknown>): DmSearch {

@@ -63,6 +63,7 @@ import {
   lastConsoleFrame,
 } from "./console-stream.ts";
 import { useWerft } from "./provider.tsx";
+import { NO_WORK_STEPS, workStepsAfter } from "./work-steps.ts";
 
 /*
  * The session screens' data: what to fetch and when, and nothing about how it
@@ -1028,6 +1029,9 @@ export function useSessionEvents(id: string, enabled: boolean) {
   const { client, onUnauthorized, eventRetry } = useWerft();
   const queryClient = useQueryClient();
   const [events, setEvents] = useState<readonly SessionEventFrame[]>([]);
+  // Read as each event comes: the one that wrote a line may be out of the
+  // window long before the work is done.
+  const [workSteps, setWorkSteps] = useState(NO_WORK_STEPS);
   const [state, setState] = useState<EventStreamState>("connecting");
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [generation, setGeneration] = useState(0);
@@ -1063,6 +1067,7 @@ export function useSessionEvents(id: string, enabled: boolean) {
     resume.current = here;
     if (!byHand) {
       setEvents([]);
+      setWorkSteps(NO_WORK_STEPS);
       setRest("awake");
     }
     setState("connecting");
@@ -1116,6 +1121,7 @@ export function useSessionEvents(id: string, enabled: boolean) {
         const event: SessionEventFrame =
           toolName === undefined ? frame : { ...frame, toolName };
         setEvents((current) => [...current, event].slice(-EVENT_WINDOW));
+        setWorkSteps((read) => workStepsAfter(read, frame));
       },
       // The old subscription closes after the next one started.
       onState: (next) => {
@@ -1153,5 +1159,13 @@ export function useSessionEvents(id: string, enabled: boolean) {
     generation,
   ]);
 
-  return { events, state, failedAttempts, reconnect, rest, wake };
+  return {
+    events,
+    workSteps: workSteps.steps,
+    state,
+    failedAttempts,
+    reconnect,
+    rest,
+    wake,
+  };
 }

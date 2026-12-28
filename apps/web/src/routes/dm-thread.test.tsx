@@ -1,0 +1,434 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type DmThread,
+  dmThreadSchema,
+  listDmThreadsResponseSchema,
+  readDmTalkResponseSchema,
+  readDmTopicResponseSchema,
+} from "@werft-ai/contracts";
+import { dmTalkKo } from "../i18n/dm-talk.ts";
+import { agentListItem } from "../test-support/fake-agents.ts";
+import { json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
+
+const AGENT = agentListItem({ name: "배포 지기", dm_enabled: true });
+const TALK = crypto.randomUUID();
+const at = (minute: number) =>
+  `2026-12-28T05:${String(minute).padStart(2, "0")}:00.000Z`;
+
+type From = DmThread["from_talk"][number];
+const from = (turn: number, over: Partial<From> = {}): From => ({
+  turn_id: String(turn),
+  message_id: crypto.randomUUID() as From["message_id"],
+  moved: false,
+  undo_turn_id: null,
+  ...over,
+});
+
+function thread(
+  title: string,
+  over: { group?: DmThread["group"]; from?: From[] } = {},
+): DmThread {
+  return dmThreadSchema.parse({
+    id: crypto.randomUUID(),
+    started_at: at(0),
+    last_activity_at: at(9),
+    first_message: { source: "web", preview: title, body_state: null },
+    open: false,
+    slack_thread: null,
+    group: over.group ?? "resting",
+    session: {
+      id: crypto.randomUUID(),
+      title,
+      status: over.group === "working" ? "running" : "idle",
+      admission_state: "active",
+      pause_reason: null,
+      awaiting: [],
+      last_turn_cut_off: false,
+      closed_unfinished: false,
+    },
+    from_talk: over.from ?? [],
+  });
+}
+
+const sessionOf = (one: DmThread): string => one.session?.id as string;
+
+/** A session's stream: what was recorded, then nothing more. */
+const streamOf =
+  (session: string, frames: { turn: string; event: string; data: object }[]) =>
+  (request: Request) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          request.signal.addEventListener("abort", () =>
+            controller.error(request.signal.reason),
+          );
+          controller.enqueue(
+            new TextEncoder().encode(
+              `: open\n\n${frames
+                .map(
+                  ({ turn, event, data }, index) =>
+                    `id: ${index + 1}\nevent: ${event}\ndata: ${JSON.stringify({
+                      schema_version: 1,
+                      session_id: session,
+                      turn_id: turn,
+                      attempt_id: null,
+                      occurred_at: at(5),
+                      data,
+                    })}\n\n`,
+                )
+                .join("")}`,
+            ),
+          );
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+
+const turnOf = (session: string, turn_id: string, message: string) => ({
+  turn_id,
+  session_id: session,
+  status: "completed",
+  message,
+  channel: null,
+  created_by: { user_id: USER_ID, display_name: "Owner" },
+  slack_permalink: null,
+  terminal_reason: null,
+  checkpoint_revision: null,
+  created_at: at(Number(turn_id)),
+  started_at: at(Number(turn_id)),
+  ended_at: at(Number(turn_id)),
+});
+
+const command = (id: string, target: string) => ({
+  kind: "permission",
+  request_id: id,
+  turn_id: "1",
+  attempt_id: "att_1",
+  created_at: at(5),
+  expires_at: "2099-01-01T00:00:00.000Z",
+  tool: "Bash",
+  input: { command: target },
+  summary: {
+    verb: { key: "action.tool.runCommand" },
+    target,
+    excerpt: null,
+    details: [],
+  },
+});
+
+/** The reads of one thread's work. */
+function workOf(
+  one: DmThread,
+  {
+    turns = [],
+    frames = [],
+    asks = [],
+    over = {},
+  }: {
+    turns?: string[];
+    frames?: { turn: string; event: string; data: object }[];
+    asks?: object[];
+    over?: object;
+  } = {},
+): Routes {
+  const id = sessionOf(one);
+  const status = asks.length > 0 ? "needs_input" : "idle";
+  const detail = {
+    ...workSessionDetail(workSession(one.session?.title ?? "", status)),
+    id,
+    agent: { id: AGENT.id, name: AGENT.name, settings_version_no: 1 },
+    pending_request_count: asks.length,
+    ...over,
+  };
+  return {
+    [`GET /v1/sessions/${id}`]: () => json(200, detail),
+    [`GET /v1/sessions/${id}/turns`]: () =>
+      json(200, {
+        items: turns
+          .map((text, index) => turnOf(id, String(index + 1), text))
+          .reverse(),
+        next_cursor: null,
+      }),
+    [`GET /v1/sessions/${id}/events`]: streamOf(id, frames),
+    [`GET /v1/sessions/${id}/pending-requests`]: () =>
+      json(200, { answerable: true, items: asks }),
+  };
+}
+
+const said = (id: string, body: string, to: DmThread) => ({
+  kind: "message",
+  id,
+  topic_id: TALK,
+  source: "web",
+  sent_at: at(1),
+  body,
+  body_state: null,
+  slack: null,
+  mirror: "not_target",
+  not_started: null,
+  threads: [{ topic_id: to.id, placed_by: "agent" }],
+  turns: [],
+});
+
+function server(
+  threads: DmThread[],
+  { items = [], topic = [] }: { items?: object[]; topic?: object[] } = {},
+): Routes {
+  const page = (of: DmThread[]) =>
+    json(
+      200,
+      listDmThreadsResponseSchema.parse({ items: of, next_cursor: null }),
+    );
+  const routes: Routes = {
+    "GET /v1/auth/me": () => json(200, memberMe()),
+    "GET /v1/agents": () => json(200, { items: [AGENT], next_cursor: null }),
+    "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+    [`GET /v1/agents/${AGENT.id}/dm/talk`]: () =>
+      json(
+        200,
+        readDmTalkResponseSchema.parse({
+          items,
+          next_cursor: null,
+          topic_id: TALK,
+          in_slack: null,
+          hidden_topics: [],
+          open: false,
+          dm_enabled: true,
+          rollout_on: true,
+        }),
+      ),
+    [`GET /v1/agents/${AGENT.id}/dm/threads`]: () => page(threads),
+  };
+  for (const one of threads) {
+    routes[
+      `GET /v1/agents/${AGENT.id}/dm/threads?session_id=${sessionOf(one)}`
+    ] = () => page([one]);
+    routes[`GET /v1/agents/${AGENT.id}/dm/topics/${one.id}`] = () =>
+      json(
+        200,
+        readDmTopicResponseSchema.parse({
+          topic: {
+            id: one.id,
+            started_at: at(0),
+            open: false,
+            slack_thread: null,
+            task_session_id: sessionOf(one),
+          },
+          messages: topic,
+          next_cursor: null,
+          dm_enabled: true,
+        }),
+      );
+  }
+  return routes;
+}
+
+const besideTalk = () => screen.findByRole("region", { name: "스레드" });
+const talkFoot = () =>
+  waitFor(() => {
+    const foot = document.querySelector<HTMLElement>(
+      "[data-slot=talk-layout] > div [data-slot=chat-foot]",
+    );
+    if (foot === null) throw new Error("no composer of the talk");
+    return foot;
+  });
+
+const TODO = {
+  turn: "1",
+  event: "tool_use",
+  data: {
+    type: "assistant",
+    tool_call: {
+      id: "call-1",
+      name: "TodoWrite",
+      input: {
+        todos: [
+          { content: "로그 읽기", status: "completed" },
+          { content: "시험 고치기", status: "in_progress" },
+          { content: "PR 열기", status: "pending" },
+        ],
+      },
+    },
+  },
+};
+
+describe("열린 스레드", () => {
+  test("하고 있는 단계, 대화에서 전달된 말, 옮겨진 말, 되돌리라고 전한 줄을 보인다", async () => {
+    const [passed, moved] = [
+      from(2),
+      from(3, { moved: true, undo_turn_id: "4" }),
+    ];
+    const work = thread("결제 테스트 고치기", {
+      from: [from(1), passed, moved],
+    });
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work], {
+        items: [said(passed.message_id, "대화에서 덧붙인 말", work)],
+      }),
+      ...workOf(work, {
+        turns: [
+          "결제 테스트를 고쳐 주세요",
+          "환불도 넣어 주세요",
+          "잘못 온 말",
+          "<undo the message>",
+          "스레드에서 쓴 말",
+        ],
+        frames: [TODO],
+      }),
+    });
+    const side = await besideTalk();
+    await within(side).findByText("스레드에서 쓴 말");
+
+    const steps = await within(side).findByRole("list", { name: "남은 단계" });
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((step) => [step.textContent, step.getAttribute("aria-current")]),
+    ).toEqual([
+      ["시험 고치기", "step"],
+      ["PR 열기", null],
+    ]);
+    // What is done opens on its own line.
+    const past = within(side).getByRole("button", { name: /끝난 단계 1개/ });
+    fireEvent.click(past);
+    within(side).getByText("로그 읽기");
+
+    const marks = within(side)
+      .getAllByRole("button")
+      .map((button) => button.textContent)
+      .filter((text) => text === "대화에서 전달됨" || text === "옮겨짐");
+    expect(marks).toEqual(["대화에서 전달됨", "옮겨짐"]);
+    within(side).getByText(/옮긴 말로 한 일을 되돌리도록 전함$/);
+    expect(side.textContent).not.toContain("<undo the message>");
+
+    fireEvent.click(
+      within(side).getByText("대화에서 전달됨", { selector: "button" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe(`talk-${passed.message_id}`),
+    );
+  });
+
+  test("일이 되기 전에 스레드에서 묻고 답한 글은 일의 글 위에 그대로 있고, 일에 넘긴 말은 두 번 보이지 않는다", async () => {
+    const work = thread("결제 테스트 고치기", { from: [from(1)] });
+    const asked = (body: string, decision: string, answer: string | null) => ({
+      id: crypto.randomUUID(),
+      source: "web",
+      sent_at: at(1),
+      body,
+      body_state: null,
+      slack: null,
+      mirror: "not_target",
+      not_started: null,
+      turns: [
+        {
+          id: crypto.randomUUID(),
+          attempt: 1,
+          state: "ended",
+          waiting: null,
+          started_at: at(1),
+          ended_at: at(1),
+          decision,
+          end_reason: "decided",
+          answer,
+        },
+      ],
+    });
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work], {
+        topic: [
+          asked("왜 실패하나요?", "reply", "시간대 때문입니다."),
+          asked("그럼 고쳐 주세요", "spawn_task", null),
+        ],
+      }),
+      ...workOf(work, { turns: ["그럼 고쳐 주세요"] }),
+    });
+    const side = await besideTalk();
+    await within(side).findByText("시간대 때문입니다.");
+    within(side).getByText("왜 실패하나요?");
+    await waitFor(() =>
+      expect(within(side).getAllByText("그럼 고쳐 주세요")).toHaveLength(1),
+    );
+  });
+
+  test("스레드가 기다리는 요청은 대화의 입력창 위에 스레드 이름과 함께 서서 거기서 답하고, 열린 스레드의 요청은 그 스레드에만 선다", async () => {
+    const [one, other] = [
+      thread("결제 테스트 고치기", { group: "waiting" }),
+      thread("릴리스 노트", { group: "waiting" }),
+    ];
+    const answer = `POST /v1/sessions/${sessionOf(one)}/answers`;
+    const { api } = renderAt(`/dm/${AGENT.id}?topic=${other.id}`, {
+      ...server([one, other]),
+      ...workOf(one, { asks: [command("req_1", "bun run deploy")] }),
+      ...workOf(other, { asks: [command("req_2", "git tag")] }),
+      [answer]: () => json(200, {}),
+    });
+    const foot = await talkFoot();
+    await within(foot).findByText(/bun run deploy/);
+    expect(
+      within(foot)
+        .getByRole("link", { name: "스레드 열기: 결제 테스트 고치기" })
+        .getAttribute("href"),
+    ).toBe(`/dm/${AGENT.id}?topic=${one.id}`);
+    const side = await besideTalk();
+    await within(side).findByText(/git tag/);
+    expect(foot.textContent).not.toContain("git tag");
+    expect(side.textContent).not.toContain("bun run deploy");
+
+    fireEvent.click(within(foot).getByRole("button", { name: /^허용/ }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => call.path),
+      ).toEqual([answer.slice("POST ".length)]),
+    );
+  });
+});
+
+describe("세션의 주소", () => {
+  const conversation = { parent_conversation_id: crypto.randomUUID() };
+
+  test("내 대화에서 시작한 일은 그 대화의 스레드로 열리고, 탭을 고른 주소는 세션 화면에 남는다", async () => {
+    const work = thread("결제 테스트 고치기");
+    const routes = {
+      ...server([work]),
+      ...workOf(work, { turns: ["고쳐 주세요"], over: conversation }),
+    };
+    const { history } = renderAt(`/sessions/${sessionOf(work)}`, routes);
+    await waitFor(() =>
+      expect(history.location.pathname + history.location.search).toBe(
+        `/dm/${AGENT.id}?topic=${work.id}`,
+      ),
+    );
+    document.body.innerHTML = "";
+
+    const stays = renderAt(`/sessions/${sessionOf(work)}?tab=activity`, routes);
+    await screen.findAllByText("결제 테스트 고치기");
+    expect(stays.history.location.pathname).toBe(
+      `/sessions/${sessionOf(work)}`,
+    );
+  });
+
+  test("내 대화에 그 스레드가 없으면 세션 화면으로 열린다", async () => {
+    const work = thread("채널에서 시작한 일");
+    const { api, history } = renderAt(`/sessions/${sessionOf(work)}`, {
+      ...server([]),
+      ...workOf(work, { turns: ["고쳐 주세요"], over: conversation }),
+    });
+    await screen.findAllByText("채널에서 시작한 일");
+    expect(
+      api.calls.some(
+        (call) => call.search === `?session_id=${sessionOf(work)}`,
+      ),
+    ).toBe(true);
+    expect(history.location.pathname).toBe(`/sessions/${sessionOf(work)}`);
+    expect(
+      screen.queryByText(dmTalkKo["dm.talk.notFound.title"]) === null,
+    ).toBe(true);
+  });
+});

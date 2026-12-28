@@ -2,28 +2,10 @@
 export const dmKo = {
   "dm.title": "대화",
   "dm.about": "에이전트 정보",
-  "dm.panel.label": "세션, 주제, 기억",
-  "dm.panel.open": "세션, 주제, 기억 열기",
-  "dm.panel.close": "세션, 주제, 기억 닫기",
   "dm.newSession": "이 에이전트와 새 세션",
   "dm.sessions.open": "끝나지 않은 세션",
   "dm.sessions.ended": "끝난 세션",
   "dm.sessions.none": "없음",
-  "dm.session.started": "{agent} 에이전트가 세션을 시작했습니다",
-  "dm.session.open": "세션 열기",
-  "dm.topics.title": "주제",
-  "dm.topics.empty": "아직 나눈 대화가 없습니다.",
-  "dm.topics.more": "주제 더 보기",
-  "dm.topics.stale":
-    "아래는 앞서 받은 주제 목록입니다. 지금과 다를 수 있습니다.",
-  "dm.topic.noMessage": "글이 없는 주제",
-  "dm.topic.fromSlack": "Slack에서 시작한 주제",
-  "dm.topic.webUnavailable": "남아 있지 않은 글",
-  "dm.topic.other": "다른 주제",
-  "dm.topic.whole": "전체 대화 보기",
-  "dm.topics.new": "새 주제",
-  "dm.composer.newTopic": "다음 글은 새 주제로 보냅니다.",
-  "dm.composer.newTopicCancel": "새 주제 취소",
   "dm.composer.stopped":
     "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 이어서 쓸 수 있습니다.",
   "dm.composer.label": "에이전트에게 보낼 글",
@@ -112,36 +94,15 @@ export const dmKo = {
   "dm.notFound.agentTitle": "이 에이전트를 찾을 수 없습니다",
   "dm.notFound.agentBody":
     "삭제되었거나 볼 수 없는 에이전트입니다. 에이전트 목록에서 다시 고르십시오.",
-  "dm.notFound.topicTitle": "이 주제를 찾을 수 없습니다",
-  "dm.notFound.topicBody":
-    "내 대화에 없는 주제입니다. 주제 목록에서 다시 고르십시오.",
 };
 
 export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.title": "Conversations",
   "dm.about": "About this agent",
-  "dm.panel.label": "Sessions, topics and memory",
-  "dm.panel.open": "Open sessions, topics and memory",
-  "dm.panel.close": "Close sessions, topics and memory",
   "dm.newSession": "New session with this agent",
   "dm.sessions.open": "Unfinished sessions",
   "dm.sessions.ended": "Finished sessions",
   "dm.sessions.none": "None",
-  "dm.session.started": "{agent} started a session",
-  "dm.session.open": "Open session",
-  "dm.topics.title": "Topics",
-  "dm.topics.empty": "No messages yet.",
-  "dm.topics.more": "More topics",
-  "dm.topics.stale":
-    "The topics below are from an earlier read and may have changed.",
-  "dm.topic.noMessage": "Topic with no messages",
-  "dm.topic.fromSlack": "Topic started in Slack",
-  "dm.topic.webUnavailable": "Message no longer kept",
-  "dm.topic.other": "Another topic",
-  "dm.topic.whole": "Show the whole conversation",
-  "dm.topics.new": "New topic",
-  "dm.composer.newTopic": "Your next message starts a new topic.",
-  "dm.composer.newTopicCancel": "Cancel the new topic",
   "dm.composer.stopped":
     "This agent is emergency-stopped and takes no new messages. You can write again once an agent admin or an admin turns it on.",
   "dm.composer.label": "Message to the agent",
@@ -234,36 +195,15 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notFound.agentTitle": "This agent cannot be found",
   "dm.notFound.agentBody":
     "It was deleted or you cannot see it. Choose again from the agents.",
-  "dm.notFound.topicTitle": "This topic cannot be found",
-  "dm.notFound.topicBody":
-    "It is not in your conversation. Choose again from the topics.",
 };
 
 export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.title": "会話",
   "dm.about": "エージェント情報",
-  "dm.panel.label": "セッション、トピック、メモリ",
-  "dm.panel.open": "セッション、トピック、メモリを開く",
-  "dm.panel.close": "セッション、トピック、メモリを閉じる",
   "dm.newSession": "このエージェントで新しいセッション",
   "dm.sessions.open": "終了していないセッション",
   "dm.sessions.ended": "完了したセッション",
   "dm.sessions.none": "なし",
-  "dm.session.started": "{agent}がセッションを開始しました",
-  "dm.session.open": "セッションを開く",
-  "dm.topics.title": "トピック",
-  "dm.topics.empty": "まだ会話はありません。",
-  "dm.topics.more": "トピックをさらに表示",
-  "dm.topics.stale":
-    "以下は先に受け取ったトピック一覧です。現在と異なる場合があります。",
-  "dm.topic.noMessage": "メッセージのないトピック",
-  "dm.topic.fromSlack": "Slackで始まったトピック",
-  "dm.topic.webUnavailable": "残っていないメッセージ",
-  "dm.topic.other": "別のトピック",
-  "dm.topic.whole": "会話全体を見る",
-  "dm.topics.new": "新しいトピック",
-  "dm.composer.newTopic": "次のメッセージは新しいトピックとして送ります。",
-  "dm.composer.newTopicCancel": "新しいトピックをやめる",
   "dm.composer.stopped":
     "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者か管理者がオンにすると再び書けます。",
   "dm.composer.label": "エージェントへのメッセージ",
@@ -366,7 +306,4 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.notFound.agentTitle": "このエージェントが見つかりません",
   "dm.notFound.agentBody":
     "削除されたか、表示できないエージェントです。エージェント一覧から選び直してください。",
-  "dm.notFound.topicTitle": "このトピックが見つかりません",
-  "dm.notFound.topicBody":
-    "自分の会話にないトピックです。トピック一覧から選び直してください。",
 };

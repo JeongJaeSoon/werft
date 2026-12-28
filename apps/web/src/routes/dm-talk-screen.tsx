@@ -1,33 +1,30 @@
-import { Link as RouterLink } from "@tanstack/react-router";
-import type { AgentListItem, DmThread } from "@werft-ai/contracts";
+import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
+import type { AgentListItem } from "@werft-ai/contracts";
 import {
   type RenderTalkLink,
   TalkLayout,
   ThreadsButton,
   ThreadsHead,
 } from "@werft-ai/react/blocks";
-import { useFollowEnd } from "@werft-ai/react/components";
 import {
-  Button,
   EmptyState,
   Link,
   Skeleton,
   SlackMark,
-  Text,
+  TALK_BESIDE_QUERY,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import {
-  MissingTopic,
-  TopicHideRequest,
-} from "../components/own-conversation-hiding.tsx";
+import { TopicHideRequest } from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
+import { DmScroll } from "./dm-scroll.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
-import { DmThreadList, TalkFeed, threadTitle } from "./dm-talk.tsx";
-import { useDmTalk, useDmThread, useDmThreads } from "./dm-talk-data.ts";
-import { DmConversation } from "./dm-topic.tsx";
+import { DmThreadList, TalkFeed } from "./dm-talk.tsx";
+import { useDmTalk, useDmThreads } from "./dm-talk-data.ts";
+import { OpenThread, useThreadRequests } from "./dm-thread.tsx";
 
 /**
  * A person's own talk with one agent, the threads of its work beside it:
@@ -50,12 +47,16 @@ export function DmTalkScreen({
   readonly onUnder: (under: boolean) => void;
 }) {
   const agentId = agent.id;
+  const navigate = useNavigate();
+  const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
+  const sideOpen = openThread !== null || listOpen;
+  const [sought, setSought] = useState<string | null>(null);
   const bar = <TalkBar agentId={agentId} />;
   return (
     <>
       {head === null ? bar : null}
       <TalkLayout
-        sideOpen={openThread !== null || listOpen}
+        sideOpen={sideOpen}
         side={
           openThread === null ? (
             <>
@@ -71,6 +72,12 @@ export function DmTalkScreen({
               agent={agent}
               topicId={openThread}
               fromList={listOpen}
+              onSee={(messageId) => {
+                setSought(messageId);
+                // The thread covers the talk: it has to go for it to be seen.
+                if (!beside)
+                  void navigate({ to: "/dm/$agentId", params: { agentId } });
+              }}
             />
           )
         }
@@ -87,6 +94,8 @@ export function DmTalkScreen({
             )
           }
           onUnder={onUnder}
+          sought={sideOpen && !beside ? null : sought}
+          onSought={() => setSought(null)}
         />
       </TalkLayout>
     </>
@@ -157,42 +166,27 @@ function Talk({
   openThread,
   head,
   onUnder,
+  sought,
+  onSought,
 }: {
   readonly agent: AgentListItem;
   readonly openThread: string | null;
   readonly head: ReactNode;
   readonly onUnder: (under: boolean) => void;
+  /** A message to bring into view. */
+  readonly sought: string | null;
+  readonly onSought: () => void;
 }) {
   const { t } = useI18n();
   const agentId = agent.id;
   const read = useDmTalk(agentId);
+  const requests = useThreadRequests(agentId, openThread);
   // Pages come newest first; each page is oldest first.
   const items = [...(read.data?.pages ?? [])]
     .reverse()
     .flatMap((page) => page.items);
   const last = items.at(-1);
   const turn = last?.kind === "message" ? last.turns.at(-1) : undefined;
-  const follow = useFollowEnd(
-    agentId,
-    `${last?.id ?? last?.sent_at ?? ""}/${turn?.id ?? ""}/${turn?.state ?? ""}`,
-  );
-  const list = follow.element;
-  // Earlier messages go in above: what was being read stays where it was.
-  const heightBefore = useRef<number | null>(null);
-  const pages = read.data?.pages.length ?? 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a page arrives
-  useLayoutEffect(() => {
-    if (list === null || heightBefore.current === null) return;
-    list.scrollTop += list.scrollHeight - heightBefore.current;
-    heightBefore.current = null;
-  }, [pages]);
-  const readEarlier = async () => {
-    heightBefore.current = list?.scrollHeight ?? null;
-    const next = await read.fetchNextPage();
-    if (next.isError) heightBefore.current = null;
-    // The button goes away with the last page; the list keeps focus.
-    if (!next.hasNextPage) list?.focus({ preventScroll: true });
-  };
 
   const newest = read.data?.pages[0];
   if (newest === undefined)
@@ -213,168 +207,43 @@ function Talk({
       Date.parse(started_at) >= Date.parse(items[0]?.sent_at ?? started_at),
   );
   return (
-    <div
-      data-slot="dm-talk"
-      className="flex h-full min-h-0 min-w-0 flex-col gap-4"
-      // Whoever sends wants to see the reply, wherever they had scrolled.
-      onSubmit={follow.toEnd}
-    >
-      {read.isError ? (
-        <LoadFailure
-          error={read.error}
-          kept
-          stale={t("dm.messages.stale")}
-          onRetry={() => void read.refetch()}
-        />
-      ) : null}
-      <section
-        ref={follow.ref}
-        onScroll={(event) => onUnder(event.currentTarget.scrollTop > 0)}
-        aria-label={t("dm.messages.title")}
-        // A keyboard needs a stop to scroll it once it overflows.
-        tabIndex={follow.scrollable ? 0 : -1}
-        // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
-        // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]"
-      >
-        {head}
-        {read.hasNextPage ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="flex-none self-center"
-            disabled={read.isFetchingNextPage}
-            onClick={() => void readEarlier()}
-          >
-            {t("dm.messages.earlier")}
-          </Button>
-        ) : null}
-        {newest.topic_id === null ? null : (
+    <DmScroll
+      scope={agentId}
+      latest={`${last?.id ?? last?.sent_at ?? ""}/${turn?.id ?? ""}/${turn?.state ?? ""}`}
+      read={read}
+      head={head}
+      onUnder={onUnder}
+      sought={sought}
+      onSought={onSought}
+      lead={
+        newest.topic_id === null ? null : (
           <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
             <TopicHideRequest topicId={newest.topic_id} />
           </div>
-        )}
-        {items.length === 0 && hiddenTopics.length === 0 ? (
-          <EmptyState size="sm" title={t("dm.messages.none")} />
-        ) : (
-          <TalkFeed
-            agent={agent}
-            items={items}
-            hiddenTopics={hiddenTopics}
-            openThread={openThread}
-          />
-        )}
-      </section>
-      <div className="sticky bottom-0 bg-background pb-4">
+        )
+      }
+      foot={
         <DmComposer
           agentId={agentId}
-          place="stream"
           topicId={null}
+          over={requests}
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}
           budgetZero={Boolean(agent.awaiting_budget)}
           stopped={Boolean(agent.emergency_stop)}
         />
-      </div>
-    </div>
-  );
-}
-
-function OpenThread({
-  agent,
-  topicId,
-  fromList,
-}: {
-  readonly agent: AgentListItem;
-  readonly topicId: string;
-  readonly fromList: boolean;
-}) {
-  const { t } = useI18n();
-  const agentId = agent.id;
-  const listed = useDmThreads(agentId)
-    .data?.pages.flatMap((page) => page.items)
-    .find(({ id }) => id === topicId);
-  const alone = useDmThread(agentId, listed ? null : { topicId });
-  const thread = listed ?? alone.data;
-  const back: RenderTalkLink = (link) => (
-    <RouterLink
-      to="/dm/$agentId"
-      params={{ agentId }}
-      search={fromList ? { threads: true } : {}}
-      {...link}
-    />
-  );
-  if (thread)
-    return (
-      <>
-        <ThreadsHead
-          thread={{
-            title: threadTitle(t, thread),
-            line: <ThreadPlace thread={thread} />,
-            actions: thread.session ? (
-              <Button asChild variant="outline" size="sm">
-                <RouterLink
-                  to="/sessions/$id"
-                  params={{ id: thread.session.id }}
-                >
-                  {t("dm.talk.session")}
-                </RouterLink>
-              </Button>
-            ) : null,
-            fromList,
-          }}
-          renderBack={back}
+      }
+    >
+      {items.length === 0 && hiddenTopics.length === 0 ? (
+        <EmptyState size="sm" title={t("dm.messages.none")} />
+      ) : (
+        <TalkFeed
+          agent={agent}
+          items={items}
+          hiddenTopics={hiddenTopics}
+          openThread={openThread}
         />
-        <DmConversation agent={agent} topicId={topicId} fresh={false} />
-      </>
-    );
-  return (
-    <>
-      <ThreadsHead thread={{ fromList }} renderBack={back} />
-      <div className="py-4">
-        {thread === null ? (
-          <MissingTopic
-            topicId={topicId}
-            notFound={
-              <div data-status="not-found" className="flex flex-col gap-1">
-                <Text weight="medium">{t("dm.talk.notFound.title")}</Text>
-                <Text variant="sub">{t("dm.talk.notFound.body")}</Text>
-              </div>
-            }
-          />
-        ) : alone.isError ? (
-          <LoadFailure
-            error={alone.error}
-            onRetry={() => void alone.refetch()}
-          />
-        ) : (
-          <Skeleton lines={4} label={t("status.loading.title")} />
-        )}
-      </div>
-    </>
-  );
-}
-
-/** Who sees the thread, and the way to it in Slack. */
-function ThreadPlace({ thread }: { readonly thread: DmThread }) {
-  const { t } = useI18n();
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
-      <Lock aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
-      {t("dm.talk.mine")}
-      {thread.slack_thread ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <Link
-            href={thread.slack_thread.url}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-          >
-            {t("dm.slackLink")}
-          </Link>
-        </>
-      ) : null}
-    </span>
+      )}
+    </DmScroll>
   );
 }

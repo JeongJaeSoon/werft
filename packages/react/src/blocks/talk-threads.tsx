@@ -1,6 +1,7 @@
 import type { DmThreadGroup } from "@werft-ai/contracts";
 import {
   Button,
+  CHAT_INDENT,
   ItemCount,
   TALK_BESIDE_QUERY,
   TOUCH_CLASS,
@@ -131,6 +132,45 @@ export function PassedFromTalk({
       {words}
     </button>
   );
+}
+
+/** A turn of a thread, under where its words were said if not in the thread. */
+export function FromTalk({
+  talk,
+  turnId,
+  own,
+  children,
+}: {
+  readonly talk: ThreadTalk | undefined;
+  readonly turnId: string;
+  readonly own: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  const passed = talk?.passed.get(turnId);
+  if (talk === undefined || passed === undefined) return children;
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className={own ? "flex justify-end" : CHAT_INDENT}>
+        <PassedFromTalk moved={passed.moved} onSee={() => talk.onSee(turnId)} />
+      </div>
+      <div
+        data-moved={passed.moved || undefined}
+        className="min-w-0 data-moved:opacity-70"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** What a thread's chat knows of the conversation it was given words from. */
+export interface ThreadTalk {
+  /** The turns whose words were said there, by turn. */
+  readonly passed: ReadonlyMap<string, { readonly moved: boolean }>;
+  /** The platform's turns that ask to undo what was done for a moved one. */
+  readonly undoing: ReadonlySet<string>;
+  /** Goes to a passed turn's words in the conversation. */
+  readonly onSee: (turnId: string) => void;
 }
 
 export interface TalkThreadRow {

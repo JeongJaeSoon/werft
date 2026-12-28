@@ -38,6 +38,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { talkLineId } from "./dm-scroll.tsx";
 import { missingBody, outcomeOf, topicTitle } from "./dm-state.ts";
 import { useDmThread, useDmThreads, useMoveDmMessage } from "./dm-talk-data.ts";
 import {
@@ -58,11 +59,7 @@ export function threadTitle(
 ): string {
   if (thread.session?.title) return thread.session.title;
   const title = topicTitle(thread.first_message);
-  if ("text" in title) return title.text;
-  if (title.key === "dm.topic.noMessage") return t("dm.talk.thread.noMessage");
-  return title.key === "dm.topic.fromSlack"
-    ? t("dm.talk.thread.fromSlack")
-    : t(title.key);
+  return "text" in title ? title.text : t(title.key);
 }
 
 const latestFirst = (a: DmThread, b: DmThread) =>
@@ -274,7 +271,9 @@ export function TalkFeed({
           </li>
         ) : null}
         <li
-          id={`talk-${id}`}
+          id={talkLineId(id)}
+          // Takes the focus when a thread leads back to it.
+          tabIndex={-1}
           data-gap={look?.gap}
           className={beside ? CHAT_INDENT : undefined}
         >

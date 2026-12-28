@@ -22,7 +22,7 @@ type ThreadPage = ListDmThreadsResponse;
 
 const inWork = (pages: readonly ThreadPage[]) =>
   pages.some((page) =>
-    page.items.some(({ group, open }) => open || group === "working"),
+    page.items.some(({ group, open }) => open || group !== "resting"),
   );
 
 /** The talk, the newest page first; each page is oldest first. */

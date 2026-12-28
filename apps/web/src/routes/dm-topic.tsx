@@ -1,31 +1,19 @@
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentListItem,
   AnswerChannelsRead,
-  DmConversationMessage,
-  DmHiddenTopic,
   DmMessage,
-  ListDmMessagesResponse,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
-import { sessionQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
-  shortSessionId,
-  useFollowEnd,
 } from "@werft-ai/react/components";
 import {
   Button,
-  Card,
   CHAT_INDENT,
   ChatDay,
   ChatList,
@@ -34,21 +22,13 @@ import {
   EmptyState,
   formatClockTime,
   formatDay,
-  Link,
   Skeleton,
   type SpokenLine,
   StatusDot,
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import {
-  Fragment,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
@@ -56,13 +36,12 @@ import { channelText } from "../components/channel-text.ts";
 import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
-  HiddenTopicText,
   MissingTopic,
   TopicHideRequest,
 } from "../components/own-conversation-hiding.tsx";
-import { SessionStateText } from "../components/session-state.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
+import { DmScroll } from "./dm-scroll.tsx";
 import {
   dmOn,
   endedKey,
@@ -78,256 +57,171 @@ import {
   waitLine,
 } from "./dm-state.ts";
 
-/** Messages one read asks for: each topic among them is a Slack thread to read. */
-const MESSAGES_PAGE = 20;
-
-/** What both reads answer: the whole conversation, or one topic of it. */
-interface MessagesPage {
-  readonly messages: readonly DmConversationMessage[];
-  readonly next_cursor: string | null;
-  readonly hidden_topics?: readonly DmHiddenTopic[] | undefined;
-  readonly open: boolean;
-  readonly dm_enabled?: boolean | undefined;
-  readonly rollout_on?: boolean | undefined;
-}
-
-async function readMessages(
-  client: ApiClient,
-  agentId: string,
-  topicId: string | null,
-  cursor: string | null,
-): Promise<MessagesPage> {
-  const query = cursor ? { cursor } : {};
-  if (topicId === null) {
-    return (await unwrap(
-      client.GET("/v1/agents/{id}/dm/messages", {
-        params: {
-          path: { id: agentId },
-          query: { limit: MESSAGES_PAGE, ...query },
-        },
-      }),
-    )) as ListDmMessagesResponse;
-  }
-  const { topic, messages, ...page } = (await unwrap(
-    client.GET("/v1/agents/{id}/dm/topics/{topic_id}", {
-      params: { path: { id: agentId, topic_id: topicId }, query },
-    }),
-  )) as ReadDmTopicResponse;
-  // A topic's read names the session it went on in, not the message that
-  // opened it: the card goes under the newest page's last message. An older
-  // server leaves the field out.
-  const session = cursor === null ? (topic.task_session_id ?? null) : null;
-  return {
-    ...page,
-    open: topic.open,
-    messages: messages.map((message, at) => ({
-      ...message,
-      topic_id: topic.id,
-      session_ids:
-        session !== null && at === messages.length - 1 ? [session] : [],
-    })),
-  };
-}
-
-/**
- * The caller's own conversation with one agent: every topic in the order
- * written, or the one topic `topicId` names. Each message, then its answer or
- * why there is none. Read again while a turn of it waits or runs, or a Slack
- * mirror of it is on its way.
- */
-export function DmConversation({
-  agent,
-  topicId,
-  fresh,
-  head = null,
-  onUnder,
-}: {
-  readonly agent: AgentListItem;
-  readonly topicId: string | null;
-  /** The next message starts a topic of its own. */
-  readonly fresh: boolean;
-  /** Scrolls away with the messages, first above them. */
-  readonly head?: ReactNode;
-  /** Whether messages have gone up out of the list. */
-  readonly onUnder?: (under: boolean) => void;
-}) {
-  const { t } = useI18n();
+/** A thread's own messages, the newest page first; each page is oldest first. */
+function useTopic(agentId: string, topicId: string) {
   const { client } = useWerft();
-  const agentId = agent.id;
-  const read = useInfiniteQuery({
-    queryKey:
-      topicId === null
-        ? scopedKey(client, "dm-messages", agentId)
-        : scopedKey(client, "dm-topic", agentId, topicId),
-    queryFn: ({ pageParam }) =>
-      readMessages(client, agentId, topicId, pageParam),
+  return useInfiniteQuery({
+    queryKey: scopedKey(client, "dm-topic", agentId, topicId),
+    queryFn: async ({ pageParam }) =>
+      (await unwrap(
+        client.GET("/v1/agents/{id}/dm/topics/{topic_id}", {
+          params: {
+            path: { id: agentId, topic_id: topicId },
+            query: pageParam === null ? {} : { cursor: pageParam },
+          },
+        }),
+      )) as ReadDmTopicResponse,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];
       return refetchWhileOpen(
-        (pages[0]?.open ?? false) ||
+        (pages[0]?.topic.open ?? false) ||
           pages.some((page) => mirrorPending(page.messages)),
         query.state.error,
       );
     },
   });
-  // Pages come newest first; each page is oldest first.
-  const messages = [...(read.data?.pages ?? [])]
-    .reverse()
-    .flatMap((page) => page.messages);
-  const last = messages.at(-1);
-  // One from before the messages read so far waits for its own page.
-  const hiddenTopics = (read.data?.pages[0]?.hidden_topics ?? []).filter(
-    ({ started_at }) =>
-      !read.hasNextPage ||
-      Date.parse(started_at) >= Date.parse(messages[0]?.sent_at ?? started_at),
-  );
-  const lastHidden = hiddenTopics.at(-1);
-  const newestHidden =
-    lastHidden !== undefined &&
-    (last === undefined ||
-      Date.parse(lastHidden.started_at) > Date.parse(last.sent_at));
-  const follow = useFollowEnd(
-    `${agentId}/${topicId ?? ""}`,
-    `${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`,
-  );
-  const list = follow.element;
-  // Earlier messages go in above: what was being read stays where it was.
-  const heightBefore = useRef<number | null>(null);
-  const pages = read.data?.pages.length ?? 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a page arrives
-  useLayoutEffect(() => {
-    if (list === null || heightBefore.current === null) return;
-    list.scrollTop += list.scrollHeight - heightBefore.current;
-    heightBefore.current = null;
-  }, [pages]);
-  const readEarlier = async () => {
-    heightBefore.current = list?.scrollHeight ?? null;
-    const next = await read.fetchNextPage();
-    if (next.isError) heightBefore.current = null;
-    // The button goes away with the last page; the list keeps focus.
-    if (!next.hasNextPage) list?.focus({ preventScroll: true });
-  };
+}
 
-  // Another person's topic, another agent's, or none: the API says 404 alike.
-  // One gone while open reads the same: what was drawn is not kept.
-  if (topicId !== null && isApiError(read.error, "NOT_FOUND")) {
-    return (
-      <div
-        data-status="not-found"
-        className="flex flex-col items-start gap-1 md:pt-6"
-      >
-        {head}
-        <MissingTopic
-          topicId={topicId}
-          notFound={
-            <>
-              <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
-              <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
-            </>
-          }
-        />
-        <WholeConversation agentId={agentId} />
-      </div>
-    );
-  }
-  const newest = read.data?.pages[0];
-  if (newest === undefined) {
-    return (
-      <div className="flex min-w-0 flex-col md:pt-6">
-        {head}
-        {read.isPending ? (
-          <Skeleton lines={4} label={t("status.loading.title")} />
-        ) : (
-          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-        )}
-      </div>
-    );
-  }
+const inOrder = (read: ReturnType<typeof useTopic>) =>
+  [...(read.data?.pages ?? [])].reverse().flatMap((page) => page.messages);
+
+/** In place of a thread that is not the reader's, was never one, or is hidden. */
+export function MissingThread({ topicId }: { readonly topicId: string }) {
+  const { t } = useI18n();
   return (
-    <div
-      data-slot="dm-conversation"
-      className="flex h-full min-h-0 min-w-0 flex-col gap-4"
-      // Whoever sends wants to see the reply, wherever they had scrolled.
-      onSubmit={follow.toEnd}
-    >
-      {read.isError ? (
-        <LoadFailure
-          error={read.error}
-          kept
-          stale={t("dm.messages.stale")}
-          onRetry={() => void read.refetch()}
-        />
-      ) : null}
-      <section
-        ref={follow.ref}
-        onScroll={(event) => onUnder?.(event.currentTarget.scrollTop > 0)}
-        aria-label={t("dm.messages.title")}
-        // A keyboard needs a stop to scroll it once it overflows.
-        tabIndex={follow.scrollable ? 0 : -1}
-        // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
-        // this scroll: out of it they stretch the page past the window. On a
-        // phone it scrolls to the screen's edge, past what ends at the margin.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none] max-md:-mx-4 max-md:px-4 md:pt-6"
-      >
-        {head}
-        {topicId === null ? null : <WholeConversation agentId={agentId} />}
-        {read.hasNextPage ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="flex-none self-center"
-            disabled={read.isFetchingNextPage}
-            onClick={() => void readEarlier()}
-          >
-            {t("dm.messages.earlier")}
-          </Button>
-        ) : null}
-        {messages.length === 0 && hiddenTopics.length === 0 ? (
-          <EmptyState size="sm" title={t("dm.messages.none")} />
-        ) : (
-          <Messages
-            agent={agent}
-            messages={messages}
-            hiddenTopics={hiddenTopics}
-          />
-        )}
-      </section>
-      <div className="sticky bottom-0 bg-background pb-4">
-        <DmComposer
-          agentId={agentId}
-          place={topicId ?? (fresh ? "new" : "stream")}
-          // The conversation goes on in its newest topic; the first message
-          // of all, or after a newest one that is hidden, opens one.
-          topicId={
-            topicId ?? (fresh || newestHidden ? null : (last?.topic_id ?? null))
-          }
-          off={!dmOn(newest)}
-          notOn={!rolloutOn(newest)}
-          budgetZero={Boolean(agent.awaiting_budget)}
-          stopped={Boolean(agent.emergency_stop)}
-        />
-      </div>
+    <MissingTopic
+      topicId={topicId}
+      notFound={
+        <div data-status="not-found" className="flex flex-col gap-1">
+          <Text weight="medium">{t("dm.talk.notFound.title")}</Text>
+          <Text variant="sub">{t("dm.talk.notFound.body")}</Text>
+        </div>
+      }
+    />
+  );
+}
+
+/** Asks to have the thread hidden, first in its scroll. */
+function HideLine({ topicId }: { readonly topicId: string }) {
+  return (
+    <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
+      <TopicHideRequest topicId={topicId} />
     </div>
   );
 }
 
-function WholeConversation({ agentId }: { readonly agentId: string }) {
+/** A thread that has no work: what was asked in it and answered there. */
+export function DmConversation({
+  agent,
+  topicId,
+}: {
+  readonly agent: AgentListItem;
+  readonly topicId: string;
+}) {
   const { t } = useI18n();
+  const read = useTopic(agent.id, topicId);
+  const messages = inOrder(read);
+  const last = messages.at(-1);
+  const newest = read.data?.pages[0];
+  if (isApiError(read.error, "NOT_FOUND"))
+    return <MissingThread topicId={topicId} />;
+  if (newest === undefined)
+    return read.isPending ? (
+      <Skeleton lines={4} label={t("status.loading.title")} />
+    ) : (
+      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    );
   return (
-    <Text variant="meta">
-      <Link asChild underline="always">
-        <RouterLink
-          to="/dm/$agentId"
-          params={{ agentId }}
-          activeOptions={{ includeSearch: true, exact: true }}
+    <DmScroll
+      scope={topicId}
+      latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
+      read={read}
+      head={<HideLine topicId={topicId} />}
+      foot={
+        <ThreadComposer
+          agent={agent}
+          topicId={topicId}
+          off={!dmOn(newest)}
+          notOn={!rolloutOn(newest)}
+        />
+      }
+    >
+      {messages.length === 0 ? (
+        <EmptyState size="sm" title={t("dm.messages.none")} />
+      ) : (
+        <TopicMessages agent={agent} messages={messages} />
+      )}
+    </DmScroll>
+  );
+}
+
+/** Writes in the thread by the conversation, not by its session. */
+export function ThreadComposer({
+  agent,
+  topicId,
+  off,
+  notOn,
+}: {
+  readonly agent: AgentListItem;
+  readonly topicId: string;
+  readonly off: boolean;
+  readonly notOn: boolean;
+}) {
+  return (
+    <DmComposer
+      agentId={agent.id}
+      topicId={topicId}
+      off={off}
+      notOn={notOn}
+      budgetZero={Boolean(agent.awaiting_budget)}
+      stopped={Boolean(agent.emergency_stop)}
+    />
+  );
+}
+
+/** What the agent answered itself: the rest is among the session's messages. */
+const answeredHere = (message: DmMessage) =>
+  !["none", "handedToTask"].includes(outcomeOf(message).kind);
+
+/** Over a thread's work: what was asked in it and answered without the work. */
+export function TopicLead({
+  agent,
+  topicId,
+}: {
+  readonly agent: AgentListItem;
+  readonly topicId: string;
+}): ReactNode {
+  const { t } = useI18n();
+  const read = useTopic(agent.id, topicId);
+  const messages = inOrder(read).filter(answeredHere);
+  return (
+    <div className="flex flex-col gap-4 empty:hidden not-empty:pb-6">
+      <HideLine topicId={topicId} />
+      {read.isError ? (
+        <LoadFailure
+          error={read.error}
+          onRetry={() => void read.refetch()}
+          {...(read.data ? { kept: true, stale: t("dm.messages.stale") } : {})}
+        />
+      ) : null}
+      {read.hasNextPage ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="flex-none self-center"
+          disabled={read.isFetchingNextPage}
+          onClick={() => void read.fetchNextPage()}
         >
-          {t("dm.topic.whole")}
-        </RouterLink>
-      </Link>
-    </Text>
+          {t("dm.messages.earlier")}
+        </Button>
+      ) : null}
+      {messages.length === 0 ? null : (
+        <TopicMessages agent={agent} messages={messages} />
+      )}
+    </div>
   );
 }
 
@@ -357,218 +251,125 @@ export function Time({ at }: { readonly at: string }) {
   return <time dateTime={at}>{formatClockTime(at, locale)}</time>;
 }
 
-/**
- * Where a run of one topic's messages begins: the way to it in Slack, and to
- * have it hidden. With nothing to say it is empty, which the list leaves out.
- */
-function TopicStart({
-  topicId,
-  other,
-  messages,
-}: {
-  readonly topicId: string;
-  /** The messages above are of another topic. */
-  readonly other: boolean;
-  readonly messages: readonly DmConversationMessage[];
-}) {
-  const { t } = useI18n();
-  const url = messages.find((message) => message.slack !== null)?.slack?.url;
-  return (
-    <li
-      data-slot="dm-topic-start"
-      className="flex flex-wrap justify-center gap-x-1.5 text-caption text-muted-foreground leading-4 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-['·']"
-    >
-      {other ? <span>{t("dm.topic.other")}</span> : null}
-      {url ? (
-        <span>
-          <Link
-            href={url}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-            underline="always"
-          >
-            {t("dm.slackLink")}
-          </Link>
-        </span>
-      ) : null}
-      <TopicHideRequest topicId={topicId} />
-    </li>
-  );
-}
-
-function Messages({
+function TopicMessages({
   agent,
   messages,
-  hiddenTopics,
 }: {
   readonly agent: AgentListItem;
-  readonly messages: readonly DmConversationMessage[];
-  /** Oldest first, each drawn where it began. */
-  readonly hiddenTopics: readonly DmHiddenTopic[];
+  readonly messages: readonly DmMessage[];
 }) {
   const { t, locale } = useI18n();
   const me = useMe()?.user?.display_name ?? t("members.you");
-  const outcomes = messages.map(outcomeOf);
-  const now = useNowFor(outcomes);
+  const said = messages.map((message, index) => ({
+    message,
+    key: message.id ?? `${message.sent_at}-${index}`,
+    outcome: outcomeOf(message),
+    answer: message.turns.at(-1),
+  }));
+  const now = useNowFor(said.map(({ outcome }) => outcome));
   const looks = chatLooks(
-    messages.flatMap((message, index): SpokenLine[] => {
-      const key = message.id ?? `${message.sent_at}-${index}`;
-      const at = message.sent_at;
-      const answer = message.turns.at(-1);
-      return [
-        ...(messages[index - 1]?.topic_id === message.topic_id
-          ? []
-          : [{ id: `t-${key}`, speaker: null, at }]),
-        { id: `m-${key}`, speaker: "self", words: true, own: true, at },
-        outcomes[index]?.kind === "reply"
-          ? {
-              id: `a-${key}`,
-              speaker: "agent",
-              words: true,
-              at: answer?.ended_at ?? at,
-            }
-          : { id: `n-${key}`, speaker: null, at },
-        ...message.session_ids.map((id) => ({
-          id: `s-${id}`,
-          speaker: null,
-          at,
-        })),
-      ];
-    }),
+    said.flatMap(({ message, key, outcome, answer }): SpokenLine[] => [
+      {
+        id: `m-${key}`,
+        speaker: "self",
+        words: true,
+        own: true,
+        at: message.sent_at,
+      },
+      outcome.kind === "reply"
+        ? {
+            id: `a-${key}`,
+            speaker: "agent",
+            words: true,
+            at: answer?.ended_at ?? message.sent_at,
+          }
+        : { id: `n-${key}`, speaker: null, at: message.sent_at },
+    ]),
   );
-  const dayOver = (id: string) => {
-    const day = looks.get(id)?.day;
-    return day ? (
-      <li>
-        <ChatDay>
-          <time dateTime={day}>{formatDay(day, locale, now)}</time>
-        </ChatDay>
-      </li>
-    ) : null;
-  };
   /** One line of the chat, the day over it where that turned. */
-  const line = (id: string, children: ReactNode, beside = false) => (
-    <Fragment key={id}>
-      {dayOver(id)}
-      <li
-        data-gap={looks.get(id)?.gap}
-        className={beside ? CHAT_INDENT : undefined}
-      >
-        {children}
-      </li>
-    </Fragment>
-  );
+  const line = (id: string, children: ReactNode, beside = false) => {
+    const look = looks.get(id);
+    return (
+      <Fragment key={id}>
+        {look?.day ? (
+          <li>
+            <ChatDay>
+              <time dateTime={look.day}>
+                {formatDay(look.day, locale, now)}
+              </time>
+            </ChatDay>
+          </li>
+        ) : null}
+        <li data-gap={look?.gap} className={beside ? CHAT_INDENT : undefined}>
+          {children}
+        </li>
+      </Fragment>
+    );
+  };
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
-  /** The hidden topics that began after one message and before another. */
-  const hiddenIn = (after: string | undefined, before: string | undefined) =>
-    hiddenTopics
-      .filter(
-        ({ started_at }) =>
-          (after === undefined || Date.parse(started_at) > Date.parse(after)) &&
-          (before === undefined ||
-            Date.parse(started_at) <= Date.parse(before)),
-      )
-      .map((topic) => (
-        <li key={`h-${topic.topic_id}`} className="text-center">
-          <HiddenTopicText {...topic} />
-        </li>
-      ));
   return (
-    <ChatList aria-label={t("dm.messages.title")}>
-      {messages.flatMap((message, index) => {
-        const outcome = outcomes[index] as Outcome;
-        const key = message.id ?? `${message.sent_at}-${index}`;
-        const answer = message.turns.at(-1);
-        const items = [
-          line(
-            `m-${key}`,
-            <ChatMessage
-              side="self"
-              author={me}
-              time={<Time at={message.sent_at} />}
-              footer={<MirrorLine agentId={agent.id} message={message} />}
-            >
-              {message.body === null ? (
-                <span className="italic">{t(missingBody(message))}</span>
-              ) : (
-                <div dir="auto">{message.body}</div>
-              )}
-            </ChatMessage>,
-          ),
-        ];
-        if (messages[index - 1]?.topic_id !== message.topic_id) {
-          const end = messages.findIndex(
-            (each, at) => at > index && each.topic_id !== message.topic_id,
-          );
-          items.unshift(
-            <Fragment key={`t-${key}`}>
-              {dayOver(`t-${key}`)}
-              <TopicStart
-                topicId={message.topic_id}
-                other={index > 0}
-                messages={messages.slice(index, end === -1 ? undefined : end)}
-              />
-            </Fragment>,
-          );
-        }
-        if (outcome.kind === "reply") {
-          replies += 1;
-          items.push(
-            line(
-              `a-${key}`,
-              <ChatMessage
-                side="other"
-                author={agent.name}
-                named={looks.get(`a-${key}`)?.named === true}
-                face={<AgentFace agent={agent} size="lg" />}
-                time={
-                  answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
-                }
-                footer={
-                  answer?.channels_read ? (
-                    <ChannelsReadLine read={answer.channels_read} />
-                  ) : null
-                }
-              >
-                {outcome.answer === null ? (
-                  <span className="italic">{t("dm.answer.unavailable")}</span>
-                ) : (
-                  <div dir="auto">
-                    <Markdown
-                      text={outcome.answer}
-                      tableLabel={t("dm.answer.table", { n: replies })}
-                      newTabLabel={t("dm.newTab")}
-                    />
-                  </div>
-                )}
-              </ChatMessage>,
-            ),
-          );
-        } else if (outcome.kind !== "none") {
-          items.push(
+    <ChatList aria-label={t("dm.talk.thread.messages")}>
+      {said.flatMap(({ message, key, outcome, answer }) => {
+        const mine = line(
+          `m-${key}`,
+          <ChatMessage
+            side="self"
+            author={me}
+            time={<Time at={message.sent_at} />}
+            footer={<MirrorLine agentId={agent.id} message={message} />}
+          >
+            {message.body === null ? (
+              <span className="italic">{t(missingBody(message))}</span>
+            ) : (
+              <div dir="auto">{message.body}</div>
+            )}
+          </ChatMessage>,
+        );
+        if (outcome.kind === "none") return [mine];
+        if (outcome.kind !== "reply")
+          return [
+            mine,
             line(
               `n-${key}`,
               <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
               true,
             ),
-          );
-        }
-        for (const id of message.session_ids) {
-          items.push(
-            line(
-              `s-${id}`,
-              <StartedSession id={id} agentName={agent.name} />,
-              true,
-            ),
-          );
-        }
+          ];
+        replies += 1;
         return [
-          ...hiddenIn(messages[index - 1]?.sent_at, message.sent_at),
-          ...items,
+          mine,
+          line(
+            `a-${key}`,
+            <ChatMessage
+              side="other"
+              author={agent.name}
+              named={looks.get(`a-${key}`)?.named === true}
+              face={<AgentFace agent={agent} size="lg" />}
+              time={
+                answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
+              }
+              footer={
+                answer?.channels_read ? (
+                  <ChannelsReadLine read={answer.channels_read} />
+                ) : null
+              }
+            >
+              {outcome.answer === null ? (
+                <span className="italic">{t("dm.answer.unavailable")}</span>
+              ) : (
+                <div dir="auto">
+                  <Markdown
+                    text={outcome.answer}
+                    tableLabel={t("dm.answer.table", { n: replies })}
+                    newTabLabel={t("dm.newTab")}
+                  />
+                </div>
+              )}
+            </ChatMessage>,
+          ),
         ];
       })}
-      {hiddenIn(messages.at(-1)?.sent_at, undefined)}
     </ChatList>
   );
 }
@@ -610,48 +411,6 @@ export function ChannelsReadLine({
         .filter(Boolean)
         .join(" · ")}
     </Text>
-  );
-}
-
-/** A session the conversation opened. The API names only those the reader may open. */
-function StartedSession({
-  id,
-  agentName,
-}: {
-  readonly id: string;
-  readonly agentName: string;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const session = useQuery({
-    ...sessionQuery(client, id),
-    // The card is a way in, not a live view.
-    refetchInterval: false,
-  }).data;
-  return (
-    <Card
-      variant="inset"
-      data-slot="dm-session"
-      className="w-full max-w-170 bg-surface p-4"
-    >
-      <Text>{t("dm.session.started", { agent: agentName })}</Text>
-      <Text weight="medium" className="[overflow-wrap:anywhere]">
-        {session?.title ??
-          (session?.title_deleted_at
-            ? t("session.sourceDeleted")
-            : shortSessionId(id))}
-      </Text>
-      {session ? (
-        <Text as="span" variant="meta">
-          <SessionStateText session={session} />
-        </Text>
-      ) : null}
-      <Button asChild variant="outline" size="sm" className="self-start">
-        <RouterLink to="/sessions/$id" params={{ id }}>
-          {t("dm.session.open")}
-        </RouterLink>
-      </Button>
-    </Card>
   );
 }
 

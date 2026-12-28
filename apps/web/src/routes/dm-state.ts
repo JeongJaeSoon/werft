@@ -265,12 +265,12 @@ export function mirrorPending(
   );
 }
 
-/** A topic's first line in the list. */
+/** What a thread began with, for one whose work has no name. */
 export function topicTitle(
   first: DmTopicItem["first_message"],
 ): { readonly text: string } | { readonly key: MessageKey } {
-  if (first === null) return { key: "dm.topic.noMessage" };
-  if (first.source === "slack") return { key: "dm.topic.fromSlack" };
-  if (first.preview === null) return { key: "dm.topic.webUnavailable" };
+  if (first === null) return { key: "dm.talk.thread.noMessage" };
+  if (first.source === "slack") return { key: "dm.talk.thread.fromSlack" };
+  if (first.preview === null) return { key: "dm.talk.thread.notKept" };
   return { text: first.preview };
 }

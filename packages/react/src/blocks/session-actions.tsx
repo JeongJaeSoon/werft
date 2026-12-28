@@ -867,6 +867,9 @@ export function PendingAnswers({
             ) : undefined
           }
         >
+          {subject === undefined ? null : (
+            <div className="flex min-w-0 px-3 pt-2">{subject}</div>
+          )}
           <ul className="m-0 flex list-none flex-col p-0">
             {drawnItems
               .filter(
@@ -1288,7 +1291,10 @@ export function SessionComposer({
   startsOver = false,
   question,
   joined = false,
+  placeholder,
 }: SessionActionProps & {
+  /** The host's words for the empty box, while no question waits. */
+  readonly placeholder?: string | undefined;
   /** The question that waits: what is typed is its answer, not a message. */
   readonly question?: Extract<PendingRequest, { kind: "question" }> | undefined;
   /** What waits for an answer stands right on the box. */
@@ -1418,13 +1424,15 @@ export function SessionComposer({
           ),
           queued: t("session.composer.queued"),
         }}
-        placeholder={t(
+        placeholder={
           waits === undefined
-            ? "session.composer.placeholder"
-            : waits.options.length === 0
-              ? "request.directOnly"
-              : "request.direct",
-        )}
+            ? (placeholder ?? t("session.composer.placeholder"))
+            : t(
+                waits.options.length === 0
+                  ? "request.directOnly"
+                  : "request.direct",
+              )
+        }
         joined={joined}
         stop={stop}
         value={draft}
