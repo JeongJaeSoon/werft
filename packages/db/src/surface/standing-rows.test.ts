@@ -419,6 +419,16 @@ const SCENES: [string, Scene][] = [
     },
   ],
   [
+    "work left without its last save, gone on since",
+    {
+      tells: "save.dropped",
+      key: () => `checkpoint-unsaved:${randomUUID()}`,
+      row: () => ({ turn: 1 }),
+      after: turn("running", true),
+      comes: "went_on",
+    },
+  ],
+  [
     "a paused routine's, on again",
     { ...paused, after: () => routine("on"), comes: "went_on" },
   ],

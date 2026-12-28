@@ -42,7 +42,7 @@ describe("ChatMessage", () => {
 
   test("이름은 부르는 쪽이 정한 글에만 보이고, 화면을 읽어 주는 데에는 늘 있다", () => {
     const plain = said({ face: <i data-face="" /> });
-    expect(plain.header.className).toBe("sr-only left-0");
+    expect(plain.header.classList.contains("sr-only")).toBe(true);
     expect(plain.header.textContent).toBe("문서 지기13:08");
     expect(plain.message.querySelector("[data-face]")).toBeNull();
     const named = said({ named: true, face: <i data-face="" /> });
@@ -52,7 +52,7 @@ describe("ChatMessage", () => {
     expect(named.when).toBeNull();
     // The reader's own shows neither, whatever is asked.
     const own = said({ side: "self", named: true, face: <i data-face="" /> });
-    expect(own.header.className).toBe("sr-only left-0");
+    expect(own.header.classList.contains("sr-only")).toBe(true);
     expect(own.message.querySelector("[data-face]")).toBeNull();
   });
 

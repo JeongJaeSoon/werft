@@ -79,6 +79,9 @@ const routes = (answer: LoginSettingsResponse) => ({
     json(200, NOTHING_TO_APPLY),
 });
 
+/** What an admin who is not the primary owner reads at the top of the page. */
+const LOCKED_PAGE =
+  "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다";
 /** Why a button is withheld: null when it can be pressed. */
 const withheld = (button: HTMLElement): string | null => {
   if (!(button as HTMLButtonElement).disabled) return null;
@@ -110,6 +113,7 @@ describe("비밀번호 로그인 설정", () => {
       name: "비상 어드민 변경",
     });
     expect(withheld(change)).toBe(why);
+    expect(screen.getByText(LOCKED_PAGE)).toBeDefined();
     expect(withheld(await closeButton())).toBe(why);
     expect(
       withheld(screen.getByRole("button", { name: "로그인 서비스 추가" })),
@@ -138,6 +142,7 @@ describe("비밀번호 로그인 설정", () => {
     expect(
       withheld(within(area).getByRole("button", { name: "비상 어드민 변경" })),
     ).toBe(null);
+    expect(screen.queryByText(LOCKED_PAGE)).toBeNull();
   });
 
   test("로그인 설정 쪽 구역들은 목록 부모, 유효 기간 묶음, 비밀번호 묶음 모두 사이 32(768 이상 40)를 적는다", async () => {

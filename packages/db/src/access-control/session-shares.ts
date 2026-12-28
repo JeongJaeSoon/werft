@@ -6,7 +6,6 @@ import {
   type SessionRelation,
   type SessionShareScope,
   type SessionStatus,
-  WORKSPACE_MANAGER_ROLES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
@@ -22,7 +21,7 @@ import type {
   SetSessionShareInput,
   SetSessionShareResult,
 } from "@werft-ai/platform";
-import { decideReach, receiptActorOf } from "@werft-ai/platform";
+import { decideReach, receiptActorOf, rolesHolding } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -1445,7 +1444,7 @@ export async function* approverCandidatePages(
           eq(memberships.workspaceId, workspaceId),
           isNull(memberships.disabledAt),
           or(
-            inArray(memberships.role, [...WORKSPACE_MANAGER_ROLES]),
+            inArray(memberships.role, rolesHolding("agent.manage")),
             requester === null ? undefined : eq(memberships.userId, requester),
             agent === null ? undefined : admin,
           ),

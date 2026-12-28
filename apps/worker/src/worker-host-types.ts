@@ -592,6 +592,8 @@ export type OwedCheckpoint = {
   /** The idle worker's captures of it that failed, and when the next is due. */
   idleFailures?: number;
   idleRetryAt?: number;
+  /** The stop of the last poll was a `worker_change`, and was tried. */
+  changeTried?: boolean;
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */

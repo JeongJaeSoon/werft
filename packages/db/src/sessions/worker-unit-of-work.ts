@@ -280,7 +280,7 @@ import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
-import { leavesAtBoundary, leavesForAskerGone } from "./worker-change.ts";
+import { leavesAtBoundary, leavesIdle, stopHeard } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionSignInAgainOf,
@@ -2047,7 +2047,7 @@ export function createPostgresWorkerUnitOfWork(
           const leaves =
             draining || modelGone || overBudget || handover || unsaved
               ? null
-              : await leavesForAskerGone(tx, fenced.session, fenced.attempt);
+              : await leavesIdle(tx, fenced.session, fenced.attempt);
           return { ...none, ...handover, ...unsaved, ...leaves };
         }
         const { message, turn } = head;
@@ -2877,12 +2877,12 @@ export function createPostgresWorkerUnitOfWork(
       return db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
+        if (input.preparation) await stopHeard(tx, fenced.attempt);
         let pendingReason = storedPendingReason(
           fenced.session.checkpointPendingReason,
         );
-        // A verdict on a manifest captured outside a turn is the session's
-        // only while that turn still takes a checkpoint: once the next turn
-        // has started, that turn's own end says what holds.
+        // A verdict from outside a turn is the session's only while that turn
+        // still takes a checkpoint: the end of the next one says what holds.
         const stale =
           input.outsideTurnId !== undefined &&
           (await outsideTurnTarget(tx, fence, input.outsideTurnId, true))

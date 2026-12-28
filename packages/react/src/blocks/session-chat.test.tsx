@@ -1055,6 +1055,35 @@ describe("chatItems for a request no one may answer", () => {
   });
 });
 
+test("a pull request found later is a notice of the platform's, with its way to GitHub", () => {
+  const url = "https://github.com/acme/app/pull/8";
+  const { container, unmount } = draw(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider client={CLIENT} locale="ko">
+        <SessionChat
+          events={[
+            frame("5", "1", "1", {
+              event: "system",
+              data: {
+                type: "system",
+                subtype: "pull_request_found",
+                number: 8,
+                url,
+              },
+            }),
+          ]}
+          state="open"
+          turns={[]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const link = container.querySelector("[data-slot=chat-notice] a");
+  expect(link?.getAttribute("href")).toBe(url);
+  expect(link?.textContent).toContain("PR을 열었습니다: #8");
+  unmount();
+});
+
 describe("chatItems for a push or a pull request that did not happen", () => {
   const failed = (data: Record<string, unknown>) =>
     chatItems(
