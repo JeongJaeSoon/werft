@@ -14,6 +14,7 @@ import {
   type ListDmThreadsResponse,
   type ListDmTopicsQuery,
   type ListDmTopicsResponse,
+  parseSessionId,
   type ReadDmTalkQuery,
   type ReadDmTalkResponse,
   type ReadDmTopicQuery,
@@ -399,7 +400,9 @@ export function createDirectMessageReads(deps: ReadDeps) {
         cursor: query.cursor,
         limit: query.limit,
         topicId: query.topic_id,
-        sessionId: query.session_id,
+        sessionId: query.session_id
+          ? parseSessionId(query.session_id)
+          : undefined,
       });
       return { items: page.items, next_cursor: page.nextCursor };
     },
