@@ -261,7 +261,7 @@ export type WorkspaceFileRead =
       executable: boolean;
       status: "read";
     }
-  | { reason: string; status: "refused" };
+  | Extract<WorkspaceFileOpen, { status: "refused" }>;
 
 // Non-blocking so a FIFO planted at the path opens at once and is refused by
 // the fstat below, rather than hanging the capture until a writer shows up.
