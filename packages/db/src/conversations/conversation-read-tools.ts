@@ -47,15 +47,10 @@ import {
   touchSlackPostAuthors,
 } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
-import {
-  directSourceDeletedAt,
-  lockedDeletedSource,
-  servedTitle,
-} from "./deleted-sources.ts";
+import { lockedDeletedSource, servedTitle } from "./deleted-sources.ts";
 import { turnAskedTs } from "./engagements.ts";
-import { inHiddenThreads, topicIdHidden } from "./hidden-conversations.ts";
+import { inHiddenThreads } from "./hidden-conversations.ts";
 import {
-  ANSWER_DELETED,
   answersForLaterTurns,
   leftForLaterTurns,
   POST_DELETED,
@@ -70,6 +65,7 @@ import {
   toolTurnOf,
   toolTurnTables,
 } from "./tool-turn.ts";
+import { TURN_SAID_HERE, TURN_UNDELETED } from "./turn-listed.ts";
 import {
   recordTurnRepositoryRead,
   tallyRepositoryRead,
@@ -146,12 +142,6 @@ const newestPullRequest = (s: SQL) =>
   sql`(SELECT o.state FROM session_outcomes o
   WHERE o.session_id = ${s}.id AND o.type = 'github_pull_request'
   ORDER BY o.created_at DESC, o.id DESC LIMIT 1)`;
-
-/** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
-const allSources = (sources: string) =>
-  sql.raw(
-    `jsonb_build_object('direct', COALESCE(${sources} -> 'direct', '[]'::jsonb) || COALESCE(${sources} -> 'inherited', '[]'::jsonb))`,
-  );
 
 /**
  * The read tools' side of the database. A call is admitted, and counted, in
@@ -554,22 +544,11 @@ export function createPostgresConversationReadToolStore(
               WHERE ct.conversation_id = ${turn.conversationId}::uuid
                 AND ct.workspace_id = ${turn.workspaceId}::uuid
                 AND ct.agent_id = ${turn.agentId}::uuid
-                AND ct.origin = 'm2'
-                AND ct.state IN ('decided', 'no_decision')
-                AND ct.ended_at IS NOT NULL
-                AND ct.id <> ${turn.turnId}::uuid
-                -- One that read a channel for a look-around said nothing here.
-                AND NOT EXISTS (SELECT 1 FROM look_around_channels lc
-                  WHERE lc.turn_id = ct.id)
+                AND ct.id <> ${turn.turnId}::uuid AND ${TURN_SAID_HERE}
                 ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
               ORDER BY ct.ended_at DESC, ct.id DESC OFFSET 0
             ) ct
-            WHERE CASE
-              WHEN ${topicIdHidden(sql`ct.topic_id`)} THEN false
-              -- Past its list, a deleted source would not be seen.
-              WHEN COALESCE(ct.sources ? 'overflow', false) THEN false
-              WHEN ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NOT NULL THEN false
-              ELSE NOT ${ANSWER_DELETED} END
+            WHERE ${TURN_UNDELETED}
             ORDER BY ct.ended_at DESC, ct.id DESC
             LIMIT ${limit}`),
         );

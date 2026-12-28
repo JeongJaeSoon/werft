@@ -141,13 +141,15 @@ export {
   lockedTopicHidden,
   lockThreadHiding,
   proposalOfHidden,
+  sessionHiddenAt,
   threadHidden,
   threadHidingOf,
   topicHidden,
+  topicHiddenAt,
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
-export { inputTexts, leftForLaterTurns } from "./input-texts.ts";
+export { inputTexts, leftForLaterTurns, wasRead } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
@@ -225,6 +227,7 @@ export {
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
+export { TURN_LISTED } from "./turn-listed.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
