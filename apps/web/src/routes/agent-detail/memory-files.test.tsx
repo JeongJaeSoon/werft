@@ -13,6 +13,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const BASE = `/v1/agents/${AGENT_ID}/memory/unplaced`;
+const WRITES = `/v1/agents/${AGENT_ID}/memory/files`;
 const PLACE = "폴더를 정할 기억";
 
 const file = (path: string, over: object = {}) => ({
@@ -34,10 +35,18 @@ const LOGS = file("where-logs-are.md");
 const HELD = file("vendor.md", { name: "할인", movable: false });
 const BODY = "---\nname: 공지에 쓰는 말투\n---\n- 한 문장에 한 가지만\n";
 
-const people = (count: number, ...names: string[]) => ({
-  people_count: count,
-  people: names.map((name) => ({ id: crypto.randomUUID(), name })),
-});
+const people = (count: number, ...names: string[]) => {
+  const first = names.map((name) => ({ id: crypto.randomUUID(), name }));
+  return {
+    people_count: count,
+    people: first,
+    gained_count: count,
+    gained: first,
+    lost_count: 0,
+    lost: [],
+    notices: [],
+  };
+};
 const EVERYONE = { kind: "everyone", ...people(7, "정서윤", "김도현") };
 const OURS = {
   kind: "team",
@@ -68,6 +77,7 @@ function world(
   return {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${WRITES}`]: () => json(200, { folders: [], places: [] }),
     // Late, as over a network: a screen is drawn before the list is read again.
     [`GET ${BASE}`]: async () => {
       await Bun.sleep(30);
@@ -79,26 +89,28 @@ function world(
         () => json(200, { ...one, body: BODY }),
       ]),
     ),
-    [`POST ${BASE}/preview`]: () =>
+    [`POST ${WRITES}/preview`]: () =>
       json(200, { destinations: [EVERYONE, OURS], running_sessions: 0 }),
-    [`POST ${BASE}/move`]: async (request: Request) =>
+    [`POST ${WRITES}/move`]: async (request: Request) =>
       json(200, {
         files: (await take(request)).map((one) => {
           const receipt_id = crypto.randomUUID();
           receipts.set(receipt_id, one);
           return { document_id: one.document_id, receipt_id, refused: null };
         }),
+        notices: [],
       }),
-    [`POST ${BASE}/move-back`]: async (request: Request) => {
+    [`POST ${WRITES}/move-back`]: async (request: Request) => {
       const { receipt_ids } = (await request.json()) as {
         receipt_ids: string[];
       };
       here = [...here, ...receipt_ids.map((id) => receipts.get(id) as File)];
       return json(200, {
         files: receipt_ids.map((receipt_id) => ({ receipt_id, refused: null })),
+        notices: [],
       });
     },
-    [`POST ${BASE}/delete`]: async (request: Request) =>
+    [`POST ${WRITES}/delete`]: async (request: Request) =>
       json(200, {
         files: (await take(request)).map(({ document_id }) => ({
           document_id,
@@ -111,8 +123,8 @@ function world(
 
 async function place() {
   const user = await setupUser();
-  const region = await screen.findByRole("region", { name: PLACE });
-  const own = within(region);
+  await screen.findByRole("button", { name: new RegExp(`^${PLACE}`) });
+  const own = within(screen.getByRole("tabpanel", { name: "기억" }));
   const unfold = () =>
     user.click(own.getByRole("button", { name: new RegExp(`^${PLACE}`) }));
   return { user, own, unfold };
@@ -123,7 +135,7 @@ const sent = (
   what: "move" | "move-back" | "delete",
 ) =>
   api.calls
-    .filter((call) => call.path === `${BASE}/${what}`)
+    .filter((call) => call.path === `${WRITES}/${what}`)
     .map((call) => call.body);
 
 describe("에이전트 상세의 폴더를 정할 기억", () => {
@@ -161,7 +173,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const about = own.getByRole("complementary", { name: "이 파일에 대해" });
     expect(about.textContent).toContain("아무도 듣지 못함");
     expect(about.textContent).toContain(
-      "에이전트 관리자와 어드민만 이 파일을 봅니다",
+      "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 어드민만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
     );
   });
 
@@ -189,7 +201,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
     await screen.findByText(
-      "기억은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+      "이 탭은 워크스페이스 어드민과 이 에이전트의 관리자만 볼 수 있습니다.",
     );
     expect(screen.queryByText(PLACE)).toBeNull();
     expect(api.calls.some((call) => call.path.startsWith(BASE))).toBe(false);
@@ -261,7 +273,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE, LOGS], {
-        [`POST ${BASE}/move`]: () =>
+        [`POST ${WRITES}/move`]: () =>
           json(200, {
             files: [
               {
@@ -275,6 +287,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
                 refused: null,
               },
             ],
+            notices: [],
           }),
       }),
     );
@@ -333,7 +346,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () =>
+        [`POST ${WRITES}/preview`]: () =>
           json(200, { destinations: [EVERYONE], running_sessions: 0 }),
       }),
     );
@@ -356,14 +369,14 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () => {
+        [`POST ${WRITES}/preview`]: () => {
           previews += 1;
           return json(200, {
             destinations: [EVERYONE, OURS],
             running_sessions: 0,
           });
         },
-        [`POST ${BASE}/move`]: () =>
+        [`POST ${WRITES}/move`]: () =>
           apiError(409, "REVISION_CONFLICT", "no", false, {
             reason_code: "team_changed",
           }),
@@ -386,7 +399,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const { api } = renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () =>
+        [`POST ${WRITES}/preview`]: () =>
           json(200, { destinations: [EVERYONE], running_sessions: running }),
       }),
     );
@@ -430,18 +443,16 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     expect(
       api.calls.filter(({ path }) => path === `${BASE}/${TONE.document_id}`),
     ).toHaveLength(1);
-    // Once its notice is closed, nothing is left of the place.
-    await user.click(own.getByRole("button", { name: "알림 닫기" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: PLACE })).toBeNull(),
-    );
+    // Nothing is left of the place.
+    expect(screen.queryByText(PLACE)).toBeNull();
+    expect(own.getByText("아직 적은 것이 없습니다")).toBeTruthy();
   });
 
   test("a deletion that could not be recorded keeps the dialog open and says the file is still there", async () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/delete`]: () =>
+        [`POST ${WRITES}/delete`]: () =>
           apiError(503, "BACKEND_UNAVAILABLE", "no", true, {
             reason_code: "deletion_record_not_written",
           }),

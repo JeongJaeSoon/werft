@@ -120,12 +120,12 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 
 ## Who can see a session [#session-viewers]
 
-"Shared with" means the people named in the share and the members of the teams it names. If someone took over the session, they count as the person who started it.
+"Shared with" means the chosen people and the members of the chosen teams. If someone took over the session, they count as the person who started it.
 
 | Shared with | Started it | Shared with them | Agent admin or responsible team member | Workspace admin | Other members |
 | --- | --- | --- | --- | --- | --- |
 | Only me | Yes | — | — | — | — |
-| Named people | Yes | Yes | — | — | — |
+| Chosen people | Yes | Yes | — | — | — |
 | Chosen teams | Yes | Yes | — | — | — |
 | Responsible team | Yes | — | Yes | Yes | — |
 | Private channel | Conditional | Conditional | Conditional | Conditional | Conditional |
@@ -143,15 +143,17 @@ A [session with work another agent handed over](/sessions/waiting-and-resume#han
 
 The columns for the person who started it and those it is shared with assume the member base role.
 
-| What they can do | Started it | Shared with them | Agent admin or responsible team member | Workspace admin |
-| --- | --- | --- | --- | --- |
-| Send messages | Conditional | Conditional | Yes | Yes |
-| Pause, resume and end | Yes | Yes | Yes | Yes |
-| Rename | Yes | — | Yes | Yes |
-| Change sharing | Yes | — | Conditional | Conditional |
-| Recover | — | — | — | Yes |
+| What they can do | Started it | Shared with them | Agent admin or responsible team member | Workspace admin | View only |
+| --- | --- | --- | --- | --- | --- |
+| Send messages | Conditional | Conditional | Yes | Yes | — |
+| Pause, resume and end | Yes | Yes | Yes | Yes | — |
+| Rename | Yes | — | Yes | Yes | — |
+| Change sharing | Yes | — | Conditional | Conditional | — |
+| Recover | — | — | — | Yes | — |
 
+- **View only** is someone the session is shared with who cannot see [the memory it has read](/agents/memory#folders).
 - **Send messages** requires the right to use the session's agent.
+- Anyone who sees a session, view only included, can [continue in a new session](/sessions/start#carry-on). They cannot change the original session, and need the right to use the agent.
 - Someone who sees a public channel's session because they can use the agent can send messages and interrupt the running turn. They cannot pause, resume, end, close, restart or decide a recovery, and the buttons on the screen say why.
 - **Change sharing** is for the person who started the session. For a session no person started, such as one from an agent key, agent admins and workspace admins change it.
 - **Recover** has two decisions that anyone who can both end the session and send messages to it can also make: giving up the turn whose outcome is unknown (`abandon`) and starting fresh (`start_fresh`).

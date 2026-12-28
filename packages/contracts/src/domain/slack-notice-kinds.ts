@@ -301,6 +301,7 @@ export const SLACK_NOTICE_KINDS = {
   // A channel and what the agent does in it.
   "channel.reads": log("note"),
   channelNowPublic: log("note"),
+  "memory.moved": log("note"),
   agentAccountGuestPaused: turn("stopped"),
   agentAccountGuestPausedAdmin: dm("log", "stopped"),
   agentAccountGuestsLeftAdmin: dm("turn", "your_turn"),

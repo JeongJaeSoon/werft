@@ -311,6 +311,7 @@ function setup(
         viewers.push(viewer);
         return options.session ?? null;
       },
+      carriedTurns: async () => [],
       listTurns: async () => ({
         items: options.turns ?? [],
         next_cursor: null,
@@ -319,6 +320,7 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      memoryFileShown: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,

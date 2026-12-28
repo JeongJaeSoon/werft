@@ -2,11 +2,6 @@ export const memoryAccessKo = {
   "memoryAccess.value.off": "끄기",
   "memoryAccess.value.read_only": "읽기 전용",
   "memoryAccess.value.read_write": "읽고 쓰기",
-  "memoryAccess.help.off": "세션에 기억 폴더를 펴지 않습니다.",
-  "memoryAccess.help.read_only":
-    "기억 폴더를 펴지만, 턴이 끝나면 바뀐 것을 버립니다.",
-  "memoryAccess.help.read_write":
-    "기억 폴더를 펴고, 턴이 끝나면 바뀐 파일을 거둡니다.",
   "memoryAccess.loading": "기억 설정을 불러오는 중",
   "memoryAccess.ceiling.title": "에이전트 기억",
   "memoryAccess.ceiling.hint":
@@ -19,8 +14,6 @@ export const memoryAccessKo = {
   "memoryAccess.ceiling.does.read_write":
     "읽고 쓰기: 지난 일을 읽고, 새로 알게 된 것을 남깁니다.",
   "memoryAccess.agent.title": "기억 설정",
-  "memoryAccess.agent.hint":
-    "워크스페이스에서 정한 범위를 넘지 않습니다. 답을 보는 사람이 모두 읽어도 되는 기억만 답에 씁니다.",
   "memoryAccess.agent.offIsNotErase":
     "끄기는 삭제가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
   "memoryAccess.agent.aboveCeiling":
@@ -41,11 +34,6 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.value.off": "Off",
   "memoryAccess.value.read_only": "Read only",
   "memoryAccess.value.read_write": "Read and write",
-  "memoryAccess.help.off": "Sessions get no memory folder.",
-  "memoryAccess.help.read_only":
-    "Sessions get the memory folder, and what a turn changed is dropped when it ends.",
-  "memoryAccess.help.read_write":
-    "Sessions get the memory folder, and the files a turn changed are kept when it ends.",
   "memoryAccess.loading": "Loading the memory setting",
   "memoryAccess.ceiling.title": "Agent memory",
   "memoryAccess.ceiling.hint":
@@ -58,8 +46,6 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.ceiling.does.read_write":
     "Read and write: agents read what they kept and save what they learn.",
   "memoryAccess.agent.title": "Memory setting",
-  "memoryAccess.agent.hint":
-    "It never goes beyond what the workspace allows. An answer uses only memory that everyone who sees the answer may read.",
   "memoryAccess.agent.offIsNotErase":
     "Turning memory off does not erase it. Sessions just get no memory folder; what is stored stays.",
   "memoryAccess.agent.aboveCeiling":
@@ -80,11 +66,6 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.value.off": "オフ",
   "memoryAccess.value.read_only": "読み取りのみ",
   "memoryAccess.value.read_write": "読み書き",
-  "memoryAccess.help.off": "セッションにメモリフォルダを置きません。",
-  "memoryAccess.help.read_only":
-    "メモリフォルダを置きますが、ターンが終わると変更を捨てます。",
-  "memoryAccess.help.read_write":
-    "メモリフォルダを置き、ターンが終わると変更したファイルを取り込みます。",
   "memoryAccess.loading": "メモリ設定を読み込み中",
   "memoryAccess.ceiling.title": "エージェントのメモリ",
   "memoryAccess.ceiling.hint":
@@ -97,8 +78,6 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.ceiling.does.read_write":
     "読み書き: 残した内容を読み、新しく分かったことを保存します。",
   "memoryAccess.agent.title": "メモリ設定",
-  "memoryAccess.agent.hint":
-    "ワークスペースで決めた範囲を超えません。回答を見る人全員が読んでもよいメモリだけを回答に使います。",
   "memoryAccess.agent.offIsNotErase":
     "オフは削除ではありません。オフにするとセッションにメモリフォルダを置かないだけで、蓄えたメモリはそのまま残ります。",
   "memoryAccess.agent.aboveCeiling":

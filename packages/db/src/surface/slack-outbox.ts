@@ -32,6 +32,7 @@ import type {
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
+  CHANNEL_SHARED_CODE,
   PROGRESS_STATE_TAIL,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
@@ -95,6 +96,7 @@ import {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  countUntold,
   cutTurnAtSave,
   endedByPerson,
   expression,
@@ -204,8 +206,11 @@ import {
   closeHeldOfFailedMirror,
   heldRowPlace,
   mirrorPosted,
+  receiptsOfRow,
+  settleUnsent,
 } from "./slack-input-holds.ts";
 import {
+  blockRate,
   claimedForThrows,
   nothingHoldsBack,
   outboxRowDue,
@@ -1967,20 +1972,13 @@ export function createPostgresSlackOutboxStore(
             inputId: t.inputId,
             errorCode: t.errorCode,
             attempts: t.attempts,
+            receiptIds: receiptsOfRow,
           });
-        // A mirror closed here never reached Slack: what it held closes too.
-        // In id order, as every path that takes several inputs does.
-        for (const inputId of [
-          ...new Set(
-            closed.flatMap((row) =>
-              row.inputId === null ? [] : [row.inputId],
-            ),
-          ),
-        ].sort()) {
-          await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-        }
-        return closed.map(({ errorCode, attempts, inputId: _, ...row }) => ({
-          ...row,
+        await settleUnsent(tx, closed);
+        return closed.map(({ id, kind, channelId, errorCode, attempts }) => ({
+          id,
+          kind,
+          channelId,
           ...(errorCode === ANSWER_LATE_CODE && lateTried(attempts)),
         }));
       });
@@ -2176,12 +2174,8 @@ export function createPostgresSlackOutboxStore(
               ...released,
             })
             .where(and(fenced(fence), eq(t.status, "pending")))
-            .returning({ inputId: t.inputId });
-          for (const { inputId } of ended) {
-            if (inputId !== null) {
-              await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-            }
-          }
+            .returning({ inputId: t.inputId, receiptIds: receiptsOfRow });
+          await settleUnsent(tx, ended);
           return false as const;
         };
         // The channel's bindings before the row, as a stop of it takes them.
@@ -2542,32 +2536,25 @@ export function createPostgresSlackOutboxStore(
             threadTs: t.threadTs,
             progressTs: t.progressTs,
             kind: t.kind,
+            receiptIds: receiptsOfRow,
           });
         if (row === undefined) return false;
+        if (outcome.status === "failed" && row.receiptIds !== null) {
+          const off = outcome.errorCode === CHANNEL_SHARED_CODE;
+          await countUntold(tx, row.receiptIds, off);
+        }
         // The limit holds the install's other rows it covers too (claim,
         // beginSend): an edit's is chat.update's, a post's its channel's,
         // a progress update's post where its edit found none included.
         if (limitedMs !== null) {
-          const blocks = slackOutboxRateBlocks;
-          await tx
-            .insert(blocks)
-            .values({
-              installationId: row.installationId,
-              scope:
-                row.kind === "reaction"
-                  ? "reactions.add"
-                  : outcome.status === "pending" &&
-                      outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
-                    ? "chat.update"
-                    : `channel:${row.channelId}`,
-              blockedUntil: sql`now() + ${ms(limitedMs)}`,
-            })
-            .onConflictDoUpdate({
-              target: [blocks.installationId, blocks.scope],
-              set: {
-                blockedUntil: sql`greatest(${blocks.blockedUntil}, excluded.blocked_until)`,
-              },
-            });
+          const scope =
+            row.kind === "reaction"
+              ? "reactions.add"
+              : outcome.status === "pending" &&
+                  outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
+                ? "chat.update"
+                : `channel:${row.channelId}`;
+          await blockRate(tx, row.installationId, scope, limitedMs);
         }
         // A post into the thread is a moment to show its status again soon;
         // an edit of one, or a reaction, is not.

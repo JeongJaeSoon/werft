@@ -148,6 +148,48 @@ describe("GET /v1/sessions/{id}/share", () => {
   });
 });
 
+describe("GET /v1/sessions/{id}/share/access", () => {
+  const path = `/v1/sessions/${SESSION}/share/access`;
+  const access = {
+    users: [{ user_id: USER, access: "view" as const }],
+    teams: [{ team_id: TEAM, access: "continue" as const }],
+    memory_team_ids: [TEAM],
+  };
+
+  test("asks of those named, comma-separated, and takes ids alone", async () => {
+    const asked: unknown[] = [];
+    const api = app({
+      getShareAccess: async (_caller, _id, query) => {
+        asked.push(query);
+        return access;
+      },
+    });
+    const answered = await call(
+      api,
+      "GET",
+      `${path}?user_ids=${USER},${RECEIPT}&team_ids=${TEAM}`,
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(access);
+    expect(asked).toEqual([{ user_ids: [USER, RECEIPT], team_ids: [TEAM] }]);
+    for (const query of ["user_ids=", `team_ids=${TEAM},x`, "users=1"]) {
+      expect((await call(api, "GET", `${path}?${query}`)).status).toBe(400);
+    }
+  });
+
+  test.each([
+    ["FORBIDDEN", 403],
+    ["NOT_FOUND", 404],
+  ] as const)("%s is %i", async (code, status) => {
+    const refused = await call(
+      app({ getShareAccess: fails(code) }),
+      "GET",
+      path,
+    );
+    expect(refused.status).toBe(status);
+  });
+});
+
 describe("POST /v1/sessions/{id}/share", () => {
   const path = `/v1/sessions/${SESSION}/share`;
 

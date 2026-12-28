@@ -145,7 +145,7 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 
 ## Hiding and deleting a conversation [#대화-숨기기와-삭제]
 
-An admin hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it, the sessions forked from those, and the sessions of [work they handed to another agent](/sessions/waiting-and-resume#handoffs). [Roles and permissions](/roles-and-permissions) says who may do what.
+An admin hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it, the sessions forked from those or that [carry them on](/sessions/start#carry-on), and the sessions of [work they handed to another agent](/sessions/waiting-and-resume#handoffs). This holds however many times a session was forked or carried on, even when [cleanup](#안-쓰는-세션-정리) has deleted one in between. The admin can leave out a forked or carried-on session they can see. One left out stays, with the words it took along, even after the conversation is deleted. [Roles and permissions](/roles-and-permissions) says who may do what.
 
 ### Once hidden [#숨기면]
 
@@ -163,7 +163,7 @@ An admin hides a conversation that holds personal data or a secret in the consol
 - When the time comes, the reconciler deletes the conversation's turns and inputs, judgment and engagement records, its lines in the channel summary, its proposals and the text of what was posted. The [purge job](#안-쓰는-세션-정리), which runs once a day, deletes the sessions' content and files, so the console shows "Deleting" for up to about a day. Once it has started it cannot be undone.
 - A session whose workspace was kept because the outcome of its work is not known is deleted with the rest, without waiting for that period to end. The screen that schedules the deletion says when there is such work, and the audit log keeps that there was, without content.
 - If the primary owner changes after the scheduling, the deletion stays scheduled. When less than a day is left, it is put off to a day after the change. The new primary owner sees how many are scheduled and the earliest time in the notice at the top of the console, and can cancel them under **Hidden conversations**. The same holds when a server command made the change.
-- That the sessions existed, their cost and the audit records, which hold no content, stay. So do the messages in Slack and [what is listed below](#삭제해도-남는-것).
+- That the sessions existed, their cost and the audit records, which hold no content, stay. Who started a session, where it was held and who could see it stay too, and decide [who can see the memory](/agents/memory#earlier-memory) that came from it. So do the messages in Slack and [what is listed below](#삭제해도-남는-것).
 - The thread stays closed. Mentioning the agent there again opens no session; the agent answers by asking for a new thread. It says so once from the time the thread was hidden, so it stays silent if it already has.
 - A code channel the work was moved to is archived in Slack once the deletion is over. The deletion ends all the same when it cannot be archived. After several hours of trying, the channel is left open and the audit log keeps only that it could not be archived. Archive such a channel yourself in Slack.
 - The [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) is written first; when it cannot be, the deletion waits for the next pass. So a restore from an older backup deletes it again. The record of hiding is kept in the same place, and a restore from a backup made before the hiding hides it again.
@@ -248,6 +248,7 @@ An object is gzipped JSON Lines. Its key is `audit-log/<workspace id>/<table>/<U
 When you connect a SIEM:
 
 - **Limit its read access to `audit-log/`.** Read access to the whole bucket exposes checkpoints and full transcripts.
+- **Limit who can read it, too.** The copy also holds values the screen shows to the primary owner alone, such as how many memory files went when an agent was deleted. Restrict who can read the bucket to match.
 
 ```json
 {
