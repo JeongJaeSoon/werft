@@ -278,7 +278,10 @@ export function MemoryDocument({
         ) : isAtRest(folder, teamId) ? (
           <Unread>{folderLine(t, folder, folders, teamId)}</Unread>
         ) : alone ? null : (
-          <Text variant="sub" className="flex items-start gap-2 xl:hidden">
+          <Text
+            variant="sub"
+            className="flex items-start gap-2 max-md:mb-1 xl:hidden"
+          >
             {folder.kind === "everyone" ? (
               <Users
                 aria-hidden="true"

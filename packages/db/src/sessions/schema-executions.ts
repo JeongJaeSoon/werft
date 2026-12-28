@@ -413,10 +413,14 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
-    // The queued turn this attempt's worker was last asked to leave to a new
-    // one (worker-change.ts): asked again about it, the worker stayed, and is
-    // handed it. Null when none was, and on attempts from before it.
+    // The turn this attempt's worker was last asked to go over
+    // (worker-change.ts): the queued one a new worker was to take, or, with
+    // none in line, the last it ran. Null when none was, once the worker
+    // stayed and was handed it, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When it was first asked over that turn. Null with none, and on an ask
+    // from before it, which counts as heard.
+    stopAskedAt: timestamp("stop_asked_at", { withTimezone: true }),
     // When this attempt's engine was first found to hold what it read at its
     // start past its use (attempt-relaunch.ts): the attempt ends the turn it
     // holds and is handed no next one, which the next claim's engine runs.

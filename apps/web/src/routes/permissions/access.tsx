@@ -177,7 +177,7 @@ function ActionTable({
     .filter((group) => group.rows.length > 0);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-md:[&>[data-slot=native-select-wrapper]]:flex-auto">
         <SearchInput
           type="search"
           aria-label={t("permissions.search")}

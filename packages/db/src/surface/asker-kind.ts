@@ -1,7 +1,5 @@
-import {
-  type SlackUserKind,
-  WORKSPACE_MANAGER_ROLES,
-} from "@werft-ai/contracts";
+import type { SlackUserKind } from "@werft-ai/contracts";
+import { rolesHolding } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { isSystemSlackApp } from "../access-control/index.ts";
 import {
@@ -36,7 +34,7 @@ export const slackAskerKind: AskerKindParticipation = {
           EXISTS (SELECT 1 FROM ${memberships} m
             WHERE m.workspace_id = la.workspace_id AND m.user_id = la.user_id
               AND m.role IN (${sql.join(
-                WORKSPACE_MANAGER_ROLES.map((role) => sql`${role}`),
+                rolesHolding("workspace.manage").map((role) => sql`${role}`),
                 sql`, `,
               )}))
           OR NOT EXISTS (SELECT 1 FROM ${slackInstallations} i

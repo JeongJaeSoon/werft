@@ -38,7 +38,11 @@ export function OperationsHead({
   const { messages } = useOperationsMessages("head", override);
   return (
     <>
-      <PageHeader title={messages.title} description={messages.description} />
+      <PageHeader
+        title={messages.title}
+        description={messages.description}
+        className="max-md:mb-0 max-md:[&_p]:hidden"
+      />
       <LinkTabs aria-label={messages.tabs} className="mb-6">
         {tabs.map((tab) =>
           soon.includes(tab) ? (

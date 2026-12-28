@@ -449,15 +449,28 @@ describe.each([
     expect(
       (await refusalOf(closeOther(others(), { number: 4 }))).details,
     ).toMatchObject({ refusal: "no_pull_request" });
-    const failing = others();
-    failing.failing = "update";
-    expect((await refusalOf(closeOther(failing))).details).toMatchObject({
+    for (const unanswered of [true, false]) {
+      const failing = others();
+      Object.assign(failing, { failing: "update", unanswered });
+      expect((await refusalOf(closeOther(failing))).details).toMatchObject({
+        refusal: "forge_failed",
+      });
+      expect(failing.receipts.at(-1)).toMatchObject({
+        operation: "close_pull_request",
+        result: { verdict: "refuse", refusal: "forge_failed", number: 3 },
+      });
+      // Whether it may have been closed all the same.
+      expect(failing.receipts.at(-1)?.result.unanswered).toBe(
+        unanswered ? true : undefined,
+      );
+    }
+    // Only read when GitHub did not answer, so nothing was closed.
+    const unread = others();
+    unread.readStatus = 502;
+    expect((await refusalOf(closeOther(unread))).details).toMatchObject({
       refusal: "forge_failed",
     });
-    expect(failing.receipts.at(-1)).toMatchObject({
-      operation: "close_pull_request",
-      result: { verdict: "refuse", refusal: "forge_failed", number: 3 },
-    });
+    expect(unread.receipts.at(-1)?.result.unanswered).toBeUndefined();
   });
 
   test("one in a repository off the agent's list is refused before GitHub is asked", async () => {

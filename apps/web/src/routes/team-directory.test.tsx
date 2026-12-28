@@ -312,6 +312,7 @@ describe("the team page", () => {
     expect(said(panel)).toBe(
       "문서 팀구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     );
+    expect(within(panel).queryByRole("link", { name: "팀 설정" })).toBeNull();
     const page = document.body.textContent ?? "";
     expect(page).not.toContain("정산 도우미");
     expect(page).not.toContain("문서 지기");
@@ -348,6 +349,10 @@ describe("the team page", () => {
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
     expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미게시 전");
+    // Where its people pick the managing channel.
+    expect(
+      within(panel).getByRole("link", { name: "팀 설정" }).getAttribute("href"),
+    ).toBe(`/members/teams/${platform.id}`);
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

@@ -134,7 +134,7 @@ export default function SlackTab({
   return (
     <>
       <SectionNavLayout
-        label={t("slack.sectionNav")}
+        label={t("integrations.sectionNav")}
         groups={[{ items: keys.map(item) }]}
       >
         <SlackDayResult agentId={agentId} notify={notify} />

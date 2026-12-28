@@ -72,6 +72,27 @@ export function groupTools<T extends ChatLine>(
 }
 
 /**
+ * The lines with a message its sender wrote once said once: a turn the
+ * platform ran again has the message of the turn it repeats, when that one is
+ * there to be read.
+ */
+export function withoutRepeats<
+  Line extends { kind: string; turn?: TurnSummary },
+>(lines: readonly Line[]): Line[] {
+  const shown = new Set(
+    lines.flatMap((line) =>
+      line.kind === "user" && line.turn ? [line.turn.turn_id] : [],
+    ),
+  );
+  return lines.filter(
+    ({ kind, turn }) =>
+      kind !== "user" ||
+      turn?.runs_again_turn_id === undefined ||
+      !shown.has(turn.runs_again_turn_id),
+  );
+}
+
+/**
  * The lines with each restart after the turns it left behind, whose last
  * words may come after it: a turn it stopped ends a moment later. Over the
  * first message after turns the session went on without from its last save,
@@ -115,5 +136,5 @@ export function withRestarts(
     out.push(line);
   }
   place(() => true);
-  return out;
+  return withoutRepeats(out);
 }

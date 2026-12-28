@@ -83,7 +83,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { issueTurnPermit } from "../testing/turn-permit.ts";
-import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { CONTINUED_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
@@ -680,7 +680,8 @@ describe("going on after an emergency stop", () => {
     const continued = await send(s, { continueTurn: 1 });
     expect(continued.outcome).toBe("accepted");
     const input = await delivered(back);
-    expect(input.message).toBe("first input");
+    // Its worker held no token, so what it did outside is not known.
+    expect(input.message).toBe(`${CONTINUED_TRACE_LINE}\n\nfirst input`);
   });
 
   test("the next message is not given the stopped turn's input, and the skip is recorded", async () => {

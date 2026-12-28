@@ -23,6 +23,7 @@ import { RequestCall } from "./request-row.tsx";
 import { isReadFirst, requestTitle } from "./request-words.tsx";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
+import { withoutRepeats } from "./session-chat-lines.ts";
 import { useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
@@ -429,7 +430,9 @@ export function InboxContext({
   const { renderLink } = useWerft();
   const { events } = useSessionEvents(sessionId, true);
   const turns = useSessionTurns(sessionId, true);
-  const lines = chatItems(events, turns.data?.items, formatMessage)
+  const lines = withoutRepeats(
+    chatItems(events, turns.data?.items, formatMessage),
+  )
     .flatMap((item) => {
       if (item.at >= before) return [];
       if (item.kind === "user") {
