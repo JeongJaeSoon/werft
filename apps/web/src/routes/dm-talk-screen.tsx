@@ -57,7 +57,8 @@ export function DmTalkScreen({
           openThread === null ? (
             <>
               <ThreadsHead renderBack={toTalk(agentId)} />
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              {/* Room for what a row paints past its words. */}
+              <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
                 <DmThreadList agentId={agentId} />
               </div>
             </>
@@ -231,7 +232,7 @@ function Talk({
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none]"
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]"
       >
         {head}
         {read.hasNextPage ? (
