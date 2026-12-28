@@ -306,7 +306,7 @@ describe("an answer to a server's confirmation", () => {
     await db
       .update(turns)
       .set({ status: "interrupted" })
-      .where(eq(turns.id, run.turnId));
+      .where(eq(turns.id, Number(run.turnId)));
     expect(await sent(run)).toBe(NOT_GIVEN);
   });
 
