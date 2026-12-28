@@ -15,6 +15,7 @@ import {
   agentError,
   type PlainAgentErrorCode,
 } from "@werft-ai/contracts/agent-error";
+import { checkedAside } from "@werft-ai/system";
 import { z } from "zod";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
@@ -160,8 +161,11 @@ const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
 };
 
 /** The text as it is kept and told on, and what names it. */
-export function writingOf(text: string, ...names: string[]): HandoffWriting {
-  const kept = maskSecrets(text);
+export async function writingOf(
+  text: string,
+  ...names: string[]
+): Promise<HandoffWriting> {
+  const kept = await checkedAside(() => maskSecrets(text));
   const key = createHash("sha256")
     .update(JSON.stringify([...names, kept]))
     .digest("hex");
@@ -371,6 +375,7 @@ export function givingTools<Call>(
           written,
         });
         if (held) return held;
+        const title = await checkedAside(() => maskSecrets(args.title));
         const handed = await store.hand({
           workspaceId: turn.workspaceId,
           giverAgentId: turn.agentId,
@@ -379,8 +384,8 @@ export function givingTools<Call>(
           asker: turn.asker,
           personWroteAt: turn.personWroteAt,
           toldChannels: turn.toldChannels,
-          title: maskSecrets(args.title).slice(0, HANDOFF_TITLE_MAX),
-          request: writingOf(args.request, receiver.id),
+          title: title.slice(0, HANDOFF_TITLE_MAX),
+          request: await writingOf(args.request, receiver.id),
           again,
         });
         switch (handed.outcome) {
@@ -450,7 +455,7 @@ export function givingTools<Call>(
           personWroteAt:
             begunByPerson && wokenBy === "person" ? turn.personWroteAt : null,
           toldChannels: turn.toldChannels,
-          writing: writingOf(args.answer, turnKeyOf(turn.giver)),
+          writing: await writingOf(args.answer, turnKeyOf(turn.giver)),
         });
         switch (written.outcome) {
           case "written":

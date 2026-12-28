@@ -24,6 +24,15 @@ const tellings = Object.entries(ERROR_DEFINITIONS).flatMap(
 );
 
 describe("what the table tells an agent", () => {
+  test("what is refused for a secret says how to write a placeholder", () => {
+    for (const { agent } of [
+      ERROR_DEFINITIONS.SECRET_FOUND,
+      ERROR_DEFINITIONS.PUSH_HOLDS_SECRET,
+    ]) {
+      expect(agent?.message).toContain("`<your-token>`");
+    }
+  });
+
   test("every row says something whole, and what to do next", () => {
     for (const { code, agent } of tellings) {
       expect(agent.message, code).toMatch(/^[A-Z{].*[.}]$/s);

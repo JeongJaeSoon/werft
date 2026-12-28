@@ -1,5 +1,5 @@
 import type { SseEvent } from "@werft-ai/contracts";
-import { breathe } from "@werft-ai/system";
+import { breathe, checkedAside } from "@werft-ai/system";
 import type { FoundWork, WorkFinder } from "../extensions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { withoutBudgetAmounts } from "./budget-amounts.ts";
@@ -129,7 +129,7 @@ export function createWorkFinder(deps: {
   return {
     async search(place, query) {
       const { works, more } = await deps.store.search(place, query);
-      return { works: works.map(linked), more };
+      return { works: await checkedAside(() => works.map(linked)), more };
     },
     async read(place, id) {
       const work = await deps.store.read(place, id, WORK_EVENT_COUNT);
@@ -147,7 +147,9 @@ export function createWorkFinder(deps: {
       for (const item of items) {
         await breathe();
         // Whoever reads this may not all see the agent's budget.
-        const step = stepOf(withoutBudgetAmounts(item));
+        const step = await checkedAside(() =>
+          stepOf(withoutBudgetAmounts(item)),
+        );
         if (step === null) continue;
         const said = "text" in step || "message" in step;
         steps.push(
@@ -156,7 +158,7 @@ export function createWorkFinder(deps: {
             : step,
         );
       }
-      return { ...linked(work), steps };
+      return { ...(await checkedAside(() => linked(work))), steps };
     },
   };
 }

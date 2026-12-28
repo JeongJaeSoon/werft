@@ -103,7 +103,7 @@ export function handoffPart(deps: {
       if (turn === null) return noTurn();
       const written = await store[does](
         turn.sessionId,
-        writingOf(text, String(turn.sequence)),
+        await writingOf(text, String(turn.sequence)),
       );
       return written.outcome === "written"
         ? said(told(written.state))

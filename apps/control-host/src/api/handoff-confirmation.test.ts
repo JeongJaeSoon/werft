@@ -51,6 +51,7 @@ import {
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import { desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
@@ -301,6 +302,15 @@ describe("whether the person is asked", () => {
     await called({ connection_owner: "workspace" });
     await called({ connection_owner: "agent", agent_id: world.giver.agentId });
     expect(await call(HAND_OFF_TOOL, work())).toMatchObject({ isError: false });
+  });
+
+  test("work, a question and its answer go though this thread has no time to check their texts", async () => {
+    await whileChecksFail(async () => {
+      const id = await askedBack();
+      const answer = { handoff_id: id, answer: "Net." };
+      expect((await call(ANSWER_HANDOFF_TOOL, answer)).isError).toBe(false);
+      expect((await talkOf(db, id)).map(({ body }) => body)).toContain("Net.");
+    });
   });
 
   test("one that used its person's own account hands nothing on until they allow it", async () => {

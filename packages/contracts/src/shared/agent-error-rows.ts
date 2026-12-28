@@ -406,7 +406,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     actor: "werft",
   }),
   SECRET_FOUND: fixable(
-    "Nothing was written on GitHub: the text holds what looks like a secret, at {places}. Take it out and call again.",
+    "Nothing was written on GitHub: the text holds what looks like a secret, at {places}. Take it out, or write a placeholder as `<your-token>`, and call again.",
   ),
   STALE_COMMIT: told("conflict", {
     message:

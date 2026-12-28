@@ -6,7 +6,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Open a pull request from a branch this session pushed with \`git push\`, or return the one already open for that branch (\`created\` false, its content unchanged). \`head\` is the branch, by its short name, and \`repository_id\` the repository, by the id \`list_repositories\` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it. \`base\` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the whole body as one text and cannot be combined with the fields above. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.",
+    "description": "Open a pull request from a branch this session pushed with \`git push\`, or return the one already open for that branch (\`created\` false, its content unchanged). \`head\` is the branch, by its short name, and \`repository_id\` the repository, by the id \`list_repositories\` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it. \`base\` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the whole body as one text and cannot be combined with the fields above. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as \`<token>\` is no secret.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -289,7 +289,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Change a pull request this session opened or took over: its title, its content, or whether it is open. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` replaces the body as one text; \`title\` or \`state\` alone leaves the body. The platform's closing lines stay. \`state\` \`closed\` closes it without merging and leaves the branch, \`open\` opens it again; \`changed\` is false when it already was so. A merged one is neither closed nor opened. One this session took over is changed and opened again but not closed here: \`close_other_pull_request\` closes it. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.",
+    "description": "Change a pull request this session opened or took over: its title, its content, or whether it is open. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` replaces the body as one text; \`title\` or \`state\` alone leaves the body. The platform's closing lines stay. \`state\` \`closed\` closes it without merging and leaves the branch, \`open\` opens it again; \`changed\` is false when it already was so. A merged one is neither closed nor opened. One this session took over is changed and opened again but not closed here: \`close_other_pull_request\` closes it. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as \`<token>\` is no secret.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -581,7 +581,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Comment on a pull request this session opened or took over. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Every call posts a new comment; with \`marker\`, the comment this session posted with the same \`marker\` is edited instead. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.",
+    "description": "Comment on a pull request this session opened or took over. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Every call posts a new comment; with \`marker\`, the comment this session posted with the same \`marker\` is edited instead. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as \`<token>\` is no secret.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1164,7 +1164,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "workflow",
     },
-    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. \`inputs\` go to GitHub only, and are the text checked here. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.",
+    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. \`inputs\` go to GitHub only, and are the text checked here. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as \`<token>\` is no secret.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1446,7 +1446,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "review",
     },
-    "description": "Submit a review of a pull request as the reviewer App, on the commit named by \`commit_id\`, which has to be the newest. It works only while "Approve reviews" is on. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.",
+    "description": "Submit a review of a pull request as the reviewer App, on the commit named by \`commit_id\`, which has to be the newest. It works only while "Approve reviews" is on. The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as \`<token>\` is no secret.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

@@ -4,7 +4,7 @@ import {
   type ProgressNoteText,
 } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
-import { maskForReader } from "@werft-ai/system";
+import { maskAnswer } from "@werft-ai/system";
 import { z } from "zod";
 import {
   errorResult,
@@ -83,7 +83,7 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
           async call(args, call) {
             const written = await store.write(
               call,
-              maskForReader({
+              maskAnswer({
                 plan: args.plan ?? null,
                 now: args.now ?? null,
                 changed: args.changed ?? null,

@@ -107,6 +107,8 @@ export const skillReviewKo = {
     "경로로 등록했다가 지운 GitHub 스킬의 이름입니다. 다른 이름으로 올리세요.",
   "skills.refused.skill_invalid": "스킬 내용이 검사를 지나지 못했습니다.",
   "skills.refused.moreIssues": "외 {count}개",
+  "skills.refused.placeholder":
+    "비밀 값이면 그 줄에서 빼고, 자리표시라면 <your-token>처럼 적으세요.",
   "skills.refused.ref_not_found": "저장소에서 그 ref를 찾지 못했습니다.",
   "skills.refused.github_unreachable": "GitHub에 닿지 못했습니다.",
   "skills.refused.gate_unavailable":
@@ -228,6 +230,8 @@ export const skillReviewEn = {
     "This name belonged to a GitHub skill registered by path, which was removed. Upload under another name.",
   "skills.refused.skill_invalid": "The skill did not pass the checks.",
   "skills.refused.moreIssues": "and {count} more",
+  "skills.refused.placeholder":
+    "Take a secret out of that line; write a placeholder as <your-token>.",
   "skills.refused.ref_not_found": "The ref was not found in the repository.",
   "skills.refused.github_unreachable": "GitHub could not be reached.",
   "skills.refused.gate_unavailable":
@@ -349,6 +353,8 @@ export const skillReviewJa = {
     "パスで登録して削除した GitHub スキルの名前です。別の名前でアップロードしてください。",
   "skills.refused.skill_invalid": "スキルの内容が検査を通りませんでした。",
   "skills.refused.moreIssues": "ほか {count} 件",
+  "skills.refused.placeholder":
+    "シークレットならその行から取り除き、見本の値なら <your-token> のように書いてください。",
   "skills.refused.ref_not_found":
     "リポジトリにその ref が見つかりませんでした。",
   "skills.refused.github_unreachable": "GitHub に届きませんでした。",

@@ -294,7 +294,7 @@ export function githubMcpTools(github: AgentGitHub): GitHubMcpTool[] {
 
 /** Said of every tool that writes text on GitHub. */
 const TEXT_CHECKED =
-  "The text is checked for secrets before it goes to GitHub, and text that holds one is not written there.";
+  "The text is checked for secrets before it goes to GitHub, and text that holds one is not written there. A placeholder written as `<token>` is no secret.";
 
 /** What a tool on one pull request takes, and the session API reads from the path. */
 const pullRequestNumber = { number: pullRequestNumberSchema };

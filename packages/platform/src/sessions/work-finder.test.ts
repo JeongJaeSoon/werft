@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUDGET_SHORT_EVENT_MESSAGE, type SseEvent } from "@werft-ai/contracts";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import {
   type StoredWorkDetail,
   WORK_TEXT_CHARS,
@@ -188,6 +188,14 @@ describe("createWorkFinder", () => {
     const told = JSON.stringify([works, await w.steps()]);
     expect(told).toContain("x x x");
     expect(told.includes(token.slice(0, 8))).toBe(false);
+  });
+
+  test("is told though this thread has no time to check its texts", async () => {
+    const w = world(workOf(), [said(1, "Deployed.")]);
+    await whileChecksFail(async () => {
+      expect((await w.finder.search(PLACE, {} as never)).works).toHaveLength(1);
+      expect(await w.steps()).toMatchObject([{ text: "Deployed." }]);
+    });
   });
 
   test("a task is linked to in the console, and a proposal keeps its own link or none", async () => {

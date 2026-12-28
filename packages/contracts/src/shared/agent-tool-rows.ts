@@ -276,7 +276,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "Not pushed: a file holds the address of this installation's own package registry, which works nowhere else. The public registry's address belongs there. Found in: {files}",
   ),
   PUSH_HOLDS_SECRET: fixable(
-    "Not pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one. It has to leave every commit that is not on the remote yet, not only the newest files. When it is no secret, a person can list it in .gitleaksignore on the default branch, or push it themselves. Found at: {files}",
+    "Not pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one. It has to leave every commit that is not on the remote yet, not only the newest files. A placeholder is written as `<your-token>`, and a test makes its value while it runs. When it is no secret, a person can list it in .gitleaksignore on the default branch, or push it themselves. Found at: {files}",
   ),
   PUSH_HOLDS_SCAN_SETTINGS: told("forbidden", {
     message:
