@@ -1480,9 +1480,18 @@ exec "${process.execPath}" "$@"
         "this installation runs from /srv/werft, not from ",
       ],
       [
-        "with LocalStack's own settings changed says to put them back",
+        "with AWS_REGION changed says to put it back",
+        {
+          "hash-running": "old",
+          folder: `${repoRoot}/infra`,
+          "inspect-env": "AWS_DEFAULT_REGION=before",
+        },
+        "LocalStack runs with before. ",
+      ],
+      [
+        "with the definition changed otherwise says to back up first",
         { "hash-running": "old", folder: `${repoRoot}/infra` },
-        "Put the old value back and run start again",
+        "To keep the objects, take a backup first: ",
       ],
     ])(
       "a start that would recreate LocalStack is refused before it changes anything: %s",
@@ -1585,6 +1594,23 @@ exec "${process.execPath}" "$@"
       await writeFile(join(backup, "SHA256SUMS"), sums.join(""));
       return backup;
     }
+
+    test(
+      "a reseed from another folder is refused before it stops anything while LocalStack holds objects",
+      async () => {
+        const { dir, env, steps } = await installation({
+          "hash-running": "old",
+        });
+        const result = await run(["reseed", await backupOf(dir)], env);
+        expect(result.stderr).toContain(
+          "reseed: this installation runs from /srv/werft, not from ",
+        );
+        expect(result.stderr).toContain("nothing was changed");
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual(["object-store versions"]);
+      },
+      SHARED_MS,
+    );
 
     test.each([
       ["an emptied one", { "hash-running": "old", versions: "0 0" }],

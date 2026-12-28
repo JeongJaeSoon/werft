@@ -1081,16 +1081,21 @@ lost_bucket_refusal() {
   die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
 }
 
-# start carries no object over, so it never recreates a LocalStack that runs.
+# `refuse_localstack_recreate <command> [<how to go on all the same>]`: start and
+# reseed carry no object over, so neither recreates a LocalStack that runs.
 refuse_localstack_recreate() {
-  local from anyway="To give up what the sessions saved and start from here: scripts/test-ops.sh stop, then start"
+  local command="$1" anyway="${2:-}" from lost region
+  lost="LocalStack keeps objects in memory only, so recreating it would lose what every session saved; nothing was changed"
   ! localstack_stays || return 0
   from="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
     "$(ops_compose ps -q localstack)")" || die "cannot tell which folder the running LocalStack was started from"
   from="${from%/infra}"
-  [ "$from" != "$REPO_ROOT" ] \
-    || die "start: LocalStack's own settings changed (AWS_REGION in $ENV_FILE). It keeps objects in memory only, so recreating it would lose what every session saved; nothing was changed. Put the old value back and run start again. $anyway"
-  die "start: this installation runs from $from, not from $REPO_ROOT. Starting it from here would recreate LocalStack, which keeps objects in memory only, and lose what every session saved; nothing was changed. Run $from/scripts/test-ops.sh start instead. $anyway"
+  [ "$from" = "$REPO_ROOT" ] \
+    || die "$command: this installation runs from $from, not from $REPO_ROOT, and from here LocalStack would be recreated. $lost. Run $from/scripts/test-ops.sh $command instead. $anyway"
+  region="$(inspect_env "$PROJECT" localstack AWS_DEFAULT_REGION)" || die "cannot read the running LocalStack's settings"
+  [ "$region" = "$(rendered localstack AWS_DEFAULT_REGION)" ] \
+    || die "$command: AWS_REGION in $ENV_FILE changed, and LocalStack runs with $region. $lost. Put the old value back and run $command again. $anyway"
+  die "$command: LocalStack's definition is not the one it runs with (another version of Docker Compose can read the same files differently). $lost. To keep the objects, take a backup first: scripts/test-ops.sh backup --stop, then stop, then reseed <backup-dir>. $anyway"
 }
 
 # Nothing was recreated yet, so a copy that cannot be made costs nothing: the
@@ -1310,7 +1315,7 @@ start() {
     if [ -z "$(ops_compose ps -q localstack)" ]; then
       log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
     else
-      refuse_localstack_recreate
+      refuse_localstack_recreate start "To give up what the sessions saved and start from here: scripts/test-ops.sh stop, then start"
     fi
   fi
   keep_conversation_runtime_choice
@@ -1444,7 +1449,7 @@ fill_bucket() {
 }
 
 reseed() {
-  local bucket expected restored
+  local bucket expected restored usage
   take_lock
   load_current
   render
@@ -1458,6 +1463,11 @@ reseed() {
   [ "$(jq -r '.source.project' "$BACKUP_DIR/manifest.json")" = "$PROJECT" ] \
     && [ "$(jq -r '.objects.bucket' "$BACKUP_DIR/manifest.json")" = "$bucket" ] \
     || die "$BACKUP_DIR is not a backup of project $PROJECT and bucket $bucket"
+  # An emptied LocalStack has nothing to lose to a recreate.
+  if [ -n "$(ops_compose ps -q localstack)" ]; then
+    usage="$(object_store "$PROJECT" "$bucket" versions)" || die "could not read bucket $bucket in LocalStack"
+    [ "${usage%% *}" = 0 ] || refuse_localstack_recreate reseed
+  fi
   stop_writers
   ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres localstack
   # Empty, or this is not the restart it is meant for: the upload is

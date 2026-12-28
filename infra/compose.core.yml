@@ -133,9 +133,11 @@ services:
       # scripts on a socket-only server and then restarts it, and a socket
       # check reads that temporary server as ready — migrate then connects
       # into the restart and dies with ECONNREFUSED.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # No shell, and time to answer: on a host whose disk is stalled, a check
+      # cut off at its timeout leaves a process that keeps the next from starting.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER:-postgres}", "-d", "${POSTGRES_DB:-sessions}"]
       interval: 5s
-      timeout: 3s
+      timeout: 10s
       retries: 12
       start_period: 5s
 
