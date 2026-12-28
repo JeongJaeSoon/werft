@@ -6,7 +6,7 @@ export {
 } from "./agent-row.ts";
 export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
 export { agentsByUse, agentsNamedTo, usingAgent } from "./agents-using.ts";
-export { isAssistant } from "./assistant.ts";
+export { isAssistant, notOfAssistant } from "./assistant.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
 export { agentsWithChannelSearch } from "./channel-search.ts";
 export {

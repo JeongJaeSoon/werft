@@ -9,7 +9,11 @@ import {
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { presentTeamSince } from "../access-control/index.ts";
-import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
+import {
+  agentIdOfRelease,
+  notOfAssistant,
+  unarchivedAgents,
+} from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
   decodeEgressDenialSummaryCursor,
@@ -486,7 +490,8 @@ async function summaries(
             AND coalesce(d.last_at, d.created_at) >= ${since}
           ${input.address === undefined ? sql`` : sql`AND d.host = ${input.address.host} AND d.port = ${input.address.port}`}
         ) r
-        ${agentId === undefined ? sql`` : sql`WHERE r.agent_id = ${agentId}::uuid`}
+        WHERE ${notOfAssistant(sql`r.agent_id`)}
+        ${agentId === undefined ? sql`` : sql`AND r.agent_id = ${agentId}::uuid`}
         GROUP BY r.agent_id, r.host, r.port
         ${
           cursor === null

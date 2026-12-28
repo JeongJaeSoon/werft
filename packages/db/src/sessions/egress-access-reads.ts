@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
-import { unarchivedAgents } from "../agents/index.ts";
+import { notOfAssistant, unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
   decodeEgressAccessSummaryCursor,
@@ -171,7 +171,13 @@ export function createPostgresEgressAccessRead(
               .from(egressRequests)
               .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
               .leftJoin(apiConnections, named)
-              .where(and(asked, sql`${viewable} IS NOT TRUE`))
+              .where(
+                and(
+                  asked,
+                  sql`${viewable} IS NOT TRUE`,
+                  notOfAssistant(egressRequests.agentId),
+                ),
+              )
               .groupBy(
                 egressRequests.connectionId,
                 apiConnections.name,
@@ -345,6 +351,7 @@ export function createPostgresEgressAccessRead(
         .where(
           and(
             eq(egressAccesses.workspaceId, workspaceId),
+            notOfAssistant(egressAccesses.agentId),
             agentId === undefined
               ? undefined
               : eq(egressAccesses.agentId, agentId),
