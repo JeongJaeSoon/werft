@@ -26,6 +26,7 @@
     "./testing/fixture-team": "./src/testing/fixture-team.ts",
     "./testing/follow-ups": "./src/testing/follow-ups.ts",
     "./testing/gateway": "./src/testing/gateway.ts",
+    "./testing/hiding": "./src/testing/hiding.ts",
     "./testing/launches": "./src/testing/launches.ts",
     "./testing/linked-slack": "./src/testing/linked-slack.ts",
     "./testing/many-threads": "./src/testing/many-threads.ts",

@@ -18,6 +18,7 @@ import type {
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
+  SurfacePostRemovalStore,
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
@@ -78,6 +79,7 @@ import {
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
+import { takeDownSlackPosts } from "./slack-post-removals.ts";
 import {
   faultOf,
   orderedThread,
@@ -265,6 +267,8 @@ export async function drainSlackOutbox(
     codeChannels?: CodeChannelGate | undefined;
     /** The lines threads have for handed-on work; absent, none is written. */
     handoffLines?: HandoffLineStore;
+    /** The notices of emptied sessions; absent, none is taken down. */
+    removals?: SurfacePostRemovalStore;
     /**
      * Whether an error says the store is away for every row, not one: the pass
      * then ends on it. Without it every error is its row's own.
@@ -893,6 +897,20 @@ export async function drainSlackOutbox(
     const cards = deps.outbox.cards;
     const { updateMessage, removeMessage, channelPlace, openDirectMessage } =
       deps.slack;
+    if (deps.removals !== undefined && removeMessage !== undefined) {
+      try {
+        await takeDownSlackPosts({
+          store: deps.removals,
+          slack: { removeMessage, openDirectMessage },
+          botToken: botTokenOf,
+          logger: deps.logger,
+          deadline: statusesUntil,
+          now,
+        });
+      } catch (error) {
+        deps.logger.warn("Slack notice removal failed; going on", { error });
+      }
+    }
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({

@@ -51,11 +51,12 @@ import {
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
+import { bookPostRemovals } from "./post-removals.ts";
 
 // Deleting a hidden conversation for good: carried out by the reconciler days
 // after it was booked, and again in a database restored from a backup. Its
-// row stays, so the thread it was in stays closed. Memory files and what is
-// in Slack are not reached.
+// row stays, so the thread it was in stays closed. Memory files are not
+// reached, and in Slack only Werft's own notices are.
 
 const DELETIONS_PER_RUN = 20;
 
@@ -109,12 +110,14 @@ async function deleteContents(
         sql`AND ci.topic_id IN (${topics})`,
       );
     }
-    await tx.execute(sql`
-      UPDATE slack_outbox SET body = '{"text": ""}'::jsonb
-      WHERE installation_id IN (SELECT i.id FROM slack_installations i
+    const posts = sql`o.installation_id IN (SELECT i.id FROM slack_installations i
           WHERE i.workspace_id = ${workspaceId}::uuid AND i.team_id = ${teamId})
-        AND channel_id = ${channelId}
-        ${threadTs === undefined ? sql`` : sql`AND (thread_ts = ${threadTs} OR slack_ts = ${threadTs})`}`);
+        AND o.channel_id = ${channelId}
+        ${threadTs === undefined ? sql`` : sql`AND (o.thread_ts = ${threadTs} OR o.slack_ts = ${threadTs})`}`;
+    // Emptied, a row no longer says that its post is a notice.
+    await bookPostRemovals(tx, posts);
+    await tx.execute(sql`
+      UPDATE slack_outbox o SET body = '{"text": ""}'::jsonb WHERE ${posts}`);
     // One that failed keeps what Slack sent for some days.
     await tx.execute(sql`
       UPDATE slack_inbound_events SET payload = NULL
