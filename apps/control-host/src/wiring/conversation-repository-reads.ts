@@ -130,6 +130,7 @@ export function wireConversationReads(
   const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
   const timeZoneOf = slackTimeZoneOf(deps);
+  const clock = turnClockNotes(deps);
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -171,7 +172,7 @@ export function wireConversationReads(
       },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
-      clockNote: turnClockNotes(deps).ofConversation,
+      clockNote: clock.ofConversation,
       logger: deps.logger,
     }),
     readTools: createConversationReadTools({
@@ -188,6 +189,7 @@ export function wireConversationReads(
       serversOnOf: agentServersOn(workspaceMcp),
       gate: deps.gate,
       timeZoneOf,
+      clockZoneOf: clock.zoneOfConversation,
       sharingOf,
     }),
     handoffTools: wireConversationHandoffs({

@@ -172,7 +172,12 @@ async function expectModelUnchanged({ model }: World) {
     note: READ_TOOL_DATA_NOTE,
     read: "thread",
     messages: [
-      { ts: postTs(0), author: "U0MEMBER", text: wordsOf("U0MEMBER") },
+      {
+        ts: postTs(0),
+        at: "2025-12-07 05:00 (UTC)",
+        author: "U0MEMBER",
+        text: wordsOf("U0MEMBER"),
+      },
     ],
     withheld: 3,
   });
