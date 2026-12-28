@@ -480,6 +480,97 @@ describe("the values that follow a secret name", () => {
     expect(findSecrets(`password = "${value}"`, "file")).not.toEqual([]);
   });
 
+  test("a placeholder with more to it is refused in a file", () => {
+    const value = uuidOfDigits("more to it", 7);
+    for (const name of ["api_key", "password", "CLIENT_SECRET_STAGING"]) {
+      expect([name, findSecrets(`${name} = "${value}"`, "file")]).toEqual([
+        name,
+        [],
+      ]);
+      for (const more of ["a", "9", "-", "-a", ".", ".a"]) {
+        const before = [...more].reverse().join("");
+        for (const [side, text] of [
+          ["behind", `${name} = "${value}${more}"`],
+          ["before", `${name} = "${before}${value}"`],
+        ] as const) {
+          const refused = findSecrets(text, "file").length > 0;
+          expect([name, more, side, refused]).toEqual([name, more, side, true]);
+        }
+      }
+    }
+  });
+
+  test("a placeholder is hidden where its place alone makes it a key", () => {
+    const value = uuidOfDigits("in place of a key", 7);
+    for (const [what, text] of Object.entries({
+      header: `Authorization: Bearer ${value}`,
+      "a user of an address": `https://${value}@${host}`,
+      "a password of an address": `https://ada:${value}@${host}`,
+      "a login of a command": `curl -u ada:${value} https://example.com`,
+    })) {
+      const kept = replaceSecrets(text, findSecrets(text, "shapes"), () => "");
+      expect([what, kept.includes(value)]).toEqual([what, false]);
+    }
+  });
+
+  test("a value beside a placeholder is refused as it is beside a word", () => {
+    const value = fakeBytes("beside", 16).toString("hex");
+    for (const [what, form] of Object.entries({
+      "a comment": (first: string) =>
+        `api_key = "${first}" // real one: ${value}`,
+      "words between": (first: string) => `api_key: - ${first} url: ${value}`,
+      "a name glued on": (first: string) =>
+        `api_key=${first}-API_KEY="${value}"`,
+      "a name behind a dot": (first: string) =>
+        `password=${first}.api_key="${value}"`,
+    })) {
+      for (const first of ["x".padEnd(36), uuidOfDigits(what, 7)]) {
+        const text = form(first);
+        const at = text.indexOf(value);
+        const found = findSecrets(text, "file");
+        const refused = covers(found, at, at + value.length);
+        expect([what, first, refused]).toEqual([what, first, true]);
+      }
+    }
+  });
+
+  test("are hidden whatever other name stands before theirs", () => {
+    for (const before of [
+      "Passwords of the new server: see below. ",
+      "Tokens used today: 1,234. ",
+      "Token for session: ",
+      "cookies: a=b1c2;",
+      `tokens=${fakeSecret("password")},`,
+    ]) {
+      for (const name of ["Password (request id)", "Secret key id", "tokens"]) {
+        for (const value of [word(before + name), uuid(before + name)]) {
+          const text = `${before}${name}=${value}`;
+          const at = text.length - value.length;
+          const hidden = covers(findSecrets(text, "answer"), at, text.length);
+          expect([before, name, hidden]).toEqual([before, name, true]);
+        }
+      }
+    }
+  });
+
+  test("are hidden with a longer name glued behind them", () => {
+    const value = fakeSecret("password");
+    const text = `Secret key id: - ${value}.API_KEY_STAGING:${uuid("glued")}' `;
+    const kept = replaceSecrets(text, findSecrets(text, "answer"), () => "");
+    expect(kept.includes(value)).toBe(false);
+  });
+
+  test("take time in proportion to the text, one long value included", () => {
+    const hex = fakeBytes("long value", 60_000).toString("hex");
+    const text = `Password for the new server, see below: here it is ${hex}==`;
+    findSecrets("a", "answer");
+    const before = process.threadCpuUsage();
+    findSecrets(text, "answer", { timeLimitMs: 60_000 });
+    const { user, system } = process.threadCpuUsage(before);
+    // Some 5 ms; one that reads the value once for each character takes seconds.
+    expect((user + system) / 1_000).toBeLessThan(500);
+  });
+
   test("a placeholder in angle brackets is found nowhere", () => {
     for (const value of ["<token>", "<your-token>"]) {
       for (const use of ["code", "file", "answer", "log"] as const) {
@@ -498,6 +589,11 @@ describe("the values that follow a secret name", () => {
       "Input tokens: 1,234,567 and output tokens: 89,012",
       "cache_creation_1h_input_tokens: 1234567",
       `Tokens used today: 1,234,567 in session ${uuid("counted")}`,
+      `Tokens used today: 1,234,567 by ${word("counted")}`,
+      `Tokens of the new server: see session ${uuid("shown")}`,
+      `Tokens of the new server: request_id=${uuid("shown")}`,
+      `API_KEY_STAGING: made in run ${uuid("shown")}`,
+      `Tokens of the new server: ${"an ordinary word ".repeat(7)}${word("far")}`,
       "tokens: 1234567",
       "token_type: oauth2x9k",
       "API keys: see docs/setup/first-steps.md",

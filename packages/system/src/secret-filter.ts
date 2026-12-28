@@ -13,7 +13,10 @@ import {
   SecretFilterError,
 } from "@94soon/secret-filter";
 import { WERFT_RULES } from "./secret-rules.ts";
-import { valuesAfterNames } from "./values-after-names.ts";
+import {
+  valuesAfterLongerNames,
+  valuesAfterNames,
+} from "./values-after-names.ts";
 
 export { type Found, SecretFilterError };
 export type SecretFilterErrorCode = SecretFilterError["code"];
@@ -90,15 +93,44 @@ const asOfGitleaks = (item: Found): Found =>
 /** The most different digits of a UUID that a person made up as an example. */
 const PLACEHOLDER_DIGITS = 7;
 
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const WHOLE_UUID = new RegExp(`^${UUID}$`, "i");
+const EACH_UUID = new RegExp(UUID, "gi");
 
 /**
  * Whether what was found is an example's UUID. It refuses no push and no file;
  * a text for people and a log hide it all the same.
  */
 const isPlaceholder = (found: string): boolean =>
-  UUID.test(found) &&
+  WHOLE_UUID.test(found) &&
   new Set(found.toLowerCase().replaceAll("-", "")).size <= PLACEHOLDER_DIGITS;
+
+/**
+ * What refuses a push or a file: `found` but for the placeholders. A rule reads
+ * no further than one, so the text is searched again with a plain word in their
+ * places.
+ */
+function refusedIn(
+  text: string,
+  found: Found[],
+  searched: (text: string) => Found[],
+): Found[] {
+  const kept = found.filter(
+    ({ start, end }) => !isPlaceholder(text.slice(start, end)),
+  );
+  const read = text.replace(EACH_UUID, (uuid) =>
+    isPlaceholder(uuid) ? "x".padEnd(uuid.length) : uuid,
+  );
+  if (read === text) return kept;
+  const placeOf = ({ rule, start, end }: Found) => `${rule} ${start} ${end}`;
+  const known = new Set(kept.map(placeOf));
+  const more = searched(read).filter(
+    (item) =>
+      !isPlaceholder(text.slice(item.start, item.end)) &&
+      !known.has(placeOf(item)),
+  );
+  return byStart([...kept, ...more]);
+}
 
 let held: Filter | undefined;
 let literalFilter: Filter | undefined;
@@ -237,31 +269,44 @@ export function findSecrets(
     if (known === undefined) elsewhere.missing.push(query);
     return known ?? [];
   }
-  const found = (
-    timeLimitMs === undefined
-      ? searchInline(text, where)
-      : search(filterOfWerft(), text, { ...where, timeLimitMs })
-  ).map(asOfGitleaks);
-  const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
-  const taken = found.filter(
-    (item) => USES[use](item) && !echoes(item, tokens),
-  );
-  if (use === "code" || use === "file") {
-    return taken.filter(
-      ({ start, end }) => !isPlaceholder(text.slice(start, end)),
-    );
-  }
+  const searched = (read: string): Found[] => {
+    const found = (
+      timeLimitMs === undefined
+        ? searchInline(read, where)
+        : search(filterOfWerft(), read, { ...where, timeLimitMs })
+    ).map(asOfGitleaks);
+    const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
+    return found.filter((item) => USES[use](item) && !echoes(item, tokens));
+  };
+  const taken = searched(text);
+  if (use === "code" || use === "file") return refusedIn(text, taken, searched);
   if (use === "shapes") return taken;
   const sorted = byStart(taken);
-  const others: Found[] = [];
+  // A run of characters is judged as a whole, so what the rule for longer names
+  // found in one is not taken out of it here.
+  const behindNames = foundBehind(
+    text,
+    valuesAfterNames(
+      text,
+      sorted.filter(({ rule }) => rule !== "generic-described-value"),
+    ),
+  );
+  const known = byStart([...sorted, ...behindNames]);
+  const behindLonger = foundBehind(text, valuesAfterLongerNames(text, known));
+  return byStart([...known, ...behindLonger]);
+}
+
+/** `places`, which come by their start, as findings. */
+function foundBehind(text: string, places: Iterable<Place>): Found[] {
+  const found: Found[] = [];
   let line = 1;
   let lineEnd = text.indexOf("\n");
-  for (const place of valuesAfterNames(text, sorted)) {
+  for (const place of places) {
     while (lineEnd !== -1 && lineEnd < place.start) {
       line += 1;
       lineEnd = text.indexOf("\n", lineEnd + 1);
     }
-    others.push({
+    found.push({
       ...place,
       rule: "value-after-name",
       name: "Random characters behind a secret name",
@@ -270,7 +315,7 @@ export function findSecrets(
       line,
     });
   }
-  return others.length === 0 ? taken : byStart([...sorted, ...others]);
+  return found;
 }
 
 export const byStart = (found: readonly Found[]): Found[] =>

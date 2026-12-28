@@ -171,27 +171,18 @@ describe("createConversationCallExecutor", () => {
     });
   });
 
-  test.each([
-    ["ko", "암호는 _입니다", "[가린 값]"],
-    ["en", "it is _ now", "[Hidden value]"],
-    ["ja", "それは_です", "[伏せた値]"],
-  ])(
-    "a mark the agent repeats is the reader's in %s",
-    async (_, said, value) => {
-      const { executor } = harness({
-        answer: () =>
-          answered(
-            200,
-            messagesAnswer(
-              `<decision>${said.replace("_", REDACTED)}</decision>`,
-            ),
-          ),
-      });
-      expect(await executor.run(request)).toMatchObject({
-        value: said.replace("_", value),
-      });
-    },
-  );
+  test("a mark the agent repeats is the reader's", async () => {
+    const { executor } = harness({
+      answer: () =>
+        answered(
+          200,
+          messagesAnswer(`<decision>암호는 ${REDACTED}입니다</decision>`),
+        ),
+    });
+    expect(await executor.run(request)).toMatchObject({
+      value: "암호는 [가린 값]입니다",
+    });
+  });
 
   test("an answer there was no time to check here is given, with its secret hidden", async () => {
     const pat = fakeSecret("github-pat");

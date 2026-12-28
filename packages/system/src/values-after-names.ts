@@ -1,7 +1,7 @@
 /**
  * The other values a secret name stands over: a rule finds the one right
- * behind its name, and a pattern cannot say "and each one after it". Reads
- * the text once, whatever it holds.
+ * behind its name, and a pattern cannot say "and each one after it". No limit
+ * of time holds here, so each part of the text is read a fixed number of times.
  */
 import { ADDRESS, MODEL_TOKENS, SECRET_NAME } from "./secret-rules.ts";
 
@@ -74,55 +74,32 @@ function isRandom(run: string): boolean {
   return !(read.match(/[0-9A-Za-z]+/g) ?? []).every(isPlain);
 }
 
+/** More than an object's name takes with the marks around it. */
+const OBJECT_MAX = 100;
+
 /** Whether the value at `start` has a name of its own, which is no secret's. */
-const isOfAnObject = (text: string, start: number, end: number): boolean => {
-  const own = text.slice(start, end).search(/[^:：=]*$/);
-  return OF_AN_OBJECT.test(text.slice(Math.max(0, start - 40), start + own));
+const isOfAnObject = (text: string, { start, end }: Place): boolean => {
+  const read = text.slice(start, end);
+  const own =
+    start + Math.max(...[":", "：", "="].map((at) => read.lastIndexOf(at))) + 1;
+  return OF_AN_OBJECT.test(
+    text.slice(Math.max(0, start - 40, own - OBJECT_MAX), own),
+  );
 };
 
 // What a text puts around a value; the rest of its marks may be part of it.
 const BEFORE = "*([{|";
 const BEHIND = "*)]}|.,;:!?";
 
-export function* valuesAfterNames(
-  text: string,
-  /** By their start. */
-  found: readonly Place[],
-): Generator<Place> {
-  const names = text.matchAll(NAME);
-  const longerNames = text.matchAll(LONGER_NAME);
-  let name = names.next().value;
-  let longerName = longerNames.next().value;
-  let reach = 0;
-  // Of the last longer name: where its values may stand, and what it counts.
-  let longer = { from: 0, reach: 0, counts: false };
+/**
+ * Gives the random values between two places of one run. What `found` holds is
+ * judged already; the rest of the run is not. Asked from the start of the text
+ * to its end.
+ */
+function valuesBeside(text: string, found: readonly Place[]) {
   let next = 0;
-  if (name === undefined && longerName === undefined) return;
-  for (const { index, 0: run } of text.matchAll(RUN)) {
-    const runEnd = index + run.length;
-    let certain = index < reach ? index : runEnd;
-    while (name !== undefined && name.index + name[0].length < runEnd) {
-      const behind = name.index + name[0].length;
-      reach = behind + REACH;
-      if (index < reach) certain = Math.min(certain, Math.max(index, behind));
-      name = names.next().value;
-    }
-    let at = index < longer.reach ? index : certain;
-    while (
-      longerName !== undefined &&
-      longerName.index + longerName[0].length < runEnd
-    ) {
-      const from = longerName.index + longerName[0].length;
-      longer = {
-        from,
-        reach: from + LONGER_NAME_REACH,
-        counts: /^token/i.test(longerName[0]),
-      };
-      if (index < longer.reach) at = Math.min(at, Math.max(index, from));
-      longerName = longerNames.next().value;
-    }
-    at = Math.min(at, certain);
-    // What a rule found is judged already; the rest of the run is not.
+  return function* (from: number, runEnd: number): Generator<Place> {
+    let at = from;
     while (at < runEnd) {
       while ((found[next]?.end ?? text.length) <= at) next += 1;
       const over = found[next];
@@ -131,16 +108,76 @@ export function* valuesAfterNames(
       at = end === runEnd ? runEnd : (over?.end ?? runEnd);
       while (start < end && BEFORE.includes(text.charAt(start))) start += 1;
       while (start < end && BEHIND.includes(text.charAt(end - 1))) end -= 1;
-      if (end - start < RUN_MIN || !isRandom(text.slice(start, end))) continue;
-      if (start < certain) {
-        if (longer.counts && COUNT.test(text.slice(longer.from, start))) {
-          longer.reach = 0;
-          continue;
-        }
-        if (isOfAnObject(text, start, end)) continue;
-        longer = { ...longer, from: end, reach: end + LONGER_NAME_REACH };
+      if (end - start >= RUN_MIN && isRandom(text.slice(start, end))) {
+        yield { start, end };
       }
-      yield { start, end };
+    }
+  };
+}
+
+/** The values behind a secret name alone. `found` is by their start. */
+export function* valuesAfterNames(
+  text: string,
+  found: readonly Place[],
+): Generator<Place> {
+  const names = text.matchAll(NAME);
+  let name = names.next().value;
+  let reach = 0;
+  if (name === undefined) return;
+  const valuesIn = valuesBeside(text, found);
+  for (const { index, 0: run } of text.matchAll(RUN)) {
+    const runEnd = index + run.length;
+    let at = index < reach ? index : runEnd;
+    while (name !== undefined && name.index + name[0].length < runEnd) {
+      const behind = name.index + name[0].length;
+      reach = behind + REACH;
+      if (index < reach) at = Math.min(at, Math.max(index, behind));
+      name = names.next().value;
+    }
+    yield* valuesIn(at, runEnd);
+  }
+}
+
+/**
+ * Those behind a secret name with more words to it, which may be the name of
+ * something else by its end: a count or an object's value there is left.
+ */
+export function* valuesAfterLongerNames(
+  text: string,
+  found: readonly Place[],
+): Generator<Place> {
+  const names = text.matchAll(LONGER_NAME);
+  let name = names.next().value;
+  // Of the last name: where its values may stand, and what it counts.
+  let last = { from: 0, reach: 0, counts: false };
+  if (name === undefined) return;
+  const valuesIn = valuesBeside(text, found);
+  for (const { index, 0: run } of text.matchAll(RUN)) {
+    const runEnd = index + run.length;
+    let at = index < last.reach ? index : runEnd;
+    while (name !== undefined && name.index + name[0].length < runEnd) {
+      const from = name.index + name[0].length;
+      last = {
+        from,
+        reach: from + LONGER_NAME_REACH,
+        counts: /^token/i.test(name[0]),
+      };
+      if (index < last.reach) at = Math.min(at, Math.max(index, from));
+      name = names.next().value;
+    }
+    for (const value of valuesIn(at, runEnd)) {
+      if (value.start >= last.reach) break;
+      if (last.counts && COUNT.test(text.slice(last.from, value.start))) {
+        last.reach = 0;
+        break;
+      }
+      if (isOfAnObject(text, value)) continue;
+      last = {
+        ...last,
+        from: value.end,
+        reach: value.end + LONGER_NAME_REACH,
+      };
+      yield value;
     }
   }
 }

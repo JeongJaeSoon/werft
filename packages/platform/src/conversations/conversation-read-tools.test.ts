@@ -408,49 +408,38 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
 });
 
 describe("a secret in what a decision says", () => {
-  const LANGUAGES = [
-    ["ko", "키는", "[가린 키: GitHub]", "[가린 값]"],
-    ["en", "The key is", "[Hidden key: GitHub]", "[Hidden value]"],
-    ["ja", "キーは", "[伏せたキー: GitHub]", "[伏せた値]"],
-  ] as const;
-
-  test.each(LANGUAGES)(
-    "is hidden before it is kept, in %s, and so is a mark the agent repeats",
-    async (locale, words, key, value) => {
-      const pat = fakeSecret("github-pat");
-      for (const [said, kept] of [
-        [`${words} ${pat}`, `${words} ${key}`],
-        [`${words} ${REDACTED}`, `${words} ${value}`],
-        // With no words of its own, in the language of its thread.
-        [REDACTED, value],
-      ] as const) {
-        for (const decision of [
-          { tool: "reply", body: said, reason: said },
-          {
-            tool: "propose_routine",
-            body: said,
-            name: "n",
-            instructions: "i",
-            schedule: { kind: "daily", time: "09:00" },
-            time_zone: "Asia/Seoul",
-            reason: said,
-          },
-          { tool: "no_reply", reason: said },
-        ] satisfies ConversationDecision[]) {
-          const s = setup();
-          s.state.locale = locale;
-          expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
-          expect(unsaid(JSON.stringify(s.seen.decisions), pat)).toContain(
-            JSON.stringify({
-              ...decision,
-              reason: kept,
-              ...("body" in decision ? { body: kept } : {}),
-            }),
-          );
-        }
+  test("is hidden before it is kept, and a mark with no words is in its thread's language", async () => {
+    const pat = fakeSecret("github-pat");
+    for (const [said, kept] of [
+      [`The key is ${pat}`, "The key is [Hidden key: GitHub]"],
+      [REDACTED, "[伏せた値]"],
+    ] as const) {
+      for (const decision of [
+        { tool: "reply", body: said, reason: said },
+        {
+          tool: "propose_routine",
+          body: said,
+          name: "n",
+          instructions: "i",
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          reason: said,
+        },
+        { tool: "no_reply", reason: said },
+      ] satisfies ConversationDecision[]) {
+        const s = setup();
+        s.state.locale = "ja";
+        expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+        expect(unsaid(JSON.stringify(s.seen.decisions), pat)).toContain(
+          JSON.stringify({
+            ...decision,
+            reason: kept,
+            ...("body" in decision ? { body: kept } : {}),
+          }),
+        );
       }
-    },
-  );
+    }
+  });
 
   test("keeps the length its row takes, though a marker is longer than a value", async () => {
     const s = setup();

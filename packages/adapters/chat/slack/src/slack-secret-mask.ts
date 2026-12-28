@@ -61,12 +61,25 @@ export const slackMaskedCall = (
  * `body` with the secrets in its words hidden, in its reader's language.
  * Throws as `slackMaskedCall` does, and the row is tried again. Call it, and
  * whatever else masks a card, in `checkedAside`.
+ *
+ * What a person approves or starts keeps the marks it has: it reads the same
+ * on its card, where it is kept and here. `approved` says so of all the words.
  */
-export function slackMaskedBody(body: SurfaceOutboxBody): SurfaceOutboxBody {
+export function slackMaskedBody(
+  body: SurfaceOutboxBody,
+  approved = body.proposal_id !== undefined,
+): SurfaceOutboxBody {
   // The link is Werft's own, and its blocks hold what their buttons send back.
-  const { link_url, blocks, ...words } = body;
+  const { link_url, blocks, routine_proposal, proposals, ...words } = body;
+  const offered = {
+    ...(routine_proposal === undefined ? {} : { routine_proposal }),
+    ...(proposals === undefined ? {} : { proposals }),
+  };
   return inOneLimit(() => ({
-    ...maskAnswer(words, body.locale),
+    ...(approved
+      ? maskForReader(words, body.locale)
+      : maskAnswer(words, body.locale)),
+    ...maskForReader(offered, body.locale),
     ...(link_url === undefined ? {} : { link_url }),
     ...(blocks === undefined
       ? {}
@@ -82,4 +95,11 @@ export const slackMaskedRow = <
 ): Row =>
   row.kind === "instruction" || row.kind === "input_mirror"
     ? row
-    : { ...row, body: slackMaskedBody(row.body) };
+    : {
+        ...row,
+        body: slackMaskedBody(
+          row.body,
+          // `members_only` is on the thread posts no person approved.
+          (row.kind === "thread_post" && !row.body.members_only) || undefined,
+        ),
+      };
