@@ -14,11 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scene: small, round: 1 }
-          - { scene: small, round: 2 }
-          - { scene: skewed, round: 1 }
-          - { scene: pooler, round: 1 }
-          - { scene: migrating, round: 1 }
+          - { scene: small, round: 3 }
+          - { scene: skewed, round: 2 }
     env:
       IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
     steps:

@@ -85,10 +85,18 @@ const told = (error: any, text: string) => {
 
 /** The service over one pool, with each statement's time as the client sees it. */
 function side(name: string, keepStatements: boolean, at = url, max = 1): Side {
-  const pool = createEnforcedPool(at, quiet, "api", timeouts, {
-    max,
-    keepStatements,
-  }) as any;
+  const pool = createEnforcedPool(
+    at,
+    quiet,
+    "api",
+    name === "seed"
+      ? { ...timeouts, statementMs: 1_200_000, queryMs: 1_300_000 }
+      : timeouts,
+    {
+      max,
+      keepStatements,
+    },
+  ) as any;
   const made: Side = { name, pool, log: [] } as any;
   pool.on("connect", (client: any) => {
     const query = client.query.bind(client);
@@ -403,6 +411,22 @@ if (scene === "small") {
     const seen = new Set<string>();
     let ms = 0;
     let n = 0;
+    if (i === 59) {
+      const by = new Map<string, number[]>();
+      for (const q of kept.log) {
+        const k = q.text + JSON.stringify(q.values);
+        by.set(k, [...(by.get(k) ?? []), q.ms]);
+      }
+      for (const [k, v] of by)
+        if (v.length > 1)
+          console.log(
+            "REPEAT",
+            v.length,
+            v.map((x) => x.toFixed(2)).join(","),
+            k.length,
+            k.replace(/\s+/g, " ").slice(0, 260),
+          );
+    }
     for (const q of kept.log) {
       const k = q.text + JSON.stringify(q.values);
       if (seen.has(k)) {
@@ -461,6 +485,7 @@ if (scene === "skewed") {
   const { linkId } = await fixtureSessionThread(seed.db, base);
   const q = (text: string, values: unknown[] = []) =>
     seed.pool.query(text, values);
+  await q("SET session_replication_role = replica");
   await q(
     `CREATE TABLE bench_copy AS SELECT n, gen_random_uuid() AS session_id, gen_random_uuid() AS link_id FROM generate_series(1, ${copies}) n`,
   );
@@ -501,6 +526,8 @@ if (scene === "skewed") {
       'channel_id', CASE WHEN n % 10 = 1 THEN 'C' || (2 + n % 500) ELSE 'C1' END, 'surface_ref', 'slack:T1:C1:' || c.n || '.000001'))).* FROM session_links l, bench_copy c WHERE l.id = $1 AND c.n % 5 <> 0`,
     [linkId],
   );
+  console.log("rows are in", Math.round(performance.now() / 1000), "s");
+  await q("SET session_replication_role = origin");
   await q("VACUUM ANALYZE");
   const pick = async (where: string) =>
     (
