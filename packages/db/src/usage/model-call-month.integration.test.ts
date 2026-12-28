@@ -282,11 +282,6 @@ integration(
       const period = { since: new Date(day), until: new Date(day + DAY) };
       const leaving = new AbortController();
       const read = () => store.took(reader, period, {});
-      const settled = Promise.allSettled([
-        ...Array.from({ length: 4 }, read),
-        runWithRequestSignal(leaving.signal, read),
-        read(),
-      ]);
       const reading = async (count: number) => {
         while (reads.length < count) await Bun.sleep(5);
         // Time for one more to begin, if any would.
@@ -300,22 +295,26 @@ integration(
         );
         expect(rows).toEqual([{ open: 3 }]);
       };
+      const first = Promise.allSettled(Array.from({ length: 3 }, read));
+      await reading(3);
+      const left = expect(
+        runWithRequestSignal(leaving.signal, read),
+      ).rejects.toBeInstanceOf(RequestDeadlineExceededError);
+      const rest = Promise.all([read(), read()]);
       await reading(3);
       leaving.abort();
+      await left;
       // One that fails gives its place to the next.
       reads[0]?.reject(new Error("get refused"));
       await reading(4);
+      // The last one finds the part in memory, and asks for no file.
       for (const { resolve } of reads) resolve();
-      while (reads.length < 5) await Bun.sleep(5);
-      reads[4]?.resolve();
-      const answers = await settled;
-      expect(answers.map(({ status }) => status).sort()).toEqual([
-        ...Array(4).fill("fulfilled"),
-        ...Array(2).fill("rejected"),
+      expect((await first).map(({ status }) => status).sort()).toEqual([
+        "fulfilled",
+        "fulfilled",
+        "rejected",
       ]);
-      expect(answers[4]).toMatchObject({
-        reason: expect.any(RequestDeadlineExceededError),
-      });
+      await rest;
       expect(pool.idleCount).toBe(pool.totalCount);
     });
   },
