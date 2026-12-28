@@ -16,6 +16,7 @@ import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { wireAuthorization } from "./authorization.ts";
 import {
   slackOutboxSharing,
   wireChannelReadAudience,
@@ -88,6 +89,9 @@ describe("a line for the company's members alone", () => {
       [WORKSPACE, AGENT, INSTALL],
     );
   });
+
+  const failures = async () =>
+    (await client.query("SELECT cause FROM slack_member_check_failures")).rows;
 
   let rows = 0;
   /** One pass over `count` new rows; what went out, in order. */
@@ -214,7 +218,29 @@ describe("a line for the company's members alone", () => {
       expect(calls.length).toBe(asked);
     }
     expect(page).toBeGreaterThan(1);
+    // A pass ends its own reads, which says nothing of the app.
+    expect(await failures()).toEqual([]);
   }, 30_000);
+
+  test("a member read for a decision keeps why the app could not answer", async () => {
+    const { channelMembers } = wireAuthorization({
+      db,
+      apiUrl: "http://slack.invalid/api/",
+      fetch: (async () =>
+        new Response(null, { status: 503 })) as unknown as typeof fetch,
+      appStore: { findForAgent: async () => ({ id: APP }) } as never,
+      secrets: () =>
+        ({ get: async () => crypto.randomUUID() }) as unknown as never,
+      logger: new StructuredLogger({ sinks: [] }),
+    });
+    await channelMembers.fill({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      installationId: INSTALL,
+      channelId: "C0OPEN",
+    });
+    expect(await failures()).toEqual([{ cause: "unreadable" }]);
+  });
 });
 
 test("a turn that began before another organization came into the channel posts nothing there", async () => {

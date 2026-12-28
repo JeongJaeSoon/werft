@@ -69,16 +69,46 @@ describe("refusalFromServiceError, in the order of catalog 5.7", () => {
       ),
     ).toEqual({
       code: "github_refused",
-      by: "github",
+      by: "policy",
       retryable: false,
       details: { reason_code: "workflow_not_allowed" },
     });
     expect(
       refusalFromServiceError("dispatch_workflow", err("BACKEND_UNAVAILABLE")),
     ).toEqual({ code: "backend_unavailable", by: "github", retryable: true });
+    // Before a merge only Werft's own storage is asked.
+    expect(
+      refusalFromServiceError("merge_pull_request", err("BACKEND_UNAVAILABLE")),
+    ).toEqual({ code: "backend_unavailable", by: "platform", retryable: true });
     expect(
       refusalFromServiceError("dispatch_workflow", err("SESSION_STOPPED")),
     ).toEqual({ code: "session_stopped", by: "platform", retryable: false });
+  });
+
+  test.each([
+    ["merge_off", "policy"],
+    ["feature_off", "policy"],
+    ["actions_off", "policy"],
+    ["review_off", "policy"],
+    ["over_workspace_ceiling", "policy"],
+    ["repository_not_allowed", "policy"],
+    ["github_disabled", "policy"],
+    ["not_own_pull_request", "platform"],
+    ["session_stopped", "platform"],
+    ["agent_deleted", "platform"],
+    ["app_permission_missing", "github"],
+    ["github_refused", "github"],
+    [undefined, "github"],
+  ] as const)("github_refused for %s is refused by %s", (reason, by) => {
+    expect(
+      refusalFromServiceError(
+        "merge_pull_request",
+        err("GITHUB_REFUSED", {
+          refusal: "github_refused",
+          reason_code: reason,
+        }),
+      ),
+    ).toMatchObject({ code: "github_refused", by, retryable: false });
   });
 
   test("a refusal never carries the service's message", () => {

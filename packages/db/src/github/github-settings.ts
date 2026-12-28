@@ -362,6 +362,7 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
+  emergencyStopHolds?: SessionHoldParticipation["sessionHeld"],
 ): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
     ...createPostgresAgentPushedBranches(db),
@@ -373,7 +374,9 @@ export function createPostgresGitHubGateStore(
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
           stopped: pushStopped,
+          revokedAt: sessions.executionRevokedAt,
           sourceDeletedAt: sessions.sourceDeletedAt,
+          adminStop: sessions.adminStop,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -412,6 +415,8 @@ export function createPostgresGitHubGateStore(
       const workspaceId = row.workspaceId ?? row.sessionWorkspaceId;
       const settings = workspaceId === null ? null : workspaceSettingsOf(row);
       const policy = githubPolicyOfRow(row);
+      const emergencyStopped =
+        (await emergencyStopHolds?.(db, sessionId)) === true;
       return {
         ownerId: row.ownerId,
         sessionId,
@@ -422,6 +427,9 @@ export function createPostgresGitHubGateStore(
           sessionHeld,
         ),
         sourceDeleted: row.sourceDeletedAt !== null,
+        writesStopped: row.revokedAt !== null || emergencyStopped,
+        emergencyStopped,
+        adminEnded: row.adminStop !== null,
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

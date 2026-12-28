@@ -61,6 +61,7 @@ import { hashApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 import {
+  type AuthRouteDeps,
   permissionsOf,
   registerAuthRoutes,
   registerPublicAuthRoutes,
@@ -310,6 +311,9 @@ class MemoryIdentityStore implements IdentityStore {
       ? this.slackEnded
       : null;
   }
+  async newAdminsToldTo() {
+    return [];
+  }
   async consumePasswordReset(
     input: ConsumePasswordResetInput,
   ): Promise<ConsumePasswordResetResult> {
@@ -501,6 +505,7 @@ function harness(
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
+    slackMembers?: AuthRouteDeps["slackMembers"];
     bookedDeletions?: BookedDeletionsRead;
     releasedDeletions?: ReleasedDeletionsRead;
   } = {},
@@ -535,6 +540,7 @@ function harness(
     ...(options.releasedDeletions
       ? { releasedDeletions: options.releasedDeletions }
       : {}),
+    ...(options.slackMembers ? { slackMembers: options.slackMembers } : {}),
     authorization: {
       ...createAuthorizationPolicy({
         identity: {
@@ -1706,6 +1712,53 @@ describe("login, logout, me", () => {
       answer = async () => value;
       expect(await said()).toBe(value);
     }
+    answer = async () => {
+      throw new Error("not read");
+    };
+    expect(await said()).toBeUndefined();
+  });
+
+  test("me says why a Slack app cannot read who is in its channels, dated for a rate limit alone, and answers without it when that read fails", async () => {
+    type Failure = Awaited<
+      ReturnType<NonNullable<AuthRouteDeps["slackMembers"]>["appFailure"]>
+    >;
+    let answer = async (): Promise<Failure> => null;
+    const asked: unknown[] = [];
+    const h = harness({
+      slackMembers: {
+        appFailure: (input) => {
+          asked.push(input);
+          return answer();
+        },
+      },
+    });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const said = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).slack_channel_members;
+    };
+    expect(await said()).toBeUndefined();
+    expect(asked).toEqual([
+      {
+        workspaceId: h.identity.workspaces[0]?.id,
+        userId: h.identity.workspaces[0]?.primaryOwnerUserId,
+      },
+    ]);
+
+    const againAt = new Date("2026-12-26T10:05:00.000Z");
+    answer = async () => ({ cause: "timeout", againAt, linked: true });
+    expect(await said()).toEqual({ cause: "timeout" });
+    answer = async () => ({ cause: "rate_limited", againAt, linked: true });
+    expect(await said()).toEqual({
+      cause: "rate_limited",
+      check_again_at: againAt.toISOString(),
+    });
+    answer = async () => ({ cause: "rate_limited", againAt, linked: false });
+    expect(await said()).toEqual({ cause: "not_linked" });
     answer = async () => {
       throw new Error("not read");
     };

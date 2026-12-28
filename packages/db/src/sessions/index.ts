@@ -388,6 +388,7 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
+export { startFailure } from "./start-failures.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,

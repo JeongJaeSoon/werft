@@ -50,8 +50,8 @@ import { createPostgresSessionStops } from "./stop-control.ts";
 // the built-in GitHub server's own check. Each state is left by the product's
 // own calls, never written by hand.
 
-const MERGE = "mcp__github__merge_pull_request";
-const MERGE_RULE: PendingRememberRule[] = [{ tool_name: MERGE }];
+const DISPATCH = "mcp__github__dispatch_workflow";
+const DISPATCH_RULE: PendingRememberRule[] = [{ tool_name: DISPATCH }];
 // Its engine has no auto mode, so a person is asked.
 const ASKING_MODEL = "gpt-5";
 const PROVIDER: CatalogProvider = {
@@ -189,7 +189,7 @@ async function carriedOn(run: Run, answered: () => Promise<void>) {
 
 type Call = { id: string; input: Record<string, unknown>; hash: string };
 const call = (
-  tool = MERGE,
+  tool = DISPATCH,
   input: Call["input"] = { call: randomUUID() },
 ): Call => ({
   id: `req_${randomUUID()}`,
@@ -205,8 +205,8 @@ const sameAs = (asked: Call): Call => ({
 async function ask(
   run: Run,
   asked: Call,
-  offer: PendingRememberRule[] | null = MERGE_RULE,
-  tool = MERGE,
+  offer: PendingRememberRule[] | null = DISPATCH_RULE,
+  tool = DISPATCH,
 ) {
   const request: RegisterPendingRequest["request"] = {
     kind: "permission",
@@ -242,8 +242,8 @@ async function answer(
 /** Asked and allowed for the session, taken by the run, and its own call run. */
 async function allowed(
   run: Run,
-  offer: PendingRememberRule[] = MERGE_RULE,
-  tool = MERGE,
+  offer: PendingRememberRule[] = DISPATCH_RULE,
+  tool = DISPATCH,
 ): Promise<Call> {
   const asked = call(tool);
   await ask(run, asked, offer, tool);
@@ -264,7 +264,7 @@ async function allowed(
 const serverRuns = (
   run: Run,
   made: Call,
-  tool = MERGE,
+  tool = DISPATCH,
   shownHash: string | null = made.hash,
 ) =>
   spendCallApproval(db, {
@@ -276,7 +276,7 @@ const serverRuns = (
   });
 
 /** What each place that checks says of `made`, a call `allow` would cover. */
-async function checks(run: Run, allow: Call, made = call(), tool = MERGE) {
+async function checks(run: Run, allow: Call, made = call(), tool = DISPATCH) {
   const asking = {
     ...run.worker.scope,
     turn_id: run.turnId,
@@ -316,6 +316,39 @@ test("on another worker the person is asked again, and a new allow covers its ca
   expect(await checks(second, allow)).toEqual(ASKED_AGAIN);
   expect(await checks(second, await allowed(second))).toEqual(COVERED);
   expect(await checks(second, allow, allow)).toMatchObject({ worker: false });
+});
+
+test("a merge, and closing somebody else's pull request, has none: it covers no later call, one on record included", async () => {
+  for (const name of ["merge_pull_request", "close_other_pull_request"]) {
+    const tool = `mcp__github__${name}`;
+    const run = await started();
+    const offered = call();
+    await ask(run, offered, [{ tool_name: tool }], tool);
+    expect(
+      await answerAs(db, member, run.sessionId, {
+        kind: "permission",
+        request_id: offered.id,
+        decision: "allow",
+        remember: "session",
+      }),
+    ).toStartWith("BAD_REQUEST");
+    // One on record from when it was offered.
+    const kept = await allowed(run);
+    await db
+      .update(pendingRequests)
+      .set({ tool })
+      .where(eq(pendingRequests.requestId, kept.id));
+    expect(await checks(run, kept, call(), tool)).toEqual(ASKED_AGAIN);
+    // Or from a worker that named its tool in what it asked alone.
+    await db
+      .update(pendingRequests)
+      .set({
+        tool: null,
+        payload: sql`${pendingRequests.payload} || ${JSON.stringify({ tool })}::jsonb`,
+      })
+      .where(eq(pendingRequests.requestId, kept.id));
+    expect(await checks(run, kept, call(), tool)).toEqual(ASKED_AGAIN);
+  }
 });
 
 describe("a session started over", () => {
@@ -740,7 +773,7 @@ describe("a call denied after it", () => {
 describe("the card a person answered", () => {
   const input = { repository_id: "repo", number: 2 };
   const REVIEW = "mcp__github__submit_review";
-  const PART = [{ tool_name: MERGE, rule_content: "number:1" }];
+  const PART = [{ tool_name: DISPATCH, rule_content: "number:1" }];
   /** `called`: the tool the worker says the call is of. */
   type Shown = {
     input?: Call["input"];
@@ -758,9 +791,9 @@ describe("the card a person answered", () => {
     made: Call,
     {
       input: shown = made.input,
-      tool = MERGE,
-      rules = MERGE_RULE,
-      called = MERGE,
+      tool = DISPATCH,
+      rules = DISPATCH_RULE,
+      called = DISPATCH,
     }: Shown,
     given: "once" | "session" = "once",
     ownDigest = false,
@@ -799,7 +832,7 @@ describe("the card a person answered", () => {
     "runs the call it showed once, in whatever order its fields came (its own digest: %p)",
     async (ownDigest) => {
       const run = await started();
-      const made = call(MERGE, input);
+      const made = call(DISPATCH, input);
       const shown = { input: { number: 2, repository_id: "repo" } };
       await answeredOn(run, made, shown, "once", ownDigest);
       expect((await serverRuns(run, made)).kind).toBe("spent");
@@ -809,7 +842,7 @@ describe("the card a person answered", () => {
 
   test.each(DIFFERENT)("with %s runs nothing", async (_, shown) => {
     const run = await started();
-    const made = call(MERGE, input);
+    const made = call(DISPATCH, input);
     await answeredOn(run, made, shown);
     expect((await serverRuns(run, made)).kind).toBe("none");
   });
@@ -818,7 +851,7 @@ describe("the card a person answered", () => {
     "with %s, on a row of its own digest, runs nothing and says so each time",
     async (_, shown) => {
       const run = await started();
-      const made = call(MERGE, input);
+      const made = call(DISPATCH, input);
       await answeredOn(run, made, shown, "once", true);
       expect((await serverRuns(run, made)).kind).toBe("unconfirmed");
       expect((await serverRuns(run, made)).kind).toBe("unconfirmed");
@@ -849,7 +882,7 @@ describe("the card a person answered", () => {
     ["a part of the tool", { rules: PART }, "none"],
     [
       "the tool beside a part of it",
-      { rules: [...PART, ...MERGE_RULE] },
+      { rules: [...PART, ...DISPATCH_RULE] },
       "kept",
     ],
   ])("kept for the session, it named %s", async (_, shown, kind) => {
@@ -860,7 +893,7 @@ describe("the card a person answered", () => {
 
   test("kept for a part of the tool, it still runs the call it showed", async () => {
     const run = await started();
-    const made = call(MERGE, input);
+    const made = call(DISPATCH, input);
     await answeredOn(run, made, { rules: PART }, "session");
     expect((await serverRuns(run, made)).kind).toBe("spent");
   });
@@ -872,8 +905,8 @@ describe("the card a person answered", () => {
       const made = call();
       await answeredOn(run, made, {}, "session");
       const offer = [
-        ...MERGE_RULE,
-        { tool_name: MERGE, rule_content: content },
+        ...DISPATCH_RULE,
+        { tool_name: DISPATCH, rule_content: content },
       ];
       await db
         .update(pendingRequests)

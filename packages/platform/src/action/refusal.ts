@@ -4,11 +4,16 @@ import {
   type ActionRefusalCode,
   type GitHubMcpTool,
   githubMcpRefusalSpec,
+  githubRefusalBy,
   isRecord,
 } from "@werft-ai/contracts";
 import type { SessionServiceError } from "../access-control/index.ts";
 
-/** A refusal of a code the tool lists, with the `by` and `retryable` it fixes. */
+/**
+ * A refusal of a code the tool lists, with the `by` and `retryable` it fixes.
+ * `github_refused` and `merge_blocked` hold both GitHub's and Werft's: the
+ * reason, or `held_by`, says whose.
+ */
 export function refusalOf(
   tool: GitHubMcpTool,
   code: ActionRefusalCode,
@@ -17,7 +22,12 @@ export function refusalOf(
   const fixed = githubMcpRefusalSpec(tool, code) ?? ACTION_REFUSAL_CODES[code];
   return {
     code,
-    by: fixed.by,
+    by:
+      code === "github_refused"
+        ? githubRefusalBy(details?.reason_code)
+        : code === "merge_blocked" && details?.held_by === "werft"
+          ? "platform"
+          : fixed.by,
     retryable: fixed.retryable,
     ...(details === undefined || Object.keys(details).length === 0
       ? {}

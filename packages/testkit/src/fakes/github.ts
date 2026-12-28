@@ -69,6 +69,8 @@ export type FakeGitHubPullRequest = {
   merge_uuid?: string;
   /** The App whose installation token opened it. */
   author_app_id: number;
+  /** The login it names as who opened it; the App's own when unset. */
+  user_login?: string;
   html_url: string;
   /** Each file's `status` in its files list; one modified file when unset. */
   file_statuses?: string[];
@@ -979,6 +981,7 @@ export async function startFakeGitHub(
       state: pull.state,
       title: pull.title,
       body: pull.body,
+      user: { login: pull.user_login ?? "werft[bot]" },
       head: {
         ref: pull.head,
         sha: pull.head_sha ?? "1".repeat(40),
@@ -999,12 +1002,15 @@ export async function startFakeGitHub(
       if (!can("pull_requests", "read")) return forbidden();
       const head = url.searchParams.get("head");
       const state = url.searchParams.get("state") ?? "open";
+      const base = url.searchParams.get("base");
       const perPage = Number(url.searchParams.get("per_page") ?? "30");
+      const page = Number(url.searchParams.get("page") ?? "1");
       const listed = found.pulls
         .filter((pull) => head === null || `${owner}:${pull.head}` === head)
+        .filter((pull) => base === null || pull.base === base)
         .filter((pull) => state === "all" || pull.state === state)
         .sort((a, b) => b.number - a.number)
-        .slice(0, perPage);
+        .slice((page - 1) * perPage, page * perPage);
       return Response.json(listed.map(pullJson));
     }
     if (rest === "/pulls" && method === "POST") {

@@ -4,7 +4,7 @@ import {
   type WaitState,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { threadAttachedSession } from "../conversations/index.ts";
+import { askerReaches, threadAttachedSession } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   personWaitsOnTurn,
@@ -15,7 +15,6 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnCause } from "./held-cause.ts";
-import { askerReaches } from "./topic-arm.ts";
 import type { SessionWait, TopicWait } from "./wait-store.ts";
 
 // The waits an emergency stop holds. Turning on again what was stopped lifts

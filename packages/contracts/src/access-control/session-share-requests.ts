@@ -139,7 +139,13 @@ export const adminTerminateSessionRequestSchema = z
   .strict();
 
 export const adminClosePullRequestsRequestSchema = z
-  .object({ justification: justificationSchema })
+  .object({
+    justification: justificationSchema,
+    urls: z.array(z.url()).min(1).optional().meta({
+      description:
+        "Closes only these: the `url` of pull requests an earlier answer left open. When one is not an address on record for the session, nothing is closed. Every open one when omitted.",
+    }),
+  })
   .strict();
 
 /** The reason is kept on the session and its audit event. */
