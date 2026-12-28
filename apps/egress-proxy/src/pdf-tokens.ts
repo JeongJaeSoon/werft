@@ -4,412 +4,429 @@
  * model, and the text extracted from it
  * (https://platform.claude.com/docs/en/build-with-claude/pdf-support, read
  * 2026-12-29). The page does not say how text is extracted, so a page is
- * counted as every string its content can show, a token per UTF-8 byte.
+ * counted as every string its content shows, by the characters in it.
+ *
+ * Billed on 2026-12-29 were a few tokens more: 1,601 for a scan of one page
+ * and 11,044 for one of seven, by Haiku 5.5 and Sonnet 5.6 alike. Hence a
+ * page is held at more than its image, and so is each file.
  *
  * Reads what common writers make and gives up on the rest: a file it cannot
- * follow to its last page is null, never a smaller number.
+ * follow is null, never a smaller number.
  */
 
-import { inflateSync } from "node:zlib";
+import {
+  type Dict,
+  isStream,
+  Lexer,
+  nameOf,
+  PdfFile,
+  type ReadingBudget,
+  STEP_BYTES,
+  type Stream,
+  spend,
+  type Text,
+  type Token,
+  type Value,
+} from "./pdf-file.ts";
+import { textTokens, UNKNOWN_CHARACTER } from "./text-tokens.ts";
 
-const PAGE_IMAGE_TOKENS = 1_568;
-/** One code of a font is one character, at most this many UTF-8 bytes. */
-const UTF8_BYTES_PER_CODE_BYTE = 3;
-/** What following one reference takes from a budget counted in bytes read. */
-const STEP_BYTES = 128;
+/**
+ * The longest prompt any Claude model takes; a longer one is refused and not
+ * billed (https://platform.claude.com/docs/en/build-with-claude/context-windows,
+ * read 2026-12-29). A bound past it, of a long PDF, says no more than it.
+ */
+export const MAX_PROMPT_TOKENS = 1_000_000;
+const PAGE_TOKENS = 1_600;
+const FILE_TOKENS = 200;
 
-/** The bytes the PDFs of one request may still inflate to and have read. */
-export type ReadingBudget = { bytes: number };
+/** What a character takes of the budget to be told from its code and counted. */
+const CHARACTER_BYTES = 4;
+/** A gap in a line, in thousandths of the font's size, that parts words. */
+const WORD_GAP = 100;
 
-type Name = { name: string };
-type Ref = { ref: number };
-type Dict = Map<string, Value>;
-type Stream = { dict: Dict; start: number };
-/** A string's own characters are never needed outside a content stream. */
-type Value = Name | Ref | Dict | Stream | Value[] | number | null;
+type Font = {
+  codeBytes: 1 | 2;
+  characters: Map<number, string>;
+  /** A code its table lacks is the ASCII character of that number. */
+  ascii: boolean;
+};
+type TextState = { font: Font | undefined; size: number; spacing: number };
 
-const SPACE = /[\0\t\n\f\r ]*(?:%[^\r\n]*[\0\t\n\f\r ]*)*/y;
-const REF =
-  /(\d{1,10})[\0\t\n\f\r ]+\d{1,5}[\0\t\n\f\r ]+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
-const WORD = /[^\0\t\n\f\r ()<>[\]{}/%]+/y;
-const HEX = /<[0-9A-Fa-f\0\t\n\f\r ]*>/y;
-const OBJECT_NUMBER = /(\d{1,10})[\0\t\n\f\r ]+\d{1,5}[\0\t\n\f\r ]+$/;
-const SHOWN_OBJECT = /\/([^\0\t\n\f\r ()<>[\]{}/%]+)[\0\t\n\f\r ]+Do\b/g;
+/** Text for the longest prompt was read: what is left cannot add to it. */
+class PromptFilled extends Error {}
 
-const unescaped = (name: string) =>
-  name.replace(/#([0-9A-Fa-f]{2})/g, (_, hex) =>
-    String.fromCharCode(Number.parseInt(hex, 16)),
-  );
+class PdfText {
+  private readonly fonts = new Map<Dict, Font>();
+  private readonly shown = new Set<Stream>();
+  private counted = 0;
 
-/** Where the literal string opened at `at` ends, or -1 when it never does. */
-function stringEnd(text: string, at: number): number {
-  let depth = 0;
-  for (let i = at; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\\") i++;
-    else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-
-class PdfFile {
-  private readonly text: string;
-  /** Every definition of an object: an edited file keeps the older ones. */
-  private readonly objects = new Map<number, Value[]>();
-  private readonly dicts: Dict[] = [];
-  private readonly contents = new Map<Stream, ReturnType<typeof shownBy>>();
-  private readonly expansions = new Map<Stream, number>();
-
-  constructor(
-    private readonly bytes: Buffer,
-    private readonly budget: ReadingBudget,
-  ) {
-    this.text = bytes.toString("latin1");
-    const { text } = this;
-    for (let at = text.indexOf("obj"); at !== -1; ) {
-      const head = OBJECT_NUMBER.exec(text.slice(Math.max(0, at - 32), at));
-      if (head) this.define(Number(head[1]), this.objectAt(at + 3));
-      at = text.indexOf("obj", at + 3);
-    }
-    for (let at = text.indexOf("trailer"); at !== -1; ) {
-      this.parse(text, at + 7);
-      at = text.indexOf("trailer", at + 7);
-    }
-    for (const stream of [...this.objects.values()].flat()) {
-      if (isStream(stream) && nameIn(stream.dict, "Type") === "ObjStm") {
-        this.unpack(stream);
-      }
-    }
-  }
+  constructor(private readonly file: PdfFile) {}
 
   tokens(): number {
-    if (this.dicts.some((dict) => dict.has("Encrypt"))) {
-      throw new Error("encrypted");
+    const { dicts } = this.file;
+    if (dicts.some((dict) => dict.has("Encrypt"))) throw new Error("encrypted");
+    let tokens = 0;
+    for (const dict of dicts.filter((dict) => dict.has("Pages"))) {
+      tokens = Math.max(tokens, this.pages(dict.get("Pages"), undefined));
     }
-    const roots = this.dicts.flatMap((dict) => dict.get("Root") ?? []);
-    const tokens = this.dearest(roots, (root) =>
-      this.pages(dictOf(root).get("Pages"), undefined),
-    );
     if (tokens === 0) throw new Error("no pages");
-    return tokens;
-  }
-
-  private define(number: number, value: Value) {
-    const known = this.objects.get(number);
-    if (known) known.push(value);
-    else this.objects.set(number, [value]);
-  }
-
-  private spend(bytes: number) {
-    this.budget.bytes -= bytes;
-    if (this.budget.bytes < 0) throw new Error("too much to read");
-  }
-
-  private objectAt(at: number): Value {
-    const { value, end } = this.parse(this.text, at);
-    const stream = /\s*stream(?:\r\n|\n|\r)/y;
-    stream.lastIndex = end;
-    return value instanceof Map && stream.test(this.text)
-      ? { dict: value, start: stream.lastIndex }
-      : value;
-  }
-
-  private unpack(stream: Stream) {
-    const text = this.decoded(stream);
-    const first = this.numberOf(stream.dict.get("First"));
-    const heads = text.slice(0, first).trim().split(/\s+/).map(Number);
-    for (let i = 0; i + 1 < heads.length; i += 2) {
-      const [number, offset] = [heads[i] as number, heads[i + 1] as number];
-      this.define(number, this.parse(text, first + offset).value);
-    }
-  }
-
-  private parse(text: string, from: number): { value: Value; end: number } {
-    let at = from;
-    const take = (pattern: RegExp) => {
-      pattern.lastIndex = at;
-      const found = pattern.exec(text);
-      if (found) at = pattern.lastIndex;
-      return found;
-    };
-    const next = (): Value => {
-      take(SPACE);
-      if (text.startsWith("<<", at)) {
-        at += 2;
-        const dict: Dict = new Map();
-        for (;;) {
-          take(SPACE);
-          if (text.startsWith(">>", at)) break;
-          if (text[at] !== "/") throw new Error("not a dictionary");
-          const { name } = next() as Name;
-          dict.set(name, next());
-        }
-        at += 2;
-        this.dicts.push(dict);
-        return dict;
+    // What no page's content draws: an annotation's look, a pattern.
+    for (const stream of this.file.streams()) {
+      if (stream.dict.has("BBox") && !this.shown.has(stream)) {
+        tokens += this.form(stream, undefined, undefined);
       }
-      switch (text[at]) {
-        case "[": {
-          at++;
-          const items: Value[] = [];
-          for (take(SPACE); text[at] !== "]"; take(SPACE)) items.push(next());
-          at++;
-          return items;
-        }
-        case "/":
-          at++;
-          return { name: unescaped(take(WORD)?.[0] ?? "") };
-        case "(":
-          at = stringEnd(text, at);
-          if (at === -1) throw new Error("an open string");
-          return null;
-      }
-      if (take(HEX)) return null;
-      const ref = take(REF);
-      if (ref) return { ref: Number(ref[1]) };
-      const word = take(WORD);
-      if (!word) throw new Error("not an object");
-      const number = Number(word[0]);
-      return Number.isNaN(number) ? null : number;
-    };
-    const value = next();
-    this.spend(at - from);
-    return { value, end: at };
-  }
-
-  /** What a value stands for; every definition when it is a reference. */
-  private resolve(value: Value | undefined): Value[] {
-    this.spend(STEP_BYTES);
-    if (value === undefined || value === null) return [];
-    if (typeof value !== "object" || !("ref" in value)) return [value];
-    const found = this.objects.get(value.ref);
-    if (found === undefined) throw new Error("a missing object");
-    return found;
-  }
-
-  private numberOf(value: Value | undefined): number {
-    const [number, ...others] = this.resolve(value);
-    if (typeof number !== "number" || others.length > 0) {
-      throw new Error("not one number");
     }
-    return number;
-  }
-
-  /** The dearest reading, as only the file's own index says which is used. */
-  private dearest(values: Value[], cost: (value: Value) => number): number {
-    const all = values.flatMap((value) => this.resolve(value));
-    return Math.max(0, ...all.map(cost));
-  }
-
-  private pages(node: Value | undefined, inherited: Value | undefined): number {
-    if (node === undefined) throw new Error("no page tree");
-    return this.dearest([node], (value) => {
-      const dict = dictOf(value);
-      const resources = dict.get("Resources") ?? inherited;
-      const kids = this.resolve(dict.get("Kids")).flat();
-      return kids.length === 0
-        ? PAGE_IMAGE_TOKENS + this.pageText(dict.get("Contents"), resources)
-        : kids.reduce<number>(
-            (total, kid) => total + this.pages(kid, resources),
-            0,
-          );
-    });
-  }
-
-  private pageText(
-    contents: Value | undefined,
-    resources: Value | undefined,
-  ): number {
-    const streams = this.resolve(contents).flatMap((value) =>
-      Array.isArray(value)
-        ? value.flatMap((part) => this.resolve(part))
-        : [value],
-    );
-    let total = 0;
-    for (const [i, stream] of streams.entries()) {
-      if (!isStream(stream)) throw new Error("not a content stream");
-      const shown = this.shown(stream);
-      if (shown.open && i < streams.length - 1) {
-        throw new Error("a string across streams");
-      }
-      total += this.streamText(stream, resources);
-    }
-    return total;
-  }
-
-  /** The most text a content stream shows, its forms' included. */
-  private streamText(stream: Stream, resources: Value | undefined): number {
-    const shown = this.shown(stream);
-    let total = Math.ceil(shown.stringBytes * this.bytesPerCodeByte(resources));
-    for (const name of shown.objects) {
-      const named = this.resolve(resources)
-        .flatMap((value) => this.resolve(dictOf(value).get("XObject")))
-        .flatMap((value) => dictOf(value).get(name) ?? []);
-      if (named.length === 0) throw new Error("a missing form");
-      total += this.dearest(named, (form) => {
-        if (!isStream(form)) throw new Error("not a form");
-        return nameIn(form.dict, "Subtype") === "Image"
-          ? 0
-          : this.streamText(form, form.dict.get("Resources") ?? resources);
-      });
-    }
-    return total;
-  }
-
-  private shown(stream: Stream) {
-    const known = this.contents.get(stream);
-    if (known) return known;
-    const shown = shownBy(this.decoded(stream));
-    this.contents.set(stream, shown);
-    return shown;
+    return Math.max(tokens, this.otherBytes());
   }
 
   /**
-   * How many UTF-8 bytes one byte of a string shown with these resources can
-   * become: a font's own table may turn one code into many characters.
+   * The base64 bytes of all but the photos and fonts, which are no text: what
+   * the file is counted as when it cannot be read.
    */
-  private bytesPerCodeByte(resources: Value | undefined): number {
-    const under = (values: Value[], key: string) =>
-      values.flatMap((value) => this.resolve(dictOf(value).get(key)));
-    const entries = (values: Value[]) =>
-      values
-        .flatMap((value) => [...dictOf(value).values()])
-        .flatMap((value) => this.resolve(value));
-    const sets = this.resolve(resources);
-    const fonts = [
-      ...entries(under(sets, "Font")),
-      // A graphics state may set the font too, as [font size].
-      ...under(entries(under(sets, "ExtGState")), "Font")
-        .flat()
-        .flatMap((value) => this.resolve(value))
-        .filter((value) => value instanceof Map),
-    ];
-    const tables = under(fonts, "ToUnicode").filter(isStream);
-    return Math.max(
-      UTF8_BYTES_PER_CODE_BYTE,
-      ...tables.map((table) => this.expansion(table)),
+  private otherBytes(): number {
+    const { file } = this;
+    const apart = new Set<Value>(
+      file.dicts.flatMap((dict) =>
+        ["FontFile", "FontFile2", "FontFile3"].flatMap((key) =>
+          dict.has(key) ? file.resolve(dict.get(key)) : [],
+        ),
+      ),
     );
+    for (const stream of file.streams()) {
+      if (nameOf(stream.dict.get("Subtype")) === "Image") apart.add(stream);
+    }
+    let bytes = file.bytes.length;
+    for (const value of apart) {
+      if (isStream(value)) bytes -= value.end - value.start;
+    }
+    return Math.ceil((bytes * 4) / 3);
   }
 
-  private expansion(table: Stream): number {
-    const known = this.expansions.get(table);
-    if (known !== undefined) return known;
-    let longest = 0;
-    let shortest = Number.POSITIVE_INFINITY;
-    for (const section of this.decoded(table).split("beginbf").slice(1)) {
-      const [entries = ""] = section.split("endbf", 1);
-      for (const [hex] of entries.matchAll(/<[^<>]*>/g)) {
-        const code = Buffer.from(hex.replace(/[^0-9A-Fa-f]/g, ""), "hex");
-        shortest = Math.min(shortest, Math.max(1, code.length));
-        if (code.length % 2 === 0) {
-          const characters = code.swap16().toString("utf16le");
-          longest = Math.max(longest, Buffer.byteLength(characters));
+  /** The dearest reading, as only the file's own index says which is used. */
+  private pages(node: Value | undefined, inherited: Value | undefined): number {
+    let dearest = 0;
+    for (const value of this.file.resolve(node)) {
+      const dict = dictOf(value);
+      const resources = dict.get("Resources") ?? inherited;
+      const kids = [this.file.one(dict.get("Kids")) ?? []].flat();
+      let tokens = 0;
+      if (kids.length === 0 || dict.has("Contents")) {
+        tokens += PAGE_TOKENS + this.contents(dict.get("Contents"), resources);
+      }
+      for (const kid of kids) tokens += this.pages(kid, resources);
+      dearest = Math.max(dearest, tokens);
+    }
+    if (dearest === 0) throw new Error("no page");
+    return dearest;
+  }
+
+  private contents(
+    contents: Value | undefined,
+    resources: Value | undefined,
+  ): number {
+    let dearest = 0;
+    for (const value of this.file.resolve(contents)) {
+      const parts = Array.isArray(value)
+        ? value.map((part) => this.file.one(part))
+        : [value];
+      // One content cut anywhere: a string or a name may span two streams.
+      const content = parts.map((part) => this.content(part)).join("\n");
+      dearest = Math.max(dearest, this.show(content, resources, undefined));
+    }
+    return dearest;
+  }
+
+  private content(value: Value | undefined): string {
+    if (!isStream(value)) throw new Error("not a content stream");
+    this.shown.add(value);
+    return this.file.decoded(value);
+  }
+
+  private form(
+    stream: Stream,
+    resources: Value | undefined,
+    font: Font | undefined,
+  ): number {
+    const own = stream.dict.get("Resources") ?? resources;
+    return this.show(this.content(stream), own, font);
+  }
+
+  /** The tokens of the text a content shows, its forms' included. */
+  private show(
+    content: string,
+    resources: Value | undefined,
+    font: Font | undefined,
+  ): number {
+    const lexer = new Lexer(content, this.file.budget);
+    const saved: TextState[] = [];
+    let state: TextState = { font, size: 1, spacing: 0 };
+    let operands: Token[] = [];
+    let tokens = 0;
+    for (;;) {
+      const token = lexer.next();
+      if (typeof token === "number" || (token && !("word" in token))) {
+        operands.push(token);
+        continue;
+      }
+      const last = operands.at(-1);
+      switch (token?.word) {
+        // An array or a dictionary is read as the operands in it.
+        case "[":
+        case "]":
+        case "<<":
+        case ">>":
+          continue;
+        case "q":
+          saved.push(state);
+          break;
+        case "Q":
+          state = saved.pop() ?? state;
+          break;
+        case "Tf": {
+          const chosen = this.named(resources, "Font", operands.at(-2));
+          state = { ...state, font: this.font(chosen), size: numberIn(last) };
+          break;
+        }
+        case "Tc":
+          state = { ...state, spacing: numberIn(last) };
+          break;
+        case '"':
+          state = { ...state, spacing: numberIn(operands.at(-2)) };
+          tokens += this.line(operands, state);
+          operands = [];
+          continue;
+        case "Tj":
+        case "TJ":
+        case "'":
+          tokens += this.line(operands, state);
+          operands = [];
+          continue;
+        case "gs": {
+          const set = this.named(resources, "ExtGState", last);
+          if (set instanceof Map && set.has("Font")) {
+            throw new Error("a font set apart");
+          }
+          break;
+        }
+        case "Do": {
+          const drawn = this.named(resources, "XObject", last);
+          if (!isStream(drawn)) throw new Error("a missing form");
+          if (nameOf(drawn.dict.get("Subtype")) !== "Image") {
+            tokens += this.form(drawn, resources, state.font);
+          }
+          break;
+        }
+        case "BI":
+          throw new Error("an image among the text");
+      }
+      // A string that no operator above shows may still be read as text.
+      for (const operand of operands) {
+        if (typeof operand === "object" && "text" in operand) {
+          tokens += textTokens(this.characters(operand, undefined));
         }
       }
+      if (token === undefined) return tokens;
+      operands = [];
     }
-    const expansion = longest / shortest;
-    this.expansions.set(table, expansion);
-    return expansion;
   }
 
-  private decoded({ dict, start }: Stream): string {
-    const parms = this.resolve(dict.get("DecodeParms")).flat();
-    if (parms.some((parm) => parm instanceof Map && parm.has("Predictor"))) {
-      throw new Error("a predictor");
+  private named(
+    resources: Value | undefined,
+    kind: string,
+    name: Token | undefined,
+  ): Value | undefined {
+    if (typeof name !== "object" || !("name" in name)) {
+      throw new Error("not a name");
     }
-    const end = start + this.numberOf(dict.get("Length"));
-    if (!/^\s*endstream/.test(this.text.slice(end, end + 16))) {
-      throw new Error("not the stream's length");
+    const all = this.file.one(resources);
+    const those = all && this.file.one(dictOf(all).get(kind));
+    return those ? this.file.one(dictOf(those).get(name.name)) : undefined;
+  }
+
+  /** What one operator shows: a line of text, or a piece of one. */
+  private line(operands: Token[], { font, size, spacing }: TextState): number {
+    let line = "";
+    for (const operand of operands) {
+      if (typeof operand === "object" && "text" in operand) {
+        line += this.characters(operand, font);
+      } else if (Math.abs(numberIn(operand)) >= WORD_GAP) line += " ";
     }
-    let data = this.bytes.subarray(start, end);
-    this.spend(data.length);
-    for (const filter of this.resolve(dict.get("Filter")).flat()) {
-      const { name } = filter as Name;
-      if (name === "FlateDecode") {
-        data = inflateSync(data, { maxOutputLength: this.budget.bytes });
-        this.spend(data.length);
-      } else if (name === "ASCII85Decode") {
-        data = ascii85(data.toString("latin1"));
-      } else {
-        throw new Error("a filter not read here");
+    // Letters set this far apart are each a word.
+    if (Math.abs(spacing) * 1_000 >= WORD_GAP * Math.abs(size)) {
+      spend(this.file.budget, CHARACTER_BYTES * line.length);
+      line = [...line].join(" ");
+    }
+    const tokens = 1 + textTokens(line);
+    this.counted += tokens;
+    if (this.counted >= MAX_PROMPT_TOKENS) throw new PromptFilled();
+    return tokens;
+  }
+
+  private characters({ text }: Text, font: Font | undefined): string {
+    if (font === undefined) return UNKNOWN_CHARACTER.repeat(text.length);
+    let characters = "";
+    for (let at = 0; at < text.length; at += font.codeBytes) {
+      const code = codeOf(text.slice(at, at + font.codeBytes));
+      const known = font.characters.get(code);
+      const ascii = font.ascii && code >= 32 && code < 127;
+      const character =
+        known ?? (ascii ? String.fromCharCode(code) : UNKNOWN_CHARACTER);
+      // A table may make a long text of one code.
+      spend(this.file.budget, CHARACTER_BYTES * character.length);
+      characters += character;
+    }
+    return characters;
+  }
+
+  private font(value: Value | undefined): Font | undefined {
+    if (value === undefined) return undefined;
+    const dict = dictOf(value);
+    const known = this.fonts.get(dict);
+    if (known) return known;
+    const { file } = this;
+    const encoding = file.one(dict.get("Encoding"));
+    const composite = nameOf(file.one(dict.get("Subtype"))) === "Type0";
+    const identity = /^Identity-[HV]$/.test(nameOf(encoding) ?? "");
+    const font: Font = {
+      codeBytes: composite && identity ? 2 : 1,
+      characters: new Map(),
+      ascii: false,
+    };
+    if (!composite) {
+      const base =
+        encoding instanceof Map
+          ? file.one(encoding.get("BaseEncoding"))
+          : encoding;
+      font.ascii = base
+        ? /^(?:WinAnsi|MacRoman|Standard)Encoding$/.test(nameOf(base) ?? "")
+        : /^(?:Helvetica|Times|Courier)/.test(
+            nameOf(file.one(dict.get("BaseFont"))) ?? "",
+          );
+      if (encoding instanceof Map) {
+        this.readDifferences(font, file.one(encoding.get("Differences")));
       }
     }
-    return data.toString("latin1");
+    const table = file.one(dict.get("ToUnicode"));
+    if (table !== undefined) {
+      if (!isStream(table) || (composite && !identity)) {
+        throw new Error("a table not read here");
+      }
+      this.readTable(font, file.decoded(table));
+    }
+    this.fonts.set(dict, font);
+    return font;
+  }
+
+  /** The codes a simple font names a character for, `65 /A /space`. */
+  private readDifferences(font: Font, differences: Value | undefined) {
+    if (differences === undefined) return;
+    if (!Array.isArray(differences)) throw new Error("not differences");
+    let code = 0;
+    for (const item of differences) {
+      const value = this.file.one(item);
+      if (typeof value === "number") {
+        code = value;
+        continue;
+      }
+      const name = nameOf(value);
+      if (name === undefined) throw new Error("not differences");
+      let character = name;
+      if (name === "space") character = " ";
+      else if (name.length !== 1) {
+        // Often one character, and never more than its name has room for.
+        character = UNKNOWN_CHARACTER.repeat(Math.ceil(name.length / 4));
+      }
+      font.characters.set(code++, character);
+    }
+  }
+
+  /** A font's own table of the text its codes stand for. */
+  private readTable(font: Font, table: string) {
+    const lexer = new Lexer(table, this.file.budget);
+    const set = (code: number, characters: string) => {
+      const known = font.characters.get(code);
+      if (known === undefined || known.length < characters.length) {
+        font.characters.set(code, characters);
+      }
+    };
+    let entries: (string | string[])[] = [];
+    let list: string[] | undefined;
+    let open = false;
+    for (;;) {
+      const token = lexer.next();
+      if (typeof token === "number" || (token && "name" in token)) continue;
+      if (token && "text" in token) {
+        (list ?? entries).push(token.text);
+        continue;
+      }
+      const word = token?.word;
+      if (word === "[") list = [];
+      else if (word === "]" && list) {
+        entries.push(list);
+        list = undefined;
+      } else if (word === "beginbfchar" || word === "beginbfrange") {
+        if (open) throw new Error("an open table");
+        open = true;
+        entries = [];
+      } else if (open && word === "endbfchar") {
+        for (let i = 0; i < entries.length; i += 2) {
+          set(codeIn(entries[i], font), utf16(entries[i + 1]));
+        }
+        open = false;
+      } else if (open && word === "endbfrange") {
+        for (let i = 0; i < entries.length; i += 3) {
+          const from = codeIn(entries[i], font);
+          const onto = entries[i + 2];
+          if (Array.isArray(onto)) {
+            for (const [j, one] of onto.entries()) set(from + j, utf16(one));
+            continue;
+          }
+          const codes = codeIn(entries[i + 1], font) - from + 1;
+          const first = utf16(onto);
+          spend(this.file.budget, codes * (STEP_BYTES + first.length));
+          for (let j = 0; j < codes; j++) {
+            const last = String.fromCharCode(
+              first.charCodeAt(-1 + first.length) + j,
+            );
+            set(from + j, first.slice(0, -1) + (first === "" ? "" : last));
+          }
+        }
+        open = false;
+      } else if (open || word === "usecmap") {
+        throw new Error("a table not read here");
+      }
+      if (token === undefined) return;
+    }
   }
 }
 
-const isStream = (value: Value | undefined): value is Stream =>
-  typeof value === "object" && value !== null && "start" in value;
+const codeOf = (bytes: string): number =>
+  bytes.length === 2
+    ? bytes.charCodeAt(0) * 256 + bytes.charCodeAt(1)
+    : bytes.charCodeAt(0);
+
+function codeIn(entry: string | string[] | undefined, font: Font): number {
+  if (typeof entry === "string" && entry.length === font.codeBytes) {
+    return codeOf(entry);
+  }
+  throw new Error("not a code of the font");
+}
+
+function utf16(entry: string | string[] | undefined): string {
+  if (typeof entry !== "string" || entry.length % 2 !== 0) {
+    throw new Error("not UTF-16");
+  }
+  return Buffer.from(entry, "latin1").swap16().toString("utf16le");
+}
 
 function dictOf(value: Value): Dict {
   if (value instanceof Map) return value;
   throw new Error("not a dictionary");
 }
 
-function nameIn(dict: Dict, key: string): string | undefined {
-  const value = dict.get(key);
-  return typeof value === "object" && value !== null && "name" in value
-    ? value.name
-    : undefined;
-}
-
-/**
- * What a content stream shows: the bytes of its strings and the names of its
- * forms and images. Read without its operators, comments and inline images
- * understood, which can only count more.
- */
-function shownBy(content: string): {
-  stringBytes: number;
-  objects: string[];
-  /** Its last string never closes. */
-  open: boolean;
-} {
-  let stringBytes = 0;
-  let open = false;
-  let close = -1;
-  for (let at = 0; at < content.length; at++) {
-    if (content[at] === "(") {
-      const end = stringEnd(content, at);
-      open = end === -1;
-      const last = open ? content.length : end;
-      stringBytes += last - at;
-      at = last - 1;
-    } else if (content[at] === "<" && content[at + 1] === "<") {
-      at++;
-    } else if (content[at] === "<") {
-      if (close < at) {
-        close = content.indexOf(">", at);
-        if (close === -1) close = content.length;
-      }
-      stringBytes += Math.ceil((close - at) / 2);
-    }
-  }
-  const objects = [...content.matchAll(SHOWN_OBJECT)].map(([, name = ""]) =>
-    unescaped(name),
-  );
-  return { stringBytes, objects, open };
-}
-
-function ascii85(text: string): Buffer {
-  const digits = text.replace(/~>.*|[\0\t\n\f\r ]/gs, "");
-  const out: number[] = [];
-  for (let at = 0; at < digits.length; ) {
-    if (digits[at] === "z") {
-      out.push(0, 0, 0, 0);
-      at++;
-      continue;
-    }
-    const group = digits.slice(at, at + 5);
-    let word = 0;
-    for (const digit of group.padEnd(5, "u")) {
-      word = word * 85 + digit.charCodeAt(0) - 33;
-    }
-    const four = [24, 16, 8, 0].map((shift) => (word >>> shift) & 0xff);
-    out.push(...four.slice(0, group.length - 1));
-    at += 5;
-  }
-  return Buffer.from(out);
+function numberIn(token: Token | undefined): number {
+  if (typeof token === "number") return token;
+  throw new Error("not a number");
 }
 
 /** Null for a file that is encrypted, broken or written in a way not read. */
@@ -418,8 +435,8 @@ export function pdfTokenBound(
   budget: ReadingBudget,
 ): number | null {
   try {
-    return new PdfFile(bytes, budget).tokens();
-  } catch {
-    return null;
+    return FILE_TOKENS + new PdfText(new PdfFile(bytes, budget)).tokens();
+  } catch (error) {
+    return error instanceof PromptFilled ? MAX_PROMPT_TOKENS : null;
   }
 }

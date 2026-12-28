@@ -9,8 +9,8 @@ import {
 import { pdfOf, scannedPdf } from "./test-support/pdf.ts";
 import { type MessagesUsage, requestEstimate, usageMeter } from "./usage.ts";
 
-const IMAGE = 4_784;
-const PAGE = 1_568;
+const IMAGE = 5_100;
+const SCAN = 200 + 7 * 1_600;
 
 const png = (bytes: number) =>
   Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(bytes)]);
@@ -58,8 +58,8 @@ describe("a request that carries files", () => {
     ]);
     expect(requestEstimate(sent)).toMatchObject({
       input_tokens: sent.byteLength - lengthOf(scan, picture),
-      cache_creation_input_tokens: 7 * PAGE + IMAGE,
-      cache_creation_1h_input_tokens: 7 * PAGE + IMAGE,
+      cache_creation_input_tokens: SCAN + IMAGE,
+      cache_creation_1h_input_tokens: SCAN + IMAGE,
       output_tokens: 32_000,
       estimated: true,
     });
@@ -90,9 +90,26 @@ describe("a request that carries files", () => {
   test("a call that ended unanswered is charged its files whole, not a quarter of them as of the request's bytes", () => {
     const reserve = counted(requestEstimate(request(asked)));
     const charged = endedAttemptSettlement(reserve);
-    expect(charged.cacheCreation1hInputTokens).toBe(7 * PAGE + IMAGE);
+    expect(charged.cacheCreation1hInputTokens).toBe(SCAN + IMAGE);
     expect(charged.inputTokens).toBe(Math.ceil(reserve.inputTokens / 4));
   });
+
+  // The engine's whole requests, their bytes that are not the file's, and the
+  // most either Haiku 5.5 or Sonnet 5.6 billed for each on 2026-12-29.
+  test.each([
+    ["a scan of one page", [pdf(scannedPdf(1, 1_000))], 2_010, 2_245],
+    ["a scan of seven", [pdf(scannedPdf(7, 1_000))], 2_010, 11_688],
+    ["a photo", [photo(png(1_000))], 2_297, 5_532],
+    ["three images", Array(3).fill(photo(png(1_000))), 3_043, 15_372],
+  ])(
+    "%s that ends unanswered is charged no less than one was billed",
+    (_, files, bytes, billed) => {
+      const { cacheCreation1hInputTokens } = endedAttemptSettlement(
+        counted(requestEstimate(request([read(...files)]))),
+      );
+      expect(cacheCreation1hInputTokens + bytes / 4).toBeGreaterThan(billed);
+    },
+  );
 
   test("an answer that names no token count is charged them too, a stream as a JSON answer", () => {
     const sent = request(asked);
@@ -124,9 +141,15 @@ describe("a request that carries files", () => {
     expect(estimate.cache_creation_input_tokens).toBe(1_000_000);
   });
 
-  test("an image is counted at the most one costs, however small it says it is", () => {
-    const estimate = requestEstimate(request([read(photo(png(40)))]));
-    expect(estimate.cache_creation_input_tokens).toBe(IMAGE);
+  test("a request's PDFs share what may be read of them, the rest counted by their bytes", () => {
+    const file = pdfOf(1, () => " ".repeat(1 << 20));
+    const one = requestEstimate(request([read(pdf(file))]));
+    const many = requestEstimate(request([read(...Array(20).fill(pdf(file)))]));
+    const read1 = one.cache_creation_input_tokens;
+    expect(read1).toBeGreaterThan(0);
+    expect(many.cache_creation_input_tokens).toBeGreaterThan(read1);
+    expect(many.cache_creation_input_tokens).toBeLessThan(10 * read1);
+    expect(many.input_tokens).toBeGreaterThan(10 * lengthOf(file));
   });
 });
 
@@ -159,6 +182,7 @@ describe("what is still counted by its bytes", () => {
     ],
     ["a kind of block not known", [read(block("video", "video/mp4", file))]],
     ["a model that is not Claude", [read(pdf(file))], "gpt-5.5"],
+    ["one with the name inside its own", [read(pdf(file))], "my-claude-proxy"],
   ];
   // Rest parameters, as a third one missing from a row would be bun's `done`.
   test.each(cases)("%s", (...[, messages, model]) => {

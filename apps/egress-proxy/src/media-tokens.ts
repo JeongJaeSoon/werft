@@ -1,20 +1,21 @@
-import { pdfTokenBound, type ReadingBudget } from "./pdf-tokens.ts";
+import type { ReadingBudget } from "./pdf-file.ts";
+import { MAX_PROMPT_TOKENS, pdfTokenBound } from "./pdf-tokens.ts";
 
 /**
- * The most visual tokens one image costs any Claude model: the high-resolution
- * tier's cap, larger images being scaled down to it
+ * What one image is held at, whatever size its header gives. The most visual
+ * tokens it costs any Claude model is 4,784, the high-resolution tier's cap
  * (https://platform.claude.com/docs/en/build-with-claude/vision, read
- * 2026-12-29). An image is counted at it whatever size its header gives.
+ * 2026-12-29). With the line the engine writes beside it, the dearest measured
+ * that day was billed at 4,910: held above that, as a call that ends
+ * unanswered is charged only a quarter of the line's bytes.
  */
-const MAX_IMAGE_TOKENS = 4_784;
+const MAX_IMAGE_TOKENS = 5_100;
 /**
- * The longest prompt any Claude model takes; a longer one is refused and not
- * billed (https://platform.claude.com/docs/en/build-with-claude/context-windows,
- * read 2026-12-29). A bound past it, of a long PDF, says no more than it.
+ * What the PDFs of one request may take to read, which every other request
+ * waits for: about a tenth of a second at the slowest. Ten pages of text take
+ * a megabyte or two; past it a PDF is counted by its bytes.
  */
-const MAX_PROMPT_TOKENS = 1_000_000;
-/** What the PDFs of one request may take to read, so a crafted one ends soon. */
-const PDF_READING_BYTES = 16 * 1024 * 1024;
+const PDF_READING_BYTES = 8 * 1024 * 1024;
 
 /** A Claude model by its own name or a route's (`anthropic/claude-…`). */
 const CLAUDE = /(?:^|[/.])claude-/;
@@ -65,7 +66,7 @@ export function mediaIn(
   if (!CLAUDE.test(model)) return media;
   const budget = { bytes: PDF_READING_BYTES };
   const blocks = listOf(messages)
-    .flatMap((message) => listOf(message.content))
+    .flatMap(({ content }) => listOf(content))
     .flatMap((block) =>
       block.type === "tool_result" ? listOf(block.content) : [block],
     );
