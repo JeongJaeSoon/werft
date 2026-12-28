@@ -53,6 +53,8 @@ const NO_RECORDS = [
   "channel_introductions",
   "conversation_follow_ups",
   "conversation_message_threads",
+  // Goes with its turn, or ten minutes after it.
+  "conversation_topic_sessions",
   "conversation_topic_summaries",
   "conversation_turn_channel_reads",
   "conversation_turn_permits",

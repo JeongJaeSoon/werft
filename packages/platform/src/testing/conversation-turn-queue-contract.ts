@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_RUNTIME_STALE_MS,
+  CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
@@ -19,6 +21,7 @@ import {
 import { PERSON_TURN_TAKE_MS } from "../conversations/mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "../conversations/ports/runtime-token-store.ts";
 import {
+  CONVERSATION_TOPIC_HOLDER_HEAD_START_MS,
   type LeaseCandidate,
   leaseOrder,
   leaseRequester,
@@ -49,6 +52,10 @@ export type ConversationTurnQueueSubject = {
     seat: string,
     origin: ConversationRuntimeToken["origin"],
   ): Promise<ConversationRuntimeToken>;
+  /** Notes that the token's runtime asked for a turn at `at`, as the API does. */
+  asked(token: ConversationRuntimeToken, at: Date): Promise<void>;
+  /** Takes the token back, its turns still held. */
+  takeBack(token: ConversationRuntimeToken): Promise<void>;
 };
 
 const START = new Date("2026-11-24T00:00:00.000Z");
@@ -109,6 +116,11 @@ function harness(subject: ConversationTurnQueueSubject) {
       });
       expect(queued).toBe("queued");
       return turn;
+    },
+    /** A runtime's ask under its token: the turn it gets now, if any. */
+    async ask(runtimeId: typeof runtimeA, token: ConversationRuntimeToken) {
+      await subject.asked(token, at());
+      return turns.nextTurn({ runtimeId, token, waitMs: 0 });
     },
     /** The next turn, which the test expects there to be. */
     async take(
@@ -1078,6 +1090,201 @@ export function conversationTurnQueueContract(
       expect<string | undefined>((await h.take()).turn_id).toBe(
         topics[3]?.turn_id,
       );
+    });
+
+    /**
+     * Two runtimes that ask, `a` the one that ran a topic's first turn and
+     * reported it just now, and the topic's next turn, queued since.
+     */
+    async function held(
+      options: {
+        origin?: ConversationRuntimeToken["origin"];
+        result?: ConversationTurnResult;
+        priorityClass?: ConversationTurnPriorityClass;
+      } = {},
+    ) {
+      const h = harness(subject);
+      const seat = seatOf();
+      const a = await subject.token(seat, options.origin ?? "enrolled");
+      const b = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const taken = await h.ask(runtimeA, a);
+      if (taken === null) throw new Error("no turn was taken");
+      h.advance(5_000);
+      await h.report(taken, options.result ?? done, runtimeA, a);
+      const next = await h.enqueue({
+        sameTopicAs: first,
+        priorityClass: options.priorityClass ?? "called",
+      });
+      return {
+        h,
+        seat,
+        next,
+        a: () => h.ask(runtimeA, a).then((turn) => turn?.turn_id ?? null),
+        b: () => h.ask(runtimeB, b).then((turn) => turn?.turn_id ?? null),
+        tokens: { a, b },
+      };
+    }
+
+    test("a topic's next turn goes to the runtime that ran its last one while that one is asking", async () => {
+      const s = await held();
+      // The other asks first.
+      expect(await s.b()).toBeNull();
+      expect(await s.a()).toBe(s.next.turn_id);
+    });
+
+    test("another runtime takes the turn once the head start is over, not a moment before", async () => {
+      const s = await held();
+      s.h.advance(CONVERSATION_TOPIC_HOLDER_HEAD_START_MS - 1);
+      expect(await s.b()).toBeNull();
+      if (subject.queue.nextTimedChange !== undefined) {
+        const over = new Date(s.h.at().getTime() + 1);
+        expect(await subject.queue.nextTimedChange(s.h.at())).toEqual(over);
+        // Over, it is no change to come.
+        expect(await subject.queue.nextTimedChange(over)).not.toEqual(over);
+      }
+      s.h.advance(1);
+      expect(await s.b()).toBe(s.next.turn_id);
+    });
+
+    test("a turn queued before its topic's last one ended has its head start from that end, and one queued long after from its queueing", async () => {
+      const h = harness(subject);
+      const a = await subject.token(seatOf(), "enrolled");
+      const b = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const second = await h.enqueue({ sameTopicAs: first });
+      const one = await h.ask(runtimeA, a);
+      if (one === null) throw new Error("no turn was taken");
+      h.advance(20_000);
+      await h.report(one, done, runtimeA, a);
+      h.advance(CONVERSATION_TOPIC_HOLDER_HEAD_START_MS - 1);
+      expect(await h.ask(runtimeB, b)).toBeNull();
+      const two = await h.ask(runtimeA, a);
+      expect(two?.turn_id).toBe(second.turn_id);
+      if (two === null) throw new Error("no turn was taken");
+      await h.report(two, done, runtimeA, a);
+
+      h.advance(60_000);
+      const third = await h.enqueue({ sameTopicAs: first });
+      h.advance(CONVERSATION_TOPIC_HOLDER_HEAD_START_MS - 1);
+      expect(await h.ask(runtimeB, b)).toBeNull();
+      h.advance(1);
+      expect((await h.ask(runtimeB, b))?.turn_id).toBe(third.turn_id);
+    });
+
+    test("a runtime waiting out a head start takes the turn as it ends, no later", async () => {
+      const s = await held();
+      const from = s.h.at().getTime();
+      const taken = await s.h.turns.nextTurn({
+        runtimeId: runtimeB,
+        token: s.tokens.b,
+        waitMs: 20_000,
+      });
+      expect(taken?.turn_id).toBe(s.next.turn_id);
+      expect(s.h.at().getTime() - from).toBe(
+        CONVERSATION_TOPIC_HOLDER_HEAD_START_MS,
+      );
+    });
+
+    test("a holder gone, or one whose token was taken back, gives no head start", async () => {
+      const revoked = await held();
+      await subject.takeBack(revoked.tokens.a);
+      expect(await revoked.b()).toBe(revoked.next.turn_id);
+
+      // Silent since it took the turn, and the turn queued only now.
+      const h = harness(subject);
+      const a = await subject.token(seatOf(), "enrolled");
+      const b = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const taken = await h.ask(runtimeA, a);
+      if (taken === null) throw new Error("no turn was taken");
+      h.advance(1_000);
+      await h.report(taken, done, runtimeA, a);
+      h.advance(CONVERSATION_RUNTIME_STALE_MS - 1_000);
+      const next = await h.enqueue({ sameTopicAs: first });
+      expect(await h.ask(runtimeB, b)).toBeNull();
+      h.advance(1);
+      expect((await h.ask(runtimeB, b))?.turn_id).toBe(next.turn_id);
+    });
+
+    test("a runtime whose last turn of the topic failed, or whose engine has idled out, gives no head start", async () => {
+      const failed = await held({
+        result: { outcome: "failed", reason: "engine_failed" },
+      });
+      expect(await failed.b()).toBe(failed.next.turn_id);
+
+      const h = harness(subject);
+      const a = await subject.token(seatOf(), "enrolled");
+      const b = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const taken = await h.ask(runtimeA, a);
+      if (taken === null) throw new Error("no turn was taken");
+      await h.report(taken, done, runtimeA, a);
+      h.advance(CONVERSATION_TOPIC_SESSION_IDLE_MS);
+      // Still there: it asked just now.
+      await subject.asked(a, h.at());
+      const next = await h.enqueue({ sameTopicAs: first });
+      expect((await h.ask(runtimeB, b))?.turn_id).toBe(next.turn_id);
+    });
+
+    test("a called turn inside its head start is not passed over for an engaged one", async () => {
+      const s = await held();
+      const agent = { kind: "agent", id: "agent-low" } as const;
+      const engaged = await s.h.enqueue({
+        priorityClass: "engaged",
+        requester: agent,
+      });
+      expect(await s.b()).toBeNull();
+      // One of its own class, no one's to keep, goes meanwhile.
+      const called = await s.h.enqueue({
+        requester: { kind: "user", id: "U0BESIDE" },
+      });
+      expect(await s.b()).toBe(called.turn_id);
+      expect(await s.b()).toBeNull();
+      s.h.advance(CONVERSATION_TOPIC_HOLDER_HEAD_START_MS);
+      expect(await s.b()).toBe(s.next.turn_id);
+      expect(await s.b()).toBe(engaged.turn_id);
+    });
+
+    test("a called turn goes ahead of an engaged one inside its head start", async () => {
+      const s = await held({ priorityClass: "engaged" });
+      const called = await s.h.enqueue();
+      expect(await s.b()).toBe(called.turn_id);
+      expect(await s.b()).toBeNull();
+      expect(await s.a()).toBe(s.next.turn_id);
+    });
+
+    test("one runtime, and one that came back, never waits a head start", async () => {
+      const one = await held();
+      expect(await one.a()).toBe(one.next.turn_id);
+
+      // The seat's next process, under the token it enrolled for, and one
+      // that asks while the row of the token before still stands.
+      const back = await held();
+      const again = await subject.token(back.seat, "enrolled");
+      const taken = await back.h.ask(runtimeC, again);
+      expect(taken?.turn_id).toBe(back.next.turn_id);
+
+      const h = harness(subject);
+      const token = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const ran = await h.ask(runtimeA, token);
+      if (ran === null) throw new Error("no turn was taken");
+      await h.report(ran, done, runtimeA, token);
+      const next = await h.enqueue({ sameTopicAs: first });
+      expect((await h.ask(runtimeC, token))?.turn_id).toBe(next.turn_id);
+    });
+
+    test("a turn run under an env token, or under none, leaves no head start", async () => {
+      const env = await held({ origin: "env" });
+      expect(await env.b()).toBe(env.next.turn_id);
+
+      const h = harness(subject);
+      const b = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      await h.report(await h.take());
+      const next = await h.enqueue({ sameTopicAs: first });
+      expect((await h.ask(runtimeB, b))?.turn_id).toBe(next.turn_id);
     });
 
     test("over seeded runs of enqueues, leases, beats, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, a beat loses only the leases that ran out, and every turn ends", async () => {

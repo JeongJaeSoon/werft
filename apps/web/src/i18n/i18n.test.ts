@@ -133,6 +133,7 @@ import {
   githubUserLinkJa,
   githubUserLinkKo,
 } from "./github-user-link.ts";
+import { googleDriveEn, googleDriveJa, googleDriveKo } from "./google-drive.ts";
 import {
   hiddenConversationsEn,
   hiddenConversationsJa,
@@ -997,6 +998,7 @@ describe("i18n", () => {
         githubKo,
         githubDeliveriesKo,
         githubUserLinkKo,
+        googleDriveKo,
         agentGitHubKo,
         agentInstructionsKo,
         agentAccessKo,
@@ -1087,6 +1089,7 @@ describe("i18n", () => {
         githubJa,
         githubDeliveriesJa,
         githubUserLinkJa,
+        googleDriveJa,
         agentGitHubJa,
         agentInstructionsJa,
         agentAccessJa,
@@ -1177,6 +1180,7 @@ describe("i18n", () => {
         githubEn,
         githubDeliveriesEn,
         githubUserLinkEn,
+        googleDriveEn,
         agentGitHubEn,
         agentInstructionsEn,
         agentAccessEn,

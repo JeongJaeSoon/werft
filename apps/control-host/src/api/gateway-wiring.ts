@@ -4,7 +4,9 @@ import {
   createPostgresEgressCaStore,
   createPostgresHideAskReader,
   createPostgresImagePackages,
+  createPostgresMcpImpactStore,
   createPostgresWorkerStartups,
+  createPostgresWorkspaceMcpStore,
   type Database,
   recordInstallationHostsHeld,
   sealWorkspaceStamp,
@@ -132,11 +134,16 @@ function installationHostsHeldRecorder(
     );
 }
 
+/** The workspace's MCP servers, and what uses their connections. */
+export const mcpStoresFor = (db: Database, box: SecretBox | null) => ({
+  store: createPostgresWorkspaceMcpStore(db, box),
+  impact: createPostgresMcpImpactStore(db),
+});
+
 export function workerAnswerLogs(
   logger: StructuredLogger,
-): Pick<
-  GatewayDeps,
-  "onToolAudit" | "onAnswerJudgeError" | "onMcpReceiptError"
+): Required<
+  Pick<GatewayDeps, "onToolAudit" | "onAnswerJudgeError" | "onMcpReceiptError">
 > {
   return {
     onToolAudit: toolAuditLogger(logger),

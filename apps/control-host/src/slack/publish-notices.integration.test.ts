@@ -363,7 +363,7 @@ describe.skipIf(testDatabaseUrl() === undefined)(
         const backends = async () =>
           (
             await pool.query<{ pid: number }>(
-              "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'werft:slack' ORDER BY pid",
+              "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'werft:slack+moved-calls' ORDER BY pid",
             )
           ).rows.map(({ pid }) => pid);
         const first = await owedAgent(db, one?.id ?? "");

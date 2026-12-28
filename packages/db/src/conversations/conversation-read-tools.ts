@@ -833,9 +833,11 @@ export function createPostgresConversationReadToolStore(
         ended_at: Date | string | null;
         sources: unknown;
         read_internal: boolean;
+        told_notes: boolean;
       }>(
         await db.execute(sql`
           SELECT id, ended_at, sources,
+            coalesce((told->>'notes')::boolean, true) AS told_notes,
             EXISTS (SELECT 1 FROM conversation_turn_permits p
               WHERE p.turn_id = conversation_turns.id
                 AND p.read_internal) AS read_internal
@@ -855,6 +857,7 @@ export function createPostgresConversationReadToolStore(
         sources: [...set.direct, ...set.inherited],
         overflow: set.overflow,
         readInternal: row.read_internal,
+        toldNotes: row.told_notes,
       };
     },
 

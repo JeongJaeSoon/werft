@@ -30,6 +30,7 @@ export * from "./installation-settings.ts";
 export * from "./installation-status.ts";
 export * from "./launch-records.ts";
 export * from "./lost-checkpoint-notices.ts";
+export * from "./mcp-confirm.ts";
 export * from "./memory-access.ts";
 export * from "./memory-refusals.ts";
 export * from "./model-call-queries.ts";

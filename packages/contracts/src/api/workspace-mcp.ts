@@ -7,6 +7,10 @@ import {
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
+  mcpConnectionAccountSchema,
+  mcpServerIconSchema,
+} from "../extensions/index.ts";
+import {
   personSchema,
   receiptIdSchema,
   timestampSchema,
@@ -226,6 +230,7 @@ export const workspaceMcpServerSchema = z
     id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
     url: z.string(),
+    icon: mcpServerIconSchema.optional(),
     /** How the workspace's own connection signs in. */
     auth_kind: workspaceMcpServerAuthKindSchema,
     /**
@@ -271,6 +276,7 @@ export const workspaceMcpServerSchema = z
         connected_at: timestampSchema.nullable(),
         granted_scope: z.string().nullable(),
         access_expires_at: timestampSchema.nullable(),
+        account: mcpConnectionAccountSchema.optional(),
       })
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
@@ -513,6 +519,7 @@ export const personalMcpConnectionSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
+    icon: mcpServerIconSchema.optional(),
     /** The kinds of sign-in the server takes; the person picks one. */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     connection: z
@@ -524,8 +531,15 @@ export const personalMcpConnectionSchema = z
         connected_at: timestampSchema.nullable(),
         granted_scope: z.string().nullable(),
         access_expires_at: timestampSchema.nullable(),
+        account: mcpConnectionAccountSchema.optional(),
       })
       .strict(),
+    /**
+     * False for a server that signs in with OAuth and has no client yet, so
+     * no one can sign in until an admin sets one. Absent from a release
+     * before it.
+     */
+    sign_in_ready: z.boolean().optional(),
     /** Last four characters of the caller's static token, if that is how. */
     bearer_last4: z.string().nullable(),
     /**
@@ -694,6 +708,9 @@ export const agentMcpConnectionSchema = z
     reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
     connected_by: personSchema.nullable(),
     connected_at: timestampSchema.nullable(),
+    account: mcpConnectionAccountSchema.optional(),
+    /** As a person's, of the agent's own sign-in. */
+    sign_in_ready: z.boolean().optional(),
     /** As a person's `tool_count`, of the agent's own connection. */
     tool_count: z.number().int().nonnegative().nullable().optional(),
   })
@@ -705,6 +722,7 @@ export const agentWorkspaceMcpServerSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
+    icon: mcpServerIconSchema.optional(),
     /** The agent's sessions may call it: a new one at once, a running one from its next turn. */
     on: z.boolean(),
     /**

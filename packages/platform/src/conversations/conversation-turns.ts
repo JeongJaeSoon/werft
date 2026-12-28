@@ -1132,7 +1132,7 @@ export function createConversationRuntimeTurns(deps: {
 
   // Called before the caller looks at the queue, so a change right after the
   // look still ends the wait.
-  const watch = (stop?: AbortSignal) => {
+  const watch = (looked: Date, stop?: AbortSignal) => {
     if (deps.wakeup === undefined || !deps.wakeup.listening) {
       return {
         wait: (until: number) =>
@@ -1157,7 +1157,7 @@ export function createConversationRuntimeTurns(deps: {
         // The lookup only ever ends the wait sooner: however long it takes,
         // the wait is over by the cap, a notice or a stop.
         const timed = (
-          deps.queue.nextTimedChange?.() ?? Promise.resolve(null)
+          deps.queue.nextTimedChange?.(looked) ?? Promise.resolve(null)
         ).then((at) => {
           if (at === null) return capped;
           const due = at.getTime() - now().getTime();
@@ -1388,7 +1388,7 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        const change = watch(input.stop);
+        const change = watch(at, input.stop);
         try {
           const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,

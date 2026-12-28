@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_TOPIC_SESSION_IDLE_MS,
   type ConversationTurnId,
+  conversationRuntimeIdSchema,
+  conversationTurnIdSchema,
   TASK_PROPOSAL_OPEN_FOR_MS,
   type TaskProposalId,
 } from "@werft-ai/contracts";
@@ -10,11 +13,13 @@ import {
   createPostgresConversationStore,
   createPostgresInstallationConfigStore,
   createPostgresTaskProposalStore,
+  createPostgresTopicSessionLedger,
   sessions,
   workspaces,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { turnReported, turnTaken } from "@werft-ai/db/testing/topic-turn-rows";
 import {
   hashJudgmentToken,
   InstallationConfigUnavailableError,
@@ -57,6 +62,65 @@ integration("reconciler process on PostgreSQL", () => {
       key: "ended",
       windowStartedAt: new Date(Date.now() - 2 * AUTH_ATTEMPT_RETENTION_MS),
       count: 1,
+    });
+    // A topic's session long idle, which goes and stays as those windows do.
+    const workspaceId = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "idle-topic", name: "idle topic" });
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "idle-topic",
+      name: "idle topic",
+      status: "active",
+    });
+    const place = { teamId: "T1", channelId: "C1" };
+    const conversations = createPostgresConversationStore(db);
+    const conversation = await conversations.findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      ...place,
+    });
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      ...place,
+      threadTs: "1700000000.000001",
+    });
+    const handedOutAt = new Date(
+      Date.now() - 2 * CONVERSATION_TOPIC_SESSION_IDLE_MS,
+    );
+    const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    await turnTaken(
+      db,
+      {
+        turn_id: turnId,
+        scope: {
+          workspace_id: workspaceId,
+          agent_id: agentId,
+          conversation_id: conversation.id,
+          topic_id: topic.id,
+        },
+      },
+      runtimeId,
+      handedOutAt,
+    );
+    await turnReported(db, turnId, true, handedOutAt);
+    await createPostgresTopicSessionLedger(db).write({
+      topicId: topic.id,
+      turnId,
+      runtimeId,
+      handedOutAt,
+      keys: [],
+      basis: "0".repeat(64),
+      instructions: { digest: "", sure: true },
+      internal: false,
+      unposted: false,
+      unseen: [],
+      since: handedOutAt,
     });
   }, 60_000);
 
@@ -110,6 +174,7 @@ integration("reconciler process on PostgreSQL", () => {
   }
 
   const endedWindows = () => db.$count(schema.authAttemptWindows);
+  const idleTopics = () => db.$count(schema.conversationTopicSessions);
 
   test(
     "before the API has carried out the recorded deletions a pass writes nothing and says what it waits for",
@@ -136,6 +201,7 @@ integration("reconciler process on PostgreSQL", () => {
       expect(exitCode, stderr).toBe(0);
       expect(stdout).toContain('"dry_run":true');
       expect(await endedWindows()).toBe(1);
+      expect(await idleTopics()).toBe(1);
     },
     forChildren(1),
   );
@@ -199,6 +265,7 @@ integration("reconciler process on PostgreSQL", () => {
         '"deleted_count":1',
       );
       expect(await endedWindows()).toBe(0);
+      expect(await idleTopics()).toBe(0);
     });
 
     test("expires a proposal past its time and asks for its post to close", async () => {

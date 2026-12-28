@@ -49,7 +49,7 @@ export function deciderOf(
 /** How a request was settled. A typed answer's text is never here. */
 export function settledAs(
   row: AnsweredRow,
-): Pick<SettledRequest, "outcome" | "decided_at" | "answers"> {
+): Pick<SettledRequest, "outcome" | "decided_at" | "answers" | "choice"> {
   const at = (besideDenied(row) ? row.resolvedAt : row.answeredAt) as Date;
   const decided_at = at.toISOString();
   if (besideDenied(row)) {
@@ -58,6 +58,7 @@ export function settledAs(
   const answer = row.answer as {
     decision?: unknown;
     remember?: unknown;
+    choice?: unknown;
     answers?: unknown;
   };
   if (Array.isArray(answer.answers)) {
@@ -71,6 +72,7 @@ export function settledAs(
   return {
     outcome: answer.remember === "session" ? "allowed_session" : "allowed",
     decided_at,
+    ...(typeof answer.choice === "string" ? { choice: answer.choice } : {}),
   };
 }
 

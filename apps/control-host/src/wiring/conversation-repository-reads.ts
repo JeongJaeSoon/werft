@@ -13,6 +13,7 @@ import {
   createPostgresTalkRecordStore,
   createPostgresTalkToldStore,
   createPostgresToldFollowUps,
+  createPostgresTopicSessionLedger,
   createPostgresTopicTurnContexts,
   followUpChain,
 } from "@werft-ai/db";
@@ -74,10 +75,12 @@ export const agentServersOn =
 /**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
  * agent's own turns read its repositories through the GitHub gate. Beside
- * them, what a topic's live session read, in this process's memory, and the
- * agent's instructions it was given; and the tools it hands work on with.
+ * them, what a topic's live session read, in the ledger every API process
+ * shares, and the agent's instructions it was given; and the tools it hands work on with.
  */
 export function wireConversationReads(
+  /** Counts the turns that start anew as another runtime has their topic's session. */
+  topicSessionsMoved: { add(): void },
   deps: Omit<RepositoryReadDeps, "store" | "switchesOf"> &
     Omit<
       ReadToolDeps,
@@ -200,6 +203,8 @@ export function wireConversationReads(
     topicSessionChecks: createTopicSessionChecks({
       contexts,
       turns: store,
+      ledger: createPostgresTopicSessionLedger(deps.db),
+      moved: topicSessionsMoved.add,
       repositoryReads: repositories.readable,
       progress: readTools.progress,
       instructions: async ({ scope }) => {

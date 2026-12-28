@@ -8,8 +8,12 @@ import {
   type DisconnectPersonalMcpConnectionResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
+  isGoogleDriveMcp,
+  type McpAccountFolders,
+  type McpConnectionImpact,
   type PersonalMcpConnection,
   type PersonalMcpConnectionList,
+  type PutMcpServiceAccountRequest,
   type PutWorkspaceMcpAcceptedAuthKindsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsResponse,
   type PutWorkspaceMcpBearerTokenRequest,
@@ -45,6 +49,7 @@ import {
   type ManagerCheck,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpCredential,
+  type WorkspaceMcpImpactStore,
   type WorkspaceMcpListedTools,
   type WorkspaceMcpNetwork,
   type WorkspaceMcpOAuthPin,
@@ -55,7 +60,9 @@ import {
   type WorkspaceMcpStore,
   type WorkspaceMcpSubject,
 } from "../ports/workspace-mcp-store.ts";
+import { createMcpAccountSteps, tokenOf } from "./account-steps.ts";
 import { createWorkspaceMcpCredentials } from "./credentials.ts";
+import { googleDriveAccount } from "./google-drive.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
 import {
   CONNECTION_CHANGED,
@@ -70,11 +77,11 @@ import {
   authorizationUrl,
   discover,
   exchangeCode,
-  listTools,
   manualAuthMethod,
   pkcePair,
   registerClient,
   revokeToken,
+  sameIssuer,
   scopeWidens,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
@@ -93,6 +100,8 @@ import {
 export type WorkspaceMcpServiceDeps = {
   authorization: AuthorizationPolicy;
   store: WorkspaceMcpStore;
+  /** Absent where nothing asks what uses a connection. */
+  impact?: WorkspaceMcpImpactStore;
   /** False when the API runs without PLATFORM_SECRET_KEY: nothing can be connected. */
   secretStoreOn: boolean;
   remote: WorkspaceMcpRemoteDeps;
@@ -152,14 +161,6 @@ const reached = (server: WorkspaceMcpServerRecord) => ({
  * the agent's, a person their own.
  */
 type Writer = { check: ManagerCheck; subject: WorkspaceMcpSubject };
-
-/** What a call goes with; null for a server that takes no credential. */
-const tokenOf = (credential: WorkspaceMcpCredential): string | null =>
-  credential.kind === "none"
-    ? null
-    : credential.kind === "bearer"
-      ? credential.token
-      : credential.accessToken;
 
 export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   const { authorization, store, remote } = deps;
@@ -348,6 +349,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     }
   }
 
+  const { connectedToken, listedNow, saveServiceAccount, foldersOf, impactOf } =
+    createMcpAccountSteps({
+      store,
+      impact: deps.impact,
+      remoteFor,
+      credentialFor,
+      existingChecked,
+      oauthOf,
+      revokeDropped,
+      now,
+    });
+
   /**
    * Reads the tool list with the subject's stored credential, for that
    * subject's list; a failure, or a connection that changed meanwhile,
@@ -367,12 +380,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
-      const listed = await listTools(remoteFor(record), {
-        url: record.url,
-        serverName: record.name,
-        token,
-        now,
-      });
+      const listed = await listedNow(record, { token });
       const saved = await store.saveTools({
         check,
         subject,
@@ -680,11 +688,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       }
       const listed = asWorkspace
         ? await remoteCall(() =>
-            listTools(remoteFor(server), {
-              url,
-              serverName: record.name,
+            listedNow(record, {
+              at: server,
               token: given,
-              now,
             }),
           )
         : null;
@@ -942,7 +948,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const { oauth } = flow;
       if (
         body.iss !== undefined
-          ? body.iss !== oauth.issuer
+          ? !sameIssuer(body.iss, oauth.issuer)
           : oauth.issParameterSupported
       ) {
         throw refused(
@@ -984,11 +990,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (network !== null) {
         try {
           const listed = await remoteCall(() =>
-            listTools(serverRemote, {
-              url: server.url,
-              serverName: server.name,
+            listedNow(server, {
+              at: { url: server.url, network },
               token: tokens.accessToken,
-              now,
             }),
           );
           checked = { network, listed: { ...listed, readAt: now() } };
@@ -997,8 +1001,22 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           throw error;
         }
       }
+      // Connected is said only of an account that carried out a call.
+      let email: string | null = null;
+      if (isGoogleDriveMcp(server.url)) {
+        try {
+          const { accessToken: token } = tokens;
+          email = await remoteCall(() =>
+            googleDriveAccount(serverRemote, { url: server.url, token }),
+          );
+        } catch (error) {
+          await revokeReceived();
+          throw error;
+        }
+      }
       const result = await store.completeFlow({
         ...(checked === undefined ? {} : { checked }),
+        email,
         ...check,
         subject,
         workspaceId: caller.ownerId,
@@ -1153,26 +1171,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       { check, subject }: Writer,
     ): Promise<WorkspaceMcpServerRecord> {
       const record = await existingChecked(caller, serverId, subject);
-      const credential = await remoteCall(() =>
-        credentialFor(record.workspaceId, record.id, subject),
-      );
-      if (credential === null) {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "The server is not connected",
-          undefined,
-          { reason_code: "not_connected" },
-        );
-      }
-      const token = tokenOf(credential);
-      const listed = await remoteCall(() =>
-        listTools(remoteFor(record), {
-          url: record.url,
-          serverName: record.name,
-          token,
-          now,
-        }),
-      );
+      const token = await connectedToken(record, subject);
+      const listed = await remoteCall(() => listedNow(record, { token }));
       const saved = await store.saveTools({
         check,
         subject,
@@ -1256,6 +1256,43 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     ): Promise<DisconnectWorkspaceMcpServerResponse> {
       const cutOff = await cut(caller, serverId, await workspaceWriter(caller));
       return { server: view(cutOff.record), revoked: cutOff.revoked };
+    },
+
+    async putServiceAccount(
+      caller: Caller,
+      serverId: string,
+      body: PutMcpServiceAccountRequest,
+    ): Promise<WorkspaceMcpServer> {
+      const writer = await workspaceWriter(caller);
+      const saved = await saveServiceAccount(caller, serverId, body, writer);
+      return view(await readTools(saved, writer));
+    },
+
+    async listFolders(
+      caller: Caller,
+      serverId: string,
+    ): Promise<McpAccountFolders> {
+      const { subject } = await workspaceWriter(caller);
+      return foldersOf(caller, serverId, subject);
+    },
+
+    async getImpact(
+      caller: Caller,
+      serverId: string,
+    ): Promise<McpConnectionImpact> {
+      await workspaceWriter(caller);
+      return impactOf(caller, serverId, { kind: "workspace" });
+    },
+
+    /**
+     * The server's own icon, for anyone signed in to the workspace: they see
+     * the server where they connect their own account.
+     */
+    async readIcon(caller: Caller, serverId: string) {
+      await selfWriter(caller, false);
+      const icon = await store.readIcon(caller.ownerId, serverId);
+      if (icon === null) throw NOT_FOUND();
+      return icon;
     },
 
     async refreshTools(
@@ -1345,6 +1382,40 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     ): Promise<void> {
       const writer = await agentWriter(caller, agentId);
       await readTools(await saveToken(caller, serverId, body, writer), writer);
+    },
+
+    async putAgentServiceAccount(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+      body: PutMcpServiceAccountRequest,
+    ): Promise<void> {
+      const writer = await agentWriter(caller, agentId);
+      await readTools(
+        await saveServiceAccount(caller, serverId, body, writer),
+        writer,
+      );
+    },
+
+    async listAgentFolders(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+    ): Promise<McpAccountFolders> {
+      const { subject } = await agentWriter(caller, agentId);
+      return foldersOf(caller, serverId, subject);
+    },
+
+    async getAgentImpact(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+    ): Promise<McpConnectionImpact> {
+      await agentWriter(caller, agentId);
+      return impactOf(caller, serverId, {
+        kind: "agent",
+        agentId: agentId as AgentId,
+      });
     },
 
     /** Reads the server's tools again with the agent's own connection. */

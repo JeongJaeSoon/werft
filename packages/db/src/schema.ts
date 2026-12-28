@@ -15,6 +15,7 @@ export * from "./conversations/schema-repository-read-tallies.ts";
 export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./conversations/schema-task-proposal-skips.ts";
 export * from "./conversations/schema-task-proposals.ts";
+export * from "./conversations/schema-topic-sessions.ts";
 export * from "./conversations/schema-web-task-drafts.ts";
 export * from "./extensions/api-connections/schema.ts";
 export * from "./extensions/bundles/schema.ts";

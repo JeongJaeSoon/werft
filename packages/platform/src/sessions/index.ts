@@ -20,6 +20,11 @@ export {
 } from "./git-attribution.ts";
 export type { InterruptService } from "./interrupt-service.ts";
 export { levelOfRuntime } from "./launch-record-read.ts";
+export {
+  mcpChoiceMismatch,
+  mcpChoiceReach,
+  type StoredMcpConfirm,
+} from "./mcp-confirm.ts";
 export type { SessionStartRequest } from "./named-release.ts";
 export { agentBudgetZeroError } from "./not-runnable.ts";
 export type { SessionOutputSource } from "./output-service.ts";

@@ -1142,7 +1142,7 @@ describe("credential routes end to end", () => {
           {
             method: "POST",
             headers: { ...bearer, "content-type": "application/json" },
-            body: "{}",
+            body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
           },
           401,
         ],
