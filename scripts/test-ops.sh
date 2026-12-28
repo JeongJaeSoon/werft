@@ -1066,8 +1066,7 @@ lost_bucket_refusal() {
   die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
 }
 
-# start carries no object over, and with the api left running a session begun
-# on the new bucket hung. So it never recreates a LocalStack that runs.
+# start carries no object over, so it never recreates a LocalStack that runs.
 refuse_localstack_recreate() {
   local from anyway="To give up what the sessions saved and start from here: scripts/test-ops.sh stop, then start"
   ! localstack_stays || return 0
