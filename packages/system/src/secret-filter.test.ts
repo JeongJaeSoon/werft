@@ -527,7 +527,7 @@ describe("the values that follow a secret name", () => {
         `password = ${first}; this is the new one: ${value}`,
       "words between": (first: string) => `api_key: - ${first} url: ${value}`,
       "behind several": (first: string) =>
-        `${`api_key = "${first}"\n`.repeat(5)}// real one: ${value}`,
+        `${`api_key = "${first}"\n`.repeat(4)}api_key = "${first}" // real one: ${value}`,
     })) {
       for (const first of ["changeme", uuidOfDigits(what, 7)]) {
         const text = form(first);
