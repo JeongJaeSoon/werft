@@ -19,6 +19,10 @@ type Phrases = {
   back: Readonly<Record<Told["facts"]["restored_by"], string>>;
 };
 
+/** A notice queued before the roles were renamed says "admin" for an owner. */
+const back = ({ back }: Phrases, by: Told["facts"]["restored_by"]) =>
+  back[by] ?? back.owner;
+
 const KO: Phrases = {
   place: { dm: "DM", thread: "스레드", web: "세션" },
   reason: {
@@ -28,7 +32,7 @@ const KO: Phrases = {
     asked: "본인이 부탁함",
   },
   back: {
-    admin: "다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
+    owner: "다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
     primary_owner:
       "다시 보아야 하면 프라이머리 오너에게 세션 ID를 알려 주세요.",
   },
@@ -43,7 +47,7 @@ const EN: Phrases = {
     asked: "Asked for by the person",
   },
   back: {
-    admin: "If you need it back, give an admin the session ID.",
+    owner: "If you need it back, give an admin the session ID.",
     primary_owner:
       "If you need it back, give the primary owner the session ID.",
   },
@@ -59,7 +63,7 @@ const JA: Phrases = {
     asked: "本人からの依頼",
   },
   back: {
-    admin: "再度見る必要がある場合は、管理者にセッション ID を伝えてください。",
+    owner: "再度見る必要がある場合は、管理者にセッション ID を伝えてください。",
     primary_owner:
       "再度見る必要がある場合は、プライマリーオーナーにセッション ID を伝えてください。",
   },
@@ -73,7 +77,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "" : `${agent_name} `}에이전트와 나눈 ${KO.place[place]}`;
     const home = { link: "콘솔 열기", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${KO.back[restored_by]}`;
+      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${back(KO, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -129,7 +133,7 @@ export const HIDING_WORDS: Readonly<
       `${EN.place[place]} with ${agent_name ?? "an agent"}`;
     const home = { link: "Open the console", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${EN.back[restored_by]}`;
+      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${back(EN, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -193,7 +197,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "エージェント" : `${agent_name} `}との${JA.place[place]}`;
     const home = { link: "コンソールを開く", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${JA.back[restored_by]}`;
+      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${back(JA, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;

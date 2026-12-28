@@ -27,10 +27,10 @@ export type Team = {
   managingSlackChannelId: string | null;
 };
 
-/** An active lead of a team, as every member of the workspace reads one. */
+/** An active manager of a team, as every member of the workspace reads one. */
 export type TeamLead = { userId: string; displayName: string | null };
 
-/** A team as the list reads it: its active leads, earliest added first. */
+/** A team as the list reads it: its active managers, earliest added first. */
 export type TeamListItem = Team & { managers: TeamLead[] };
 
 export type TeamMember = {

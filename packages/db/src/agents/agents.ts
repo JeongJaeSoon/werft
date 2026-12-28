@@ -450,7 +450,7 @@ export async function lockAgent(
  * The agent row for a change to its settings, with the acting person's right
  * to make it read again under locks: their membership first, then the agent,
  * then what `holdsRight` rests on (agent-rbac R1). A managing-team change or
- * a lead's demotion committed after the policy's decision is seen here, or
+ * a team manager's demotion committed after the policy's decision is seen here, or
  * waits for this write.
  */
 export async function lockAgentToChange(

@@ -128,8 +128,8 @@ export async function joinTeam(
 }
 
 /**
- * An owner, the managing team's lead and a plain member of it (both admins of
- * the agent), and a second team the lead is not in.
+ * An owner, the managing team's manager and a plain member of it (both admins of
+ * the agent), and a second team the manager is not in.
  */
 export async function cast(
   db: Database,

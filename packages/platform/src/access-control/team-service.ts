@@ -120,13 +120,13 @@ export function teamView(team: Team): TeamView {
   };
 }
 
-// Every member of the workspace reads the leads' names, as in the public view.
+// Every member of the workspace reads the managers' names, as in the public view.
 function teamListItemView(team: TeamListItem): TeamListItemView {
   return {
     ...teamView(team),
-    managers: team.managers.map((lead) => ({
-      user_id: lead.userId,
-      display_name: lead.displayName,
+    managers: team.managers.map((manager) => ({
+      user_id: manager.userId,
+      display_name: manager.displayName,
     })),
   };
 }

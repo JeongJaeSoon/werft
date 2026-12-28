@@ -655,7 +655,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               AND ms.disabled_at IS NULL
               AND u.disabled_at IS NULL
           )`,
-          // The active leads, earliest added first: one subquery for every
+          // The active managers, earliest added first: one subquery for every
           // team of the page, not a read for each.
           managers: sql<TeamLead[]>`(
             SELECT coalesce(json_agg(json_build_object(

@@ -152,7 +152,7 @@ test("who spoke in its code channel alone is told by what they said there, and n
         agent_name: await agentName(beside.agentId),
         place: "thread",
         short_id: theirs.topicId.slice(0, 8),
-        restored_by: "admin",
+        restored_by: "owner",
       },
     ],
   ]);
@@ -174,7 +174,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
   if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
 
   const agent = await agentName(world.agentId);
-  const restored_by = "admin";
+  const restored_by = "owner";
   const { Owner, ...others } = await told();
   expect(others).toEqual({
     Hider: [

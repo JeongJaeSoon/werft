@@ -212,7 +212,7 @@ export function permissionReason(
     : `${only} ${t("guard.yourRole", { role: roleLabel(t, role) })}`;
 }
 
-/** The signed-in person's own role in words: the primary owner's, not "admin". */
+/** The signed-in person's own role in words: the primary owner's, not "owner". */
 export function useOwnRoleLabel(): string | undefined {
   const { t } = useI18n();
   const role = useRole();

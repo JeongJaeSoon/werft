@@ -904,7 +904,7 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
           requestedAt:
             (await askedAt(db, place, userId, row.hidden_at_text))
               ?.requestedAt ?? null,
-          restoredBy: row.hider_saw ? "admin" : "primary_owner",
+          restoredBy: row.hider_saw ? "owner" : "primary_owner",
           deletion:
             row.state === "deleting" || row.state === "deleted"
               ? row.state

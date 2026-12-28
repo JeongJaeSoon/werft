@@ -154,7 +154,7 @@ export async function tellOfHiding(
       kind: hiding.askers.includes(userId)
         ? "conversation_hide_done"
         : "conversation_hidden_yours",
-      facts: { ...talk, restored_by: found.seen ? "admin" : "primary_owner" },
+      facts: { ...talk, restored_by: found.seen ? "owner" : "primary_owner" },
     });
   }
 }

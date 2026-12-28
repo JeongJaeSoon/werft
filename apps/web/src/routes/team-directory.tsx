@@ -282,7 +282,7 @@ function TeamDetail({
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
   // The public view already leaves out whoever stopped using the workspace.
-  // Leads first, each part in the order the team came in.
+  // Managers first, each part in the order the team came in.
   const people = detail?.members
     .filter((person) => !("disabled_at" in person && person.disabled_at))
     .sort(
@@ -420,7 +420,7 @@ export interface DirectoryTeam {
   readonly memberCount: number;
   /** My role in the team, null when I am not in it. */
   readonly myRole: TeamMemberRole | null;
-  /** Undefined from an api older than the field: not the same as no lead. */
+  /** Undefined from an api older than the field: not the same as no manager. */
   readonly managers: TeamListItem["managers"];
 }
 

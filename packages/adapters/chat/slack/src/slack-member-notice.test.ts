@@ -183,7 +183,7 @@ describe("what a notice says", () => {
     [
       {
         kind: "conversation_hide_done",
-        facts: { ...HAD, restored_by: "admin" },
+        facts: { ...HAD, restored_by: "owner" },
       },
       "ko",
       "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 어드민이 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
@@ -368,6 +368,18 @@ describe("what a notice says", () => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("one queued before the roles were renamed still says whom to ask", () => {
+    const queued = (restored_by: string) =>
+      message(
+        {
+          kind: "conversation_hidden_yours",
+          facts: { ...HAD, restored_by },
+        } as MemberNotice,
+        "en",
+      ).text;
+    expect(queued("admin")).toBe(queued("owner"));
+  });
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };

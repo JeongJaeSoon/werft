@@ -125,7 +125,7 @@ export const agentSchema = z
     }),
     /**
      * The team whose members administer the agent (in the holding team that
-     * took agents which had none, only its leads). Every agent has one.
+     * took agents which had none, only its managers). Every agent has one.
      */
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
@@ -219,7 +219,7 @@ export const agentSchema = z
     /**
      * No one live administers the agent now: no admin of its own, no live
      * member of an admin team or of its managing team (of the holding team,
-     * no live lead). Workspace admins do not count.
+     * no live manager). Workspace admins do not count.
      */
     without_manager: z.boolean(),
     /**
