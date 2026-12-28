@@ -18,6 +18,7 @@ import {
   createAuthorizationPolicy,
   createSessionService,
 } from "@werft-ai/platform";
+import { DEFAULT_AGENT_BUDGETS_SQL } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 import {
@@ -282,6 +283,7 @@ async function memory(on: Side) {
 async function setUp() {
   await migrateDatabase(url);
   const seed = side("seed", false);
+  await seed.pool.query(DEFAULT_AGENT_BUDGETS_SQL);
   const release = await releaseIn(seed.db);
   await fixtureTeam(seed.db, TEST_OWNER);
   const user = await addUser(seed.db);
