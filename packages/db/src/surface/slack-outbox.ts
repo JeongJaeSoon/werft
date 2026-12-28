@@ -169,7 +169,6 @@ import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
 import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
-  closingReportMode,
   completedPassed,
   completedWaits,
   endsProgressMessage,
@@ -178,6 +177,7 @@ import {
   mirrorsInstructions,
   owesInstruction,
   postsPrompts,
+  reportModeOf,
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
@@ -1039,7 +1039,7 @@ export function createPostgresSlackOutboxStore(
         return rowsOf<unknown>(
           await tx.execute(sql`
         UPDATE session_links l SET closed_at = now(), closed_reason = c.reason,
-          report_mode = ${closingReportMode(sql.raw("l"))}
+          report_mode = ${reportModeOf(sql.raw("l"))}
         FROM (${closable(sql`AND l2.id IN (${ids})`)}) c
         WHERE l.id = c.id
         RETURNING l.id

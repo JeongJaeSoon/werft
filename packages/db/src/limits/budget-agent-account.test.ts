@@ -42,7 +42,6 @@ test("an agent's limit row and month account are kept and read back", async () =
     subject: "agent",
     subjectId: agentId,
     costUsd: 12.5,
-    tokens: 2_000_000,
   });
   await db.insert(budgetAccounts).values({
     id: accountId,
@@ -62,13 +61,10 @@ test("an agent's limit row and month account are kept and read back", async () =
         subject: budgetLimits.subject,
         subjectId: budgetLimits.subjectId,
         costUsd: budgetLimits.costUsd,
-        tokens: budgetLimits.tokens,
       })
       .from(budgetLimits)
       .where(eq(budgetLimits.workspaceId, workspaceId)),
-  ).toEqual([
-    { subject: "agent", subjectId: agentId, costUsd: 12.5, tokens: 2_000_000 },
-  ]);
+  ).toEqual([{ subject: "agent", subjectId: agentId, costUsd: 12.5 }]);
   expect(
     await db
       .select({
@@ -108,7 +104,6 @@ test("an agent's account is held to the agent's own limit row, not the person de
     workspaceId,
     subject: "person_default",
     costUsd: 1_000,
-    tokens: null,
   });
   expect(await budgetLimitRowOf(db, workspaceId, agent)).toMatchObject({
     limit: { costUsd: 1 },
@@ -148,8 +143,8 @@ test("an agent's account is held to the agent's own limit row, not the person de
 test("a person's account from before agents had accounts is held to no limit, whatever rows a person once had", async () => {
   const userId = randomUUID();
   await db.insert(budgetLimits).values([
-    { workspaceId, subject: "user", subjectId: userId, costUsd: 0, tokens: 0 },
-    { workspaceId, subject: "person_default", costUsd: 0, tokens: 0 },
+    { workspaceId, subject: "user", subjectId: userId, costUsd: 0 },
+    { workspaceId, subject: "person_default", costUsd: 0 },
   ]);
   expect(
     await budgetLimitOf(db, workspaceId, { kind: "user", userId }),
@@ -176,15 +171,6 @@ test("an amount that is no amount is not saved", async () => {
   expect((await budgetLimitRowOf(db, workspaceId, agent))?.limit.costUsd).toBe(
     5,
   );
-});
-
-test("a budget is saved and read with the tokens column gone, as the next release leaves it", async () => {
-  const agent = { kind: "agent", agentId: randomUUID() } as const;
-  await client.query("ALTER TABLE budget_limits DROP COLUMN tokens");
-  for (const costUsd of [5, 7]) {
-    await saveBudgetLimit(db, workspaceId, agent, { costUsd });
-    expect(await budgetLimitOf(db, workspaceId, agent)).toEqual({ costUsd });
-  }
 });
 
 test("an agent's limit row needs the agent's id, as a team's does", async () => {

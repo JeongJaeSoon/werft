@@ -115,7 +115,7 @@ Werft は API key で呼ぶ削除 API を持ちません。セッションや会
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時、会話の削除時は本文のみ | なし |
 | 非表示の会話と依頼（`hidden_conversations`・`hidden_sessions`・`conversation_hide_requests`、内容なし） | PostgreSQL | 無期限（元に戻すと非表示の行は削除） | 元に戻したとき | なし |
 | Web DM・ターン詳細 Slack 本文キャッシュ | API メモリ | `30` 秒（最大 `1,000` スレッド） | 期限・LRU・API 再起動 | なし |
-| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。管理者削除の `admin_deleted` マーカーは Slack の削除通知まで維持） | reconciler | なし |
+| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。管理者削除の `admin_deleted` マーカーは Slack の削除通知まで維持）。エージェントを呼んだ投稿、またはオンにした DM の投稿が、処理を終える前に編集されたときは、編集後の本文を暗号化して保管し、その投稿を待つエージェントがなくなるか `15` 分たつと削除 | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「使っていないセッションの削除」 |

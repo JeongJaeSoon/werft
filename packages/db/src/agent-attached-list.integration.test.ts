@@ -194,8 +194,8 @@ integration("an agent session's own attached list on PostgreSQL", () => {
     const setList = (repositories: string[]) =>
       pool.query(
         `INSERT INTO agent_github_settings (agent_id, workspace_id, repositories,
-           push_approval, features, actions_allow, revision, updated_by, push_attached)
-         VALUES ($1, $2, $3, false, $4, '[]', 2, $5, 'allow')
+           features, actions_allow, revision, updated_by, push_attached)
+         VALUES ($1, $2, $3, $4, '[]', 2, $5, 'allow')
          ON CONFLICT (agent_id) DO UPDATE SET
            repositories = EXCLUDED.repositories, revision = agent_github_settings.revision + 1`,
         [
@@ -360,7 +360,7 @@ integration("an agent session's own attached list on PostgreSQL", () => {
   test("features and the Actions list stay at what the session started with", async () => {
     const s = await session({ started: ["sample-app"], attached: [] });
     await pool.query(
-      "UPDATE agent_github_settings SET features = $2, push_approval = true WHERE agent_id = $1",
+      "UPDATE agent_github_settings SET features = $2, push_attached = 'deny' WHERE agent_id = $1",
       [
         s.agentId,
         JSON.stringify({
@@ -374,9 +374,6 @@ integration("an agent session's own attached list on PostgreSQL", () => {
       await createPostgresGitHubGateStore(db).context(s.sessionId)
     )?.policy;
     expect(policy?.settings).toMatchObject({ features: GITHUB_FEATURES_NONE });
-    // The retired approval switch is not read as a setting; the push policy
-    // refuses instead.
-    expect(policy?.settings).not.toHaveProperty("push_approval");
     expect(policy?.pushAttached).toBe("deny");
   });
 

@@ -1239,13 +1239,17 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export {
+  EDITED_TEXT_RETENTION_MS,
+  type EditedTexts,
+  purgeLateEditedTexts,
+} from "./surface/edited-texts.ts";
+export {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
 } from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
-export { moveSummaryLinks } from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";

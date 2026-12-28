@@ -33,6 +33,7 @@ import {
   purgeFailedSlackInboundPayloads,
   purgeGitHubWebhookDeliveries,
   purgeJudgmentBuffer,
+  purgeLateEditedTexts,
   purgeUnknownSlackSourceMarks,
   reconcileAgentOwnership,
   reconcileExpiredLeases,
@@ -434,8 +435,10 @@ export function reconcileOnce(
       purgeFailedSlackInboundPayloads(db, options),
     purgeJudgmentBuffer: (options) =>
       purgeJudgmentBuffer(db, { ...options, diskBytes }),
-    purgeSlackSourceMarks: (options) =>
-      purgeUnknownSlackSourceMarks(db, options),
+    purgeSlackSourceMarks: async (options) => ({
+      ...(await purgeUnknownSlackSourceMarks(db, options)),
+      texts: await purgeLateEditedTexts(db, options),
+    }),
     sweepSlackPostAuthors: (options) => sweepSlackPostAuthors(db, options),
     pruneChannelSummaryHistory: (options) =>
       pruneChannelSummaryHistory(db, options),

@@ -148,7 +148,6 @@ export async function proposalPressStage(
     agentId,
     workspaceId,
     repositories: ["sandbox"],
-    pushApproval: false,
     features: GITHUB_FEATURES_NONE,
     actionsAllow: [],
   });

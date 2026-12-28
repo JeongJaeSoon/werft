@@ -553,6 +553,7 @@ import {
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   settingsDocumentSchema,
+  settingsExportCountsSchema,
   settingsIdParamsSchema,
   settingsTodoSchema,
   setupLinkCheckRequestSchema,
@@ -1168,6 +1169,7 @@ const responseComponents = {
   AchievementJudgeChangeResponse: achievementJudgeChangeResponseSchema,
   SettingsDocument: settingsDocumentSchema,
   SettingsTodo: settingsTodoSchema,
+  SettingsExportCounts: settingsExportCountsSchema,
   ExportSettingsResponse: exportSettingsResponseSchema,
   ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
@@ -15368,7 +15370,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The settings as one file, without a secret value",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing. Each call hands out a copy, so each leaves a row of its own in the audit log. To see how much the file holds without one, read `/v1/installation/settings/export/counts`.",
     auth: "session",
     success: {
       status: 200,
@@ -15377,6 +15379,30 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         document: SETTINGS_DOCUMENT_EXAMPLE,
         digest: `sha256:${"0".repeat(64)}`,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/installation/settings/export/counts",
+    operationId: "countInstallationSettingsExport",
+    tag: "Installation settings",
+    summary: "How much an export would hold",
+    description:
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The number of entries in each part of the document that `/v1/installation/settings/export` answers now, and none of what they say. A part the caller may not see is absent. The audit log counts it as an ordinary read, not as an export.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SettingsExportCounts",
+      description: "A number for each part of the document.",
+      example: {
+        connections: 1,
+        repositories: 2,
+        mcp_servers: 1,
+        api_connections: 0,
+        egress: 3,
+        settings: 4,
       },
     },
     errors: [401, 403, 503],

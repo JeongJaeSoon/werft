@@ -386,17 +386,17 @@ export async function editBufferedMessage(
   return rows.length;
 }
 
-/** What a hold did. */
+/** What a hold did. `edited`: a later edit's text waits to be put in its row. */
 export type HoldOutcome = {
-  outcome: "held" | "marked" | "not_held";
+  outcome: "held" | "marked" | "edited" | "not_held";
 };
 
 /**
  * Holds a message in the buffer, in the transaction that completes its inbox
  * row. However many a channel holds, none goes before its time is up: an
  * overheard message waits for its judgment, never for room. Nothing is held
- * when the message has a delete or an edit mark already (its event came
- * late; an edit's text is kept nowhere), when the agent already has the
+ * when the message has a delete mark already (its event came late), or the
+ * mark of an edit later than the text given, when the agent already has the
  * message, or when the channel stopped listening since the receive path
  * judged it.
  */
@@ -413,13 +413,16 @@ export async function holdBufferedInput(
   };
   await tx.execute(lockSlackSourceMark(message));
   const key = sql`(${row.workspaceId}::uuid, ${row.teamId}, ${input.channelId}, ${input.ts})`;
-  const [marked] = rowsOf(
+  const editedAt = input.buffered.editedAt ?? null;
+  const [marked] = rowsOf<{ text_kept: boolean }>(
     await tx.execute(sql`
-      SELECT 1 FROM deleted_sources
+      SELECT false AS text_kept FROM deleted_sources
       WHERE (workspace_id, team_id, channel_id, ts) = ${key}
       UNION ALL
-      SELECT 1 FROM edited_sources
+      SELECT edited_ciphertext IS NOT NULL FROM edited_sources
       WHERE (workspace_id, team_id, channel_id, ts) = ${key}
+        AND (${editedAt}::timestamptz IS NULL
+          OR edited_at > ${editedAt}::timestamptz)
       LIMIT 1`),
   );
   // The topic was found or made for this message; one left with no input
@@ -427,7 +430,7 @@ export async function holdBufferedInput(
   const dropEmptyTopic = () => dropTopicIfEmpty(tx, input.topicId);
   if (marked !== undefined) {
     await dropEmptyTopic();
-    return { outcome: "marked" };
+    return { outcome: marked.text_kept ? "edited" : "marked" };
   }
   // What stops the listening updates one of these rows: shared, they make
   // that change wait for this hold, or this hold see it once committed, so

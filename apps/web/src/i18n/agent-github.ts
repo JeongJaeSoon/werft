@@ -307,7 +307,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "Unblock",
   "agentGitHub.push.unblockTitle": "Unblock pushes?",
   "agentGitHub.push.unblockBody":
-    "The agent then pushes to any branch of its repositories without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
+    "The agent then pushes to any branch of the repositories turned on for it, without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
   "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission.",
@@ -517,7 +517,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "停止を解除",
   "agentGitHub.push.unblockTitle": "push の停止を解除しますか?",
   "agentGitHub.push.unblockBody":
-    "解除すると、エージェントは人の承認なしでリポジトリのどのブランチにも push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
+    "解除すると、エージェントは人の承認なしで、オンにしたリポジトリのどのブランチにも push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
   "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。",

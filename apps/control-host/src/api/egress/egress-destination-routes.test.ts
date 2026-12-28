@@ -496,6 +496,8 @@ describe("addresses on the internal network", () => {
       );
     }
     expect(await rowCount()).toBe(0);
+    const { rows } = await pool.query("SELECT outcome FROM authz_decisions");
+    expect(rows).toEqual([]);
   });
 
   test("acknowledged, it is kept as private and the receipt says so", async () => {

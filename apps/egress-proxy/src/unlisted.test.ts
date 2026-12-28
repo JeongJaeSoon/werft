@@ -29,7 +29,7 @@ function unlistedAsking() {
         proxyAuthorization: () => undefined,
       },
       { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
-      `wed_${crypto.randomUUID()}`,
+      `egress-trace-${crypto.randomUUID()}`,
       "destination is not allowlisted (api.example.com:443)",
       client,
       () => 1_000,

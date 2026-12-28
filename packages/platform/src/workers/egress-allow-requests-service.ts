@@ -19,6 +19,7 @@ import {
   NOT_FOUND,
   readsPresentTeamOnly,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SessionServiceError,
 } from "../access-control/index.ts";
 import {
@@ -136,12 +137,14 @@ export function createEgressAllowRequestService(
       kind: "workspace",
       id: caller.ownerId,
     });
-    return {
-      principal: caller,
-      actorUserId: personOf(caller),
-      workspaceId: caller.ownerId,
-    };
+    return changeBy(caller);
   }
+
+  const changeBy = (caller: Caller): EgressDestinationChange => ({
+    principal: caller,
+    actorUserId: personOf(caller),
+    workspaceId: caller.ownerId,
+  });
 
   return {
     /** An agent's admin asks for an address that agent was refused. */
@@ -235,10 +238,10 @@ export function createEgressAllowRequestService(
       rawId: string,
       body: DecideEgressAllowRequest,
     ): Promise<EgressAllowRequest> {
-      const change = await manager(caller);
-      if (!UUID.test(rawId)) throw NOT_FOUND();
       const id = rawId.toLowerCase();
       if (body.decision === "return") {
+        const change = await manager(caller);
+        if (!UUID.test(rawId)) throw NOT_FOUND();
         const returned = await store.return({
           ...change,
           id,
@@ -251,15 +254,26 @@ export function createEgressAllowRequestService(
         }
         return returned.request;
       }
-      const address = await store.openAddress(change.workspaceId, id);
-      if (address === null) throw NOT_FOUND();
-      if (address === "closed") throw REQUEST_CLOSED();
-      // Judged now, not when it was asked: an answer that changed since
-      // refuses it here, and the request stays open.
-      const { network } = await deps.judge(
-        address.host,
-        address.port,
-        body.acknowledge_private === true,
+      const { change, network } = await requirePermittedOnceConfirmed(
+        authorization,
+        caller,
+        "workspace.manage",
+        { kind: "workspace", id: caller.ownerId },
+        async () => {
+          const change = changeBy(caller);
+          if (!UUID.test(rawId)) throw NOT_FOUND();
+          const address = await store.openAddress(change.workspaceId, id);
+          if (address === null) throw NOT_FOUND();
+          if (address === "closed") throw REQUEST_CLOSED();
+          // Judged now, not when it was asked: an answer that changed since
+          // refuses it here, and the request stays open.
+          const { network } = await deps.judge(
+            address.host,
+            address.port,
+            body.acknowledge_private === true,
+          );
+          return { change, network };
+        },
       );
       const allowed = await store.allow({
         ...change,

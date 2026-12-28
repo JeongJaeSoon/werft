@@ -97,20 +97,27 @@ describe("egress denial reports", () => {
   test("a report from the proxy is recorded by the token's hash", async () => {
     const { calls, handler, lines } = setup();
     const response = await handler(
-      post({ token: "wed_marker", host: "example.com", port: 443 }),
+      post({ token: "egress-trace-marker", host: "example.com", port: 443 }),
     );
     expect(response.status).toBe(204);
     expect(calls).toEqual([
-      { tokenHash: hashToken("wed_marker"), host: "example.com", port: 443 },
+      {
+        tokenHash: hashToken("egress-trace-marker"),
+        host: "example.com",
+        port: 443,
+      },
     ]);
-    expect(lines.join("\n")).not.toContain("wed_marker");
+    expect(lines.join("\n")).not.toContain("egress-trace-marker");
   });
 
   test("only the proxy's bearer reaches it", async () => {
     const { calls, handler } = setup();
     for (const auth of ["", "Bearer wrong", `Basic ${SERVICE}`]) {
       const response = await handler(
-        post({ token: "wed_marker", host: "example.com", port: 443 }, auth),
+        post(
+          { token: "egress-trace-marker", host: "example.com", port: 443 },
+          auth,
+        ),
       );
       expect(response.status).toBe(401);
     }
@@ -121,15 +128,20 @@ describe("egress denial reports", () => {
     const { calls, handler } = setup();
     for (const body of [
       "not json",
-      { token: "wed_marker", host: "example.com/path", port: 443 },
-      { token: "wed_marker", host: "example.com?q=1", port: 443 },
-      { token: "wed_marker", host: "user@example.com", port: 443 },
-      { token: "wed_marker", host: "Example.com", port: 443 },
-      { token: "wed_marker", host: "example.com", port: 0 },
+      { token: "egress-trace-marker", host: "example.com/path", port: 443 },
+      { token: "egress-trace-marker", host: "example.com?q=1", port: 443 },
+      { token: "egress-trace-marker", host: "user@example.com", port: 443 },
+      { token: "egress-trace-marker", host: "Example.com", port: 443 },
+      { token: "egress-trace-marker", host: "example.com", port: 0 },
       { token: "t", host: "abc:def", port: 443 },
       { token: "t", host: `${"a".repeat(64)}.example`, port: 443 },
       { token: "", host: "example.com", port: 443 },
-      { token: "wed_marker", host: "example.com", port: 443, path: "/x" },
+      {
+        token: "egress-trace-marker",
+        host: "example.com",
+        port: 443,
+        path: "/x",
+      },
     ]) {
       expect((await handler(post(body))).status).toBe(400);
     }
@@ -140,7 +152,7 @@ describe("egress denial reports", () => {
     const { calls, handler } = setup();
     const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
     expect(long.length).toBeGreaterThan(253);
-    const token = `wed_${crypto.randomUUID()}`;
+    const token = `egress-trace-${crypto.randomUUID()}`;
     const response = await handler(post({ token, host: long, port: 443 }));
     expect(response.status).toBe(204);
     expect(calls).toEqual([
@@ -150,7 +162,7 @@ describe("egress denial reports", () => {
 
   test("a refusal of a request the proxy read is recorded with its reason, its method and its hint", async () => {
     const { calls, handler, lines } = setup();
-    const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const told = `egress-trace-${crypto.randomUUID().replaceAll("-", "")}`;
     const why = { reason: "method", method: "POST", hint: "git_fetch" };
     const response = await handler(
       post({ token: told, host: "git.example.com", port: 443, ...why }),
@@ -223,7 +235,7 @@ describe("egress denial reports", () => {
 
   test("a reason, a method or a hint off its list is refused, and so is anything said of the path", async () => {
     const { calls, handler } = setup();
-    const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const told = `egress-trace-${crypto.randomUUID().replaceAll("-", "")}`;
     const report = { token: told, host: "git.example.com", port: 443 };
     for (const off of [
       // Off the lists is told by leaving the reason out.
@@ -252,7 +264,7 @@ describe("egress denial reports", () => {
       throw new Error("down");
     });
     const response = await handler(
-      post({ token: "wed_marker", host: "example.com", port: 443 }),
+      post({ token: "egress-trace-marker", host: "example.com", port: 443 }),
     );
     expect(response.status).toBe(503);
   });

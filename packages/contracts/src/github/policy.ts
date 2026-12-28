@@ -43,8 +43,8 @@ export type EffectiveGitHubPolicy = {
   /**
    * Whether a push to any repository is allowed. Like the other fields it
    * only narrows after the session starts. A release pin has no value of its
-   * own and allows; a row a person saved sets it. A stored `push_approval`
-   * on, or the retired `ask`, anywhere the session reads makes it `deny`.
+   * own and allows; a row a person saved sets it. A `push_approval` stored on
+   * in the pin or the start snapshot, or the retired `ask`, makes it `deny`.
    */
   pushAttached: PushAttached;
 };
@@ -122,7 +122,6 @@ export function effectiveGitHubPolicy(input: {
       ? null
       : storedAgentGitHubSettingsSchema.safeParse({
           repositories: agentRow.repositories,
-          push_approval: agentRow.pushApproval,
           features: agentRow.features,
           actions_allow: agentRow.actionsAllow,
         });
@@ -161,11 +160,8 @@ export function effectiveGitHubPolicy(input: {
     }
     // A migration's row must not narrow a session that started before it.
     if (agentRow.updatedBy === null) return pinOnly;
-    const row = withoutRetiredApproval(current.data);
-    const rowPush = meetPushAttached(
-      releasePushAttached(agentRow),
-      retiredApprovalOf(current.data),
-    );
+    const row = current.data;
+    const rowPush = releasePushAttached(agentRow);
     if (pinned === null) {
       return {
         ...UNSET,
@@ -197,11 +193,8 @@ export function effectiveGitHubPolicy(input: {
     return { ...UNSET, source: "agent", settings: GITHUB_POLICY_CLOSED };
   }
   if (!current.success) return invalid("agent");
-  const row = withoutRetiredApproval(current.data);
-  const rowPush = meetPushAttached(
-    pushAttachedOf(agentRow.pushAttached),
-    retiredApprovalOf(current.data),
-  );
+  const row = current.data;
+  const rowPush = pushAttachedOf(agentRow.pushAttached);
   const base = {
     ...UNSET,
     source: "agent" as const,

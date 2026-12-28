@@ -1529,7 +1529,6 @@ describe("a session pinned to an agent release", () => {
 describe("which policy a new session runs on", () => {
   const ROW: AgentGitHubSettingsRow = {
     repositories: ["app"],
-    pushApproval: true,
     features: { ...GITHUB_FEATURES_NONE },
     actionsAllow: [],
     startRepositoryId: "app",

@@ -389,6 +389,29 @@ describe("a conversation turn reading another channel", () => {
     expect(s.seen.sources).toHaveLength(2);
   });
 
+  test("says when each post was written and the period it read on the clock its turn's today is on, in UTC when there is none", async () => {
+    const s = setup();
+    for (const [timeZone, first, since, until] of [
+      [
+        "Asia/Tokyo",
+        "2026-11-17 19:00 (Asia/Tokyo)",
+        "2026-11-13 19:00 (Asia/Tokyo)",
+        "2026-11-20 19:00 (Asia/Tokyo)",
+      ],
+      [
+        null,
+        "2026-11-17 10:00 (UTC)",
+        "2026-11-13 10:00 (UTC)",
+        "2026-11-20 10:00 (UTC)",
+      ],
+    ] as const) {
+      s.state.timeZone = timeZone;
+      const read = await s.read({ channel: "support" });
+      expect(read).toMatchObject({ since, until });
+      expect(read.posts[0]).toMatchObject({ ts: tsOf(daysAgo(3)), at: first });
+    }
+  });
+
   test("[보안] keeps who wrote each post it hands on with the post's place, a bot's as its bot", async () => {
     const s = setup();
     s.state.page.posts = [

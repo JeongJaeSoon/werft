@@ -15,7 +15,7 @@ import {
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
 
 const secret = () => crypto.randomUUID();
-const reportToken = () => `wed_${crypto.randomUUID()}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 function claimAnswer(report: string | undefined) {
   return {
@@ -95,7 +95,7 @@ describe("the token the worker's own git carries", () => {
   test("only one the proxy bound, and none once a later bind fails", async () => {
     let answer: EgressBindOutcome = { bound: false, reason: "refused" };
     const remembered = rememberingBound(async () => answer);
-    const first = reportToken();
+    const first = traceId();
     await remembered.bind(first);
     expect(remembered.bound()).toBeUndefined();
 
@@ -105,14 +105,14 @@ describe("the token the worker's own git carries", () => {
     expect(remembered.bound() === first).toBe(true);
 
     answer = { bound: false, reason: "refused" };
-    await remembered.bind(reportToken());
+    await remembered.bind(traceId());
     expect(remembered.bound()).toBeUndefined();
   });
 });
 
 describe("the claim's token, bound before the engine holds it", () => {
   test("a bound token stays on the claim", async () => {
-    const token = reportToken();
+    const token = traceId();
     const claim = claimAnswer(token) as BootstrapClaimResponse;
     const asked: string[] = [];
     const warned: unknown[] = [];
@@ -130,7 +130,7 @@ describe("the claim's token, bound before the engine holds it", () => {
   });
 
   test("a bind that fails withholds the token from the engine, and says why only", async () => {
-    const token = reportToken();
+    const token = traceId();
     const claim = claimAnswer(token) as BootstrapClaimResponse;
     const warned: Array<[string, Record<string, unknown>]> = [];
     const handed = await claimWithBoundToken(
@@ -204,7 +204,7 @@ describe("the bind through the egress proxy", () => {
       now: time.now,
       pause: time.pause,
     });
-    expect(await bind(reportToken())).toEqual({ bound: true });
+    expect(await bind(traceId())).toEqual({ bound: true });
     expect(answers).toEqual([]);
   });
 
@@ -221,7 +221,7 @@ describe("the bind through the egress proxy", () => {
           return status;
         },
       });
-      expect(await bind(reportToken())).toEqual({ bound: false, reason });
+      expect(await bind(traceId())).toEqual({ bound: false, reason });
       expect(sent).toBe(1);
     }
   });
@@ -240,7 +240,7 @@ describe("the bind through the egress proxy", () => {
       now: time.now,
       pause: time.pause,
     });
-    expect(await bind(reportToken())).toEqual({
+    expect(await bind(traceId())).toEqual({
       bound: false,
       reason: "the egress proxy did not answer in time",
     });
@@ -249,7 +249,7 @@ describe("the bind through the egress proxy", () => {
   });
 
   test("no proxy named is a bind that failed", async () => {
-    expect(await createEgressBind({ proxy: null })(reportToken())).toEqual({
+    expect(await createEgressBind({ proxy: null })(traceId())).toEqual({
       bound: false,
       reason: "no egress proxy named",
     });
@@ -260,31 +260,22 @@ describe("the bind through the egress proxy", () => {
     ).toBe("egress-proxy:3128");
   });
 
-  test("the bind goes straight to the proxy with the token as its Basic password", async () => {
+  test("the bind goes straight to the proxy with the trace id as its Basic user name", async () => {
     const proxy = proxyAnswering("200 OK");
-    const token = reportToken();
+    const token = traceId();
     expect(await sendBind(proxy.url, token, 2_000)).toBe(200);
     const head = proxy.heads.join("");
     expect(head.startsWith(`POST ${EGRESS_BIND_PATH} HTTP/1.1\r\n`)).toBe(true);
     expect(head).toContain(
-      `proxy-authorization: Basic ${btoa(`werft:${token}`)}\r\n`,
+      `proxy-authorization: Basic ${btoa(`${token}:none`)}\r\n`,
     );
     expect(head).toContain("content-length: 0\r\n");
-  });
-
-  test("a trace id goes as the Basic user name instead", async () => {
-    const proxy = proxyAnswering("200 OK");
-    const trace = `egress-trace-${crypto.randomUUID()}`;
-    expect(await sendBind(proxy.url, trace, 2_000)).toBe(200);
-    expect(proxy.heads.join("")).toContain(
-      `proxy-authorization: Basic ${btoa(`${trace}:none`)}\r\n`,
-    );
   });
 
   test("a proxy from before the bind answers 400, and the bind fails at once", async () => {
     // What an older proxy says to any origin-form request but its health path.
     const proxy = proxyAnswering("400 Bad Request");
-    const outcome = await createEgressBind({ proxy: proxy.url })(reportToken());
+    const outcome = await createEgressBind({ proxy: proxy.url })(traceId());
     expect(outcome).toEqual({
       bound: false,
       reason: "the egress proxy answered 400",
@@ -306,7 +297,7 @@ describe("the bind through the egress proxy", () => {
       });
       const warned: Array<[string, Record<string, unknown>]> = [];
       await claimWithBoundToken(
-        claimAnswer(reportToken()) as BootstrapClaimResponse,
+        claimAnswer(traceId()) as BootstrapClaimResponse,
         bind,
         (message, fields) => warned.push([message, fields]),
       );
@@ -347,7 +338,7 @@ describe("the gateway client's claim", () => {
   }
 
   test("a server that took the key gets the token bound before the claim is handed on", async () => {
-    const token = reportToken();
+    const token = traceId();
     const { bound, gateway } = client(() => json(200, claimAnswer(token)), {
       bound: true,
     });
@@ -357,7 +348,7 @@ describe("the gateway client's claim", () => {
   });
 
   test("a bind that failed hands on the claim without the token", async () => {
-    const { gateway } = client(() => json(200, claimAnswer(reportToken())), {
+    const { gateway } = client(() => json(200, claimAnswer(traceId())), {
       bound: false,
       reason: "no egress proxy named",
     });
@@ -367,7 +358,7 @@ describe("the gateway client's claim", () => {
   });
 
   test("a server that refused the key issued a token the first question binds: it is kept", async () => {
-    const token = reportToken();
+    const token = traceId();
     const { bound, gateway } = client(
       (body) =>
         body.capabilities?.egress_start_bind === true
@@ -396,8 +387,8 @@ describe("the gateway client's claim", () => {
   });
 
   test("a later claim whose key the server refuses leaves git none of the earlier claim's token", async () => {
-    const first = reportToken();
-    const second = reportToken();
+    const first = traceId();
+    const second = traceId();
     let asked = 0;
     const remembered = rememberingBound(async () => ({ bound: true }));
     const gateway = new HttpWorkerGatewayClient({
@@ -443,7 +434,7 @@ describe("the gateway client's claim", () => {
   });
 
   test("a claim that did not announce the key binds nothing", async () => {
-    const token = reportToken();
+    const token = traceId();
     const { bound, gateway } = client(() => json(200, claimAnswer(token)), {
       bound: false,
       reason: "not reached",

@@ -83,11 +83,15 @@ async function summaries(
     const key = keys.find(
       (held) => held.connectionId === row.id && held.subject === own,
     );
+    const saved = key
+      ? { at: key.setAt, by: key.setByUserId }
+      : { at: row.createdAt, by: row.createdByUserId };
     return {
       row,
       hasKey: key !== undefined,
-      at: key?.setAt ?? row.createdAt,
-      by: key ? key.setByUserId : row.createdByUserId,
+      ...(row.rulesSetAt !== null && row.rulesSetAt >= saved.at
+        ? { at: row.rulesSetAt, by: row.rulesSetByUserId }
+        : saved),
     };
   });
   const people = await db

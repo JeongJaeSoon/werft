@@ -110,6 +110,7 @@ describe("the events service's stores", () => {
         list: async () => [],
         read: async () => "",
       },
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
     );
     await sourceMarks?.markDeleted({ workspaceId, ...at, at: new Date() });
     expect(written).toMatchObject([

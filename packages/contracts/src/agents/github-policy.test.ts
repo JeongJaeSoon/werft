@@ -47,8 +47,6 @@ const PIN_READ: AgentGitHub = {
 
 const ROW: AgentGitHubSettingsRow = {
   repositories: ["infra"],
-  // The NOT NULL column every writer now fills with false.
-  pushApproval: false,
   features: { ...PIN.features, actions: false },
   actionsAllow: [{ workflow: "ci.yml" }],
   startRepositoryId: "infra",
@@ -211,7 +209,7 @@ describe("a release session and a row a person saved", () => {
     repositories: ["app", "infra"],
     updatedBy: PERSON,
     features: ALL_OFF,
-    pushApproval: true,
+    pushAttached: "deny",
     actionsAllow: [{ workflow: "ci.yml" }],
   };
   const pin: AgentGitHub = {
@@ -226,7 +224,7 @@ describe("a release session and a row a person saved", () => {
     actions_allow: [],
   };
 
-  test("narrows the pin: lists meet, features AND; a stored approval refuses pushes", () => {
+  test("narrows the pin: lists meet, features AND; the row's deny refuses pushes", () => {
     const read = effectiveGitHubPolicy({
       source: "release",
       releasePin: pin,
@@ -273,8 +271,8 @@ describe("a release session and a row a person saved", () => {
     expect(read.settings).toMatchObject({ repositories: ["app", "docs"] });
   });
 
-  test("a push approval stored on the pin or the row refuses pushes, and never shows in the settings", () => {
-    const off = { ...human, pushApproval: false };
+  test("a push approval stored on the pin, or the row's deny, refuses pushes, and never shows in the settings", () => {
+    const off = { ...human, pushAttached: "allow" };
     const allowed = effectiveGitHubPolicy({
       source: "release",
       releasePin: { ...pin, push_approval: false },
@@ -309,7 +307,6 @@ describe("a release session and a row a person saved", () => {
         settings: null,
         agentSettingsRevision: 4,
         currentRepositories: ["app", "infra"],
-        // A push approval stored on the row now refuses.
         pushAttached: "deny",
       }),
     );
@@ -317,7 +314,7 @@ describe("a release session and a row a person saved", () => {
     const off = effectiveGitHubPolicy({
       source: "release",
       releasePin: undefined,
-      agentRow: { ...human, pushApproval: false },
+      agentRow: { ...human, pushAttached: "allow" },
     });
     expect(off.pushAttached).toBe("allow");
     expect(pushDecisionOf(off)).toBe("allow");
@@ -404,7 +401,6 @@ describe("an agent session with a start snapshot", () => {
   };
   const now: AgentGitHubSettingsRow = {
     repositories: ["c", "d", "a"],
-    pushApproval: false,
     features: ALL_ON,
     actionsAllow: [{ workflow: "release.yml" }],
     startRepositoryId: null,
@@ -455,15 +451,14 @@ describe("an agent session with a start snapshot", () => {
     expect(read.settings).toMatchObject({ repositories: ["a"] });
   });
 
-  test("a feature turned on later does not widen; a stored approval refuses pushes", () => {
+  test("a feature turned on later does not widen; the row's deny refuses pushes", () => {
     const read = effectiveGitHubPolicy({
       source: "agent",
       releasePin: null,
-      agentRow: { ...now, features: ALL_ON, pushApproval: true },
+      agentRow: { ...now, features: ALL_ON, pushAttached: "deny" },
       start,
     });
     expect(read.settings).toMatchObject({ features: { review: false } });
-    expect(read.settings).not.toHaveProperty("push_approval");
     expect(read.pushAttached).toBe("deny");
   });
 
@@ -475,6 +470,7 @@ describe("an agent session with a start snapshot", () => {
       start: { ...start, settings: { ...start.settings, push_approval: true } },
     });
     expect(read.settings).toMatchObject({ repositories: ["a", "c"] });
+    expect(read.settings).not.toHaveProperty("push_approval");
     expect(read.pushAttached).toBe("deny");
   });
 
@@ -573,11 +569,11 @@ describe("an agent session with a start snapshot", () => {
       ).toMatchObject({ repositories: ["a", "b", "c", "new"] });
     });
 
-    test("only the repository list is released: features and the Actions list stay at the start, a stored approval refuses", () => {
+    test("only the repository list is released: features and the Actions list stay at the start, the row's deny refuses", () => {
       const read = effectiveGitHubPolicy({
         source: "agent",
         releasePin: null,
-        agentRow: { ...grown, features: ALL_ON, pushApproval: true },
+        agentRow: { ...grown, features: ALL_ON, pushAttached: "deny" },
         start,
         attachedRepositoryIds: [],
       });
@@ -782,17 +778,9 @@ describe("pushDecisionOf: one rule for every repository", () => {
     );
   });
 
-  // Mixed versions: an approval on, or ask, stored anywhere a session reads
-  // refuses; nothing waits for a person.
+  // An approval on in a pin or a start snapshot, or ask, refuses; nothing
+  // waits for a person.
   const STORED: Array<[string, Parameters<typeof effectiveGitHubPolicy>[0]]> = [
-    [
-      "a settings row with the approval on",
-      {
-        source: "agent",
-        releasePin: null,
-        agentRow: { ...ROW, pushApproval: true, updatedBy: PERSON },
-      },
-    ],
     [
       "a settings row with ask",
       {
@@ -881,7 +869,7 @@ describe("pushDecisionOf: one rule for every repository", () => {
   });
 
   test("a snapshot that started open and is narrowed meets to the stricter value", () => {
-    const row = { ...ROW, pushApproval: false, updatedBy: PERSON };
+    const row = { ...ROW, updatedBy: PERSON };
     const start: GitHubPolicyStart = {
       enabled: true,
       revision: 2,
