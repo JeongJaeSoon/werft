@@ -30,6 +30,7 @@ import {
   AlertDescription,
   Button,
   ConfirmDialog,
+  cn,
   DangerZone,
   DangerZoneRow,
   EmptyState,
@@ -907,7 +908,15 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   return (
     <>
       <RowLines>
-        <span className="min-w-0 max-w-full truncate font-medium">
+        <span
+          className={cn(
+            "min-w-0 max-w-full font-medium",
+            // With no task under it, this line is all there is to read.
+            goal === proposal.title
+              ? "whitespace-pre-wrap wrap-anywhere"
+              : "truncate",
+          )}
+        >
           {proposal.title}
         </span>
         <Text variant="meta" className="whitespace-normal wrap-anywhere">
