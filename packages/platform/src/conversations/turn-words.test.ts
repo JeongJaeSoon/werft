@@ -102,15 +102,17 @@ describe("the person's words of a turn's message", () => {
 
   test.each(
     [true, false].flatMap((changes) =>
-      (["ko", "en", "ja", null] as const).map(
-        (language) => [changes, language] as const,
+      [true, false].flatMap((repository) =>
+        (["ko", "en", "ja", null] as const).map(
+          (language) => [changes, repository, language] as const,
+        ),
       ),
     ),
   )(
-    "what a start says of its changes (%p) and its language (%p) is no one's words, whatever its card shows by now",
-    (changes, language) => {
+    "what a start says of its changes (%p), its repository (%p) and its language (%p) is no one's words, whatever its card shows by now",
+    (changes, repository, language) => {
       const places = readPlacesBlock(reads);
-      const start = proposedHead(draft, { changes, language });
+      const start = proposedHead(draft, { changes, repository, language });
       for (const offered of ["I can look into it", ""]) {
         const of = proposal({ offered, repositoryReads: reads });
         expect(opened(`${start}${said("go")}${places}`, of)).toEqual({

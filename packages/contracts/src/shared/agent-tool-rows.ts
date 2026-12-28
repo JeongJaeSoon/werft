@@ -211,7 +211,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "No file of this call was added: the path of one of them holds what looks like a secret, and such a file is not posted. It stays in the session, and its name is not to be told.",
   ),
   NO_ANSWER_FOR_FILES: final(
-    "No file was added: no answer that takes files is being written for the Slack thread now.",
+    "No file was added: no answer that takes files is being written now.",
   ),
   POST_BEFORE_UNDELIVERED: told("conflict", {
     message:

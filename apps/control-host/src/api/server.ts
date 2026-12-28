@@ -174,6 +174,7 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
@@ -419,7 +420,6 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
-import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -2113,7 +2113,7 @@ const app = createApiApp({
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
-    registerSessionOutputRoutes(router, sessionOutputs);
+    registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,

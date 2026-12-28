@@ -165,6 +165,14 @@ export {
   memoryTurnOf,
   wroteOther,
 } from "./memory-turns.ts";
+export {
+  attachMessageFiles,
+  filesOfInputs,
+  forgetFilesOfInputs,
+  lockMessageFiles,
+  messageTurnIs,
+  untakenFilesOf,
+} from "./message-files.ts";
 export type {
   OutsideStop,
   OutsideStopParticipation,

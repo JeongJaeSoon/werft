@@ -78,7 +78,11 @@ function facts(source: string) {
   function visit(node: Node) {
     if (node.type === "heading") headings++;
     if (node.type === "table") tables.push(node.children?.length ?? 0);
-    if (node.type === "link" && node.url) links.push(node.url);
+    // Each language links its own file of the guide at the floor release's tag.
+    if (node.type === "link" && node.url)
+      links.push(
+        node.url.replace(/(\/blob\/v[\d.]+\/.*)\.(en|ja)\.mdx$/, "$1.mdx"),
+      );
     if (
       node.type === "inlineCode" &&
       /^(?:scripts\/|bun |docker |kubectl |helm |curl |git |npm |pnpm |yarn |go |bundle |aws |sudo |findmnt |xfs_quota |openssl |jq |mkdir |read |rm )/.test(

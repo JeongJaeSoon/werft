@@ -179,6 +179,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnChannelReadTools(turn),
     turnActingTools(turn),
     turn.tasks_read_files === true,
+    turn.draft_unclear_tasks === true,
     turnHandoffTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
@@ -479,6 +480,7 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
+                  turn.draft_unclear_tasks === true,
                 ),
               ],
             },

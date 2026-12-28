@@ -84,11 +84,14 @@ const LOOKED =
   "a post read in a channel a look-around run watches, before its session";
 const LOOKED_TASK =
   "a post read in a channel a look-around run watches, before its proposal is started";
+const DRAFTED =
+  "a post the conversation read before it drafted a web message's task";
 
 /** Each place that says what other turns read to write an input. */
 const READ_BEFORE: Record<string, string> = {
   "packages/platform/src/routines/routine-pass.ts": LOOKED,
   [`${platform}/task-proposal-start.ts`]: LOOKED_TASK,
+  [`${platform}/web-task-drafts.ts`]: DRAFTED,
 };
 
 test("each place that gives a turn what other turns read says who wrote it, by a way of the same test", async () => {

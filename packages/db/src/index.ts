@@ -22,7 +22,10 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
-import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import {
+  conversationTurnEnded,
+  recordTurnMemoryFolders,
+} from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
@@ -45,6 +48,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { createWebTasksWith } from "./conversations/web-tasks.ts";
 import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
 import { storePendingRecords } from "./deletion-records.ts";
 import {
@@ -126,6 +130,7 @@ import {
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { withMessageFiles } from "./sessions/message-files.ts";
 import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
@@ -191,7 +196,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
-import { withUnsentFiles } from "./surface/slack-sent-files.ts";
+import { withSentFiles, withUnsentFiles } from "./surface/slack-sent-files.ts";
 import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
@@ -321,6 +326,7 @@ export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
+export { createPostgresWebTaskDrafts } from "./conversations/web-task-drafts.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export {
   deletionRecordNotWritten,
@@ -480,6 +486,7 @@ export * from "./sessions/judgment-exchanges.ts";
 export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
+export { createPostgresMessageFiles } from "./sessions/message-files.ts";
 export * from "./sessions/neutral-fields.ts";
 export { openTurnsSince } from "./sessions/open-turns-since.ts";
 export * from "./sessions/pending-control.ts";
@@ -686,12 +693,14 @@ export const createPostgresSessionReader = (
     readBy: ReadBy | undefined,
   ): Promise<T[]> => {
     let found = await withTurnWords(db, sessionId, turns);
-    // What Slack gave them, and what of them it did not take.
+    // What Slack gave them, what of them it did not take, and their files.
     for (const read of [
       withLateAnswers,
       withStoppedThreadPosts,
       withUnreadFiles,
       withUnsentFiles,
+      withMessageFiles,
+      withSentFiles,
     ]) {
       found = await read(db, sessionId, found);
     }
@@ -963,9 +972,19 @@ export const createPostgresApiConnectionRequests = (
 export const createPostgresMemoryStore = (
   db: Database,
   deletions: DeletionRecords,
-  merge?: Parameters<typeof createMemoryStoreWith>[3],
+  merge?: Parameters<typeof createMemoryStoreWith>[4],
 ) =>
-  createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+  createMemoryStoreWith(
+    db,
+    slackSessionPlaceParticipation,
+    deletions,
+    recordTurnMemoryFolders,
+    merge,
+  );
+
+/** A web message's tasks, judging the DM's readers by the same. */
+export const createPostgresWebTasks = (db: Database) =>
+  createWebTasksWith(db, slackSessionPlaceParticipation);
 
 /** What an agent was told of its other work, by the same Slack channels. */
 export const createPostgresWorkReadStore = (db: Database) =>

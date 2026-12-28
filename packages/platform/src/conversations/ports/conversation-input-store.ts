@@ -27,11 +27,15 @@ export type TakeWebInputRequest = {
   topicId: ConversationTopicId | null;
   clientMessageId: ClientMessageId;
   body: string;
+  /** The person's uploads that go with it, named in `body`. */
+  fileIds?: readonly string[];
+  /** As `AppendMessageInput.timeZone`. A retry leaves the first one's. */
+  timeZone?: string;
 };
 
 export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
-  // The key was taken before with the same text and topic: that receipt
+  // The key was taken before with the same text, files and topic: that receipt
   // again. Null and a topic id differ, even the topic the null one opened.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
@@ -40,7 +44,9 @@ export type TakeWebInputResult =
   // A channel input from a person with no live Slack link in its team.
   | { outcome: "unlinked" }
   // No topic of that id in the conversation.
-  | { outcome: "topic_not_found" };
+  | { outcome: "topic_not_found" }
+  // A file is not the person's own, or another message has it.
+  | { outcome: "file_unavailable" };
 
 export interface ConversationInputStore {
   /** Whether the user and their membership of the workspace are enabled. */

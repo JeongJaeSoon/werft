@@ -556,6 +556,8 @@ export async function endMentionTurns(deps: {
   /** The effects of a spawn_task and a route_to_task decision. */
   tasks: {
     spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
+    /** A web input's turn's. */
+    spawnWeb(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
     route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
   };
   calls: {
@@ -951,8 +953,8 @@ export async function endMentionTurns(deps: {
         await deps.statuses.confirmReset(turn.turnId);
         continue;
       }
-      // A web input's turn answers or keeps quiet, and is tried again as a
-      // mention's is, with nothing told in Slack: no 👀, no task, no thread
+      // A web input's turn answers, starts a task or keeps quiet, and is tried
+      // again as a mention's is, with nothing told in Slack: no 👀, no thread
       // status. Its answer goes where the reply store puts it, nowhere when
       // its topic has no Slack thread and no mirror is on its way to place
       // one. Marked ended once nothing of it is
@@ -960,7 +962,8 @@ export async function endMentionTurns(deps: {
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
       // and the next pass runs it again under the same key.
-      if (!web && (await deps.tasks.spawn(turn.turnId)) === "opened") {
+      const spawn = web ? deps.tasks.spawnWeb : deps.tasks.spawn;
+      if ((await spawn(turn.turnId)) === "opened") {
         result.spawned += 1;
       }
       if (!web && (await deps.tasks.route(turn.turnId)) === "routed") {
@@ -1257,6 +1260,7 @@ export function createConversationRuntimeTurns(deps: {
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
+      draft_unclear_tasks: draftUnclearTasks,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1288,6 +1292,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesTasksReadFiles && tasksReadFiles !== undefined
         ? { tasks_read_files: tasksReadFiles }
+        : {}),
+      ...(takes("draft_unclear_tasks") && draftUnclearTasks !== undefined
+        ? { draft_unclear_tasks: draftUnclearTasks }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

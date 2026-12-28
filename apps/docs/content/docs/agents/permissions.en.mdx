@@ -36,7 +36,7 @@ The permission mode is decided automatically from the connection and model each 
 
 Auto mode works only on models that support it ([auto mode requirements in Claude Code](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode)). When a session's model changes, the same rule recalculates the mode on the next run.
 
-The server takes and decides every `git push` to GitHub. It sends one only when the attached-repository push policy is `allow`; `deny`, `ask`, and unreadable values block it. The server asks no person for its own part. When the shell command itself asks one is described [below](#workspace-rule-groups). Before a repository switch is first saved on the GitHub tab, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`). To stop pushes, turn the repository's switch off or use GitHub's repository rules. An agent blocked earlier says so on its GitHub tab, where **Unblock** lifts the block.
+The server takes and decides every `git push` to GitHub. It sends one only when the attached-repository push policy is `allow`; `deny` blocks it. The server asks no person for its own part. When the shell command itself asks one is described [below](#workspace-rule-groups). Before a repository switch is first saved on the GitHub tab, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`). To stop pushes, turn the repository's switch off or use GitHub's repository rules. An agent blocked earlier says so on its GitHub tab, where **Unblock** lifts the block.
 
 ### `default` mode behavior
 
@@ -59,7 +59,7 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 - **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
 - **Writes under `.claude` and to `.mcp.json` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person). MCP servers listed in the repository's `.mcp.json` do not start in a session.
 - **Blocked calls**: A call the classifier blocks does not run, and the reason goes back to the agent. No person is asked: the agent looks for another way first. Opening the blocked call in the console's conversation shows its input and the reason.
-- **Repeated blocks and unjudged calls**: When calls are blocked in a row, each blocked call from the third on goes to a person as a permission request until one passes. Even when they are not in a row, the 20th blocked call in all goes to a person once. A call the classifier cannot judge, such as when the conversation is too long for it, goes right away. The request shows the classifier's reason. Allowing runs the call once, and denying [stops the work](/sessions/waiting-and-resume#denial). Letting it expire returns a refusal to the model. After a denial or an expiry, the identical call, whether the main agent or a subagent makes it, is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only a service key uses or within one routine run, the refusal stands to the end. Each routine run is judged anew. If the input differs at all, the classifier judges it anew. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
+- **Repeated blocks and unjudged calls**: When calls are blocked in a row, each blocked call from the third on goes to a person as a permission request until one passes. Even when they are not in a row, the 20th blocked call in all goes to a person once. A call the classifier cannot judge, such as when the conversation is too long for it, goes right away. The request shows the classifier's reason. Allowing runs the call once, and denying [stops the work](/sessions/waiting-and-resume#denial). Letting it expire returns a refusal to the model. After a denial or an expiry, the identical call, whether the main agent or a subagent makes it, is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only an agent API key sends input to or within one routine run, the refusal stands to the end. Each routine run is judged anew. If the input differs at all, the classifier judges it anew. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
 - **Built-in GitHub tools exception**: PR writes and attaching repositories skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). Merging a PR, closing one this session did not open, review submissions and workflow tools still go through the classifier.
 - **An allow is for the folder on the card**: For a call whose effect depends on the working folder, such as a command or a search, an allow counts only in the folder the card showed. The same call made in another folder is asked again, with a card that names that folder.
 
@@ -192,7 +192,7 @@ A responsible team must always have at least one active member. The following ch
 - Moving the responsible team to a team with no active member, or creating an agent with such a team (`agent_ids` is `[]`).
 - Removing the last individual or team administrator from a holding-team agent (for normal teams, individual and team admins can all be removed).
 
-Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as those of routines) fail with `409 NO_APPROVER`.
+Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete its agents first (deletion cannot be undone and removes their memory). Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as those of routines) fail with `409 NO_APPROVER`.
 
 ### When the responsible team changes [#change-team]
 
@@ -287,7 +287,7 @@ Adding and removing administrators, setting or changing the responsible team, an
 
 ### Agents with no administrator
 
-An agent is `ownerless: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and archived agents do not count. `ownerless_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`ownerless` becomes `false` immediately). Query them with `GET /v1/agents?ownerless=true` and `GET /v1/agents/counts` (`ownerless`).
+An agent is `ownerless: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and deleted agents do not count. `ownerless_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`ownerless` becomes `false` immediately). Query them with `GET /v1/agents?ownerless=true` and `GET /v1/agents/counts` (`ownerless`).
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
@@ -298,7 +298,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 | Status / code (naming an admin) | Cause |
 | --- | --- |
 | `403` | API key call (web admin session only) |
-| `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
+| `404` | Deleted agent (`deleted_at` set) or user/team not in workspace |
 | `409 AGENT_NOT_OWNERLESS` | Agent already has an admin, or `status` is `archived` without `deleted_at` |
 | `409 ADMIN_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_no_active_member` on concurrent change: retry) |
 | `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
@@ -310,6 +310,28 @@ An agent card holds no keys. Manage keys for external APIs under [API connection
 ## Workspace MCP servers [#workspace-mcp-servers]
 
 Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+
+### Connect everyday work tools [#common-mcp-servers]
+
+Many everyday work tools have an MCP server run by the company that makes them. These addresses were checked in each company's own documentation in December 2026. If one does not connect, look up the current address there.
+
+| Tool | Server URL | Client | Source |
+| --- | --- | --- | --- |
+| Notion | `https://mcp.notion.com/mcp` | Made for you | [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
+| Linear | `https://mcp.linear.app/mcp` | Made for you | [Linear](https://linear.app/docs/mcp) |
+| Jira, Confluence | `https://mcp.atlassian.com/v2/mcp` | Made for you | [Atlassian](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) |
+| Intercom | `https://mcp.intercom.com/mcp` (Europe: `https://mcp.eu.intercom.com/mcp`) | Made for you | [Intercom](https://developers.intercom.com/docs/guides/mcp) |
+| Asana | `https://mcp.asana.com/v2/mcp` | You make it | [Asana](https://developers.asana.com/docs/using-asanas-mcp-server) |
+| HubSpot | `https://mcp.hubspot.com` | You make it | [HubSpot](https://developers.hubspot.com/ai-tools/mcp) |
+
+An admin connects one in this order.
+
+1. Under **Settings › Connections & tools › MCP servers**, click **Register server**. Put the address in **Server URL** and click **Discover** to see the sign-in the server asks for.
+2. Enter a **Name** in lowercase letters, such as `notion`, and click **Register**. Click that name in the list to open the server's screen.
+3. For a tool whose client you make, create an OAuth client on that company's site, then enter its client id and secret under **Set client** on the server. Register the redirect URI shown there on the company's client.
+4. Click **Connect** and sign in with the account the agents will use. Every agent reads and writes as this account, so use one that sees only what every member may see.
+5. Under **Tool access** on the server's screen, set the **tools that write**, such as sending mail or creating events, to **Allow**, and click **Save tool access**. A newly registered server has only its reading tools on, so without this step an agent can look things up but cannot create or send anything.
+6. Try it: ask an agent to "start a new task and …".
 
 ### Task sessions only
 

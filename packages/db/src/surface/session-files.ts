@@ -10,6 +10,7 @@ import type { Database } from "../queries.ts";
 import {
   collectObjectsAgain,
   collectObjectsOfSessionsAgain,
+  messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -18,7 +19,8 @@ import { rowsOf } from "../statement-rows.ts";
 // session may read), and those of its thread's earlier posts a turn opened
 // (`session_opened_files`). A post reaches a turn by the rules its text did,
 // and its files go with it; a deleted post keeps no row, so its files are no
-// session's from then on.
+// session's from then on. With them, the files of messages sent from the
+// console (`message_files`).
 
 const filesOf = (sessionId: SQL) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
@@ -47,7 +49,15 @@ const filesOf = (sessionId: SQL) => sql`
     o.file_id, o.name, NULL
   FROM session_opened_files o
   JOIN sessions s ON s.id = o.session_id
-  WHERE o.session_id = ${sessionId}`;
+  WHERE o.session_id = ${sessionId}
+  UNION ALL
+  SELECT t.sequence, m.workspace_id, s.agent_release_id,
+    extract(epoch FROM m.created_at)::text, m.position, m.id, m.name, NULL
+  FROM message_files m
+  JOIN sessions s ON s.id = m.session_id
+  JOIN turns t ON t.session_id = m.session_id
+    AND ${messageTurnIs(sql`t`, sql`m.turn_sequence`)}
+  WHERE m.session_id = ${sessionId}`;
 
 const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
 

@@ -1555,7 +1555,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 
-  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+  test("a web turn may answer, stay quiet or start a task, and is refused a hand-off", async () => {
     const web = () =>
       turnOf({
         installationId: null,
@@ -1564,7 +1564,7 @@ describe("the decision tools as the control host answers them", () => {
     for (const decision of ALL) {
       const s = setup(web());
       s.state.tasks = [task(taskId)];
-      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
+      const allowed = decision.tool !== "route_to_task";
       expect(await s.decide(decision)).toEqual(
         allowed
           ? { outcome: "accepted" }

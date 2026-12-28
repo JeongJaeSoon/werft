@@ -4,6 +4,7 @@ import {
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_LIMIT_MS,
+  CONVERSATION_TURN_TAKES,
   type ConversationTurnResult,
   conversationIdSchema,
   conversationInputIdSchema,
@@ -576,6 +577,7 @@ describe("conversation turns over the memory queue", () => {
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
           tasks_read_files: true,
+          draft_unclear_tasks: true,
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -624,6 +626,16 @@ describe("conversation turns over the memory queue", () => {
     expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
       true,
     );
+    // Nor that an unclear task is drafted, to a runtime that takes all but it.
+    expect(
+      await taken(
+        CONVERSATION_TURN_TAKES.filter((t) => t !== "draft_unclear_tasks"),
+        tools,
+      ),
+    ).not.toHaveProperty("draft_unclear_tasks");
+    expect(
+      (await taken(["draft_unclear_tasks"], tools)).draft_unclear_tasks,
+    ).toBe(true);
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     const waitsOnly = await taken(["wait_tools"], tools);

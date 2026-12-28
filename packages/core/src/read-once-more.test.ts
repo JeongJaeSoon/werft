@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { ApiClient } from "@werft-ai/client";
+import { type ApiClient, ApiError } from "@werft-ai/client";
 import { READ_ONCE_MORE_MS, readOnceMore, withQueryScope } from "./index.ts";
-import { waitingSessionsQuery } from "./queries.ts";
+import { sessionQuery, waitingSessionsQuery } from "./queries.ts";
 
 const read = (dataUpdateCount: number) => ({ state: { dataUpdateCount } });
 
@@ -26,4 +26,25 @@ test("the waiting list keeps its 30 s pace after that", () => {
     READ_ONCE_MORE_MS,
     30_000,
   ]);
+});
+
+test("a session that answered 404 from the start is not read again, and one that was read before is", () => {
+  const { refetchInterval } = sessionQuery(
+    withQueryScope({} as ApiClient, { actor: "user:u-1", workspace: "w-1" }),
+    "s-1",
+  ) as unknown as {
+    refetchInterval: (query: {
+      state: { data: unknown; error: unknown };
+    }) => number | false;
+  };
+  const gone = new ApiError(404, "NOT_FOUND", "no");
+  const offline = new ApiError(0, "NETWORK_ERROR", "no");
+  expect(
+    [
+      { data: undefined, error: null },
+      { data: undefined, error: offline },
+      { data: undefined, error: gone },
+      { data: {}, error: gone },
+    ].map((state) => refetchInterval({ state })),
+  ).toEqual([5_000, 5_000, false, 5_000]);
 });
