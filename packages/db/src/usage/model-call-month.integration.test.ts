@@ -230,6 +230,7 @@ integration(
                 const moved = await archiveModelCalls(db, bucket, {
                   afterDays: 30,
                   dryRun: false,
+                  unread: async () => undefined,
                 });
                 expect(moved).toMatchObject({ calls: 9, failed: 0 });
               }
