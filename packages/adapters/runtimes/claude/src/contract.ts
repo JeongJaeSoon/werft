@@ -70,6 +70,7 @@ import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
   noteUndeliveredEvent,
+  personView,
   QUESTION_TOOL,
   rememberView,
   sdkAnswers,
@@ -851,21 +852,26 @@ class ClaudeContractRun implements AgentRun {
   private async askForServer(ask: McpAsk): Promise<McpAskAnswer> {
     const askedAt = performance.now();
     const { confirm, input, signal, tool, toolUseId } = ask;
-    const hidden = {
-      refused:
-        "The server asked for a person's confirmation, and nobody was asked: part of the call or of the question is hidden from people, as a password, key or token is.",
-    };
     const inputHash = approvalInputHash(tool, input);
-    const display = redactValue(input);
+    const { field, key, message, options } = confirm;
+    const whole = [input, [field, key, message, options]] as const;
+    let shown: typeof whole;
+    try {
+      shown = personView(whole);
+    } catch (error) {
+      if (!(error instanceof SecretFilterError)) throw error;
+      return {
+        refused:
+          "The server asked for a person's confirmation, and nobody was asked: the call or the question could not be checked for secrets, so a person cannot be shown it. Call it again; if it is refused again, call it with less text.",
+      };
+    }
     // What a person agrees to is the call as it goes out, and an option as
     // the server wrote it.
-    const { field, key, message, options } = confirm;
-    const question = { field, key, message, options };
-    if (
-      approvalInputHash(tool, display) !== inputHash ||
-      canonicalJson(redactValue(question)) !== canonicalJson(question)
-    ) {
-      return hidden;
+    if (canonicalJson(shown) !== canonicalJson(whole)) {
+      return {
+        refused:
+          "The server asked for a person's confirmation, and nobody was asked: part of the call or of the question is hidden from people, as a password, key or token is.",
+      };
     }
     const approval: ApprovalRequested = {
       kind: "permission",
@@ -874,7 +880,7 @@ class ClaudeContractRun implements AgentRun {
       tool: { name: tool, input },
       inputHash,
       askedAt,
-      display,
+      display: shown[0],
       confirm,
     };
     const answered = this.channel.request(approval, signal);

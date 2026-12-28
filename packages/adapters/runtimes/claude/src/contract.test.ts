@@ -395,9 +395,18 @@ describe("claudeContractRun", () => {
         script.askForServer({ text: "a" }, secretive),
       ]) {
         expect(await answer).toEqual({
-          refused: expect.stringContaining("nobody was asked"),
+          refused: expect.stringContaining("is hidden from people"),
         });
       }
+    });
+
+    test("is asked of nobody when it could not be checked for secrets", async () => {
+      const script = scriptedDriver();
+      claudeContractRun((hooks) => script.start(hooks));
+      const long = "a ".repeat(17 * 1024 * 1024);
+      expect(await script.askForServer({ text: long })).toEqual({
+        refused: expect.stringContaining("could not be checked for secrets"),
+      });
     });
   });
 

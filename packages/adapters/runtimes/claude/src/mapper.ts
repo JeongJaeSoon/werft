@@ -246,12 +246,17 @@ export function approvalView(
   return questions === null
     ? {
         kind: "permission",
-        display: inOneLimit(() => maskForReader(input), CHECK_LIMIT_MS),
+        display: personView(input),
       }
     : {
         kind: "question",
-        questions: inOneLimit(() => maskForReader(questions), CHECK_LIMIT_MS),
+        questions: personView(questions),
       };
+}
+
+/** Throws `SecretFilterError` when a text in it could not be checked. */
+export function personView<T>(value: T): T {
+  return inOneLimit(() => maskForReader(value), CHECK_LIMIT_MS);
 }
 
 /**
