@@ -43,8 +43,8 @@ export type CheckpointCollectorDependencies = {
   };
   /** Left out, no upload is looked at. */
   uploads?: {
-    /** Forgets those no message took in time; how many. */
-    dropUnsent(options: { dryRun: boolean }): Promise<number>;
+    /** `MessageFileStore.dropUnheld`. */
+    dropUnheld(options: { dryRun: boolean }): Promise<number>;
     /** Of these, the ones whose upload is the only copy there is. */
     waiting(ids: readonly string[]): Promise<ReadonlySet<string>>;
   };
@@ -395,7 +395,7 @@ export function createCheckpointCollector(
 
   /**
    * Deletes the uploads a session has its own copy of, those no message took
-   * in time and those whose message was deleted first. Listed before the rows
+   * in time and those whose message or session was deleted. Listed before the rows
    * are read: a row is written before its object, so one listed here and
    * named nowhere is one let go of since.
    */
@@ -404,7 +404,7 @@ export function createCheckpointCollector(
       return 0;
     }
     const stored = await collector.listVersions(UPLOADS_OBJECT_PREFIX);
-    const dropped = await deps.uploads.dropUnsent(options);
+    const dropped = await deps.uploads.dropUnheld(options);
     const idOf = (key: string) => key.slice(key.lastIndexOf("/") + 1);
     const doomed: StoredObjectVersion[] = [];
     for (let at = 0; at < stored.length; at += UPLOADS_READ_AT_ONCE) {

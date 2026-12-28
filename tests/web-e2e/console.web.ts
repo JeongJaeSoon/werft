@@ -334,54 +334,41 @@ scene("a phone's new conversation keeps each agent's state", async (open) => {
 const SESSION = "3a17c2d0-0000-4000-8000-000000000000";
 const SESSION_AT = `/v1/sessions/${SESSION}` as const;
 
-/** Each place a message is written: how to come to it, and where it goes. */
-const MESSAGE_BOXES: Record<
-  string,
-  { readonly sent: string; open(page: Page): Promise<Locator> }
-> = {
-  "a one-to-one conversation": {
-    sent: `/v1/agents/${reviewer.id}/dm/messages`,
-    async open(page) {
-      await page.goto(`${site.url}/dm/${reviewer.id}`);
-      return page.getByRole("main");
-    },
+const dmBox = async (page: Page): Promise<Locator> => {
+  await page.goto(`${site.url}/dm/${reviewer.id}`);
+  return page.getByRole("main");
+};
+
+/** Each place a message is written, and how to come to it. */
+const MESSAGE_BOXES: Record<string, (page: Page) => Promise<Locator>> = {
+  "a one-to-one conversation": dmBox,
+  async "a session"(page) {
+    await page.route(`**${SESSION_AT}`, (route) =>
+      fulfil(route, {
+        ...fixtures.responses[SESSION_AT].json,
+        status: "idle",
+        current_turn_id: null,
+        available_actions: ["message", "terminate"],
+      }),
+    );
+    await page.goto(`${site.url}/sessions/${SESSION}`);
+    return page.getByRole("main");
   },
-  "a session": {
-    sent: `${SESSION_AT}/messages`,
-    async open(page) {
-      await page.route(`**${SESSION_AT}`, (route) =>
-        fulfil(route, {
-          ...fixtures.responses[SESSION_AT].json,
-          status: "idle",
-          current_turn_id: null,
-          available_actions: ["message", "terminate"],
-        }),
-      );
-      await page.goto(`${site.url}/sessions/${SESSION}`);
-      return page.getByRole("main");
-    },
+  async "a new conversation"(page) {
+    await page.goto(`${site.url}/my-sessions`);
+    await page
+      .getByRole("button", { name: shellEn["shell.newChat"] })
+      .filter({ visible: true })
+      .first()
+      .click();
+    return page.getByRole("dialog");
   },
-  "a new conversation": {
-    sent: "/v1/sessions",
-    async open(page) {
-      await page.goto(`${site.url}/my-sessions`);
-      await page
-        .getByRole("button", { name: shellEn["shell.newChat"] })
-        .filter({ visible: true })
-        .first()
-        .click();
-      return page.getByRole("dialog");
-    },
-  },
-  "a new session": {
-    sent: "/v1/sessions",
-    async open(page) {
-      await page.goto(`${site.url}/agents/${reviewer.id}`);
-      await page
-        .getByRole("button", { name: agentOverviewEn["agent.newSession"] })
-        .click();
-      return page.getByRole("dialog");
-    },
+  async "a new session"(page) {
+    await page.goto(`${site.url}/agents/${reviewer.id}`);
+    await page
+      .getByRole("button", { name: agentOverviewEn["agent.newSession"] })
+      .click();
+    return page.getByRole("dialog");
   },
 };
 
@@ -405,9 +392,38 @@ const give = (target: Locator, how: "drop" | "paste", name: string) =>
     { how, name },
   );
 
-/** As many as a message takes with the scene's own four, by their longest names. */
+/** The server keeps each file, by its name for an id. */
+const keepsFiles = (page: Page) =>
+  page.route("**/v1/files", (route) => {
+    const name = decodeURIComponent(
+      route.request().headers()["x-file-name"] ?? "",
+    );
+    return fulfil(route, { id: name, name, bytes: 1 });
+  });
+
+/** Picks the files in the window the + button opens. */
+async function pick(page: Page, box: Locator, names: string[]) {
+  const picking = page.waitForEvent("filechooser");
+  await box.getByRole("button", { name: sessionFilesEn["attach.add"] }).click();
+  await (await picking).setFiles(
+    names.map((name) => ({
+      name,
+      mimeType: "text/csv",
+      buffer: Buffer.from("1"),
+    })),
+  );
+}
+
+const uploaded = (box: Locator, name: string) =>
+  box
+    .getByRole("listitem")
+    .filter({ hasText: name })
+    .filter({ hasNotText: /\d%/ })
+    .waitFor();
+
+/** As many as a message takes, by their longest names. */
 const LONG_NAMES = Array.from(
-  { length: MESSAGE_FILES_MAX - 4 },
+  { length: MESSAGE_FILES_MAX },
   (_, at) => `${"n".repeat(249)}${String(at).padStart(2, "0")}.csv`,
 );
 
@@ -421,77 +437,66 @@ const sideways = (box: Locator) =>
     return most;
   });
 
-for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
+for (const [place, come] of Object.entries(MESSAGE_BOXES)) {
   for (const width of [2560, 1440, 390]) {
     scene(
-      `files picked, dropped and pasted go with a message of ${place} at ${width}, one taken out from the keyboard`,
+      `files with the longest names stay inside the message box of ${place} at ${width}`,
       async (open) => {
         const page = await open({ width });
-        await page.route("**/v1/files", (route) => {
-          const name = decodeURIComponent(
-            route.request().headers()["x-file-name"] ?? "",
-          );
-          return fulfil(route, { id: name, name, bytes: 1 });
-        });
-        const messages: unknown[] = [];
-        await page.route(`**${sent}`, (route) => {
-          if (route.request().method() !== "POST") return route.fallback();
-          messages.push(route.request().postDataJSON());
-          return apiError(route, 503, "STORE_UNAVAILABLE");
-        });
-        const root = await come(page);
-        const box = root.locator("[data-slot=attach-box]");
-        const words = box.getByRole("textbox");
-
-        const picking = page.waitForEvent("filechooser");
-        await box
-          .getByRole("button", { name: sessionFilesEn["attach.add"] })
-          .click();
-        await (await picking).setFiles(
-          ["a.csv", "b.csv", ...LONG_NAMES].map((name) => ({
-            name,
-            mimeType: "text/csv",
-            buffer: Buffer.from("1"),
-          })),
-        );
-        const cards = box.getByRole("listitem");
-        const uploaded = (last: string) =>
-          cards
-            .filter({ hasText: last })
-            .filter({ hasNotText: /\d%/ })
-            .waitFor();
-        for (const name of LONG_NAMES) await uploaded(name);
+        await keepsFiles(page);
+        const box = (await come(page)).locator("[data-slot=attach-box]");
+        await pick(page, box, LONG_NAMES);
+        for (const name of LONG_NAMES) await uploaded(box, name);
         // Heard now: the names of the last that ended.
         expect(await sideways(box)).toBeLessThanOrEqual(0);
-        await give(box, "drop", "c.svg");
-        await give(words, "paste", "d.png");
-        await uploaded("c.svg");
-        await uploaded("d.png");
-
-        const take = box.getByRole("button", {
-          name: sessionFilesEn["attach.remove"].replace("{name}", "b.csv"),
-        });
-        await take.press("Enter");
-        await take.waitFor({ state: "detached" });
-        // Where the focus was is gone: it goes on to the words.
-        expect(
-          await words.evaluate((field) => field === document.activeElement),
-        ).toBe(true);
-        expect(await sideways(box)).toBeLessThanOrEqual(0);
-
-        // With no words: the files alone are a message.
-        const refused = page.waitForResponse(
-          (response) => response.status() === 503,
-        );
-        await root.locator("button[type=submit]").click();
-        await refused;
-        expect(messages[0]).toMatchObject({
-          file_ids: ["a.csv", ...LONG_NAMES, "c.svg", "d.png"],
-        });
       },
     );
   }
 }
+
+// The browser's own file window, drag, clipboard and focus, which the web
+// tests stand in for.
+scene(
+  "files picked, dropped and pasted go with a message, one taken out from the keyboard",
+  async (open) => {
+    const page = await open();
+    await keepsFiles(page);
+    const messages: unknown[] = [];
+    await page.route(`**/v1/agents/${reviewer.id}/dm/messages`, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      messages.push(route.request().postDataJSON());
+      return apiError(route, 503, "STORE_UNAVAILABLE");
+    });
+    const root = await dmBox(page);
+    const box = root.locator("[data-slot=attach-box]");
+    const words = box.getByRole("textbox");
+    await pick(page, box, ["a.csv", "b.csv"]);
+    await uploaded(box, "b.csv");
+    await give(box, "drop", "c.svg");
+    await give(words, "paste", "d.png");
+    for (const name of ["a.csv", "c.svg", "d.png"]) await uploaded(box, name);
+
+    const take = box.getByRole("button", {
+      name: sessionFilesEn["attach.remove"].replace("{name}", "b.csv"),
+    });
+    await take.press("Enter");
+    await take.waitFor({ state: "detached" });
+    // Where the focus was is gone: it goes on to the words.
+    expect(
+      await words.evaluate((field) => field === document.activeElement),
+    ).toBe(true);
+
+    // With no words: the files alone are a message.
+    const refused = page.waitForResponse(
+      (response) => response.status() === 503,
+    );
+    await root.locator("button[type=submit]").click();
+    await refused;
+    expect(messages[0]).toMatchObject({
+      file_ids: ["a.csv", "c.svg", "d.png"],
+    });
+  },
+);
 
 const PROVIDER = {
   id: "0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d",

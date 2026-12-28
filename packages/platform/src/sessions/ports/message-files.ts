@@ -32,8 +32,11 @@ export interface MessageFileStore {
     fileId: string,
   ): Promise<StoredMessageFile | null>;
   markStored(fileId: string): Promise<void>;
-  /** Forgets those no message took in `UPLOAD_KEPT_HOURS`; how many. */
-  dropUnsent(options: { dryRun: boolean }): Promise<number>;
+  /**
+   * Forgets those no message took in `UPLOAD_KEPT_HOURS`, and those whose DM
+   * message or session was deleted; how many.
+   */
+  dropUnheld(options: { dryRun: boolean }): Promise<number>;
   /** Of these, the ones whose upload is the only copy there is. */
   waiting(ids: readonly string[]): Promise<ReadonlySet<string>>;
 }

@@ -343,17 +343,28 @@ const shownTopic = (input: {
   AND tp.conversation_id = ${input.conversationId}::uuid
   AND NOT ${topicHidden("tp")}`;
 
-/**
- * The turn `ct` has something still to come: its answer, or the session a web
- * message's decision asked for, or why there is none.
- */
-const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running' OR (
-  ct.state = 'decided' AND ct.decision = 'spawn_task'
+/** The web turn `ct` asked for a session, with no word yet of what came of it. */
+const TASK_UNSETTLED = sql`(ct.state = 'decided' AND ct.decision = 'spawn_task'
   AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
   AND ct.task_effect IS NULL
   -- A draft waits on its person, however long.
   AND NOT EXISTS (SELECT 1 FROM web_task_drafts wd
-    WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))))`;
+    WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))`;
+
+/**
+ * The turn `ct` has something still to come: its answer, or the session a web
+ * message's decision asked for, or why there is none.
+ */
+const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running'
+  OR (${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NULL)))`;
+
+/**
+ * Why there is no session. An older image's Slack role ends a turn without
+ * opening its task, and no pass looks at an ended turn again.
+ */
+const TASK_REFUSED = sql`CASE
+  WHEN ${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NOT NULL THEN 'failed'
+  ELSE ct.task_refused END AS task_refused`;
 
 /**
  * The draft `wd` of turn `ct` that its person may still start, or whose
@@ -371,7 +382,8 @@ const DRAFT_COLUMNS = sql`COALESCE(wd.accepted_body, wd.body) AS draft_text,
       AND ds.channel_id = COALESCE(k ->> 'channel_id', ki.slack_channel_id)
       AND ds.ts = COALESCE(k ->> 'ts', ki.slack_ts)) AS draft_source_deleted`;
 const DRAFT_FROM = sql`LEFT JOIN web_task_drafts wd
-  ON wd.turn_id = ct.id AND ct.task_effect IS NULL`;
+  ON wd.turn_id = ct.id AND ct.task_effect IS NULL
+    AND (wd.accepted_body IS NULL OR ct.slack_status_reset_at IS NULL)`;
 
 /** Those of `topicIds` that are the conversation's. */
 async function topicHeads(
@@ -430,7 +442,7 @@ async function placedMessages(
   );
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
-      SELECT ${TURN_COLUMNS}, ct.topic_id, ct.task_refused, ${DRAFT_COLUMNS},
+      SELECT ${TURN_COLUMNS}, ct.topic_id, ${TASK_REFUSED}, ${DRAFT_COLUMNS},
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'

@@ -723,7 +723,7 @@ describe("uploads", () => {
       gone: await put("gone"),
       drops,
       store: {
-        dropUnsent: async ({ dryRun }: { dryRun: boolean }) => {
+        dropUnheld: async ({ dryRun }: { dryRun: boolean }) => {
           drops.push(dryRun);
           return 0;
         },
@@ -758,7 +758,7 @@ describe("uploads", () => {
     const { purgeUploads } = collector({
       uploads: {
         ...store,
-        async dropUnsent() {
+        async dropUnheld() {
           late = versionOf(await upload("uploads/workspace/late", encode("l")));
           return 0;
         },

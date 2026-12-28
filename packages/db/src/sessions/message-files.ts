@@ -244,15 +244,32 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
         .where(and(eq(f.id, fileId), isNotNull(f.sessionId)));
     },
 
-    async dropUnsent({ dryRun }) {
-      const unsent = and(
-        isNull(f.sessionId),
-        isNull(f.inputId),
-        sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
-      );
-      return dryRun
-        ? db.$count(f, unsent)
-        : (await db.delete(f).where(unsent).returning({ id: f.id })).length;
+    async dropUnheld({ dryRun }) {
+      let dropped = 0;
+      // A statement each: one that waited for a message being sent reads its
+      // file again with the message's id, but not the message, not there yet
+      // as the statement began.
+      for (const unheld of [
+        and(
+          isNull(f.sessionId),
+          isNull(f.inputId),
+          sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
+        ),
+        and(
+          isNull(f.sessionId),
+          isNotNull(f.inputId),
+          sql`NOT EXISTS (SELECT 1 FROM conversation_inputs i
+            WHERE i.id = ${f.inputId})`,
+        ),
+        sql`EXISTS (SELECT 1 FROM session_cleanups c
+          WHERE c.session_id = ${f.sessionId} AND c.state = 'purged')`,
+      ]) {
+        dropped += dryRun
+          ? // The upload of one its session had copied is counted without it.
+            await db.$count(f, and(unheld, isNull(f.storedAt)))
+          : (await db.delete(f).where(unheld).returning({ id: f.id })).length;
+      }
+      return dropped;
     },
 
     async waiting(ids) {

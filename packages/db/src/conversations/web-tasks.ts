@@ -36,9 +36,10 @@ import { draftMemoryRead, webTaskDrafted } from "./web-task-drafts.ts";
 /**
  * `PendingWebTask.sawTheirsAlone`. Every turn of the topic answers for itself,
  * since a later one is given what an earlier one said: it was the person's
- * from the console, came of console messages alone, and read with no tool. The
- * engagements a turn is given are the whole DM's, and memory, whose lines no
- * one source tells of, is the agent's. What cannot be told is not theirs.
+ * from the console, came of console messages alone, read with no tool and was
+ * handed no memory, whose lines no one source tells of. The engagements a
+ * turn is given are the whole DM's, and memory a session reads is the
+ * agent's. What cannot be told is not theirs.
  */
 async function sawTheirsAlone(
   db: Database,
@@ -63,8 +64,8 @@ async function sawTheirsAlone(
               AND NOT jsonb_path_exists(ct.sources,
                 '$.*[*] ? (!exists(@.input_id) || exists(@.ts))'), false)
             -- One that ended before it called its model saw nothing.
-            AND COALESCE(p.read_tools = '{}',
-              p.turn_id IS NULL AND ct.state = 'no_decision')
+            AND (p.turn_id IS NULL AND ct.state = 'no_decision' OR COALESCE(
+              p.read_tools = '{}' AND ct.memory_folder_ids = '{}', false))
             AND NOT EXISTS (SELECT 1 FROM conversation_turn_channel_reads cr
               WHERE cr.turn_id = ct.id))
       ) AND NOT EXISTS (

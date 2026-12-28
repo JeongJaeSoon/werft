@@ -4,15 +4,25 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { MESSAGE_FILES_MAX, MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
-import type { Caller, TurnRecord } from "@werft-ai/platform";
+import {
+  type Caller,
+  createCheckpointCollector,
+  type TurnRecord,
+} from "@werft-ai/platform";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
+import {
+  createPostgresCheckpointStore,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { messageFiles, turns } from "../schema.ts";
+import { hidingDm, hidingWorld, webMessage } from "../testing/hiding.ts";
 import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import {
@@ -192,27 +202,87 @@ describe("the files of a DM's messages", () => {
   });
 });
 
-test("an upload no message took is let go of after a day; one a message has waits until its session has a copy", async () => {
-  const [young, old, asked, taken] = [
-    await uploaded("young"),
-    await uploaded("old"),
-    await uploaded("asked"),
-    await uploaded("taken"),
-  ];
-  await attachMessageFiles(db, [asked], { inputId: randomUUID() });
-  const sessionId = await session();
-  await attachMessageFiles(db, [taken], { sessionId, turnSequence: 1 });
-  for (const id of [old, asked, taken]) {
-    await db
-      .update(messageFiles)
-      .set({ createdAt: sql`now() - interval '25 hours'` })
-      .where(eq(messageFiles.id, id));
+/** Uploads of each kind, a day old but for `young`, and their objects. */
+async function uploadsOfEachKind() {
+  const objects = createMemoryCheckpointObjectStore({ versioned: true });
+  const collector = createCheckpointCollector({
+    codecs: {},
+    collector: objects,
+    objects,
+    objectProtection: "locked",
+    store: createPostgresCheckpointStore(db),
+    uploads: files(),
+  });
+  const world = await hidingWorld(db);
+  const dm = await hidingDm(db, world);
+  const kept = ["asked", "taken", "restorable", "stored"];
+  const dropped = ["old", "unsent", "deleted", "purged"];
+  const ids = new Map<string, string>();
+  for (const name of ["young", ...kept, ...dropped]) {
+    const id = await uploaded(name);
+    ids.set(name, id);
+    await objects.putImmutable(
+      `uploads/${me.ownerId}/${id}`,
+      new TextEncoder().encode(name),
+    );
+    if (name !== "young") {
+      await db
+        .update(messageFiles)
+        .set({ createdAt: sql`now() - interval '25 hours'` })
+        .where(eq(messageFiles.id, id));
+    }
   }
-  const all = [young, old, asked, taken];
-  expect(await files().dropUnsent({ dryRun: true })).toBe(1);
-  expect(await files().waiting(all)).toEqual(new Set(all));
-  expect(await files().dropUnsent({ dryRun: false })).toBe(1);
-  expect(await files().waiting(all)).toEqual(new Set([young, asked, taken]));
-  await files().markStored(taken);
-  expect(await files().waiting(all)).toEqual(new Set([young, asked]));
+  const idOfFile = (name: string) => ids.get(name) as string;
+  const inputs = { asked: await webMessage(db, world, dm) };
+  await attachMessageFiles(db, [idOfFile("asked")], { inputId: inputs.asked });
+  // Of a message no longer there.
+  await attachMessageFiles(db, [idOfFile("unsent")], { inputId: randomUUID() });
+  for (const name of ["taken", "stored", "restorable", "deleted", "purged"]) {
+    const sessionId = await session();
+    await attachMessageFiles(db, [idOfFile(name)], {
+      sessionId,
+      turnSequence: 1,
+    });
+    if (name === "stored" || name === "deleted") {
+      await files().markStored(idOfFile(name));
+    }
+    if (name === "taken" || name === "stored") continue;
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId: me.ownerId,
+      state: name === "restorable" ? "deleted" : "purged",
+    });
+  }
+  return {
+    collector,
+    /** The files that still have a row, and those whose upload is there. */
+    async left() {
+      const rows = await db
+        .select({ name: messageFiles.name })
+        .from(messageFiles);
+      const there = objects.keys().map((key) => key.split("/").at(-1));
+      return {
+        rows: rows.map(({ name }) => name).filter((name) => ids.has(name)),
+        uploads: [...ids].flatMap(([name, id]) =>
+          there.includes(id) ? [name] : [],
+        ),
+      };
+    },
+    all: ["young", ...kept, ...dropped],
+    kept: ["young", ...kept],
+  };
+}
+
+test("an upload is let go of a day after no message took it, and with its message or session; one on its way to a session stays", async () => {
+  await db.delete(messageFiles);
+  const { collector, left, all, kept } = await uploadsOfEachKind();
+  // What a dry run counts is what goes: every upload but those still needed.
+  const goes = ["old", "unsent", "deleted", "purged", "stored"].length;
+  expect(await collector.purgeUploads({ dryRun: true })).toBe(goes);
+  expect((await left()).rows.sort()).toEqual([...all].sort());
+  expect(await collector.purgeUploads({ dryRun: false })).toBe(goes);
+  const after = await left();
+  expect(after.rows.sort()).toEqual([...kept].sort());
+  // The session of `stored` has its own copy.
+  expect(after.uploads).toEqual(kept.filter((name) => name !== "stored"));
 });

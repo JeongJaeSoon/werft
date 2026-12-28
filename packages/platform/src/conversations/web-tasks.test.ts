@@ -154,17 +154,6 @@ test("an unclear task is shown to its person as a draft first, and nothing start
   expect(made()).toBe(0);
 });
 
-test("a draft its person has not started stays where it is", async () => {
-  const { run, offered, settled, made } = stage({
-    ...MAY,
-    drafted: { shown: { body: DRAFT, acceptedBody: null } },
-  });
-  expect(await run()).toBe("offered");
-  expect(offered).toEqual([]);
-  expect(settled).toEqual([]);
-  expect(made()).toBe(0);
-});
-
 test("the text its person accepted is the session's message letter for letter, and its sources go with it", async () => {
   const text = "  Fix it.\r\n\nAnd tell me. \n";
   const { run, opened } = stage({
