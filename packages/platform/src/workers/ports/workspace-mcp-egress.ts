@@ -5,6 +5,7 @@ import type {
   AttemptRequesterRefusal,
   AttemptRequesters,
 } from "../attempt-requesters.ts";
+import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
@@ -267,6 +268,21 @@ export interface WorkspaceMcpEgressStore {
    * connection moved.
    */
   recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
+}
+
+/** What people answered when a workspace server asked them about a call. */
+export interface McpConfirmStore {
+  /**
+   * The allows for the call, asked by the attempt's running turn and used by
+   * no call yet, newest first.
+   */
+  given(input: {
+    sessionId: string;
+    attemptId: string;
+    callSha256: string;
+  }): Promise<GivenMcpConfirm[]>;
+  /** Uses the allow up; false when another call did before. */
+  spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
 }
 
 export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";

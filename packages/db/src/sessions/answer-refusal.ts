@@ -3,7 +3,12 @@ import {
   pendingQuestionSchema,
   questionAnswerMismatch,
 } from "@werft-ai/contracts";
-import { ANSWER_APPROVES, type AnswerRequestInput } from "@werft-ai/platform";
+import {
+  ANSWER_APPROVES,
+  type AnswerRequestInput,
+  mcpChoiceMismatch,
+  mcpConfirmOf,
+} from "@werft-ai/platform";
 import { guestsAlone } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import type { PersonKind } from "../schema-shared.ts";
@@ -19,6 +24,7 @@ export function answerMismatch(
     classifier?: unknown;
     remember_offer?: unknown;
     questions?: unknown;
+    confirm?: unknown;
   },
   answer: AnswerRequestInput["answer"],
 ): string | null {
@@ -40,7 +46,12 @@ export function answerMismatch(
     if (answer.decision === "allow" && answer.reason !== undefined) {
       return NOTE_NOT_ACCEPTED;
     }
-    return null;
+    const confirm = mcpConfirmOf(payload);
+    // A denial carries the server nothing, so it names no option of its.
+    return mcpChoiceMismatch(
+      answer.decision === "allow" ? confirm : undefined,
+      answer.choice,
+    );
   }
   const questions = pendingQuestionSchema.array().parse(payload.questions);
   return questionAnswerMismatch(questions, answer.answers);
