@@ -48,7 +48,6 @@ import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
-import { SESSION_TOOLS } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import {
   commandsOn,
   debianPackages,
@@ -602,7 +601,9 @@ describe("app Dockerfiles", () => {
       ),
     );
     expect(shipped).toContain(" /usr/local/share/doc/sarasa/LICENSE\n");
-    expect(SESSION_TOOLS).toContain(`${folder}SarasaUiJ-Regular.ttf`);
+    expect(
+      read("packages/adapters/runtimes/claude/src/repository-instructions.ts"),
+    ).toContain(`${folder}SarasaUiJ-Regular.ttf`);
   });
 
   test("every image is checked for the secret filter, its licenses and no fake secrets", () => {

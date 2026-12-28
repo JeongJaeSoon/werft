@@ -1370,20 +1370,15 @@ export function startCredentialProxy(
       try {
         if (route.purpose === "mcp") {
           const read = whole === null ? null : await whole;
-          if (route.part !== undefined) question.part = route.part;
+          Object.assign(question, { server: route.server, part: route.part });
           if (request.method === "POST") {
             const parsed = read instanceof Uint8Array ? mcpCallOf(read) : null;
             if (parsed === null) {
               release();
               return reply(400, "one JSON-RPC message is required");
             }
-            Object.assign(question, {
-              server: route.server,
-              rpc: parsed.call,
-              ...(parsed.confirm === undefined
-                ? {}
-                : { confirm: parsed.confirm }),
-            });
+            const { call: rpc, confirm } = parsed;
+            Object.assign(question, { rpc, confirm });
             whole = Promise.resolve(parsed.body);
           } else {
             // Judged as no call at all, so it must carry none: a server that
@@ -1392,10 +1387,7 @@ export function startCredentialProxy(
               release();
               return reply(400, "a GET or DELETE carries no body");
             }
-            Object.assign(question, {
-              server: route.server,
-              rpc: { method: null, tool: null },
-            });
+            question.rpc = { method: null, tool: null };
           }
         }
         if (route.lfs === "batch") {

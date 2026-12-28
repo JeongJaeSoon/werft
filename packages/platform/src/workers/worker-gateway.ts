@@ -253,7 +253,6 @@ import type {
   WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
-import type { McpConfirmStore } from "./ports/workspace-mcp-egress.ts";
 import {
   createUpstreamMarking,
   type NetworkedUpstream,
@@ -465,12 +464,10 @@ export function createWorkerGateway(
     // server's and `github` stay as they are.
     workspaceMcp?: Omit<
       WorkspaceMcpEgressDeps,
-      "privateUpstream" | "onReceiptError" | "confirms"
+      "privateUpstream" | "onReceiptError"
     >;
-    // Absent, a call that answers what its server asked a person is refused.
-    mcpConfirms?: McpConfirmStore;
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
+    onAnswerJudgeError?: NonNullable<Parameters<typeof standingAnswers>[4]>;
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -813,17 +810,6 @@ export function createWorkerGateway(
       ? null
       : createWorkspaceMcpEgress({
           ...deps.workspaceMcp,
-          ...(deps.authorization === undefined || deps.mcpConfirms === undefined
-            ? {}
-            : {
-                confirms: {
-                  store: deps.mcpConfirms,
-                  authorization: deps.authorization,
-                  ...(deps.onAnswerJudgeError === undefined
-                    ? {}
-                    : { onJudgeError: deps.onAnswerJudgeError }),
-                },
-              }),
           ...(deps.privateUpstream === undefined
             ? {}
             : { privateUpstream: deps.privateUpstream }),

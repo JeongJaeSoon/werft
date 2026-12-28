@@ -90,8 +90,11 @@ beforeEach(async () => {
     },
     pending: createPostgresWorkerPendingStore(db),
     authorization: databasePolicy(db),
-    mcpConfirms: createPostgresMcpConfirmStore(db),
     workspaceMcp: {
+      confirms: {
+        store: createPostgresMcpConfirmStore(db),
+        authorization: databasePolicy(db),
+      },
       store: {
         sessionState: async ({ server }) =>
           server !== SERVER ? null : { ...STATE_OF_SERVER, ...connected },
