@@ -65,6 +65,9 @@ beforeAll(async () => {
 afterAll(() => client.close());
 
 beforeEach(async () => {
+  await client.query("UPDATE agents SET status = 'active' WHERE id = $1", [
+    agentId,
+  ]);
   await client.exec("SET session_replication_role = origin");
   ({ sessionId, requestId } = await askingSession(
     db,
@@ -130,9 +133,10 @@ async function up(
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
        installation_id, kind, channel_id, thread_ts, session_id, dedupe_key,
-       sources_turn, status, slack_ts, body, created_at)
+       sources_turn, status, slack_ts, body, slack_user_id, created_at)
      SELECT gen_random_uuid(), $1, $2, sa.id, $3, $4, $5, $6, $7, $8, $9, $10,
-       $11, $12, now() - interval '1 hour'
+       $11, $12, CASE WHEN $4 = 'notice' THEN 'U0PERSON' END,
+       now() - interval '1 hour'
      FROM slack_apps sa WHERE sa.agent_id = $2::uuid`,
     [
       world.workspaceId,
@@ -177,6 +181,11 @@ const bound = (set: string) => () =>
 const ROUTINE = randomUUID();
 const RUN = randomUUID();
 const ASK = randomUUID();
+const WAIT = randomUUID();
+const TRY = randomUUID();
+const MENTION = randomUUID();
+const LOOK_BACK = randomUUID();
+const CLEANUP = randomUUID();
 async function routine(state: "on" | "paused" | "ended") {
   await run(
     `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
@@ -216,6 +225,104 @@ const account = (state: string, expires: string) =>
     expires,
   );
 
+const wait = (state: "waiting" | "held" | "ended") => () =>
+  run(
+    `INSERT INTO agent_waits (id, workspace_id, agent_id, target_kind, state,
+       slack_thread_key, session_id, armed_turn_sequence, asked_by_kind,
+       asked_by_id, expires_at, held_reason, held_at, end_reason, ended_at)
+     VALUES ($1, $2, $3, 'slack_reply', $4, 'thread', $5, 1, 'user', $6,
+       now() + interval '1 day', CASE WHEN $4 = 'held' THEN 'budget' END,
+       CASE WHEN $4 = 'held' THEN now() END,
+       CASE WHEN $4 = 'ended' THEN 'done' END,
+       CASE WHEN $4 = 'ended' THEN now() END)
+     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
+       end_reason = EXCLUDED.end_reason, ended_at = EXCLUDED.ended_at,
+       held_reason = EXCLUDED.held_reason, held_at = EXCLUDED.held_at`,
+    WAIT,
+    world.workspaceId,
+    agentId,
+    state,
+    sessionId,
+    idOf(asker),
+  );
+
+/** The one try of a mention: where it is in the queue, and dealt with or not. */
+async function mention(state: "queued" | "ended", dealtWith: boolean) {
+  await run(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+       conversation_id, origin, state, requester_kind, requester_id,
+       slack_status_reset_at)
+     VALUES ($1, $2, $3, gen_random_uuid(), 'm2', 'running', 'user', $4,
+       CASE WHEN $5 THEN now() END)
+     ON CONFLICT (id) DO UPDATE
+       SET slack_status_reset_at = EXCLUDED.slack_status_reset_at`,
+    TRY,
+    world.workspaceId,
+    agentId,
+    idOf(asker),
+    dealtWith,
+  );
+  await run("DELETE FROM conversation_turn_queue WHERE turn_id = $1", TRY);
+  await run(
+    `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+       state, take_by, take_ms, turn_nonce, turn_ciphertext, input_kept_until,
+       outcome, ended_at)
+     VALUES ($1, $2, 1, gen_random_uuid(), $3, now(), 1000, '\\x00', '\\x00',
+       now(), CASE WHEN $3 = 'ended' THEN '{}'::jsonb END,
+       CASE WHEN $3 = 'ended' THEN now() END)`,
+    TRY,
+    MENTION,
+    state,
+  );
+}
+
+const lookBack = (state: "pending" | "cancelled") => () =>
+  run(
+    `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+       source_ts, due_at, state, note, end_reason, ended_at)
+     VALUES ($1, $2, $3, $1, $1, $1, 'user', $4, '900.000100',
+       now() + interval '1 day', $5,
+       CASE WHEN $5 = 'pending' THEN 'look again' END,
+       CASE WHEN $5 = 'cancelled' THEN 'cancelled_by_person' END,
+       CASE WHEN $5 = 'cancelled' THEN now() END)
+     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
+       note = EXCLUDED.note, end_reason = EXCLUDED.end_reason,
+       ended_at = EXCLUDED.ended_at`,
+    LOOK_BACK,
+    world.workspaceId,
+    agentId,
+    idOf(asker),
+    state,
+  );
+
+const cleanup = (state: "notified" | "restored") => () =>
+  run(
+    `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+       last_used_at, notified_at, slack_notice, restored_at)
+     VALUES ($1, $2, $3, 30, now(), now(), 'sent',
+       CASE WHEN $2 = 'restored' THEN now() END)
+     ON CONFLICT (session_id) DO UPDATE SET state = EXCLUDED.state,
+       restored_at = EXCLUDED.restored_at`,
+    sessionId,
+    state,
+    CLEANUP,
+  );
+
+const agentIs = (set: string) => () =>
+  run(`UPDATE agents SET ${set} WHERE id = $1`, agentId);
+async function askedOfDocker() {
+  await agentIs("docker_policy = 'repository'")();
+  await run(
+    `INSERT INTO repository_docker_notices (agent_id, repository_id,
+       config_commit, notified_at)
+     VALUES ($1, 'acme/app', $2, now())
+     ON CONFLICT (agent_id, repository_id) DO UPDATE SET cleared_at = NULL`,
+    agentId,
+    "c".repeat(40),
+  );
+}
+
 type Scene = {
   before?: () => Promise<unknown>;
   tells: SlackStandingName;
@@ -245,6 +352,24 @@ const everyone = {
   before: () => account("open", "1 hour"),
   tells: "everyone.confirmationAwaited",
   key: () => `everyone:mcp_ask:${ASK}`,
+} as const;
+const held = {
+  before: wait("held"),
+  tells: "wait.held",
+  key: () => `wait-line:${WAIT}:held:1`,
+} as const;
+// Queued past its time, its thread's "processing" may be set back already.
+const waiting = {
+  before: () => mention("queued", true),
+  tells: "mentionWaiting",
+  key: () => `mention_retry_notice:wait:${MENTION}`,
+  row: () => ({ ofSession: false }),
+} as const;
+const docker = {
+  before: askedOfDocker,
+  tells: "repository.docker_on",
+  key: () => `repository-docker:${agentId}:${idOf(asker)}:acme/app`,
+  row: () => ({ kind: "agent_admin_dm", channel: "U0ADMIN", ofSession: false }),
 } as const;
 
 const SCENES: [string, Scene][] = [
@@ -361,6 +486,79 @@ const SCENES: [string, Scene][] = [
   [
     "a person's account awaited, expired",
     { ...everyone, after: () => account("open", "-1 minute"), comes: "over" },
+  ],
+  [
+    "a wait's, over",
+    {
+      before: wait("waiting"),
+      tells: "wait.armed",
+      key: () => `wait-line:${WAIT}:armed:1`,
+      after: wait("ended"),
+      comes: "over",
+    },
+  ],
+  ["a held wait's, over", { ...held, after: wait("ended"), comes: "over" }],
+  [
+    "a held wait's, waiting again",
+    { ...held, after: wait("waiting"), comes: "went_on" },
+  ],
+  [
+    "a mention's that waits, answered",
+    { ...waiting, after: () => mention("ended", true), comes: "over" },
+  ],
+  [
+    "a mention's that waits, between two tries",
+    { ...waiting, after: () => mention("ended", false), comes: null },
+  ],
+  [
+    "a look back's, let go",
+    {
+      before: lookBack("pending"),
+      tells: "schedule.stop_asked",
+      key: () => `scheduled_line:${LOOK_BACK}`,
+      row: () => ({
+        kind: "routine_notice",
+        ofSession: false,
+        body: { stop_follow_up_id: LOOK_BACK },
+      }),
+      after: lookBack("cancelled"),
+      comes: "over",
+    },
+  ],
+  [
+    "a session's up for cleanup, kept",
+    {
+      before: cleanup("notified"),
+      tells: "cleanupNoticeSession",
+      key: () => `session_cleanup_notice:${CLEANUP}`,
+      after: cleanup("restored"),
+      comes: "over",
+    },
+  ],
+  [
+    "a repository's Docker, no longer asked for",
+    {
+      ...docker,
+      after: () =>
+        run(
+          "UPDATE repository_docker_notices SET cleared_at = now() WHERE agent_id = $1",
+          agentId,
+        ),
+      comes: "over",
+    },
+  ],
+  [
+    "a repository's Docker, its agent archived",
+    { ...docker, after: agentIs("status = 'archived'"), comes: "over" },
+  ],
+  [
+    "one only its reader saw, which Slack edits for nobody",
+    {
+      ...stopped,
+      row: () => ({ kind: "notice" }),
+      after: session("active"),
+      comes: null,
+    },
   ],
 ];
 
@@ -574,6 +772,7 @@ test("notices from before they said what they tell come down by their keys, and 
     `thread_notice:${place}:stopped_work:${sessionId}:2026-12-01T00:00:00.000Z:paused`,
   );
   await up(null, `reply:${LINK}:1`, { kind: "reply", turn: 1 });
+  await up(null, `thread_notice:${place}:bot_talk_wait:1`, { kind: "notice" });
   await up("save.failing", `checkpoint-waits:${randomUUID()}:${LINK}`);
   await up(null, `outside_stop:${LINK}:paused:old`);
   await run(

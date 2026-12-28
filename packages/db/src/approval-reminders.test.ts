@@ -551,6 +551,21 @@ describe("a DM session's parked turn, in its thread", () => {
       ),
     );
   });
+
+  test("and one with no linked account reads every stage there all the same", async () => {
+    const w = await world({ channel: "slack", thread: true });
+    await db
+      .delete(linkedAccounts)
+      .where(eq(linkedAccounts.userId, w.requester));
+    for (const since of [MINUTE, 5 * HOUR]) {
+      await w.parkedAgo(since);
+      await remindParkedGroups(db, ON);
+    }
+    expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
+      w.keyOf("parked", w.requester, true),
+      w.keyOf("first", w.requester, true),
+    ]);
+  });
 });
 
 describe("a parked turn of a session kept private", () => {
