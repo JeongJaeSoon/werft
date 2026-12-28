@@ -306,7 +306,7 @@ describe("a session cut off after its last save", () => {
     show(cut({ saved_at: AT, waits: false, unconfirmed_work: [PUSH] }), lost);
     const said = await note();
     expect(said.textContent).toMatch(
-      /^마지막으로 저장한 .+부터 이어 갑니다\. 그 뒤에 바꾼 파일은 남아 있지 않습니다\. 이미 GitHub에 올린 것은 그대로 있습니다\.$/,
+      /^마지막으로 저장한 .+부터 이어 갑니다\. 그 뒤에 바꾼 파일은 남아 있지 않습니다\. GitHub에 올려 둔 것이 있으면 그대로 있습니다\.$/,
     );
     await waitFor(() => expect(document.body.textContent).toContain(ASKED));
     const head = (await screen.findByRole("heading", { level: 1 })).closest(

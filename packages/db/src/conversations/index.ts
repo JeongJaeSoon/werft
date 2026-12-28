@@ -148,7 +148,7 @@ export {
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
-export { inputTexts, leftForLaterTurns } from "./input-texts.ts";
+export { inputTexts, leftForLaterTurns, wasRead } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,

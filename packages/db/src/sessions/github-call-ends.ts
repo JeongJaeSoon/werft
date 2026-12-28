@@ -29,8 +29,12 @@ export const GITHUB_TOOL_END_RECEIPTS: Record<WritingTool, ReceiptOperation> = {
   submit_review: "review_pull_request",
 };
 
-/** SQL: whether receipt `s` tells the end of the MCP call `c`. */
+/**
+ * SQL: whether receipt `s` tells the end of the MCP call `c`. One GitHub did
+ * not answer does not: the write may have been done.
+ */
 export const tellsGitHubCallEnd = sql`(c.server_id = ${GITHUB_MCP_SERVER}
+  AND s.result->'unanswered' IS DISTINCT FROM 'true'::jsonb
   AND (c.tool, s.operation) IN (${sql.join(
     Object.entries(GITHUB_TOOL_END_RECEIPTS).map(
       ([tool, operation]) => sql`(${tool}, ${operation})`,

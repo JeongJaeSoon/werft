@@ -326,7 +326,7 @@ describe("settings in the app sidebar", () => {
         "GET /v1/auth/me": () => json(200, self),
       });
       const nav = await screen.findByRole("navigation", {
-        name: "이 화면의 구역",
+        name: "이 쪽의 구역",
       });
       const listed = within(nav)
         .getAllByRole("link")

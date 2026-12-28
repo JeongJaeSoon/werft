@@ -204,6 +204,33 @@ describe("a branch a pull request may be opened from", () => {
   });
 });
 
+describe("a pull request GitHub was asked to open", () => {
+  test("stays noted while no answer says whether it was opened, so GitHub is asked later", async () => {
+    const world = pullRequestWorld();
+    Object.assign(world, { failing: "create", unanswered: true });
+    await refusalOf(open(world));
+    expect(world.opening).toBe(HEAD);
+  });
+
+  test("is noted no more once GitHub opened it or said no, nor when it was never asked", async () => {
+    const made = pullRequestWorld();
+    await open(made);
+    expect(made.saved).toHaveLength(1);
+    expect(made.opening).toBeNull();
+    const refused = pullRequestWorld();
+    refused.failing = "create";
+    await refusalOf(open(refused));
+    expect(refused.opening).toBeNull();
+    const stopped = pullRequestWorld();
+    stopped.stoppedAtSend = true;
+    await refusalOf(open(stopped));
+    expect(stopped.opening).toBeNull();
+    const early = pullRequestWorld({ gateRefusal: "github_disabled" });
+    await refusalOf(open(early));
+    expect(early.opening).toBeNull();
+  });
+});
+
 describe("a pull request that is open already", () => {
   test("is not the session's for a commit it pushed there: it changes and closes nothing", async () => {
     const world = pullRequestWorld();
@@ -937,6 +964,31 @@ describe("the gate", () => {
       code: "BACKEND_UNAVAILABLE",
       details: { refusal: "forge_failed", receipt_id: receiptId(1) },
     });
+  });
+
+  test("the receipt of a write that failed says when it may have been done all the same", async () => {
+    for (const [failing, write] of [
+      ["create", () => pullRequestWorld()],
+      ["update", () => opened()],
+      ["comment", () => opened()],
+    ] as const) {
+      for (const unanswered of [true, false]) {
+        const world = write();
+        Object.assign(world, { failing, unanswered });
+        const calls = {
+          create: () => open(world),
+          update: () => update(world, { title: "x" }),
+          comment: () => WRITES.comment?.(world) ?? Promise.resolve(),
+        };
+        expect((await refusalOf(calls[failing]())).details.refusal).toBe(
+          "forge_failed",
+        );
+        expect([failing, world.receipts.at(-1)?.result.unanswered]).toEqual([
+          failing,
+          unanswered ? true : undefined,
+        ]);
+      }
+    }
   });
 
   test("a failure of GitHub's is no request to send again", async () => {

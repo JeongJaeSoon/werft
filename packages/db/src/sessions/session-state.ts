@@ -344,6 +344,7 @@ export const TURN_COLUMN_ITEM = {
   prependedTurn: "context",
   prependSkipReason: "context",
   askedSequence: "conversation",
+  takenAlongBy: "waiting_input",
   firstReplyAt: "history",
   queueOwner: "lifecycle",
   queueSource: "lifecycle",

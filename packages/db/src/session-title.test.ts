@@ -501,6 +501,23 @@ describe("generated titles (94S-1005)", () => {
     }
   });
 
+  test("a title whose Slack names were put in words is replaced as well", async () => {
+    const { sessionId, attemptId } = await firstTurnDone({
+      message: "Ask <@U0MINA> about it",
+    });
+    await db
+      .update(sessions)
+      .set({ title: "Ask @Mina about it" })
+      .where(eq(sessions.id, sessionId));
+    const issued = await titles().issueAtomic({
+      sessionId,
+      attemptId,
+      tokenHash: hash("words"),
+      ttlMs: 60_000,
+    });
+    expect(issued.outcome).toBe("issued");
+  });
+
   test("a title the user gave is never asked about", async () => {
     const { sessionId, attemptId } = await firstTurnDone({
       message: "hello",

@@ -195,6 +195,7 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        clonedCommit: () => workspace.clonedCommit?.() ?? null,
         // A workspace swapped in by a test has no branch to read.
         ...(overrides.workspace === undefined
           ? {

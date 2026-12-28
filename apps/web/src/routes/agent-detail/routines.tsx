@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
@@ -19,6 +23,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -44,12 +49,41 @@ import { useSlackChannelNames } from "./slack/queries.ts";
 type ListRoutines = components["schemas"]["ListRoutinesResponse"];
 export type Routine = ListRoutines["items"][number];
 
-export const RUN_PAGE_SIZE = 20;
+export type RoutineDetail = components["schemas"]["RoutineDetail"];
+
+const RUN_PAGE_SIZE = 20;
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 export const routinesKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-routines", agentId);
 export const runsKey = (client: ApiClient, routineId: string) =>
   scopedKey(client, "routine-runs", routineId);
+
+/** A routine with its runs, newest first. */
+export const routineRunsQuery = (client: ApiClient, routineId: string) =>
+  infiniteQueryOptions({
+    queryKey: runsKey(client, routineId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/routines/{id}", {
+          params: {
+            path: { id: routineId },
+            query: {
+              limit: RUN_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<RoutineDetail>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
+    retry: false,
+  });
 
 export interface StateView {
   readonly label: MessageKey;
@@ -440,6 +474,11 @@ function RoutineTable({
               row.schedule,
               row.time_zone,
             );
+            const place = placeText(t, channelOf(row.channel_id), row);
+            const next =
+              row.next_run_at === null ? null : (
+                <TableTime value={row.next_run_at} locale={locale} />
+              );
             const params = { id: row.agent_id, routineId: row.id };
             return (
               <TableRow
@@ -460,7 +499,19 @@ function RoutineTable({
                 <TableCell
                   summary={
                     <>
-                      <StateText row={row} /> · {schedule}
+                      <TableFacts
+                        facts={[
+                          <StateText key="state" row={row} />,
+                          kindText(t, row.kind),
+                          schedule,
+                          place,
+                        ]}
+                      />
+                      {next ? (
+                        <>
+                          {column.next} {next}
+                        </>
+                      ) : null}
                     </>
                   }
                 >
@@ -488,13 +539,11 @@ function RoutineTable({
                 <TableCell>{kindText(t, row.kind)}</TableCell>
                 <TableCell className="whitespace-normal">{schedule}</TableCell>
                 <TableCell className="whitespace-normal wrap-anywhere">
-                  {placeText(t, channelOf(row.channel_id), row)}
+                  {place}
                 </TableCell>
                 <TableCell>
-                  {row.next_run_at === null ? (
+                  {next ?? (
                     <Text variant="meta">{t("agent.routines.next.none")}</Text>
-                  ) : (
-                    <TableTime value={row.next_run_at} locale={locale} />
                   )}
                 </TableCell>
               </TableRow>

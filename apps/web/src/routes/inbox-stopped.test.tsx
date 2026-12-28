@@ -298,6 +298,13 @@ test("work handed on that nobody can say the end of says how to wait or end it, 
   expect(text).not.toContain("끊겼어요");
 });
 
+test("a session whose work no push can keep asks for none", async () => {
+  endingAt({ cause: "saves_failing", pushable: false });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain("저장하지 못한 변경과 대화는 사라져요.");
+  expect(text).not.toContain("GitHub");
+});
+
 test.each(["requester", "agent_admin", "workspace_admin"])(
   "told as %s, one who cannot see a session that cannot be saved is asked nothing of it",
   async (asked_as) => {

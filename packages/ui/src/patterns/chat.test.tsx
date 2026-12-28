@@ -42,7 +42,7 @@ describe("ChatMessage", () => {
 
   test("이름은 부르는 쪽이 정한 글에만 보이고, 화면을 읽어 주는 데에는 늘 있다", () => {
     const plain = said({ face: <i data-face="" /> });
-    expect(plain.header.className).toBe("sr-only");
+    expect(plain.header.classList.contains("sr-only")).toBe(true);
     expect(plain.header.textContent).toBe("문서 지기13:08");
     expect(plain.message.querySelector("[data-face]")).toBeNull();
     const named = said({ named: true, face: <i data-face="" /> });
@@ -52,7 +52,7 @@ describe("ChatMessage", () => {
     expect(named.when).toBeNull();
     // The reader's own shows neither, whatever is asked.
     const own = said({ side: "self", named: true, face: <i data-face="" /> });
-    expect(own.header.className).toBe("sr-only");
+    expect(own.header.classList.contains("sr-only")).toBe(true);
     expect(own.message.querySelector("[data-face]")).toBeNull();
   });
 
@@ -194,15 +194,15 @@ describe("VisibleText", () => {
         one.textContent,
       ]),
     ).toEqual([
-      ["U+202E", "\u202E"],
-      ["U+200B", "\u200B"],
-      ["U+0007", "\u0007"],
-      ["U+200C", "\u200C"],
-      ["U+00AD", "\u00AD"],
-      ["U+2028", "\u2028"],
-      ["U+180E", "\u180E"],
-      ["U+3164", "\u3164"],
-      ["U+E0041", "\u{E0041}"],
+      ["\\u{202e}", "\u202E"],
+      ["\\u{200b}", "\u200B"],
+      ["\\u{7}", "\u0007"],
+      ["\\u{200c}", "\u200C"],
+      ["\\u{ad}", "\u00AD"],
+      ["\\u{2028}", "\u2028"],
+      ["\\u{180e}", "\u180E"],
+      ["\\u{3164}", "\u3164"],
+      ["\\u{e0041}", "\u{E0041}"],
     ]);
   });
 });

@@ -87,8 +87,9 @@ import {
   makerName,
   placeText,
   type Routine,
-  RUN_PAGE_SIZE,
+  type RoutineDetail,
   routineRefusal,
+  routineRunsQuery,
   routinesKey,
   runsKey,
   StateText,
@@ -100,11 +101,8 @@ import { useSlackBindings } from "./slack/queries.ts";
 import { SECTION } from "./slack/shared.ts";
 import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
-type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
 type Act = "pause" | "resume" | "delete" | "run";
-
-const OPEN_RUN_REFETCH_MS = 5_000;
 
 const RUN_STATE = {
   open: { label: "agent.routines.run.state.open", dot: "run" },
@@ -174,29 +172,7 @@ function RoutinePage({
   const { t } = useI18n();
   const { client } = useWerft();
   const agent = useQuery(agentQuery(client, agentId));
-  const pages = useInfiniteQuery({
-    queryKey: runsKey(client, routineId),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/routines/{id}", {
-          params: {
-            path: { id: routineId },
-            query: {
-              limit: RUN_PAGE_SIZE,
-              ...(pageParam ? { cursor: pageParam } : {}),
-            },
-          },
-        }),
-      ) as Promise<RoutineDetail>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    // A run started here gets its session, and ends, while the page is open.
-    refetchInterval: (query) =>
-      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
-        ? OPEN_RUN_REFETCH_MS
-        : false,
-    retry: false,
-  });
+  const pages = useInfiniteQuery(routineRunsQuery(client, routineId));
   const first = pages.data?.pages[0]?.routine;
   const gone = (error: unknown) =>
     isApiError(error, "NOT_FOUND") || isApiError(error, "FORBIDDEN");
@@ -1202,6 +1178,9 @@ const unpostedText = (
     ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
+// On a phone the result, the cost and the session share the line under the time.
+const RUN_FACT = `${PHONE_LINE} max-md:group-data-[stack]/table:basis-auto max-md:group-data-[stack]/table:max-w-full max-md:self-start`;
+
 function RunTable({
   runs,
   agentId,
@@ -1259,7 +1238,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={PHONE_ROW}
+                className={`${PHONE_ROW} max-md:px-0`}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
@@ -1267,7 +1246,7 @@ function RunTable({
                     <Text variant="meta">{t("agent.routines.run.manual")}</Text>
                   ) : null}
                 </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
+                <TableCell keepOnPhone className={RUN_FACT}>
                   <RowLines>
                     <StatusText
                       status={ended?.dot ?? state.dot}
@@ -1353,7 +1332,10 @@ function RunTable({
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
+                <TableCell
+                  keepOnPhone
+                  className={`${RUN_FACT} max-md:order-last`}
+                >
                   {run.session_id ? (
                     <Link asChild variant="table">
                       <RouterLink
@@ -1368,10 +1350,9 @@ function RunTable({
                 {/* None for a reader without the agent's usage, for work shared
                     with other runs, and from an API from before the field. */}
                 <TableCell
-                  keepOnPhone
+                  keepOnPhone={run.cost_usd != null}
                   variant="numeric"
-                  className={`${PHONE_LINE} max-md:text-left`}
-                  data-label={column.cost}
+                  className={RUN_FACT}
                 >
                   {run.cost_usd == null
                     ? "—"

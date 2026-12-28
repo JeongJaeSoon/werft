@@ -185,6 +185,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
+    /** The branch whose pull request GitHub is noted as asked to open. */
+    opening: null as string | null,
     /** Those of them it recorded as found open, by URL. */
     adopted: [] as string[],
     receipts: [] as PullRequestReceipt[],
@@ -203,6 +205,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     failing: false as boolean | string,
     /** Whether that failure may pass by itself. */
     mends: true,
+    /** Whether what fails may have been done. */
+    unanswered: false,
     readStatus: null as number | null,
     files: [{ filename: "src/a.ts" }] as ChangedFile[],
     /** How many files GitHub says there are, when not as many as it lists. */
@@ -231,7 +235,10 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     emergencyStopped: false,
   };
   const fail = (call: string) => {
-    if (world.stoppedAtSend && call !== "find") {
+    if (
+      world.stoppedAtSend &&
+      ["create", "update", "merge", "comment"].includes(call)
+    ) {
       throw new GitHubGateError(
         "session_stopped",
         "gate-receipt",
@@ -244,6 +251,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         "GitHub call failed (502)",
         null,
         world.mends,
+        false,
+        world.unanswered,
       );
     }
   };
@@ -322,7 +331,14 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       world.dueAgain.push(url);
       return receiptId(world.receipts.length);
     },
+    beginOpening: async ({ head }) => {
+      world.opening = head;
+    },
+    endOpening: async () => {
+      world.opening = null;
+    },
     savePullRequest: async (input) => {
+      world.opening = null;
       world.receipts.push({
         ...input,
         operation: "open_pull_request",

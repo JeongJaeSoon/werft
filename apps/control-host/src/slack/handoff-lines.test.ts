@@ -577,15 +577,16 @@ describe("the line of handed-on work", () => {
       expect(await soon()).toEqual([]);
     });
 
-    test("ends with what the agent says of an approval that was refused", async () => {
-      const { id, wait } = await waiting();
+    test("ends as stopped once the approval is refused", async () => {
+      const { wait } = await waiting();
       await wait.park();
       await wait.answer(askerNow(), "deny");
       await h.apiPass();
-      expect(await soon()).toEqual([]);
-      await finished(id, "I was not allowed to delete the old report.");
       const refused = only(await soon());
-      expect(holds(refused, "I was not allowed to delete")).toBe(true);
+      expect(refused.tasks.at(-1)).toMatchObject({ status: "error" });
+      expect(refused.tasks.at(-1)?.title).toEndWith(words.failure.stopped);
+      // What it was to be allowed is not for the thread.
+      expect(holds(refused, "the-old-report")).toBe(false);
       expect(await soon()).toEqual([]);
     });
 

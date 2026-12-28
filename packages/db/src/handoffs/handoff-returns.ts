@@ -9,12 +9,18 @@ import {
   type HandoffBack,
   type HandoffReturnRef,
   type HandoffReturns,
+  REQUEST_DENIED,
   returnsDue,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { agentHandoffs, handoffMessages } from "../schema.ts";
+import {
+  agentHandoffs,
+  handoffMessages,
+  pendingRequests,
+  users,
+} from "../schema.ts";
 import { cutOffWork } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { takeUp } from "./handoff-looks.ts";
@@ -66,6 +72,7 @@ type Made = {
   handoff: HandoffRow;
   receiverAgentName: string | null;
   cutOff: HandoffBack["cutOff"];
+  denied: HandoffBack["denied"];
   word: HandoffMessageRow | undefined;
 };
 
@@ -111,6 +118,55 @@ export async function cutOffOfEach(
     work.get(handoff.receiverSessionId ?? "") ?? null;
 }
 
+/**
+ * Of handoffs whose work stopped, the call a person refused where that is what
+ * stopped it: no turn of the session was handed out after the refusal.
+ */
+export async function deniedOfEach(
+  db: Database,
+  handoffs: readonly Pick<HandoffRow, "receiverSessionId" | "endReason">[],
+) {
+  const stopped = handoffs.flatMap(({ receiverSessionId, endReason }) =>
+    endReason === "stopped" && receiverSessionId !== null
+      ? [receiverSessionId]
+      : [],
+  );
+  const rows =
+    stopped.length === 0
+      ? []
+      : await db
+          .selectDistinctOn([pendingRequests.sessionId], {
+            sessionId: pendingRequests.sessionId,
+            tool: sql<string>`${pendingRequests.payload} ->> 'tool'`,
+            by: users.displayName,
+          })
+          .from(pendingRequests)
+          .leftJoin(
+            users,
+            sql`${users.id}::text = ${pendingRequests.answeredBy} ->> 'actor_user_id'`,
+          )
+          .where(
+            and(
+              inArray(pendingRequests.sessionId, stopped),
+              eq(pendingRequests.settledReason, REQUEST_DENIED),
+              sql`NOT EXISTS (SELECT 1 FROM turns t
+                WHERE t.session_id = ${pendingRequests.sessionId}
+                  AND t.delivery_started_at > ${pendingRequests.answeredAt})`,
+            ),
+          )
+          .orderBy(
+            asc(pendingRequests.sessionId),
+            desc(pendingRequests.answeredAt),
+          );
+  const denied = new Map(
+    rows.map(({ sessionId, tool, by }) => [sessionId, { tool, by }]),
+  );
+  return (handoff: Pick<HandoffRow, "receiverSessionId" | "endReason">) =>
+    handoff.endReason === "stopped"
+      ? denied.get(handoff.receiverSessionId ?? "")
+      : undefined;
+}
+
 /** The handoffs `which` holds for, each with the word it came back with. */
 async function madeBy(db: Database, which: SQL): Promise<Made[]> {
   const rows = await db
@@ -126,12 +182,17 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
     db,
     rows.map(({ handoff }) => handoff),
   );
+  const deniedOf = await deniedOfEach(
+    db,
+    rows.map(({ handoff }) => handoff),
+  );
   return rows.map((row) => {
     const { id, state, endReason } = row.handoff;
     const word = words.get(id);
     return {
       ...row,
       cutOff: cutOffOf(row.handoff),
+      denied: deniedOf(row.handoff),
       word: word?.kind === wordOf(state, endReason) ? word : undefined,
     };
   });
@@ -153,6 +214,7 @@ function backOf({
   handoff,
   receiverAgentName,
   cutOff,
+  denied,
   word,
 }: Made): HandoffBack {
   return {
@@ -165,6 +227,7 @@ function backOf({
     receiverAgentName,
     endReason: handoff.endReason,
     cutOff,
+    denied,
     text: word?.body ?? null,
     // An emptied word says nothing of the deleted post it came from.
     sources: word?.body == null ? null : word.sources,

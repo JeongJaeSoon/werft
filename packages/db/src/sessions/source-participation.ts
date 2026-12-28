@@ -68,6 +68,11 @@ export type SessionSourceParticipation = {
     asked: { workspaceId: string; sessionId: string; turnRowId: number },
     posts: readonly AnswerPost[],
   ): Promise<void>;
+  /** `sources` with what the turns of `others` came from inherited too. */
+  alsoInheriting(
+    sources: TurnSources,
+    others: readonly TurnSources[],
+  ): TurnSources;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;
 };

@@ -15,12 +15,16 @@ import type {
 } from "./ports/session-fleet.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 
-/** Whether `actor` may answer: what a screen offers, so nothing is recorded. */
+/**
+ * Whether `actor` may answer, or, `lasting`, allow for the whole session: what
+ * a screen offers, so nothing is recorded.
+ */
 export function mayAnswerRequest(
   authorization: AuthorizationPolicy,
   actor: Caller,
   sessionId: string,
   requestId?: string,
+  lasting = false,
 ): Promise<boolean> {
   return authorization
     .authorize(
@@ -32,6 +36,7 @@ export function mayAnswerRequest(
           id: sessionId,
           owner_scope: actor.ownerId,
           ...(requestId === undefined ? {} : { pending_request_id: requestId }),
+          ...(lasting ? { lasting: true as const } : {}),
         },
         request_id: actor.requestId,
       },

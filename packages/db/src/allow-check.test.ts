@@ -535,8 +535,9 @@ describe("a grant judged again on /allow-check", () => {
         ...byAnotherAdmin,
         ...differs,
       });
+      const { reason } = await stored(requestId);
       expect(await withdraw()).toEqual({ outcome: "ok" });
-      expect((await stored(requestId)).reason).toBeNull();
+      expect((await stored(requestId)).reason).toBe(reason);
     });
 
     test("is not written over a reason the request has already", async () => {

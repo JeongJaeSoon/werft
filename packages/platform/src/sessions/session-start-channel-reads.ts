@@ -5,6 +5,11 @@ import type {
   ConversationChannels,
   SearchedChannels,
 } from "../access-control/index.ts";
+import {
+  type ChatNamer,
+  readableChatText,
+  withoutChannelLabels,
+} from "../titles/index.ts";
 import { withOwnAccounts } from "./own-accounts-read.ts";
 import type {
   SearchedStartChannels,
@@ -130,6 +135,81 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
+  /** The names an agent's Slack texts are read with, each asked once. */
+  function textNamer(
+    workspaceId: string,
+    agentId: string,
+    viewerUserId: string | null,
+  ): ChatNamer {
+    const once = (ask: (id: string) => Promise<string | null>) => {
+      const asked = new Map<string, Promise<string | null>>();
+      return (id: string) => {
+        const answer = asked.get(id) ?? ask(id).catch(() => null);
+        asked.set(id, answer);
+        return answer;
+      };
+    };
+    return {
+      person: once(
+        async (userId) =>
+          (await namer?.personName?.({ workspaceId, agentId, userId })) ?? null,
+      ),
+      channel: once(
+        async (channelId) =>
+          (
+            await namer?.named({
+              workspaceId,
+              agentId,
+              channelId,
+              viewerUserId,
+            })
+          )?.name ?? null,
+      ),
+    };
+  }
+
+  /**
+   * What people wrote in Slack, as they read it there. A name the caller is
+   * not told stays its id, with no label, for the screen to put in words. A
+   * turn that runs a Slack message again has no message of its own there; any
+   * other may quote one, and keeps all but the labels.
+   */
+  async function wordsOf(actor: Caller, turns: readonly TurnRecord[]) {
+    const namers = new Map<string, ChatNamer>();
+    return Promise.all(
+      turns.map(async (turn) => {
+        const { message, person_message, brief } = turn;
+        const agentId = turn.slackPlace?.agentId ?? turn.agentId;
+        let read = async (text: string) => withoutChannelLabels(text);
+        if (agentId && (turn.slackPlace || turn.channel === "slack")) {
+          const names =
+            namers.get(agentId) ??
+            textNamer(actor.ownerId, agentId, nameViewerOf(actor));
+          namers.set(agentId, names);
+          read = (text) =>
+            readableChatText(text, names, (sign, id) => `<${sign}${id}>`);
+        }
+        return {
+          message: await read(message),
+          ...(person_message == null
+            ? {}
+            : { person_message: await read(person_message) }),
+          ...(brief === undefined
+            ? {}
+            : {
+                brief: {
+                  goal: await read(brief.goal),
+                  done_when:
+                    brief.done_when === null
+                      ? null
+                      : await read(brief.done_when),
+                },
+              }),
+        };
+      }),
+    );
+  }
+
   /**
    * The turns as shown: the channel and the bot of each named, and why it
    * left the asker's own accounts unused told to them alone.
@@ -138,15 +218,17 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     actor: Caller,
     turns: readonly T[],
   ) {
-    const [channels, bots] = await Promise.all([
+    const [channels, bots, words] = await Promise.all([
       startChannelsOf(
         actor,
         turns.map((turn) => turn.slackPlace),
       ),
       botNamesOf(actor, turns),
+      wordsOf(actor, turns),
     ]);
     return turns.map((record, index) => {
       const {
+        agentId: _agent,
         slackPlace: _place,
         slackBot: _bot,
         ...turn
@@ -154,6 +236,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
       const name = bots[index];
       return {
         ...turn,
+        ...words[index],
         slack_channel: channels[index] ?? null,
         ...(turn.requester && name
           ? { requester: { ...turn.requester, name } }
@@ -162,5 +245,11 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     });
   }
 
-  return { answersOf, startChannelsOf, startChannelOf, shownTurnsOf };
+  return {
+    answersOf,
+    startChannelsOf,
+    startChannelOf,
+    shownTurnsOf,
+    textNamer,
+  };
 }

@@ -111,6 +111,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "unattended_refusal",
   // A push or a pull request the platform makes after a turn did not happen.
   "github_action_failed",
+  // GitHub, asked later, has the pull request of a call whose answer never
+  // came (pullRequestFoundOf).
+  "pull_request_found",
   // Written by a worker, not the control plane: background work it stopped
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,

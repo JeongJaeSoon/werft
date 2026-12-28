@@ -376,7 +376,7 @@ function StepRow({
       ? t("session.sourceDeleted")
       : askerOf(turn) === "platform" && !goOn
         ? (continued ?? t("session.chat.platformSent"))
-        : instructionOf(turn);
+        : instructionOf(turn, t);
   return (
     <li
       aria-current={current ? "step" : undefined}

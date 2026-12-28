@@ -144,6 +144,10 @@ export function AchievementsScreen() {
   const data = figures.data;
   // An older server also lists rows for the sessions the reader cannot see.
   const recent = data?.recent.filter((row) => !row.hidden) ?? [];
+  const none =
+    data !== undefined &&
+    data.achievement_count + data.needs_review_count + data.rejected_count ===
+      0;
   const value = (text: (data: UsageAchievementsResponse) => ReactNode) =>
     data ? (
       text(data)
@@ -223,6 +227,8 @@ export function AchievementsScreen() {
               onRetry={() => void figures.refetch()}
             />
           </Card>
+        ) : none ? (
+          <EmptyState title={t("achievements.empty")} />
         ) : (
           <div
             aria-busy={figures.isFetching || undefined}
@@ -502,6 +508,7 @@ export function AchievementsScreen() {
           since={since}
           until={until}
           agentId={agentId || undefined}
+          hideWhenNone={none}
         />
       ) : null}
     </Page>
