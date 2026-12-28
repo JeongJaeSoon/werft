@@ -151,7 +151,7 @@ export function Instruction({
   const words = turn.source_deleted_at ? (
     <span className="italic">{t("session.sourceDeleted")}</span>
   ) : (
-    instructionOf(turn)
+    instructionOf(turn, t)
   );
   const proposed = !turn.source_deleted_at && isProposed(turn);
   if (isInserted(turn, opensFor !== undefined)) {

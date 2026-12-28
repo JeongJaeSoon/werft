@@ -69,6 +69,29 @@
     ],
     "text": "*拒否済み* · <@U0DECIDER>\nコマンド実行: git status\n<https://console.example/sessions/019a0000|Webで開く>"
   },
+  "permission-denied-in-a-folder": {
+    "blocks": [
+      {
+        "elements": [
+          {
+            "text": "🚫 *Denied* · <@U0DECIDER>",
+            "type": "mrkdwn"
+          },
+          {
+            "emoji": false,
+            "text": "Run a command: git status\nFolder · payments/",
+            "type": "plain_text"
+          },
+          {
+            "text": "<https://console.example/sessions/019a0000|Open on the web>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "*Denied* · <@U0DECIDER>\nRun a command: git status\nFolder · payments/\n<https://console.example/sessions/019a0000|Open on the web>"
+  },
   "permission-expired": {
     "blocks": [
       {

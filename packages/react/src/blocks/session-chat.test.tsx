@@ -109,15 +109,17 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ? ["reminder", item.state, item.due, item.live ?? false]
             : item.kind === "reminded"
               ? ["reminded", item.text]
-              : item.kind === "lateForSlack" || item.kind === "unsentFiles"
-                ? [item.kind]
-                : [
-                    "tool",
-                    item.name,
-                    item.input,
-                    item.result,
-                    item.withheld ?? false,
-                  ],
+              : item.kind === "settled"
+                ? ["settled", item.settled.outcome]
+                : item.kind === "lateForSlack" || item.kind === "unsentFiles"
+                  ? [item.kind]
+                  : [
+                      "tool",
+                      item.name,
+                      item.input,
+                      item.result,
+                      item.withheld ?? false,
+                    ],
   );
 
 describe("a refused destination's address", () => {
@@ -174,6 +176,43 @@ describe("chatItems with lines no event carries", () => {
       ["reply", "Second answer", false],
     ]);
   });
+});
+
+test("a decided request stands where it was decided", () => {
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider client={CLIENT} locale="en" renderLink={() => null}>
+        <SessionChat
+          state="open"
+          events={EVENTS}
+          turns={[turn("1", "Ask", null), turn("2", "Follow-up", null)]}
+          settled={[
+            {
+              request: {
+                request_id: "req_1",
+                turn_id: "1",
+                attempt_id: "att_1",
+                kind: "permission",
+                tool: "Bash",
+                input: { command: "ls" },
+                created_at: "2026-11-23T01:01:10.000Z",
+                expires_at: "2026-11-23T02:01:10.000Z",
+              },
+              outcome: "denied",
+              decided_at: "2026-11-23T01:01:30.000Z",
+              decided_by: null,
+            },
+          ]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const text = view.container.textContent ?? "";
+  const at = ["Secret answer", "Denied", "Follow-up"].map((words) =>
+    text.indexOf(words),
+  );
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
 });
 
 test("a session started over is one line between the request left behind and the next", () => {
@@ -379,6 +418,8 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
   test.each([
     ["interrupted", "error_during_execution", ["session.event.turnStopped"]],
     ["cancelled", "stop_requested", ["session.event.turnCancelled"]],
+    ["cancelled", "taken_along", ["session.event.takenAlong"]],
+    ["interrupted", "request_denied", []],
     ["interrupted", "input_wait_parked", []],
     ["interrupted", "input_wait_expired", []],
     ["interrupted", "slot_yielded", []],
@@ -400,6 +441,37 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(
       items.flatMap((item) => (item.kind === "notice" ? [item.text] : [])),
     ).toEqual([...lines]);
+  });
+
+  test("what came while the work was stopped goes with nobody's next message where nobody writes", () => {
+    const said = (ended: boolean, by_agent: boolean) =>
+      chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            requester: {
+              kind: "user",
+              id: "u-1",
+              name: "Mina",
+              auth_method: null,
+              carried: false,
+              ...(by_agent ? { by_agent } : {}),
+            },
+          },
+          {
+            ...turn("2", "Checks finished", null),
+            status: "cancelled",
+            terminal_reason: "taken_along",
+          },
+        ],
+        ({ key }) => key,
+        [],
+        ended,
+      ).flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+    expect(said(false, false)).toEqual(["session.event.takenAlong"]);
+    expect(said(true, false)).toEqual(["session.event.takenAlongUnwritten"]);
+    expect(said(false, true)).toEqual(["session.event.takenAlongUnwritten"]);
   });
 
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
@@ -1383,7 +1455,7 @@ describe("a call that a stop cut", async () => {
       [...(line?.querySelectorAll("[data-slot=unseen-character]") ?? [])].map(
         (drawn) => drawn.getAttribute("data-code"),
       ),
-    ).toEqual(["U+202E"]);
+    ).toEqual(["\\u{202e}"]);
     view.unmount();
   });
 

@@ -4,6 +4,7 @@ import type { SurfacePromptCard } from "@werft-ai/platform";
 const UNDECIDED = [
   "expired",
   "waitEnded",
+  "besideDenied",
   "closed",
   "stopped",
   "workspaceStopped",
@@ -31,6 +32,7 @@ export const SLACK_SETTLED_TELLS = {
   rejected: "request.refused",
   expired: "request.over",
   waitEnded: "request.over",
+  besideDenied: "request.over",
   closed: "request.over",
   stopped: "request.over",
   workspaceStopped: "request.over",
@@ -65,6 +67,7 @@ export function slackSettledResult(
   }
   if (display.closedReason === "expired") return "expired";
   if (display.closedReason === "wait_ended") return "waitEnded";
+  if (display.closedReason === "beside_denied") return "besideDenied";
   if (display.state === "closed") return "closed";
   if (display.kind === "question") return "answered";
   if (display.decision !== "allow") return "denied";
