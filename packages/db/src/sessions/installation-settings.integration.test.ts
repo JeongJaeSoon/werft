@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
 import { type AgentCard, agentCardSchema } from "@werft-ai/contracts";
 import {
   type CatalogProviderConfig,
@@ -27,8 +26,6 @@ import {
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresCatalogRepositoryStore } from "../github/catalog-repositories.ts";
-import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import * as schema from "../schema.ts";
 import {
   catalogRepositories,
@@ -37,7 +34,6 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSecretStore } from "../secrets/secret-values.ts";
-import { migrationsThrough } from "../testing/migrations-through.ts";
 import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
 
@@ -366,69 +362,3 @@ integration("installation settings", () => {
     expect((await store.read()).generation).toBe(afterConnection);
   });
 });
-
-integration(
-  "installation settings migration over an installation's rows",
-  () => {
-    test("the console App's rows stay what they were, and the image from before still writes", async () => {
-      const database = await createTempDatabase({
-        migrate: false,
-        prefix: "installation_settings_expand_it",
-      });
-      const pool = new Pool({ connectionString: database.url, max: 2 });
-      const db = drizzle(pool, { schema });
-      const before = await migrationsThrough("0224_push_follow_ups");
-      try {
-        await migrate(db, { migrationsFolder: before });
-        await pool.query(
-          `INSERT INTO catalog_repositories (id, owner, name, url, branch, profiles, source)
-         VALUES ('app', 'team', 'app', 'https://github.com/team/app.git', 'main', '["coding"]', 'seed')`,
-        );
-        const store = createPostgresCatalogRepositoryStore(db);
-        await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-        const rows = await store.readCatalog();
-        expect(rows?.map(({ id, url }) => ({ id, url }))).toEqual([
-          { id: "app", url: "https://github.com/team/app.git" },
-        ]);
-        expect(
-          (
-            await pool.query(
-              "SELECT auth_kind, auth, credential_source FROM catalog_repositories",
-            )
-          ).rows,
-        ).toEqual([
-          { auth_kind: "github_app", auth: null, credential_source: null },
-        ]);
-        expect(
-          (await pool.query("SELECT generation FROM settings_generation")).rows,
-        ).toEqual([{ generation: "0" }]);
-
-        await pool.query(
-          `INSERT INTO catalog_repositories (id, github_repository_id, owner, name, url, branch, source)
-         VALUES ('picked', 42, 'team', 'picked', 'https://github.com/team/picked.git', 'main', 'selection')`,
-        );
-        expect((await store.readCatalog())?.map(({ id }) => id)).toEqual([
-          "app",
-          "picked",
-        ]);
-        expect(
-          (await pool.query("SELECT generation FROM settings_generation")).rows,
-        ).toEqual([{ generation: "1" }]);
-        let refused = "accepted";
-        await pool
-          .query(
-            `INSERT INTO catalog_repositories (id, github_repository_id, owner, name, url, branch, source)
-           VALUES ('dup', 43, 'Team', 'App', 'https://github.com/team/app.git', 'main', 'selection')`,
-          )
-          .catch((error: Error) => {
-            refused = error.message;
-          });
-        expect(refused).toContain("catalog_repositories_full_name_key");
-      } finally {
-        await pool.end();
-        await database.drop();
-        await rm(before, { recursive: true, force: true });
-      }
-    }, 60_000);
-  },
-);

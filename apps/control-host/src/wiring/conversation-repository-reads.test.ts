@@ -131,7 +131,7 @@ function wired() {
       return {
         credential: {
           username: "x-access-token",
-          password: ["made", "for", "this", "test"].join("-"),
+          password: crypto.randomUUID(),
         },
         fresh: true,
       };

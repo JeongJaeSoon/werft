@@ -16,7 +16,6 @@ import type {
   ListConnectionOptionsResponse,
   SaveAgentResponse,
 } from "@werft-ai/contracts";
-import { agentsQuery } from "@werft-ai/core";
 import { agentCardStep, agentIdentityStep } from "@werft-ai/core/forms";
 import {
   formAlerts,
@@ -70,11 +69,6 @@ import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { BUDGET_USD_MAX, budgetUsdOf } from "../routes/agent-detail/budget.tsx";
 import { saveFailureText } from "../routes/agent-detail/held-settings.tsx";
 import {
-  characterIn,
-  nextCharacter,
-  sameCharacter,
-} from "../routes/agent-detail/next-character.ts";
-import {
   AGENT_FORM,
   AgentCardFields,
   CARD_ERROR_FIELDS,
@@ -94,6 +88,8 @@ import { agentRefusal } from "./agent-refusal.ts";
 import { published as isPublished } from "./agent-state.tsx";
 import { FormError, Notice } from "./auth-page.tsx";
 import { BudgetZeroBanner } from "./budget-zero.tsx";
+import { CharacterPicker } from "./character-picker.tsx";
+import { characterIn, sameCharacter } from "./character-value.ts";
 import { LoadFailure } from "./load-failure.tsx";
 import { useTeamChoices } from "./managing-team.tsx";
 import { StepHeading, useStepMoved } from "./step-heading.tsx";
@@ -749,11 +745,7 @@ function CharacterField({
   readonly onChange: (character: AgentCharacter) => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
   const label = useId();
-  const worn = (useQuery(agentsQuery(client)).data?.items ?? []).flatMap(
-    (agent) => (agent.character ? [agent.character] : []),
-  );
   return (
     <Field role="group" aria-labelledby={label}>
       <Text id={label} weight="medium">
@@ -761,14 +753,13 @@ function CharacterField({
       </Text>
       <div className="flex items-center gap-3">
         {character ? <AgentFace agent={{ name, character }} size="lg" /> : null}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => onChange(nextCharacter(character, worn))}
-        >
-          {t(character ? "agent.basic.characterNext" : "agents.flow.character")}
-        </Button>
+        <CharacterPicker
+          label={t(
+            character ? "agent.basic.characterNext" : "agents.flow.character",
+          )}
+          value={character}
+          onPick={onChange}
+        />
       </div>
       <FieldDescription>{t("agents.flow.characterHint")}</FieldDescription>
     </Field>

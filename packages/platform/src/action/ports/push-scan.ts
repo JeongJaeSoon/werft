@@ -27,7 +27,7 @@ export type PushScanResult =
   | {
       readonly kind: "failed";
       readonly reason: SecretScanFailure;
-      /** For logs: the scanner's exit status or first error line. */
+      /** For logs: the scanner's error code. */
       readonly detail?: string;
     };
 
@@ -37,14 +37,7 @@ export type PushScanResult =
  * type, and no comment or settings file in them was heeded.
  */
 export interface PushScanner {
-  /**
-   * What the scan writes for itself goes in `directory`, or without one with
-   * the other temporary files, which a server may hold in memory.
-   */
-  scan(
-    files: readonly PushScanFile[],
-    directory?: string,
-  ): Promise<PushScanResult>;
+  scan(files: readonly PushScanFile[]): Promise<PushScanResult>;
 }
 
 const SECRET_FILE = new RegExp(

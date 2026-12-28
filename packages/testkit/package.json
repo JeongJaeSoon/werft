@@ -45,6 +45,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@94soon/secret-filter": "0.4.0",
     "@werft-ai/contracts": "workspace:*",
     "@werft-ai/db": "workspace:*",
     "@werft-ai/runtime-core": "workspace:*",

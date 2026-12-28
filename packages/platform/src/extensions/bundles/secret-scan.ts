@@ -1,7 +1,7 @@
 /**
  * The secret check of the skill gate (rule 4): what a scanner is given and
  * what it answers. The scanner itself runs outside this package
- * (apps/control-host/src/wiring/gitleaks.ts), because it is a child process.
+ * (apps/control-host/src/wiring/secret-scan.ts), because it keeps a thread.
  */
 
 /** One file of a skill version, by its path inside the skill. */
@@ -23,19 +23,17 @@ export type SecretFinding = {
  * judged clean, and the next check runs the scan again.
  */
 export type SecretScanFailure =
-  /** A path the scanner refuses to write (absolute, `..`, duplicate). */
+  /** A path that names no file of a skill (absolute, `..`, duplicate). */
   | "input_rejected"
   /**
-   * The scanner ran past its time limit and was stopped, or the caller's
-   * deadline passed while the scan waited its turn.
+   * The scan ran past its time limit and was stopped, or the caller's
+   * deadline passed while it waited its turn.
    */
   | "timeout"
-  /** The report grew past its size limit and the scanner was stopped. */
+  /** More findings than the scanner reports. */
   | "output_limit"
-  /** The scanner could not start, or exited with an error. */
-  | "tool_failed"
-  /** The scanner exited cleanly but its report could not be read. */
-  | "unreadable_report";
+  /** The scanner broke, or a file could not be read. */
+  | "tool_failed";
 
 export type SecretScanResult =
   | {
@@ -45,14 +43,13 @@ export type SecretScanResult =
   | {
       readonly kind: "failed";
       readonly reason: SecretScanFailure;
-      /** For logs: the scanner's exit status or first error line. */
+      /** For logs: the scanner's error code. */
       readonly detail?: string;
     };
 
 /**
- * `scanned` means gitleaks read every file given to its end, text or not, the
- * way a push's files are read. What a file holds compressed or encoded is not
- * unpacked.
+ * `scanned` means every file given was read to its end, text or not, the way a
+ * push's files are read. What a file holds compressed is not unpacked.
  */
 export interface SecretScanner {
   /**

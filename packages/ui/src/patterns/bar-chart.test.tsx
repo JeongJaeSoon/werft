@@ -96,6 +96,46 @@ describe("BarChart", () => {
     }
   });
 
+  test("막대는 포인터가 그 위 어디를 누르든, 키보드로 눌러도 한 번 눌리고, 눌린 막대를 읽어 준다", async () => {
+    const user = await setupUser();
+    const pressed: string[] = [];
+    const chart = (pickedBar: string | null) => (
+      <BarChart
+        data={DATA}
+        label="일자별 비용, 30일"
+        formatX={day}
+        formatTip={tip}
+        onPick={(x) => pressed.push(x)}
+        pickedBar={pickedBar}
+      />
+    );
+    const { container, getByRole, getAllByRole, rerender } = render(
+      chart(null),
+    );
+    const plot = container.querySelector(
+      "[data-slot=bar-chart-plot]",
+    ) as HTMLElement;
+    plot.getBoundingClientRect = () =>
+      ({ left: 100, width: 300, top: 0, height: 160 }) as DOMRect;
+    // On a phone the tip the finger brought up covers the bars it is let go on.
+    fireEvent.pointerDown(plot, { clientX: 100 + 10 * 15 + 3 });
+    fireEvent.click(
+      container.querySelector("[data-slot=bar-chart-tip]") as HTMLElement,
+    );
+    expect(pressed).toEqual(["2026-10-16"]);
+    fireEvent.click(container.querySelector("[data-axis=x]") as HTMLElement);
+    expect(pressed).toHaveLength(1);
+    // The keyboard goes on from the bar the pointer pressed.
+    await user.keyboard("{ArrowRight}{Enter}");
+    await user.keyboard("[Space]");
+    expect(pressed).toEqual(["2026-10-16", "2026-10-17", "2026-10-17"]);
+    expect(getAllByRole("button", { pressed: false })).toHaveLength(30);
+    rerender(chart("2026-10-17"));
+    expect(
+      getByRole("button", { pressed: true }).getAttribute("aria-label"),
+    ).toBe(TIPS[16] as string);
+  });
+
   test("formatValue가 있으면 막대마다 제 값과 이름을 적고 y축은 없다", () => {
     const { container } = render(
       <BarChart

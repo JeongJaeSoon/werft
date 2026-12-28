@@ -15,9 +15,14 @@ export type ObservedToolDecision = {
   /**
    * The arguments after the runtime's own redaction, the same copy it shows
    * in events. The host redacts what it alone knows before hashing, and
-   * never stores or sends the text.
+   * never stores or sends the text. A promise, which never rejects, where the
+   * redaction goes on after the judgment; undefined where it could not be
+   * done.
    */
-  input: Record<string, unknown>;
+  input:
+    | Record<string, unknown>
+    | undefined
+    | Promise<Record<string, unknown> | undefined>;
   decision: "allow" | "deny" | "unknown";
   basis: Exclude<ToolAuditBasis, PlatformToolAuditBasis>;
   /**

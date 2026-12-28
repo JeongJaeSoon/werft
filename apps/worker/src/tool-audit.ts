@@ -18,15 +18,42 @@ import type { SecretScrubber } from "./secret-scrubber.ts";
 // An id or name that either masking would change held a secret, or looks like
 // one; the allowed alphabet alone lets a token through.
 function unmasked(scrubber: SecretScrubber, text: string): boolean {
-  return scrubber.scrub(text) === text && sanitizeText(text) === text;
+  return scrubber.forLog(text) === text && sanitizeText(text) === text;
 }
 
 export type ToolAuditCollectorOptions = {
   scrubber: () => SecretScrubber;
   turnId: () => string | null;
   requestOf: (localId: string) => BoundRequest | undefined;
-  enqueue: (report: ToolDecisionReport, turnId: string) => void;
+  /** `digest` is given where it is still being worked out. */
+  enqueue: (
+    report: ToolDecisionReport,
+    turnId: string,
+    digest?: Promise<InputDigest>,
+  ) => void;
 };
+
+/** Of the redacted arguments: both, or neither where there is none to tell. */
+export type InputDigest = Pick<
+  ToolDecisionReport,
+  "input_sha256" | "input_bytes"
+>;
+
+function digestOf(
+  scrubber: SecretScrubber,
+  input: Record<string, unknown> | undefined,
+): InputDigest {
+  if (input === undefined) return {};
+  try {
+    const canonical = canonicalJsonOfJson(scrubber.scrub(input));
+    return {
+      input_sha256: createHash("sha256").update(canonical).digest("hex"),
+      input_bytes: Buffer.byteLength(canonical),
+    };
+  } catch {
+    return {};
+  }
+}
 
 export class ToolAuditCollector implements ToolDecisionObserver {
   private ordinalTurn: string | null = null;
@@ -42,23 +69,37 @@ export class ToolAuditCollector implements ToolDecisionObserver {
     try {
       const turnId = this.options.turnId();
       if (turnId === null) return;
-      this.options.enqueue(this.report(decision, turnId), turnId);
+      const { input } = decision;
+      const scrubber = this.options.scrubber();
+      if (input instanceof Promise) {
+        this.options.enqueue(
+          this.report(scrubber, decision, turnId, {}),
+          turnId,
+          input.then((checked) => digestOf(scrubber, checked)),
+        );
+        return;
+      }
+      const digest = digestOf(scrubber, input);
+      this.options.enqueue(
+        this.report(scrubber, decision, turnId, digest),
+        turnId,
+      );
     } catch {
       // The audit is not a gate: a report that cannot be built is not sent.
     }
   }
 
   private report(
+    scrubber: SecretScrubber,
     decision: ObservedToolDecision,
     turnId: string,
+    digest: InputDigest,
   ): ToolDecisionReport {
-    const scrubber = this.options.scrubber();
     const toolUseId = this.usableId(scrubber, decision.toolUseId);
     const parentToolUseId = this.usableId(scrubber, decision.parentToolUseId);
     const toolName = unmasked(scrubber, decision.tool)
       ? decision.tool
       : INVALID_TOOL_NAME;
-    const digest = this.digest(scrubber, decision.input);
     const { requestId, rules } =
       (decision.approval &&
         this.options.requestOf(decision.approval.localId)) ??
@@ -71,9 +112,7 @@ export class ToolAuditCollector implements ToolDecisionObserver {
       ...(parentToolUseId === undefined
         ? {}
         : { parent_tool_use_id: parentToolUseId }),
-      ...(digest === undefined
-        ? {}
-        : { input_sha256: digest.sha256, input_bytes: digest.bytes }),
+      ...digest,
       decision: decision.decision,
       basis: decision.basis,
       ...(requestId === undefined ? {} : { pending_request_id: requestId }),
@@ -96,21 +135,6 @@ export class ToolAuditCollector implements ToolDecisionObserver {
   ): string | undefined {
     if (id === undefined || auditIdOf(id) === null) return undefined;
     return unmasked(scrubber, id) ? id : undefined;
-  }
-
-  private digest(
-    scrubber: SecretScrubber,
-    input: Record<string, unknown>,
-  ): { sha256: string; bytes: number } | undefined {
-    try {
-      const canonical = canonicalJsonOfJson(scrubber.scrub(input));
-      return {
-        sha256: createHash("sha256").update(canonical).digest("hex"),
-        bytes: Buffer.byteLength(canonical),
-      };
-    } catch {
-      return undefined;
-    }
   }
 
   private nextKey(turnId: string): string {

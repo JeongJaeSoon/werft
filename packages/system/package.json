@@ -22,5 +22,8 @@
   },
   "devDependencies": {
     "@werft-ai/testkit": "workspace:*"
+  },
+  "dependencies": {
+    "@94soon/secret-filter": "0.4.0"
   }
 }

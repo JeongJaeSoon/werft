@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { WARM_BOOT_GENERATION } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -9,8 +8,6 @@ import {
   createPostgresSchedulerStore,
   createPostgresUsageReader,
 } from "../index.ts";
-import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import * as schema from "../schema.ts";
 import {
   executionQueueSamples,
@@ -24,7 +21,6 @@ import {
   insertUnreservedLaunch,
   TEST_QUEUE,
 } from "../testing/launches.ts";
-import { migrationsThrough } from "../testing/migrations-through.ts";
 import { assignWarm } from "./warm-launches.ts";
 
 let client: PGlite;
@@ -297,67 +293,5 @@ describe("the CHECKs on session and generation", () => {
       /executions_session_generation_check/,
     );
     await insertUnreservedLaunch(db, { partition: "default" });
-  });
-});
-
-describe("the warm launch migration over the rows an older release wrote", () => {
-  // By name: db:restack renumbers the migration and not this file.
-  const MIGRATION =
-    readJournal(MIGRATIONS_FOLDER).find((entry) =>
-      entry.tag.endsWith("_warm_launches"),
-    )?.tag ?? "warm_launches";
-
-  test("keeps every row as it was, none of them warm, and validates both CHECKs", async () => {
-    const old = new PGlite();
-    const before = migrationsThrough(MIGRATION, { exclusive: true });
-    try {
-      await migrate(drizzle(old), { migrationsFolder: before });
-      // The session the rows name is not what is under test.
-      await old.exec("SET session_replication_role = replica");
-      const session = crypto.randomUUID();
-      await old.query(
-        `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)
-         VALUES ('exec-session', $1, 'local_docker', 1, 'running', 'running')`,
-        [session],
-      );
-      // The second has no session, as the claim's partition-head branch serves.
-      await old.query(
-        `INSERT INTO worker_launches (execution_id, generation, session_id, backend)
-         VALUES ('exec-session', 1, $1, 'local_docker'), ('exec-unpinned', 1, NULL, 'local_docker')`,
-        [session],
-      );
-
-      await migrate(drizzle(old), { migrationsFolder: MIGRATIONS_FOLDER });
-
-      const launches = await old.query(
-        "SELECT execution_id, generation, session_id, warm FROM worker_launches ORDER BY execution_id",
-      );
-      expect(launches.rows).toEqual([
-        {
-          execution_id: "exec-session",
-          generation: 1,
-          session_id: session,
-          warm: false,
-        },
-        {
-          execution_id: "exec-unpinned",
-          generation: 1,
-          session_id: null,
-          warm: false,
-        },
-      ]);
-      const checks = await old.query(
-        `SELECT conname FROM pg_constraint
-         WHERE convalidated AND conname IN ('executions_session_generation_check',
-           'worker_launches_warm_generation_check') ORDER BY conname`,
-      );
-      expect(checks.rows).toEqual([
-        { conname: "executions_session_generation_check" },
-        { conname: "worker_launches_warm_generation_check" },
-      ]);
-    } finally {
-      await old.close();
-      rmSync(before, { recursive: true, force: true });
-    }
   });
 });

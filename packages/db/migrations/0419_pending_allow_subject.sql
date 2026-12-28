@@ -1,1 +1,0 @@
-ALTER TABLE "pending_requests" ADD COLUMN "allow_subject" jsonb;
