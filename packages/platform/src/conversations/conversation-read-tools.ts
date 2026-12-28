@@ -6,6 +6,8 @@ import {
   CONVERSATION_TASK_READ_TOOL_VALUES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_REASON_MAX,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationChannelRead,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
@@ -25,7 +27,12 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
-import { breathe } from "@werft-ai/system";
+import {
+  breathe,
+  checkedAside,
+  maskAnswer,
+  textLanguage,
+} from "@werft-ai/system";
 import { repositoryIdOf } from "../catalog/index.ts";
 import { READ_TOOL_DATA_NOTE } from "../data-block.ts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
@@ -305,7 +312,7 @@ export function createConversationReadTools(deps: {
   sharingOf: TurnChannelSharingNow;
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
-    Pick<ChannelReads, "call" | "searchCopied">;
+    Pick<ChannelReads, "call" | "localeOf" | "searchCopied">;
   /** As `ChannelReadAudience` has it; without it that is never known. */
   outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
   /** Where the web console is; absent, a task with no thread has no link. */
@@ -999,6 +1006,23 @@ export function createConversationReadTools(deps: {
             : { tool: "reply", reason, body: withheld.text };
         sources = undefined;
       }
+      // Before they are kept: the console shows the row itself. A marker may be
+      // longer than what it hides, and the row takes only so much.
+      const shown = async (text: string, max: number) => {
+        const language =
+          textLanguage(text) ?? (await deps.channels?.localeOf(turn.turnId));
+        const masked = await checkedAside(() => maskAnswer(text, language));
+        return masked.slice(0, max);
+      };
+      const reason = await shown(decision.reason, CONVERSATION_TURN_REASON_MAX);
+      decision =
+        "body" in decision
+          ? {
+              ...decision,
+              reason,
+              body: await shown(decision.body, CONVERSATION_TURN_TEXT_MAX),
+            }
+          : { ...decision, reason };
       const recorded = await deps.store.recordDecision({
         turnId: turn.turnId,
         leaseId: lease.leaseId,

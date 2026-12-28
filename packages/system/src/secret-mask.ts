@@ -11,6 +11,7 @@ import {
   byStart,
   type Found,
   findSecrets,
+  isTimeSpent,
   type Place,
   replaceSecrets,
   SecretFilterError,
@@ -190,25 +191,44 @@ function wordsOf(value: unknown): string {
  * secret then, so the caller shows nothing of it and tries again.
  */
 export function maskForReader<T>(value: T, language?: TextLanguage | null): T {
-  return maskedFor(value, language, (_, error) => {
-    throw error;
-  });
+  return maskedFor(value, language, rethrown);
+}
+
+const rethrown = (_: string, error: SecretFilterError): never => {
+  throw error;
+};
+
+/**
+ * The same for what an agent says. It reads `REDACTED` where a value was hidden
+ * from it, and may repeat that: a person is shown the marker of theirs. Not for
+ * what a person approves, which has to look as it will be sent.
+ */
+export function maskAnswer<T>(value: T, language?: TextLanguage | null): T {
+  return maskedFor(value, language, rethrown, true);
 }
 
 /**
- * The same for a text that is part of more, such as one event of a turn, which
+ * `maskAnswer` for a text that is part of more, such as one event of a turn, which
  * must not be lost with it: a text that could not be checked, after one more
- * try, is left out and a sentence says so in its place.
+ * try, is left out and a sentence says so in its place. Once the time for all
+ * of them is spent, nothing more is read of any: the sentence is then in the
+ * one language of the whole.
  */
 export function maskOrWithhold<T>(value: T): T {
-  return maskedFor(value, null, (text, _, again) => {
-    try {
-      return again();
-    } catch (error) {
-      if (!(error instanceof SecretFilterError)) throw error;
-      return withheldTextFor(text);
-    }
-  });
+  return maskedFor(
+    value,
+    null,
+    (text, _, again, around) => {
+      if (isTimeSpent()) return MARKERS[around()].withheld;
+      try {
+        return again();
+      } catch (error) {
+        if (!(error instanceof SecretFilterError)) throw error;
+        return withheldTextFor(text);
+      }
+    },
+    true,
+  );
 }
 
 function maskedFor<T>(
@@ -218,7 +238,10 @@ function maskedFor<T>(
     text: string,
     error: SecretFilterError,
     again: () => string,
+    around: () => TextLanguage,
   ) => string,
+  /** Whether `REDACTED` in a text becomes the reader's marker too. */
+  saidByAgent = false,
 ): T {
   let around: TextLanguage | undefined;
   const languageOf = (text: string): TextLanguage => {
@@ -229,12 +252,14 @@ function maskedFor<T>(
   };
   const masked = (text: string): string => {
     const found = findSecrets(text, "answer");
-    if (found.length === 0) return text;
+    const repeats = saidByAgent && text.includes(REDACTED);
+    if (found.length === 0 && !repeats) return text;
     const said = languageOf(text);
     const keys = byStart(found.filter((item) => item.class === "key"));
-    return replaceSecrets(text, found, (item) =>
+    const shown = replaceSecrets(text, found, (item) =>
       markerOf(text, keys, item, said),
     );
+    return repeats ? shown.replaceAll(REDACTED, MARKERS[said].value) : shown;
   };
   return maskTree(value, {
     text: (text) => {
@@ -242,7 +267,12 @@ function maskedFor<T>(
         return masked(text);
       } catch (error) {
         if (!(error instanceof SecretFilterError)) throw error;
-        return unchecked(text, error, () => masked(text));
+        return unchecked(
+          text,
+          error,
+          () => masked(text),
+          () => languageOf(""),
+        );
       }
     },
     hidden: () => MARKERS[languageOf("")].value,

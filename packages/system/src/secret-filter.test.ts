@@ -15,6 +15,7 @@ import {
   findSecrets,
   INLINE_LIMIT_MS,
   inOneLimit,
+  replaceSecrets,
   rulePathOf,
   SecretFilterError,
   type SecretUse,
@@ -87,23 +88,19 @@ const jsonWord = Buffer.from(
 const privateKey = fakeSecret("private-key");
 const host = "git.example.com/a";
 
-/** Shannon entropy in bits a character, what a rule's `entropy` is held to. */
-const entropyOf = (text: string): number => {
-  const counts = new Map<string, number>();
-  for (const char of text) counts.set(char, (counts.get(char) ?? 0) + 1);
-  return [...counts.values()].reduce(
-    (sum, count) =>
-      sum - (count / text.length) * Math.log2(count / text.length),
-    0,
-  );
+const dashed = (hex: string) =>
+  hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+const uuid = (label: string) => dashed(fakeBytes(label, 16).toString("hex"));
+/** One of two digits alone, as made by hand or by a counter. */
+const plainUuid = (label: string) => {
+  const [one = "0", other = "1"] = fakeBytes(label, 1).toString("hex");
+  return dashed(`${one.repeat(31)}${other}`);
 };
-
-/** A UUID as mixed as the rule asks, by the rule's own measure. */
-const uuid = (label: string): string => {
-  const made = fakeBytes(label, 16)
-    .toString("hex")
-    .replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
-  return entropyOf(made) < 3.5 ? uuid(`${label}+`) : made;
+/** With exactly `count` different digits, at least one of them a letter. */
+const uuidOfDigits = (label: string, count: number) => {
+  const order = [...fakeBytes(label, 64).toString("hex")];
+  const digits = [...new Set(["a", ...order])].slice(0, count).join("");
+  return dashed(digits.repeat(32).slice(0, 32));
 };
 
 /** For each rule of ours, a text that only it reads. */
@@ -128,6 +125,7 @@ const OURS: Record<string, string> = {
   "log-url-login": `https://ada@${host}`,
   "log-bearer": "Bearer abc",
   "inline-value": `12:password: ${fakeSecret("strong-password")} # old`,
+  "generic-described-value": `Passwords (staging): • ${fakeSecret("password")}`,
   "generic-id-value": `creds_id = "${uuid("id")}"`,
 };
 
@@ -393,22 +391,221 @@ describe("the values that follow a secret name", () => {
     expect(findSecrets("API key=your-key-here", "answer")).toEqual([]);
   });
 
-  test("are hidden behind a name of several, or with words behind it", () => {
-    for (const name of [
-      "API keys",
-      "Access tokens",
-      "passwords",
-      "Password (staging)",
-      "Token for staging",
-      "**Client secrets**",
-    ]) {
-      for (const lead of [": ", ":\n- ", ":\n1. "]) {
-        const value = fakeBytes(`${name}${lead}`, 16).toString("hex");
-        const start = name.length + lead.length;
-        const found = findSecrets(`${name}${lead}${value}`, "answer");
-        const hidden = covers(found, start, start + value.length);
-        expect([name, lead, hidden]).toEqual([name, lead, true]);
+  const NAMES = [
+    "password",
+    "API key",
+    "API keys",
+    "Access tokens",
+    "tokens",
+    "passwords",
+    "Password (staging)",
+    "Token for staging",
+    "**Client secrets**",
+    "API_KEY_STAGING",
+    "Password 2",
+    "Secrets [new]",
+    "Credentials of the new server",
+    "API key – staging",
+    "Password, the one for the new server",
+  ];
+  const LEADS = {
+    "on the line": ": ",
+    "with =": " = ",
+    "with a wide colon": "： ",
+    "behind -": ": - ",
+    "behind *": ": * ",
+    "behind •": ": • ",
+    "behind →": ": → ",
+    "behind a number": ": 1. ",
+    "behind a number and a bracket": ": 2) ",
+    "behind a letter in brackets": ": (a) ",
+    "behind a number in a circle": ": ① ",
+    "behind a box": ": - [ ] ",
+    "in a list below": ":\n- ",
+    "in a numbered list below": ":\n1. ",
+  };
+
+  test.each(Object.entries(LEADS))(
+    "are hidden behind a name of several, or with words behind it: %s",
+    (what, lead) => {
+      for (const name of NAMES) {
+        for (const [kind, value] of Object.entries({
+          hex: fakeBytes(`${name}${lead}`, 16).toString("hex"),
+          "a short password": fakeSecret("password"),
+          UUID: uuid(`${name}${lead}`),
+          "a UUID of few digits": plainUuid(`${name}${lead}`),
+        })) {
+          // No random characters: read on the line of its name alone.
+          const near = !what.endsWith("below") && !name.includes(",");
+          if (kind === "a short password" && !near) continue;
+          const text = `${name}${lead}${value}`;
+          const start = text.length - value.length;
+          for (const use of ["answer", "log"] as const) {
+            const hidden = covers(findSecrets(text, use), start, text.length);
+            expect([name, kind, use, hidden]).toEqual([name, kind, use, true]);
+          }
+        }
       }
+    },
+  );
+
+  test("a UUID right behind a secret name is refused in a push and a file unless it is a placeholder's, and hidden from people and logs either way", () => {
+    for (const name of ["api_key", "tokens", "CLIENT_SECRET_STAGING"]) {
+      for (const [value, refused] of [
+        [uuid(name), true],
+        [uuidOfDigits(name, 8), true],
+        [uuidOfDigits(name, 7), false],
+        [uuidOfDigits(name, 7).toUpperCase(), false],
+        [plainUuid(name), false],
+      ] as const) {
+        const text = `${name} = "${value}"`;
+        for (const use of ["code", "file"] as const) {
+          const rules = findSecrets(text, use).map(({ rule }) => rule);
+          expect([name, use, rules]).toEqual([
+            name,
+            use,
+            refused ? expect.arrayContaining(["generic-api-key"]) : [],
+          ]);
+        }
+        for (const use of ["answer", "log"] as const) {
+          const kept = replaceSecrets(text, findSecrets(text, use), () => "");
+          expect([name, use, kept.includes(value)]).toEqual([name, use, false]);
+        }
+      }
+    }
+  });
+
+  test("a value of few digits that is no UUID is refused in a file", () => {
+    const value = plainUuid("no dashes").replaceAll("-", "");
+    expect(findSecrets(`password = "${value}"`, "file")).not.toEqual([]);
+  });
+
+  test("a placeholder with more to it is refused in a file", () => {
+    const value = uuidOfDigits("more to it", 7);
+    for (const name of ["api_key", "password", "CLIENT_SECRET_STAGING"]) {
+      expect([name, findSecrets(`${name} = "${value}"`, "file")]).toEqual([
+        name,
+        [],
+      ]);
+      for (const more of ["a", "9", "-", "-a", ".", ".a"]) {
+        const before = [...more].reverse().join("");
+        for (const [side, text] of [
+          ["behind", `${name} = "${value}${more}"`],
+          ["before", `${name} = "${before}${value}"`],
+          ["and a name", `${name}=${value}${more}API_KEY="${word(name)}"`],
+        ] as const) {
+          const refused = findSecrets(text, "file").length > 0;
+          expect([name, more, side, refused]).toEqual([name, more, side, true]);
+        }
+      }
+    }
+  });
+
+  test("a placeholder is hidden where its place alone makes it a key", () => {
+    const value = uuidOfDigits("in place of a key", 7);
+    for (const [what, text] of Object.entries({
+      header: `Authorization: Bearer ${value}`,
+      "a user of an address": `https://${value}@${host}`,
+      "a password of an address": `https://ada:${value}@${host}`,
+      "a login of a command": `curl -u ada:${value} https://example.com`,
+    })) {
+      const kept = replaceSecrets(text, findSecrets(text, "shapes"), () => "");
+      expect([what, kept.includes(value)]).toEqual([what, false]);
+    }
+  });
+
+  test("a value beside a placeholder is refused as it is beside a word", () => {
+    const value = fakeBytes("beside", 16).toString("hex");
+    for (const [what, form] of Object.entries({
+      "a comment": (first: string) =>
+        `api_key = "${first}" // real one: ${value}`,
+      "a long comment": (first: string) =>
+        `api_key = "${first}" // this is the one: ${value}`,
+      "a comment in Korean": (first: string) =>
+        `api_key = "${first}" // 운영 서버의 진짜 값은: ${value}`,
+      "a mark behind": (first: string) =>
+        `password = ${first}; this is the new one: ${value}`,
+      "words between": (first: string) => `api_key: - ${first} url: ${value}`,
+      "behind several": (first: string) =>
+        `${`api_key = "${first}"\n`.repeat(4)}api_key = "${first}" // real one: ${value}`,
+    })) {
+      for (const first of ["changeme", uuidOfDigits(what, 7)]) {
+        const text = form(first);
+        const at = text.indexOf(value);
+        const found = findSecrets(text, "file");
+        const refused = covers(found, at, at + value.length);
+        expect([what, first, refused]).toEqual([what, first, true]);
+      }
+    }
+  });
+
+  test("are hidden whatever other name stands before theirs", () => {
+    for (const before of [
+      "Passwords of the new server: see below. ",
+      "Tokens used today: 1,234. ",
+      "Token for session: ",
+      "cookies: a=b1c2;",
+      `tokens=${fakeSecret("password")},`,
+    ]) {
+      for (const name of ["Password (request id)", "Secret key id", "tokens"]) {
+        for (const value of [word(before + name), uuid(before + name)]) {
+          const text = `${before}${name}=${value}`;
+          const at = text.length - value.length;
+          const hidden = covers(findSecrets(text, "answer"), at, text.length);
+          expect([before, name, hidden]).toEqual([before, name, true]);
+        }
+      }
+    }
+  });
+
+  test("are hidden with a longer name glued behind them", () => {
+    const value = fakeSecret("password");
+    const text = `Secret key id: - ${value}.API_KEY_STAGING:${uuid("glued")}' `;
+    const kept = replaceSecrets(text, findSecrets(text, "answer"), () => "");
+    expect(kept.includes(value)).toBe(false);
+  });
+
+  test("take time in proportion to the text, one long value included", () => {
+    const hex = fakeBytes("long value", 60_000).toString("hex");
+    const text = `Password for the new server, see below: here it is ${hex}==`;
+    findSecrets("a", "answer");
+    const before = process.threadCpuUsage();
+    findSecrets(text, "answer", { timeLimitMs: 60_000 });
+    const { user, system } = process.threadCpuUsage(before);
+    // Some 5 ms; one that reads the value once for each character takes seconds.
+    expect((user + system) / 1_000).toBeLessThan(500);
+  });
+
+  test("a placeholder in angle brackets is found nowhere", () => {
+    for (const value of ["<token>", "<your-token>"]) {
+      for (const use of ["code", "file", "answer", "log"] as const) {
+        expect(findSecrets(`api_key = "${value}"`, use)).toEqual([]);
+      }
+    }
+  });
+
+  test("are left when the name is of an object, a count, or a setting beside the secret", () => {
+    for (const text of [
+      `session: ${uuid("session")}`,
+      `Request ID: ${uuid("request")}`,
+      `Token of this very run, request_id: ${uuid("own name")}`,
+      `Tokens for this run (run ID): ${uuid("run")}`,
+      `Password reset link for the user: ${uuid("user")}`,
+      "Input tokens: 1,234,567 and output tokens: 89,012",
+      "cache_creation_1h_input_tokens: 1234567",
+      `Tokens used today: 1,234,567 in session ${uuid("counted")}`,
+      `Tokens used today: 1,234,567 by ${word("counted")}`,
+      `Tokens of the new server: see session ${uuid("shown")}`,
+      `Tokens of the new server: request_id=${uuid("shown")}`,
+      `API_KEY_STAGING: made in run ${uuid("shown")}`,
+      `Tokens of the new server: ${"an ordinary word ".repeat(7)}${word("far")}`,
+      "tokens: 1234567",
+      "token_type: oauth2x9k",
+      "API keys: see docs/setup/first-steps.md",
+      "Passwords (staging): - ask the team for one",
+      "Tokens: - https://example.com/docs/keys",
+    ]) {
+      expect([text, findSecrets(text, "answer")]).toEqual([text, []]);
     }
   });
 
@@ -442,7 +639,7 @@ describe("the parts of the generic rule of gitleaks", () => {
     { name: "generic-id-value", text: OURS["generic-id-value"] ?? "" },
   ];
 
-  test("are refused under its one name, and hide nothing people read", () => {
+  test("are refused under its one name, and people read all but the value of a secret name", () => {
     expect(texts).toHaveLength(3);
     for (const { name, text } of texts) {
       const rules = (use: SecretUse) => [
@@ -455,8 +652,10 @@ describe("the parts of the generic rule of gitleaks", () => {
           ["generic-api-key"],
         ]);
       }
-      for (const use of ["shapes", "answer", "log"] as const) {
-        expect([name, use, rules(use)]).toEqual([name, use, []]);
+      expect([name, rules("shapes")]).toEqual([name, []]);
+      const hidden = /token/.test(text) ? ["value-after-name"] : [];
+      for (const use of ["answer", "log"] as const) {
+        expect([name, use, rules(use)]).toEqual([name, use, hidden]);
       }
     }
   });
