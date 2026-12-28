@@ -1296,6 +1296,7 @@ exit 0
         "postgres-addr": "127.0.0.1:5432",
         "hash-release": "new",
         "hash-running": "new",
+        folder: "/srv/werft/infra",
         localstack: "ls1",
         sessions: "s1",
         versions: "2 300",
@@ -1342,6 +1343,7 @@ case "$*" in
       case "$*" in *"$n"*) sed -n "s/^$n=//p" "${world}/inspect-env" | tr -d '\\n' ;; esac
     done ;;
   *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
+  "inspect --format"*working_dir*) cat "${world}/folder" ;;
   "inspect --format"*) cat "${world}/hash-running" ;;
   "inspect -f {{.Config.Image}} "*|"inspect -f {{.Image}} "*) echo image1 ;;
   "inspect -f"*) cat "${world}/inspect-env" ;;
@@ -1458,6 +1460,42 @@ exec "${process.execPath}" "$@"
         ]);
         expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      [
+        "from another folder names the one it runs from",
+        { "hash-running": "old" },
+        "this installation runs from /srv/werft, not from ",
+      ],
+      [
+        "with LocalStack's own settings changed says to put them back",
+        { "hash-running": "old", folder: `${repoRoot}/infra` },
+        "Put the old value back and run start again",
+      ],
+    ])(
+      "a start that would recreate LocalStack is refused before it changes anything: %s",
+      async (_, answers, message) => {
+        const { env, steps } = await installation(answers);
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain(message);
+        expect(result.stderr).toContain("nothing was changed");
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual([]);
+      },
+      SHARED_MS,
+    );
+
+    test(
+      "a start that leaves LocalStack as it is goes up",
+      async () => {
+        const { env, steps } = await installation({});
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain("start: done");
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual([APPS]);
       },
       SHARED_MS,
     );
@@ -2454,7 +2492,7 @@ exec "${bun}" "$@"
         .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
         .replace(
           "esac\nexit 0",
-          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; esac\nexit 0',
+          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; *" config --hash localstack") echo "localstack same" ;; *config-hash*) echo same ;; esac\nexit 0',
         ),
       { mode: 0o755 },
     );

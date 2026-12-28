@@ -18,13 +18,17 @@ import {
 } from "./mention-turn-retry-store.ts";
 import {
   type ConversationRuntimeToken,
+  type ConversationRuntimeTokenStore,
   holdsLease,
   succeedsHolder,
 } from "./ports/runtime-token-store.ts";
 import {
+  holderGoesFirst,
   type LeaseCandidate,
+  leaseClassRank,
   leaseOrder,
   leaseRequester,
+  type TopicHolder,
 } from "./turn-lease-order.ts";
 
 // A lease taken now would come after the turn's `leaseBy`.
@@ -78,8 +82,11 @@ type Entry = {
  */
 export function createMemoryConversationTurnQueue(
   options: {
-    /** Whether a runtime token still stands, as the table beside the database's queue says. */
-    tokenLive?: (tokenId: string) => Promise<boolean>;
+    /**
+     * The runtime tokens, as the table beside the database's queue holds them.
+     * Absent, every token stands and no runtime gets a head start.
+     */
+    tokens?: Pick<ConversationRuntimeTokenStore, "list">;
   } = {},
 ): ConversationTurnQueue {
   const entries = new Map<ConversationTurnId, Entry>();
@@ -108,6 +115,32 @@ export function createMemoryConversationTurnQueue(
     const topicId = entry.turn.scope.topic_id;
     if (waiting(topicId)) topicFreedAt.set(topicId, at.getTime());
     else topicFreedAt.delete(topicId);
+  };
+
+  // Who ran the topic's last turn handed out, if that ended completed.
+  const holderOf = (
+    topicId: string,
+    tokens: Awaited<ReturnType<ConversationRuntimeTokenStore["list"]>>,
+  ): TopicHolder | null => {
+    let last: Extract<Entry, { state: "ended" }> | undefined;
+    for (const entry of entries.values()) {
+      if (
+        entry.state === "ended" &&
+        entry.lease !== null &&
+        entry.turn.scope.topic_id === topicId &&
+        (last === undefined || entry.at >= last.at)
+      ) {
+        last = entry;
+      }
+    }
+    const token = tokens.find((row) => row.id === last?.lease?.token?.id);
+    if (last?.outcome.outcome !== "completed" || token === undefined) {
+      return null;
+    }
+    const leasesHeld = [...entries.values()].filter(
+      (entry) => entry.state === "leased" && entry.lease.token?.id === token.id,
+    ).length;
+    return { token, leasesHeld, endedAt: last.at };
   };
 
   // A runtime that asks for a turn (`asked`) is there, and so is one that
@@ -271,10 +304,11 @@ export function createMemoryConversationTurnQueue(
     async lease({ runtimeId, now, leaseMs, firstBeatMs, token }) {
       // A token taken back since its caller was let in leases nothing, and
       // is no runtime being there.
+      const tokens = await options.tokens?.list();
       if (
         token !== undefined &&
-        options.tokenLive !== undefined &&
-        !(await options.tokenLive(token.id))
+        tokens !== undefined &&
+        !tokens.some((row) => row.id === token.id && row.revokedAt === null)
       ) {
         return null;
       }
@@ -296,15 +330,39 @@ export function createMemoryConversationTurnQueue(
       // entry is its oldest. One of any other origin than m2 is the
       // server's: its topic hands out none until it ends.
       const fronts = new Set<string>();
-      const heads: (LeaseCandidate & { id: ConversationTurnId })[] = [];
+      const heads: (LeaseCandidate & {
+        id: ConversationTurnId;
+        waits: boolean;
+      })[] = [];
       for (const [id, entry] of entries) {
         const topicId = entry.turn.scope.topic_id;
         if (entry.state !== "queued") continue;
         if (busy.has(topicId) || fronts.has(topicId)) continue;
         fronts.add(topicId);
-        if (entry.origin === "m2") heads.push({ ...entry.order, id });
+        if (entry.origin === "m2") {
+          heads.push({
+            ...entry.order,
+            id,
+            waits: holderGoesFirst({
+              holder: holderOf(topicId, tokens ?? []),
+              asker: token,
+              queuedAt: entry.queuedAt,
+              now,
+            }),
+          });
+        }
       }
-      const [first] = leaseOrder(heads, out);
+      // One left to its topic's holder is passed over for its own class alone.
+      const order = leaseOrder(heads, out);
+      const kept = order.find((head) => head.waits);
+      const first = order.find((head) => !head.waits);
+      if (
+        kept !== undefined &&
+        first !== undefined &&
+        leaseClassRank(first) > leaseClassRank(kept)
+      ) {
+        return null;
+      }
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
       const givenEnd = new Date(now.getTime() + leaseMs);

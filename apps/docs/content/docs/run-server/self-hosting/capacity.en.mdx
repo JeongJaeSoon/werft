@@ -372,7 +372,7 @@ workers up at once ≲ turns started per second × (average turn seconds + worke
 
 In an installation with `conversationRuntime.enabled: true`, the response server Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
 
-`conversationRuntime.replicas` (default 1) sets how many of these Pods run, and each requests the memory above. An upgrade replaces them one at a time without starting an extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or more they are spread over zones and nodes, and a PodDisruptionBudget lets a node drain evict only one at a time.
+`conversationRuntime.replicas` (default 1) sets how many of these Pods run, and each requests the memory above. An upgrade replaces them one at a time without starting an extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or more they are spread over zones and nodes, and a PodDisruptionBudget lets a node drain evict only one at a time. A thread's next turn goes first to the runtime that holds the engine of the turn before. If that runtime does not take it within 1 second, another answers with a new engine.
 
 At start the runtime reads its container's memory limit and runs up to (memory limit − 512MiB) ÷ 250MiB turns of different topics at once, rounded down. It keeps as many idle topic sessions.
 

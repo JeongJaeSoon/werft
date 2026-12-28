@@ -1,8 +1,8 @@
 {{- if .Values.sessionArchive.enabled }}
-# One session event archive pass (apps/control-host/src/api/
-# session-archive.ts): events of long-idle sessions move into held objects
-# under session-archive/, by the days and dry run saved in the console. Must
-# not overlap a backup.
+# One archive pass (apps/control-host/src/cli/session-archive.ts): events of
+# long-idle sessions move into held objects under session-archive/, and old
+# model calls under model-call-archive/, by the days and dry run saved in the
+# console. Must not overlap a backup.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

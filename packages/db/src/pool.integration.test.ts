@@ -33,7 +33,7 @@ integration("enforced pool on PostgreSQL", () => {
       expect(rows[0]).toEqual({
         statement_timeout: "10s",
         idle_in_transaction: "30s",
-        application_name: "werft:reconciler",
+        application_name: "werft:reconciler+moved-calls",
       });
     } finally {
       await pool.end();
@@ -73,7 +73,7 @@ integration("enforced pool on PostgreSQL", () => {
         idle_in_transaction: "30s",
         read_only: "on",
         // The URL may name the connection, inside as outside.
-        application_name: "inner",
+        application_name: "inner+moved-calls",
       });
     } finally {
       await pool.end();

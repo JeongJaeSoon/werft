@@ -99,7 +99,8 @@ const TOOL_WAYS: Record<string, string> = {
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
   move_to_code_channel: "a session answering in a channel alone has it",
-  send_files: "a session with a link to a thread alone has it",
+  send_files:
+    "to the console, seen by who sees the session; to a thread with a link to it alone",
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",
@@ -516,7 +517,7 @@ test("with a link to the thread its reply still does not go, while the session i
   expect(await goes("reply")).toBe(true);
 });
 
-test("attached to a thread it has no tool for files there; with a link to one it has", async () => {
+test("attached to a thread it reads no files there, and hands its own to the console; with a link to one it does both there", async () => {
   await client.query(
     "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c', 'https://example.invalid/slack/callback', ARRAY['files:read', 'files:write'])",
     [APP, WORKSPACE, AGENT],
@@ -527,10 +528,13 @@ test("attached to a thread it has no tool for files there; with a link to one it
   );
   const call = { sessionId: SESSION as string, attemptId: "att" };
   const tools = async () => ({
-    send: await createPostgresSentFiles(db).availableTo(call),
+    send: await createPostgresSentFiles(db).goesTo(call),
     read: (await createPostgresThreadFiles(db).threadOf(call)) !== null,
   });
-  expect(await tools()).toEqual({ send: false, read: false });
+  expect(await tools()).toEqual({ send: { linkId: null }, read: false });
   await link();
-  expect(await tools()).toEqual({ send: true, read: true });
+  expect(await tools()).toEqual({
+    send: { linkId: LINK as string },
+    read: true,
+  });
 });

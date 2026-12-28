@@ -549,7 +549,12 @@ export function enqueueUnsavedWorkNotice(
     throughMute: true,
     tells: "save.dropped",
     text: (locale) =>
-      unsavedWorkNoticeText(locale, input.savedAt, input.leftFor),
+      unsavedWorkNoticeText(
+        locale,
+        input.savedAt,
+        input.leftFor,
+        input.repository,
+      ),
     dedupeKey: (workspaceId, linkId) =>
       unsavedWorkDedupeKey(
         workspaceId,
