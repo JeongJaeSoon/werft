@@ -58,4 +58,22 @@ CREATE INDEX IF NOT EXISTS "conversation_message_threads_topic_idx" ON "conversa
 CREATE INDEX IF NOT EXISTS "conversation_message_threads_floor_idx" ON "conversation_message_threads" USING btree ("floor_topic_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "conversation_topic_summaries_topic_idx" ON "conversation_topic_summaries" USING btree ("topic_id","from_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "conversation_topic_summary_sources_message_idx" ON "conversation_topic_summary_sources" USING btree ("message_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "conversation_topic_summary_sources_slack_idx" ON "conversation_topic_summary_sources" USING btree ("slack_team_id","slack_channel_id","slack_ts") WHERE "conversation_topic_summary_sources"."slack_ts" <> '';
+CREATE INDEX IF NOT EXISTS "conversation_topic_summary_sources_slack_idx" ON "conversation_topic_summary_sources" USING btree ("slack_team_id","slack_channel_id","slack_ts") WHERE "conversation_topic_summary_sources"."slack_ts" <> '';--> statement-breakpoint
+ALTER TABLE "slack_outbox" DROP CONSTRAINT IF EXISTS "slack_outbox_conversation_reply_check";--> statement-breakpoint
+ALTER TABLE "slack_outbox" ADD CONSTRAINT "slack_outbox_conversation_reply_check" CHECK ((("slack_outbox"."kind" IN ('conversation_reply', 'task_proposal', 'routine_proposal', 'channel_introduction')) = ("slack_outbox"."conversation_turn_id" IS NOT NULL) OR "slack_outbox"."kind" = 'channel_introduction') AND ("slack_outbox"."kind" NOT IN ('conversation_reply', 'task_proposal', 'routine_proposal') OR ("slack_outbox"."session_id" IS NULL AND "slack_outbox"."session_link_id" IS NULL AND ("slack_outbox"."thread_ts" <> '' OR "slack_outbox"."body" @> '{"in_talk": true}'::jsonb))) AND ("slack_outbox"."kind" <> 'channel_introduction' OR ("slack_outbox"."session_id" IS NULL AND "slack_outbox"."session_link_id" IS NULL AND "slack_outbox"."thread_ts" = ''))) NOT VALID;--> statement-breakpoint
+ALTER TABLE "slack_outbox" VALIDATE CONSTRAINT "slack_outbox_conversation_reply_check";--> statement-breakpoint
+-- The image before this one gives a web message's topic the thread its Slack
+-- post opened. A talk has a channel and no thread.
+CREATE OR REPLACE FUNCTION conversation_topics_keep_floor() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.slack_thread_ts := NULL;
+  NEW.slack_placed_at := now();
+  RETURN NEW;
+END
+$$;--> statement-breakpoint
+DROP TRIGGER IF EXISTS conversation_topics_keep_floor ON conversation_topics;--> statement-breakpoint
+CREATE TRIGGER conversation_topics_keep_floor
+BEFORE UPDATE OF slack_thread_ts ON conversation_topics
+FOR EACH ROW WHEN (NEW.floor AND NEW.slack_thread_ts IS NOT NULL)
+EXECUTE FUNCTION conversation_topics_keep_floor();

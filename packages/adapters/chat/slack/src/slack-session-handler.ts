@@ -1340,9 +1340,10 @@ export function createSlackSessionHandler(
 
     /**
      * The mention or DM as a turn of its thread's topic, the person who
-     * wrote it its requester as the decision recorded them; a DM's topic is
-     * in that person's DM conversation, one topic per top-level DM. The
-     * thread shows "processing" until the Slack role's pass ends the turn.
+     * wrote it its requester as the decision recorded them. A DM in no
+     * thread is of that person's own talk, answered in the DM itself: a status
+     * there would open a thread under it. Any other thread shows "processing"
+     * until the Slack role's pass ends the turn.
      */
     const mentionTurn = async (
       botToken: string,
@@ -1376,8 +1377,10 @@ export function createSlackSessionHandler(
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
+      const inTalk = dm && event.thread_ts === undefined;
       // Before a runtime can take the turn, so an ending never comes first.
       const processing = async () => {
+        if (inTalk) return;
         try {
           await deps.slack.setStatus(botToken, {
             channelId: event.channel,
@@ -1404,13 +1407,20 @@ export function createSlackSessionHandler(
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
           conversationId: conversation.id,
-          topicId: await deps.threadSessions.topicOf(
-            place,
-            claim.teamId,
-            threadTs,
-            agent,
-            conversation,
-          ),
+          topicId: inTalk
+            ? await deps.threadSessions.floorOf(
+                place,
+                claim.teamId,
+                agent,
+                conversation,
+              )
+            : await deps.threadSessions.topicOf(
+                place,
+                claim.teamId,
+                threadTs,
+                agent,
+                conversation,
+              ),
           installationId: agent.installationId,
           message: {
             teamId: claim.teamId,

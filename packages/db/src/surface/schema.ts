@@ -1379,12 +1379,13 @@ export const slackOutbox = pgTable(
       sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
     // A conversation's answer and a task or routine proposed in one have a
-    // turn, no session, and go in a thread; an introduction to a channel goes
+    // turn, no session, and go in a thread, or say they are of a DM's own
+    // talk, which is in none; an introduction to a channel goes
     // at the top of it, with the turn that wrote it, or none for the fixed
     // greeting of a team with no budget.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`((${table.kind} IN ('conversation_reply', 'task_proposal', 'routine_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) OR ${table.kind} = 'channel_introduction') AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal', 'routine_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
+      sql`((${table.kind} IN ('conversation_reply', 'task_proposal', 'routine_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) OR ${table.kind} = 'channel_introduction') AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal', 'routine_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND (${table.threadTs} <> '' OR ${table.body} @> '{"in_talk": true}'::jsonb))) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
     ),
     check(
       "slack_outbox_progress_check",

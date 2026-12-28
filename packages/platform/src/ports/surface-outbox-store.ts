@@ -467,6 +467,8 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;
+  /** Of a DM's own talk, at the top of the DM: every other row is refused there. */
+  in_talk?: true;
   /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
   by_dm?: true;
   /**

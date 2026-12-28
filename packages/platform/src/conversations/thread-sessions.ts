@@ -137,7 +137,9 @@ export function createThreadSessionRouter(deps: {
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   conversations: Pick<
     ConversationStore,
-    "findOrCreateConversation" | "findOrCreateThreadTopic"
+    | "findOrCreateConversation"
+    | "findOrCreateThreadTopic"
+    | "findOrCreateFloorTopic"
   >;
 }) {
   async function conversationOf(
@@ -186,6 +188,24 @@ export function createThreadSessionRouter(deps: {
         { teamId, channelId: place.channelId, threadTs },
       );
       return topic.id;
+    },
+
+    /** The person's own talk, for a message of a DM in no thread. */
+    async floorOf(
+      place: ThreadPlace,
+      teamId: string,
+      agent: ThreadAgent,
+      found?: Conversation | null,
+    ): Promise<ConversationTopicId> {
+      const conversation =
+        found ?? (await conversationOf(place, teamId, agent));
+      if (conversation?.kind !== "dm") {
+        throw new Error("Only a DM with its person has a talk of its own");
+      }
+      return deps.conversations.findOrCreateFloorTopic(conversation.id, {
+        teamId,
+        channelId: place.channelId,
+      });
     },
 
     route: threadRoutes(deps.links),

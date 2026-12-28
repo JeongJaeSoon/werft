@@ -99,6 +99,7 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
+export { endFloorsOf } from "./floor-topics.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -218,7 +219,6 @@ export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export {
   dropTopicSummariesOfSource,
   dropTopicSummariesOfTopics,
-  endFloorsOf,
 } from "./topic-summaries.ts";
 export {
   askerReaches,

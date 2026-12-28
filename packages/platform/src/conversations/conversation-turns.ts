@@ -300,7 +300,8 @@ export type MentionTurnDue = {
   workspaceId: string;
   agentId: string;
   createdAt: Date;
-  thread: { teamId: string; channelId: string; threadTs: string };
+  /** Null for a turn of a DM's own talk, where no thread shows a status. */
+  thread: { teamId: string; channelId: string; threadTs: string } | null;
   /** The agent's Slack app; null when it is gone. */
   appId: string | null;
   /**
@@ -333,8 +334,9 @@ export type WebInputTurnDue = Pick<
  */
 export type MentionThreadDue = Pick<
   MentionTurnDue,
-  "workspaceId" | "agentId" | "thread" | "appId"
+  "workspaceId" | "agentId" | "appId"
 > & {
+  thread: NonNullable<MentionTurnDue["thread"]>;
   status: "active" | "processing";
   /** How many times it was left; a newer leave keeps it after this send. */
   rev: number;
@@ -596,7 +598,7 @@ export async function endMentionTurns(deps: {
    * gone, or Slack shows none there); throws when Slack may not have taken it.
    */
   setStatus(
-    turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,
+    turn: Pick<MentionThreadDue, "workspaceId" | "appId" | "thread">,
     status: "active" | "processing",
   ): Promise<boolean>;
   /** How long a turn its writer never queued is waited for. */
@@ -992,11 +994,16 @@ export async function endMentionTurns(deps: {
       ) {
         result.unfinished += 1;
       }
+      const { thread } = turn;
+      if (thread === null) {
+        await deps.statuses.confirmReset(turn.turnId);
+        continue;
+      }
       const claim = await deps.statuses.claimReset(turn.turnId, deps.claimMs);
       if (claim === "superseded") result.superseded += 1;
       if (claim !== "send") continue;
       try {
-        await deps.setStatus(turn, "active");
+        await deps.setStatus({ ...turn, thread }, "active");
       } catch (error) {
         await deps.statuses.releaseReset(turn.turnId);
         throw error;

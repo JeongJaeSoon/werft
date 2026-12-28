@@ -46,14 +46,3 @@ export async function dropTopicSummariesOfTopics(
         ON src.message_id = mt.message_id
       WHERE mt.topic_id IN (${topics}))`);
 }
-
-/**
- * Ends the talk that is one of `topics`: the next message written outside a
- * thread begins another, and this one is read as a thread from here on.
- */
-export async function endFloorsOf(tx: Database, topics: SQL): Promise<void> {
-  await tx.execute(sql`
-    UPDATE conversation_topics SET floor = false, slack_team_id = NULL,
-      slack_channel_id = NULL, slack_placed_at = NULL
-    WHERE floor AND id IN (${topics})`);
-}

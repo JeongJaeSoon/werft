@@ -172,7 +172,7 @@ export function createPostgresMentionTurnStatuses(
             AND (t.slack_status_claimed_at IS NULL
               OR t.slack_status_claimed_at
                 < now() - ${claimMs} * interval '1 millisecond')
-            AND tp.slack_thread_ts IS NOT NULL
+            AND (tp.slack_thread_ts IS NOT NULL OR tp.floor)
             AND (EXISTS (SELECT 1 FROM conversation_engagements e
                 WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
               OR EXISTS (SELECT 1 FROM conversation_judgments j
@@ -221,11 +221,14 @@ export function createPostgresMentionTurnStatuses(
         // The Slack branch reads its topic's place, as it always has.
         return {
           ...turn,
-          thread: {
-            teamId: row.team_id as string,
-            channelId: row.channel_id as string,
-            threadTs: row.thread_ts as string,
-          },
+          thread:
+            row.thread_ts === null
+              ? null
+              : {
+                  teamId: row.team_id as string,
+                  channelId: row.channel_id as string,
+                  threadTs: row.thread_ts,
+                },
           appId: row.slack_app_id,
           ...(row.unsolicited ? { unsolicited: true as const } : {}),
         };

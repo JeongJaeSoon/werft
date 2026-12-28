@@ -1,0 +1,350 @@
+// Test fixtures only: a person's DM with an agent, written from the web and
+// from Slack, over the real stores.
+import { randomUUID } from "node:crypto";
+import {
+  type ConversationInputId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  clientMessageIdSchema,
+  conversationCallKeySchema,
+  conversationTurnIdSchema,
+  parseUserId,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+  type UserId,
+} from "@werft-ai/contracts";
+import {
+  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  hashConversationCallToken,
+  SecretKey,
+  type WebInputReceipt,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
+import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
+import type { Database } from "../queries.ts";
+import {
+  linkedAccounts,
+  memberships,
+  slackApps,
+  slackInstallations,
+  users,
+} from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { createPostgresConversationProposals } from "../surface/conversation-proposals.ts";
+import { createPostgresConversationReplies } from "../surface/conversation-replies.ts";
+import { createPostgresConversationRoutineProposals } from "../surface/routine-proposals.ts";
+import { mirrorPosted } from "../surface/slack-input-holds.ts";
+import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { fixtureAgent } from "./fixture-agent.ts";
+import { fixtureTeam } from "./fixture-team.ts";
+
+const TTL_MS = 180_000;
+
+/** One agent, its Slack app in one team, and people who each have a DM. */
+export async function dmTalkWorld(db: Database) {
+  const workspaceId = randomUUID();
+  const agentId = randomUUID();
+  const installationId = randomUUID();
+  const short = agentId.slice(0, 8).toUpperCase();
+  const teamId = `T${short}`;
+  const secretKey = SecretKey.fromHex(
+    randomUUID().replaceAll("-", "").repeat(2),
+    "TEST_KEY",
+  );
+  await db.execute(sql`
+    INSERT INTO workspaces (id, slug, name)
+    VALUES (${workspaceId}::uuid, ${`ws-${short}`}, 'ws')`);
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: "agent",
+    name: "agent",
+    status: "active",
+    conversationRollout: "on",
+  });
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    agentId,
+    kind: "agent",
+    state: "created",
+    redirectUrl: "https://console.example/slack",
+    appId: `A${short}`,
+    clientId: "client",
+  });
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: `A${short}`,
+    teamId,
+    botUserId: `B${short}`,
+    status: "verified",
+    verifiedAt: new Date(),
+  });
+  const outbox = createPostgresSlackOutboxStore(db);
+  const openForMs = async () => TASK_PROPOSAL_OPEN_FOR_MS;
+  const replies = createPostgresConversationReplies(
+    db,
+    outbox,
+    createPostgresConversationProposals(db, { openForMs }),
+    createPostgresConversationRoutineProposals(db, { openForMs }),
+  );
+  const store = createPostgresConversationStore(db);
+  const queue = createPostgresConversationTurnQueue(db, secretKey);
+  const calls = createPostgresConversationCalls(db);
+  let posts = 0;
+  /** A Slack post's ts, each after the one before. */
+  const nextTs = () => {
+    posts += 1;
+    return `1700000000.${String(posts).padStart(6, "0")}`;
+  };
+
+  return {
+    workspaceId,
+    agentId,
+    teamId,
+    installationId,
+    outbox,
+    replies,
+    secretKey,
+    nextTs,
+
+    async person(options: { linked?: boolean } = {}) {
+      const userId = parseUserId(randomUUID());
+      const channelId = `D${userId.slice(0, 8).toUpperCase()}`;
+      await db.insert(users).values({
+        id: userId,
+        email: `${userId}@example.invalid`,
+        displayName: "member",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId, userId, role: "member" });
+      const link = () =>
+        db.insert(linkedAccounts).values({
+          id: randomUUID(),
+          workspaceId,
+          userId,
+          provider: "slack",
+          externalTenant: teamId,
+          externalUserId: `U${userId.slice(0, 8).toUpperCase()}`,
+          verifiedVia: "slack_oidc",
+          verifiedAt: new Date(),
+        });
+      if (options.linked !== false) await link();
+      const conversation = await store.findOrCreateConversation({
+        kind: "dm",
+        workspaceId,
+        agentId,
+        personUserId: userId,
+      });
+      return dmOf({ userId, channelId, conversationId: conversation.id, link });
+    },
+  };
+
+  function dmOf<
+    P extends {
+      userId: UserId;
+      channelId: string;
+      conversationId: Awaited<
+        ReturnType<typeof store.findOrCreateConversation>
+      >["id"];
+    },
+  >(person: P) {
+    const place = { teamId, channelId: person.channelId };
+    const permitOf = (turnId: ConversationTurnId) => ({
+      turnId,
+      tokenHash: hashConversationCallToken(
+        CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+      ),
+      workspaceId,
+      agentId,
+      conversationId: person.conversationId,
+      requesterUserId: person.userId,
+      releaseId: null,
+      connectionId: "anthropic",
+      path: "/v1/messages",
+      model: "claude-haiku-4-5",
+      maxTokens: 256,
+      maxRequestBytes: 4_096,
+      callKey: conversationCallKeySchema.parse(`${turnId}:m2`),
+      ttlMs: TTL_MS,
+    });
+    async function queued(
+      turnId: ConversationTurnId,
+      topicId: ConversationTopicId,
+      inputId: ConversationInputId,
+      text: string,
+    ) {
+      const outcome = await queue.enqueue(
+        {
+          turn_id: turnId,
+          scope: {
+            workspace_id: workspaceId,
+            agent_id: agentId,
+            conversation_id: person.conversationId,
+            topic_id: topicId,
+          },
+          model: "claude-haiku-4-5",
+          provider: {
+            kind: "anthropic",
+            endpoint: "https://api.anthropic.com",
+            auth: { kind: "egress_token", token: randomUUID() },
+          },
+          call: { max_tokens: 256 },
+          input: { id: randomUUID(), text },
+          fresh_input: { id: randomUUID(), text },
+        },
+        {
+          inputId,
+          attempt: 1,
+          priorityClass: "called",
+          requester: { kind: "user", id: person.userId },
+          takeBy: new Date(Date.now() + TTL_MS),
+        },
+      );
+      if (outcome !== "queued") throw new Error(`turn ${outcome}`);
+      return turnId;
+    }
+    return {
+      ...person,
+      place,
+
+      send(
+        text: string,
+        topicId: ConversationTopicId | null = null,
+        clientMessageId: string = randomUUID(),
+      ) {
+        return createPostgresConversationInputStore(db).takeWebInput({
+          workspaceId,
+          agentId,
+          requesterUserId: person.userId,
+          conversationId: person.conversationId,
+          topicId,
+          clientMessageId: clientMessageIdSchema.parse(clientMessageId),
+          body: text,
+        });
+      },
+
+      /** A message written on the web, and the turn that answers it. */
+      async writeOnWeb(
+        text: string,
+        topicId: ConversationTopicId | null = null,
+      ): Promise<{ receipt: WebInputReceipt; turnId: ConversationTurnId }> {
+        const taken = await this.send(text, topicId);
+        if (taken.outcome !== "taken") throw new Error(taken.outcome);
+        const { receipt } = taken;
+        const turnId = conversationTurnIdSchema.parse(randomUUID());
+        const issued = await calls.issueWebInputTurnAtomic({
+          ...permitOf(turnId),
+          topicId: receipt.topicId,
+          inputId: receipt.inputId,
+        });
+        if (issued.outcome !== "issued") throw new Error(issued.outcome);
+        await queued(turnId, receipt.topicId, receipt.inputId, text);
+        return { receipt, turnId };
+      },
+
+      /** A message written in the Slack DM, in `threadTs` or in none. */
+      async writeInSlack(text: string, threadTs?: string) {
+        const ts = nextTs();
+        const topicId =
+          threadTs === undefined
+            ? await store.findOrCreateFloorTopic(person.conversationId, place)
+            : (
+                await store.findOrCreateThreadTopic(person.conversationId, {
+                  ...place,
+                  threadTs,
+                })
+              ).id;
+        const turnId = conversationTurnIdSchema.parse(randomUUID());
+        const issued = await calls.issueMentionTurnAtomic({
+          ...permitOf(turnId),
+          topicId,
+          written: [],
+          installationId,
+          message: { ...place, ts },
+        });
+        if (issued.outcome !== "issued") throw new Error(issued.outcome);
+        const messageId = randomUUID() as ConversationInputId;
+        await queued(turnId, topicId, messageId, text);
+        // Its writer held the turn until its queue did.
+        await createPostgresMentionTurnStatuses(db).releaseReset(turnId);
+        return { ts, topicId, turnId, messageId };
+      },
+
+      /** The web message's own post reaches Slack, where the outbox sends it. */
+      async mirrored(inputId: ConversationInputId) {
+        const input = (await outbox.unmirroredInputs(100)).find(
+          (each) => each.inputId === inputId,
+        );
+        if (input === undefined) throw new Error("the input owes no post");
+        const to =
+          input.place === "known"
+            ? input
+            : { channelId: person.channelId, threadTs: "" };
+        await outbox.enqueue({
+          workspaceId,
+          agentId,
+          appId: input.slackAppId,
+          installationId,
+          kind: "input_mirror",
+          channelId: to.channelId,
+          threadTs: to.threadTs,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: { text: input.body },
+          dedupeKey: `input_mirror:${inputId}`,
+          inputId,
+        });
+        const ts = nextTs();
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            UPDATE slack_outbox SET status = 'sent', slack_ts = ${ts}
+            WHERE input_id = ${inputId}::uuid`);
+          await mirrorPosted(
+            tx,
+            { workspaceId, inputId, installationId, ...to },
+            ts,
+          );
+        });
+        return { ts, threadTs: to.threadTs };
+      },
+
+      /** What the turn's run decided, as the runtime's tool records it. */
+      async decided(
+        turnId: ConversationTurnId,
+        answer: string | null,
+      ): Promise<void> {
+        await db.execute(sql`
+          UPDATE conversation_turns SET state = 'decided',
+            decision = ${answer === null ? "no_reply" : "reply"},
+            decision_reason = 'asked', answer_text = ${answer},
+            ended_at = now()
+          WHERE id = ${turnId}::uuid`);
+        await db.execute(sql`
+          UPDATE conversation_turn_queue SET state = 'ended',
+            outcome = '{"outcome":"completed","text":""}'::jsonb,
+            ended_at = now(), turn_nonce = NULL, turn_ciphertext = NULL
+          WHERE turn_id = ${turnId}::uuid`);
+      },
+
+      async posted() {
+        return rowsOf<{
+          kind: string;
+          thread_ts: string;
+          body: { text?: string; in_talk?: true };
+        }>(
+          await db.execute(sql`
+            SELECT kind, thread_ts, body FROM slack_outbox
+            WHERE channel_id = ${person.channelId} ORDER BY seq`),
+        );
+      },
+    };
+  }
+}
