@@ -549,6 +549,7 @@ describe("i18n", () => {
     "settings.connections.empty",
     "settingsTransfer.in.connections",
     "settingsTransfer.in.asWritten.hint.more",
+    "settingsTransfer.out.secrets.hint",
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",

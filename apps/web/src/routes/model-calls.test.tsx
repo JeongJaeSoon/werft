@@ -576,10 +576,13 @@ describe("모델 호출 탭", () => {
         .closest("details"),
     ).toBeNull();
     expect(dialog.textContent).not.toContain("번호");
+    expect(within(dialog).queryByText("모름")).toBeNull();
     cleanup();
     at(`?call=${CALLS[1]?.id}`);
     const failed = await screen.findByRole("dialog", { name: "호출 상세" });
     expect(await within(failed).findByText("모델이 붐빔")).toBeTruthy();
+    // A count nobody measured is said to be unknown, not left out.
+    expect(within(failed).getByRole("row", { name: "토큰 모름" })).toBeTruthy();
   });
 
   test("호출이 부른 도구는 그 도구의 활동으로 이어지고, 이을 것이 없으면 자리도 없다", async () => {

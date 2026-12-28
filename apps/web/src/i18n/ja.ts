@@ -202,7 +202,7 @@ export const slackJa = {
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
-    "Slack の投稿を受け取らなくなります。アプリは残り、再インストールできます。",
+    "チャンネルの接続もすべて解除され、Slack の投稿を受け取らなくなります。アプリは残りますが、再インストールしたらチャンネルを接続し直す必要があります。",
   "slack.revoked": "Slack の接続を解除しました。",
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",

@@ -2,7 +2,7 @@
   "ko": {
     "skills.nav": "스킬 라이브러리",
     "skills.title": "스킬 라이브러리",
-    "skills.description": "새 버전은 올린 사람이 아닌 다른 오너가 승인해야 쓸 수 있습니다.",
+    "skills.description": "새 버전은 올린 사람이 아닌 다른 오너가 승인해야 쓸 수 있습니다. 오너가 한 명뿐이면 그 사람이 승인합니다.",
     "skills.readOnly": "보기만 할 수 있습니다. 등록과 승인은 오너가 합니다.",
     "skills.empty": "등록한 스킬이 없습니다.",
     "skills.upload": "업로드",
@@ -692,7 +692,7 @@
     "managingTeam.change": "변경",
     "managingTeam.holding": "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
     "managingTeam.saving": "저장하는 중…",
-    "managingTeam.audience": "에이전트 멤버에게도 설정은 보이지 않습니다.",
+    "managingTeam.audience": "설정은 담당 팀, 에이전트 관리자, 오너만 봅니다.",
     "managingTeam.saved": "담당 팀을 정했습니다: {to}",
     "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
     "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
@@ -814,13 +814,12 @@
     "agentAdmins.pickPeopleOnly": "워크스페이스의 사람을 이름으로 찾습니다. 팀은 오너만 추가할 수 있습니다.",
     "agent.newSession.share.teamsHint": "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
     "agentAdmins.noActiveAsk": "{team} 팀에 활성 팀 관리자가 없습니다. 에이전트 관리자나 오너에게 정해 달라고 부탁하세요.",
-    "managingTeam.audience.fold": "무엇을 볼 수 있나",
-    "managingTeam.audience.more": "에이전트 멤버는 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다."
+    "managingTeam.audience.sessions": "에이전트 멤버는 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다."
   },
   "en": {
     "skills.nav": "Skill library",
     "skills.title": "Skill library",
-    "skills.description": "A new version can be used once an owner other than the one who added it approves it.",
+    "skills.description": "A new version can be used once an owner other than the one who added it approves it. If there is only one owner, that person approves.",
     "skills.readOnly": "You can only view these. Owners register and approve.",
     "skills.empty": "No skills are registered.",
     "skills.upload": "Upload",
@@ -1510,7 +1509,7 @@
     "managingTeam.change": "Change",
     "managingTeam.holding": "This team was made to hold unassigned agents and cannot be picked. Pick another team.",
     "managingTeam.saving": "Saving…",
-    "managingTeam.audience": "People who can use the agent still do not see its settings.",
+    "managingTeam.audience": "Only the responsible team, the agent's managers and owners see its settings.",
     "managingTeam.saved": "The responsible team is now {to}.",
     "managingTeam.notAllowed": "You can only pick a team you are in.",
     "managingTeam.noChoices": "There is no other team you can pick.",
@@ -1632,13 +1631,12 @@
     "agentAdmins.pickPeopleOnly": "Search the workspace's people by name. Only an owner can add a team.",
     "agent.newSession.share.teamsHint": "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
     "agentAdmins.noActiveAsk": "The team {team} has no active team manager. Ask the agent's managers or a workspace owner to name one.",
-    "managingTeam.audience.fold": "What they can see",
-    "managingTeam.audience.more": "People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them."
+    "managingTeam.audience.sessions": "Agent members see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them."
   },
   "ja": {
     "skills.nav": "スキルライブラリ",
     "skills.title": "スキルライブラリ",
-    "skills.description": "新しいバージョンは、追加した人とは別のオーナーが承認すると使えます。",
+    "skills.description": "新しいバージョンは、追加した人とは別のオーナーが承認すると使えます。オーナーが 1 人だけの場合は、その人が承認します。",
     "skills.readOnly": "閲覧のみできます。登録と承認はオーナーが行います。",
     "skills.empty": "登録したスキルはありません。",
     "skills.upload": "アップロード",
@@ -2328,7 +2326,7 @@
     "managingTeam.change": "変更",
     "managingTeam.holding": "保管用に作られたチームなので、担当チームには選べません。ほかのチームを選んでください。",
     "managingTeam.saving": "保存中…",
-    "managingTeam.audience": "エージェントメンバーにも設定は表示されません。",
+    "managingTeam.audience": "設定を見られるのは、担当チーム、エージェント管理者、オーナーだけです。",
     "managingTeam.saved": "担当チームを「{to}」にしました。",
     "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
     "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
@@ -2450,7 +2448,6 @@
     "agentAdmins.pickPeopleOnly": "ワークスペースの人を名前で探します。チームを追加できるのはオーナーだけです。",
     "agent.newSession.share.teamsHint": "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
     "agentAdmins.noActiveAsk": "{team}には有効なチーム管理者がいません。エージェント管理者かオーナーに指定を依頼してください。",
-    "managingTeam.audience.fold": "見られるもの",
-    "managingTeam.audience.more": "エージェントメンバーはこのエージェントを呼び出し、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。"
+    "managingTeam.audience.sessions": "エージェントメンバーは、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。"
   }
 }

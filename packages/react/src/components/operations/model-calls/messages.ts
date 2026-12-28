@@ -177,6 +177,8 @@ export interface ModelCallsMessages {
   readonly onlySession: string;
   readonly onlyConversation: string;
   readonly tokensAndCost: string;
+  readonly tokenCount: string;
+  readonly notKnown: string;
   readonly cost: string;
   readonly estimate: string;
   readonly numbers: string;
@@ -412,6 +414,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "이 세션의 호출만 보기",
     onlyConversation: "이 대화의 호출만 보기",
     tokensAndCost: "토큰과 비용",
+    tokenCount: "토큰",
+    notKnown: "모름",
     cost: "이 호출의 비용",
     estimate: "추정",
     numbers: "ID 보기",
@@ -650,6 +654,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "Only this session's calls",
     onlyConversation: "Only this conversation's calls",
     tokensAndCost: "Tokens and cost",
+    tokenCount: "Tokens",
+    notKnown: "Unknown",
     cost: "Cost of this call",
     estimate: "estimate",
     numbers: "Show IDs",
@@ -889,6 +895,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     onlySession: "このセッションの呼び出しだけを見る",
     onlyConversation: "この会話の呼び出しだけを見る",
     tokensAndCost: "トークンと費用",
+    tokenCount: "トークン",
+    notKnown: "不明",
     cost: "この呼び出しの費用",
     estimate: "推定",
     numbers: "IDを見る",

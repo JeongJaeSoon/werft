@@ -589,6 +589,14 @@ function Tokens({ detail }: { readonly detail: ModelCallDetailResponse }) {
       ) : null}
       <table className="mt-2 w-full border-collapse text-control">
         <tbody>
+          {tokens === null ? (
+            <tr>
+              <th scope="row" className="py-1.5 text-left font-normal">
+                {m.tokenCount}
+              </th>
+              <td className="py-1.5 text-right">{m.notKnown}</td>
+            </tr>
+          ) : null}
           {TOKEN_KINDS.filter(
             ({ kind }) => tokens !== null && tokens[kind] > 0,
           ).map(({ kind, color }) => (

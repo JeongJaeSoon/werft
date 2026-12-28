@@ -111,23 +111,19 @@ describe("긴급 정지 대화상자", () => {
     await dialog.findByText(
       "열린 세션 6개를 멈추고, 다시 켤 때까지 새 일을 받지 않습니다. 하던 일 1개는 실패로 끝납니다.",
     );
-    // What is cancelled and what cannot be taken back is never folded.
-    expect(
-      dialog
-        .getByText(
-          "기다리던 승인과 질문은 취소됩니다. push처럼 이미 밖에 한 일은 되돌리지 않습니다.",
-        )
-        .closest("details"),
-    ).toBeNull();
+    // What is cancelled, what cannot be taken back and that sessions do not go
+    // on by themselves is never folded.
+    for (const said of [
+      "기다리던 승인과 질문은 취소됩니다. push처럼 이미 밖에 한 일은 되돌리지 않습니다.",
+      "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션에서 [다시 시작]을 누릅니다.",
+    ])
+      expect(dialog.getByText(said).closest("details")).toBeNull();
     const fold = dialog
       .getByText(
-        "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션에서 [다시 시작]을 누릅니다.",
+        "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
       )
       .closest("details");
     expect(fold?.open).toBe(false);
-    expect(fold?.textContent).toContain(
-      "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
-    );
     const posted = () =>
       api.calls.filter((call) => call.method === "POST" && call.path === STOP);
 

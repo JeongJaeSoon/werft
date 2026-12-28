@@ -61,9 +61,8 @@ export const permissionsKo = {
   "permissions.assign": "역할 지정",
   "permissions.effective": "멤버별 권한",
   "permissions.base": "기본 권한",
-  "permissions.hint": "'고정' 동작은 역할로 바꿀 수 없습니다.",
-  "permissions.hint.more":
-    "여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 따로 확인합니다. 승인 권한을 주어도 게스트는 멤버의 작업을 승인할 수 없습니다.",
+  "permissions.hint":
+    "'고정' 동작은 역할로 바꿀 수 없습니다. 여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 확인하고, 게스트는 멤버의 작업을 승인할 수 없습니다.",
   "permissions.action": "동작",
   "permissions.agentAdmin": "에이전트 관리자",
   "permissions.assignable": "바꿀 수 있음",
@@ -307,9 +306,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.assign": "Assign roles",
   "permissions.effective": "Access by member",
   "permissions.base": "Default access",
-  "permissions.hint": "Fixed actions cannot be changed by a role.",
-  "permissions.hint.more":
-    "Even when allowed here, session sharing and whether a person is the agent's manager are checked each time. A guest can't approve a member's work, even with the right to approve.",
+  "permissions.hint":
+    "Fixed actions cannot be changed by a role. Even when allowed here, session sharing and whether a person is the agent's manager are checked each time, and a guest can't approve a member's work.",
   "permissions.action": "Action",
   "permissions.agentAdmin": "Agent manager",
   "permissions.assignable": "Can change",
@@ -554,9 +552,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.assign": "ロールの割り当て",
   "permissions.effective": "メンバー別の権限",
   "permissions.base": "基本権限",
-  "permissions.hint": "「固定」の操作はロールでは変更できません。",
-  "permissions.hint.more":
-    "ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認します。承認の権限があっても、ゲストはメンバーの作業を承認できません。",
+  "permissions.hint":
+    "「固定」の操作はロールでは変更できません。ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認し、ゲストはメンバーの作業を承認できません。",
   "permissions.action": "操作",
   "permissions.agentAdmin": "エージェント管理者",
   "permissions.assignable": "変更可",

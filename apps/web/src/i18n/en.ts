@@ -204,7 +204,7 @@ export const slackEn = {
   "slack.revoke": "Disconnect",
   "slack.revokeTitle": "Disconnect Slack",
   "slack.revokeWarning":
-    "It takes no more messages from Slack. The app stays and can be installed again.",
+    "All its channel connections are revoked too, and it takes no more messages from Slack. The app stays, but once it is installed again the channels have to be connected anew.",
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",

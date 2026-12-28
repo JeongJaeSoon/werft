@@ -54,10 +54,9 @@ export const agentAdminsKo = {
   "managingTeam.holding":
     "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
   "managingTeam.saving": "저장하는 중…",
-  "managingTeam.audience": "에이전트 멤버에게도 설정은 보이지 않습니다.",
-  "managingTeam.audience.fold": "무엇을 볼 수 있나",
-  "managingTeam.audience.more":
-    "에이전트 멤버는 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
+  "managingTeam.audience": "설정은 담당 팀, 에이전트 관리자, 오너만 봅니다.",
+  "managingTeam.audience.sessions":
+    "에이전트 멤버는 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
   "managingTeam.saved": "담당 팀을 정했습니다: {to}",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
@@ -147,10 +146,9 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "This team was made to hold unassigned agents and cannot be picked. Pick another team.",
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
-    "People who can use the agent still do not see its settings.",
-  "managingTeam.audience.fold": "What they can see",
-  "managingTeam.audience.more":
-    "People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
+    "Only the responsible team, the agent's managers and owners see its settings.",
+  "managingTeam.audience.sessions":
+    "Agent members see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
   "managingTeam.saved": "The responsible team is now {to}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
@@ -238,10 +236,10 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.holding":
     "保管用に作られたチームなので、担当チームには選べません。ほかのチームを選んでください。",
   "managingTeam.saving": "保存中…",
-  "managingTeam.audience": "エージェントメンバーにも設定は表示されません。",
-  "managingTeam.audience.fold": "見られるもの",
-  "managingTeam.audience.more":
-    "エージェントメンバーはこのエージェントを呼び出し、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。",
+  "managingTeam.audience":
+    "設定を見られるのは、担当チーム、エージェント管理者、オーナーだけです。",
+  "managingTeam.audience.sessions":
+    "エージェントメンバーは、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。",
   "managingTeam.saved": "担当チームを「{to}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",

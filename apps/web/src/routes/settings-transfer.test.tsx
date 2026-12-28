@@ -273,7 +273,13 @@ describe("exporting the settings", () => {
     expect(within(holds).queryByText(/^API 연결 \d/)).toBeNull();
     const stays = screen.getByRole("list", { name: "들어가지 않는 것" });
     within(stays).getByText("등록한 키, 토큰, 로그인 정보");
-    within(stays).getByText(/가져온 설치에서 다시 넣습니다/);
+    expect(
+      within(stays)
+        .getByText(
+          "가져온 설치에서 다시 넣습니다. 모델 연결의 키는 끝 네 자리가 파일에 적힙니다.",
+        )
+        .closest("details"),
+    ).toBeNull();
     within(stays).getByText("MCP 서버 주소의 ? 뒤");
 
     expect(reads()).toBe(0);
