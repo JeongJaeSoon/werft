@@ -88,7 +88,7 @@ describe("orderBroken", () => {
 
 describe("stopsFirst", () => {
   const MIGRATIONS = join(import.meta.dir, "../../packages/db/migrations");
-  const MARKED = "20261228070001_workspace_owner_team_manager.sql";
+  const MARKED = "20261228160001_workspace_owner_team_manager.sql";
   const release = (names: readonly string[]) => {
     const dir = mkdtempSync(join(tmpdir(), "stops-first-"));
     for (const name of names) writeFileSync(join(dir, name), "SELECT 1;\n");
