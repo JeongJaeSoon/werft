@@ -6,6 +6,8 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import {
   type HookCallback,
   type Options,
+  type PostToolUseFailureHookInput,
+  type PostToolUseHookInput,
   query,
   type SpawnedProcess,
   type SpawnOptions,
@@ -16,6 +18,7 @@ import {
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type {
+  EndedCommand,
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
@@ -345,6 +348,22 @@ export function isWebFetchPreflightFailure(
   return tool === "WebFetch" && WEB_FETCH_PREFLIGHT_FAILURE.test(error);
 }
 
+/** What the engine says of a shell call that ended, whichever way it did. */
+function endedCommand(
+  input: PostToolUseHookInput | PostToolUseFailureHookInput,
+): EndedCommand {
+  const { stdout, stderr } = recordOf(
+    input.hook_event_name === "PostToolUse" ? input.tool_response : undefined,
+  );
+  const said =
+    input.hook_event_name === "PostToolUse" ? [stdout, stderr] : [input.error];
+  return {
+    command: String(recordOf(input.tool_input).command ?? ""),
+    output: said.filter((text) => typeof text === "string").join("\n"),
+    tookMs: input.duration_ms ?? 0,
+  };
+}
+
 const MONITOR_TOOL = "Monitor";
 /**
  * Every field of the engine's Monitor input that names what it watches.
@@ -474,30 +493,23 @@ export function buildSdkOptions(
       isWebFetchPreflightFailure(input.tool_name, input.error)
         ? WEB_FETCH_PREFLIGHT_NOTE
         : undefined;
-    if (note === undefined) {
-      if (preflight === undefined) return {};
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PostToolUseFailure" as const,
-          additionalContext: preflight,
-        },
-      };
-    }
-    if (
-      input.hook_event_name !== "PostToolUse" &&
-      input.hook_event_name !== "PostToolUseFailure"
-    ) {
-      hooks.noteSettled?.(input.tool_use_id, false);
-      return {};
-    }
-    hooks.noteSettled?.(input.tool_use_id, true);
+    const ran =
+      input.hook_event_name === "PostToolUse" ||
+      input.hook_event_name === "PostToolUseFailure";
+    if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, ran);
+    if (!ran) return {};
+    const under = [
+      note === undefined ? undefined : approverNote(note),
+      preflight,
+      input.tool_name === "Bash"
+        ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
+        : undefined,
+    ].filter((text) => text !== undefined);
+    if (under.length === 0) return {};
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name,
-        additionalContext:
-          preflight === undefined
-            ? approverNote(note)
-            : `${approverNote(note)}\n\n${preflight}`,
+        additionalContext: under.join("\n\n"),
       },
     };
   };

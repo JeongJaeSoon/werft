@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
+  type CommandEnded,
   RuntimeRegistry as InstalledRuntimes,
   type InstructionPart,
   type PlatformMcpServer,
@@ -24,6 +25,7 @@ import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { claimRestorable } from "./checkpoint-restore.ts";
+import { commandErrors } from "./command-errors.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
@@ -327,6 +329,12 @@ export function createWorkerHost(
         async (tool, input) =>
           pathRefusal(tool, input, host?.secrets) ??
           turnFiles.beforeTool(tool, input),
+        (command) =>
+          commandErrors(
+            async (since_ms) =>
+              host && gateway.toldErrors?.({ ...host.scope, since_ms }),
+            command,
+          ),
       ),
     eventCodecFor,
     telemetry:
@@ -372,6 +380,7 @@ export function workerRuntimeRegistry(
   },
   engines: EngineProcesses,
   precheckFiles?: ToolPrecheck,
+  commandEnded?: CommandEnded,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
@@ -383,6 +392,7 @@ export function workerRuntimeRegistry(
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
         ...(precheckFiles && { precheckTool: precheckFiles }),
+        ...(commandEnded && { commandEnded }),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),

@@ -388,7 +388,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       undefined,
       start.toolDecisions,
     );
-    const { precheckTool, endsTurn } = this.deps;
+    const { precheckTool, endsTurn, commandEnded } = this.deps;
     const { repositoryEnvironments } = start;
     return claudeContractRun(
       (hooks) =>
@@ -399,6 +399,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
             ? {}
             : { repositoryEnvironments }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
+          ...(commandEnded === undefined ? {} : { commandEnded }),
         }),
       {
         ...(this.deps.toolCallWaitMs === undefined
