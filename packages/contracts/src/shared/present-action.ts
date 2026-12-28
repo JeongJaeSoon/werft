@@ -278,20 +278,19 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
   const found: [ToolDetailName, string | null][] = [];
   switch (tool) {
     case "Bash":
+    case "Monitor":
       found.push(["reason", firstLine(field(input, "description"))]);
       break;
     case "Edit":
     case "MultiEdit":
     case "Write":
-      found.push(["change", field(input, "file_path")]);
+      found.push(["change", pathField(input, "file_path")]);
       break;
     case "NotebookEdit":
-      found.push(["change", field(input, "notebook_path")]);
+      found.push(["change", pathField(input, "notebook_path")]);
   }
   return found.flatMap(([name, value]) =>
-    value
-      ? [{ name, value: clip(value.replace(/[\r\n]+/g, " "), TARGET_MAX) }]
-      : [],
+    value ? [{ name, value: clip(value, TARGET_MAX) }] : [],
   );
 }
 
@@ -303,10 +302,8 @@ export const WORKSPACE_ROOT = ".";
  * given a whole path does not: a folder beside that path would only mislead.
  */
 export function dependsOnFolder(tool: string, input: unknown): boolean {
+  if (runsCommand(tool)) return true;
   switch (tool) {
-    case "Bash":
-    case "Monitor":
-      return true;
     case "Glob":
     case "Grep":
       return !field(input, "path")?.startsWith("/");
@@ -341,11 +338,18 @@ export function allowCoversFolder(
 
 const inCode = (char: string) => `\\u{${char.codePointAt(0)?.toString(16)}}`;
 
-/** A folder on one line, with what a person would not see spelled out. */
+/** A path on one line, with what a person would not see spelled out. */
+const pathLine = (path: string): string =>
+  spelledOut(path).replace(/[\n\t]/g, inCode);
+
 function shownFolder(folder: string): string {
   if (folder === WORKSPACE_ROOT) return folder;
-  const seen = folder.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, inCode);
-  return clip(`${seen}/`, TARGET_MAX);
+  return clip(`${pathLine(folder)}/`, TARGET_MAX);
+}
+
+function pathField(input: unknown, key: string): string | null {
+  const path = field(input, key);
+  return path === null ? null : pathLine(path);
 }
 
 /**
@@ -360,13 +364,18 @@ const UNSEEN =
 export const spelledOut = (text: string): string =>
   text.replace(UNSEEN, inCode);
 
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor"]);
+
+/** Whether the tool runs a shell command: what a person allows is that one. */
+export const runsCommand = (tool: string): boolean => COMMAND_TOOLS.has(tool);
+
 /**
  * The command a request asks to run, whole and as written, but for the
  * characters nobody could see: what is read is what runs. Null when the
  * request runs no command.
  */
 export function shownCommand(tool: string, input: unknown): string | null {
-  if (tool !== "Bash" && tool !== "Monitor") return null;
+  if (!runsCommand(tool)) return null;
   const command = content(input, "command");
   return command === null ? null : spelledOut(command);
 }
@@ -419,27 +428,28 @@ function lineOf(
     target: target === null ? null : clip(target, TARGET_MAX),
     excerpt: excerptOf(excerpt),
   });
+  // What runs, never what the agent says of it: that is a detail beside it.
+  if (runsCommand(tool)) {
+    return of("runCommand", commandLine(shownCommand(tool, input)));
+  }
   switch (tool) {
-    // What runs, never what the agent says of it: that is a detail beside it.
-    case "Bash":
-      return of("runCommand", commandLine(shownCommand(tool, input)));
     case "Edit":
     case "MultiEdit":
-      return of("editFile", field(input, "file_path"), editedText(input));
+      return of("editFile", pathField(input, "file_path"), editedText(input));
     case "NotebookEdit":
       return of(
         "editFile",
-        field(input, "notebook_path"),
+        pathField(input, "notebook_path"),
         content(input, "new_source"),
       );
     case "Write":
       return of(
         "writeFile",
-        field(input, "file_path"),
+        pathField(input, "file_path"),
         content(input, "content"),
       );
     case "Read":
-      return of("readFile", field(input, "file_path"));
+      return of("readFile", pathField(input, "file_path"));
     case "Glob":
       return of("findFiles", field(input, "pattern"));
     case "Grep":

@@ -192,6 +192,10 @@ describe("presentPendingRequest", () => {
       verb: "action.tool.runCommand",
       target: "npm test …",
     });
+    expect(line("Monitor", { command: "tail -f a.log\nsh x" })).toEqual({
+      verb: "action.tool.runCommand",
+      target: "tail -f a.log …",
+    });
     expect(line("Bash", { command: "x".repeat(500) }).target).toHaveLength(200);
     expect(line("Edit", { file_path: "/w/a.ts" })).toEqual({
       verb: "action.tool.editFile",
@@ -324,9 +328,18 @@ describe("presentPendingRequest", () => {
     expect(
       details("Bash", { command: "ls", description: "List\nbranch: main" }),
     ).toEqual([{ name: "reason", value: "List" }]);
-    expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
-      { name: "change", value: "a branch: main" },
+    expect(details("Monitor", { command: "ls", description: "List" })).toEqual([
+      { name: "reason", value: "List" },
     ]);
+    // A break in a path stands as itself, in its line too: `a branch: main`
+    // is another file.
+    const broken = { file_path: "a\nbranch: main" };
+    expect(details("Write", broken)).toEqual([
+      { name: "change", value: "a\\u{a}branch: main" },
+    ]);
+    expect(presentPendingRequest("Write", broken).target).toBe(
+      "a\\u{a}branch: main",
+    );
     expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
       { name: "change", value: `${"x".repeat(199)}…` },
     ]);

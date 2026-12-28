@@ -1,4 +1,4 @@
-import type { PendingRequest } from "@werft-ai/contracts";
+import { type PendingRequest, runsCommand } from "@werft-ai/contracts";
 import { RequestCommand, VisibleText } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import { descriptionOf } from "../components/session/call-view.tsx";
@@ -48,7 +48,7 @@ export function requestTitle(
   if (target === null) return { text: verb, node: <VisibleText text={verb} /> };
   // The command itself, never what the agent says it is for: the two need
   // not agree, and what an allow runs is the command.
-  if (tool === "Bash") {
+  if (runsCommand(tool)) {
     return {
       text: target,
       node: (
@@ -85,7 +85,7 @@ export function openedTitle(
   t: BlockText,
   request: PendingRequest,
 ): { readonly text: string; readonly node: ReactNode } {
-  if (request.kind === "question" || request.tool !== "Bash")
+  if (request.kind === "question" || !runsCommand(request.tool))
     return requestTitle(t, request);
   const text = descriptionOf(request.input) ?? t("action.tool.runCommand");
   return { text, node: <VisibleText text={text} /> };

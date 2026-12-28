@@ -92,26 +92,29 @@ const row = (request: Permission) => {
 };
 
 describe("a request to run a command", () => {
-  test("is folded to the command, and opens to what the agent says it is for", () => {
-    // The two need not agree: what an allow runs is the command.
-    const { view, title, command } = row(
-      asked("Bash", {
-        command: "git push origin main",
-        description: "Look at the open pull requests",
-      }),
-    );
-    expect(title.getAttribute("aria-expanded")).toBe("false");
-    expect(title.querySelector("code")?.textContent).toBe(
-      "git push origin main",
-    );
-    expect(title.textContent).not.toContain("Look at");
-    expect(command()).toBeNull();
-    expect(view.getByText(/^Until /).closest("[hidden]")).not.toBeNull();
-    fireEvent.click(title);
-    expect(title.textContent).toBe("Look at the open pull requests");
-    expect(command()).toBe("git push origin main");
-    expect(view.getByText(/^Until /).closest("[hidden]")).toBeNull();
-  });
+  test.each(["Bash", "Monitor"])(
+    "by %s is folded to the command, and opens to what the agent says it is for",
+    (tool) => {
+      // The two need not agree: what an allow runs is the command.
+      const { view, title, command } = row(
+        asked(tool, {
+          command: "git push origin main",
+          description: "Look at the open pull requests",
+        }),
+      );
+      expect(title.getAttribute("aria-expanded")).toBe("false");
+      expect(title.querySelector("code")?.textContent).toBe(
+        "git push origin main",
+      );
+      expect(title.textContent).not.toContain("Look at");
+      expect(command()).toBeNull();
+      expect(view.getByText(/^Until /).closest("[hidden]")).not.toBeNull();
+      fireEvent.click(title);
+      expect(title.textContent).toBe("Look at the open pull requests");
+      expect(command()).toBe("git push origin main");
+      expect(view.getByText(/^Until /).closest("[hidden]")).toBeNull();
+    },
+  );
 
   test("of several lines is its first with a mark, still folded with both answers", () => {
     const { view, title, command } = row(asked("Bash", { command: MERGE }));

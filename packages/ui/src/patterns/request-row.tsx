@@ -120,7 +120,7 @@ export function RequestLine({
           aria-expanded={open}
           aria-controls={`${rowId}-more`}
           onClick={() => onOpenChange(!open)}
-          className="flex min-w-0 flex-1 items-start gap-2 rounded-control py-[7px] text-left text-[0.9375rem] leading-[1.375rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:text-base @max-[35rem]:leading-6"
+          className="flex min-w-0 flex-1 items-start gap-2 rounded-control py-[7px] text-left text-[0.9375rem] leading-[1.375rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:py-2.5 @max-[35rem]:text-base @max-[35rem]:leading-6"
         >
           <span className="inline-flex h-[1lh] flex-none items-center">
             <RequestMark of={mark} />
