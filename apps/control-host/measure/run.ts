@@ -98,6 +98,18 @@ for (const size of [700, 50_000]) {
     );
   }
   await Bun.write(`${out}/times-${size}.json`, JSON.stringify(times));
+  // Equal answers say nothing where every figure is zero.
+  for (const who of names) {
+    const text = [...bodies[who]!].join("");
+    const sum = (key: string) =>
+      [...text.matchAll(new RegExp(`"${key}":(\\d+)`, "g"))].reduce(
+        (total, [, n]) => total + Number(n),
+        0,
+      );
+    console.log(
+      `${who}: running ${sum("running_count")}, needs input ${sum("needs_input_count")}, parked ${sum("parked_wait_count")}`,
+    );
+  }
 
   for (const setting of [
     "auto_explain.log_min_duration = 0",
