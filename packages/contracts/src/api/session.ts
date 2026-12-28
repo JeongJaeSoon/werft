@@ -629,7 +629,7 @@ export const sessionSummarySchema = z.object({
   }),
   agent_hidden: z.boolean().default(false).meta({
     description:
-      "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
+      "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team or an additional team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
   created_by: personSchema.nullable().default(null).meta({
     description:
@@ -740,7 +740,7 @@ export const sessionSummarySchema = z.object({
   }),
   cost_usd: costUsdSchema.optional().meta({
     description:
-      "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
+      "What the session has cost so far. Told to whoever started it, its agent's admins, managing team and additional teams, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
   asked_person: z.boolean().optional().meta({
     description:

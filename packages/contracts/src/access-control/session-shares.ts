@@ -60,7 +60,7 @@ export const sessionShareSchema = z
     updated_at: timestampSchema.nullable(),
     audience_limited: z.boolean().meta({
       description:
-        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
+        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and the members of its managing team and additional teams are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
     }),
     audience_teams: z.array(z.string()).optional().meta({
       description:
