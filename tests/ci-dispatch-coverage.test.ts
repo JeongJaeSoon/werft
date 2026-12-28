@@ -18,12 +18,6 @@ const parse = (file: string): Workflow =>
 const triggers = (w: Workflow): Record<string, unknown> =>
   w.on && typeof w.on === "object" && !Array.isArray(w.on) ? w.on : {};
 
-// Workflows that never run from a schedule or a path filter of their own and
-// so have nothing to dispatch; each needs a reason.
-const NO_DISPATCH: Record<string, string> = {
-  "main-failure.yml": "workflow_run only: it reads another run's failure",
-};
-
 const files = readdirSync(dir).filter((f) => f.endsWith(".yml"));
 
 describe("workflow_dispatch coverage", () => {
@@ -33,7 +27,6 @@ describe("workflow_dispatch coverage", () => {
     const needsDispatch = "schedule" in on || (pr != null && "paths" in pr);
     if (!needsDispatch) continue;
     test(`${file} can be started by hand`, () => {
-      if (NO_DISPATCH[file]) return;
       expect(Object.keys(on)).toContain("workflow_dispatch");
     });
   }

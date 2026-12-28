@@ -1,4 +1,24 @@
+import type { SlackStartChannel } from "@werft-ai/contracts";
 import type { Caller } from "./policy.ts";
+
+/**
+ * The channels at `places` as the caller may see them now: no name for a
+ * private one they are not in, and null for no place or one Slack could not
+ * say anything of.
+ */
+export type ConversationChannels = (
+  caller: Caller,
+  places: readonly ({ agentId: string; channelId: string } | null)[],
+) => Promise<(SlackStartChannel | null)[]>;
+
+/**
+ * As `ConversationChannels`, for all the channels a name is looked for in:
+ * null is also for one not asked of, or not known to be the caller's to name.
+ */
+export type SearchedChannels = (
+  caller: Caller,
+  places: readonly { agentId: string; channelId: string }[],
+) => Promise<(SlackStartChannel | null)[]>;
 
 /**
  * Of `channelIds`, those whose name the caller may be told now: a public

@@ -97,7 +97,7 @@ export function AppNav({
         data-slot="app-sidebar"
         data-collapsed={collapsed ? "true" : "false"}
         className={cn(
-          "group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)]",
+          "group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)]",
           RAIL_PADDING_END,
           MOVE,
           className,
@@ -462,7 +462,7 @@ export function AppNavKey({
     <span
       aria-hidden="true"
       data-slot="app-nav-key"
-      className="flex-none rounded-[var(--werft-radius-key)] border px-1 text-2xs text-subtle-foreground leading-4"
+      className="flex-none rounded-[var(--werft-radius-key)] border px-1 text-caption text-subtle-foreground leading-4"
     >
       {children}
     </span>

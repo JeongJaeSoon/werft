@@ -10,18 +10,13 @@ export type UsageViewCardId = "cost" | "toolCalls" | "budget" | "seats";
 
 export type UsageCardId =
   | UsageViewCardId
-  | "totals"
-  | "sessions"
-  | "runTime"
-  | "split"
   | "initiator"
   | "outcomes"
   | "review"
   | "topSessions"
   | "sessionLimits"
   | "budgets"
-  | "seatLevels"
-  | "seatTeams"
+  | "seatTime"
   | "line"
   | "seatSessions"
   | "storage"
@@ -37,6 +32,8 @@ type UsageCardViews =
 
 export type UsageCardProps = UsageCardViews & {
   readonly title: ReactNode;
+  /** At the end of the title's line: a count of what the card found. */
+  readonly aside?: ReactNode | undefined;
   /** One meta line under the title. */
   readonly description?: ReactNode | undefined;
   /** Laid edge to edge: a table pads its own rows, other content `px-4`. */
@@ -57,6 +54,7 @@ export function UsageCard({
   card,
   views,
   title,
+  aside,
   description,
   children,
   note,
@@ -70,10 +68,11 @@ export function UsageCard({
       data-card={card}
       aria-labelledby={titleId}
       className={cn(
-        "flex min-w-0 flex-1 flex-col gap-2 rounded-card border bg-card py-4 text-card-foreground",
-        // A table's first column starts under the title. A stacked phone row
-        // has no cell padding, so its table takes the inset.
-        "[--werft-table-padding-x:var(--werft-space-4)] max-md:[&_[data-stack]]:px-4",
+        "flex min-w-0 flex-1 flex-col gap-2 rounded-card bg-card py-4 text-card-foreground shadow-card",
+        // A table's first column starts under the title, its lines at the
+        // card's edge. A stacked phone row has no cell padding, so its table
+        // takes the inset.
+        "[--werft-table-line-inset:--spacing(0)] [--werft-table-padding-x:var(--werft-space-4)] [--werft-table-row-radius:--spacing(0)] max-md:[&_[data-stack]]:px-4 md:[&_[data-slot=table-container]]:mx-0",
         className,
       )}
     >
@@ -87,7 +86,7 @@ export function UsageCard({
         {/* The mockup's 28px title row, the title centred in it. A level-2
             heading: the page's title is the level above. */}
         <div className="flex min-h-7 min-w-0 flex-col justify-center gap-1">
-          <h2 id={titleId} className="m-0 font-medium text-control leading-5">
+          <h2 id={titleId} className="m-0 font-semibold text-control leading-5">
             {title}
           </h2>
           {description ? (
@@ -96,6 +95,9 @@ export function UsageCard({
             </p>
           ) : null}
         </div>
+        {aside ? (
+          <div className="flex min-h-7 flex-none items-center">{aside}</div>
+        ) : null}
         {views ? (
           <div data-views="" className="flex flex-none">
             {views}

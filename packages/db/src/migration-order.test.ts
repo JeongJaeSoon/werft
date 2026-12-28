@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import {
   type MergedChange,
   mergedOrderProblems,
@@ -100,7 +97,7 @@ describe("rowOrderProblems", () => {
     `MERGE INTO "agents" AS "a" USING users u ON false WHEN MATCHED THEN DELETE;`,
     `TRUNCATE agents;`,
     `COPY agents FROM '/x';`,
-    // UPDATE, however its table and alias are written: 0201, 0270 and 0306.
+    // UPDATE, however its table and alias are written.
     `UPDATE "agents" AS "old" SET "kind" = 'x' WHERE "old"."kind" IS NULL;`,
     `UPDATE "agents" SET "kind" = 'x';`,
     `UPDATE "public"."agents" SET "kind" = 'x';`,
@@ -138,18 +135,6 @@ describe("rowOrderProblems", () => {
     `CREATE CONSTRAINT TRIGGER "t" AFTER UPDATE ON "agents" FOR EACH ROW EXECUTE FUNCTION f();`,
   ])("%s writes none", (sql) => {
     expect(refused(sql, ADD)).toEqual([0, 0]);
-  });
-
-  test("the packaged migrations that write under a quoted alias are read as writing", () => {
-    for (const [tag, table] of [
-      ["0201_session_data_rollups", "tool_call_outcomes"],
-      ["0270_remove_profiles", "agents"],
-      ["0306_skill_superseded_versions", "extension_bundles"],
-    ] as const) {
-      const sql = readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8");
-      const add = `ALTER TABLE "${table}" ADD COLUMN "kind" text;`;
-      expect([tag, ...refused(sql, add)]).toEqual([tag, 1, 1]);
-    }
   });
 
   test("a table nobody can read here may be any one, but one that names none is not touched", () => {

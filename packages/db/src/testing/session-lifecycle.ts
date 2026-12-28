@@ -465,7 +465,7 @@ export async function sessionLifecycle(client: PGlite) {
       }
       await createPostgresWorkerUnitOfWork(tx, {
         ...conversationSessionSourceParticipation,
-        companyOnly: async () => false,
+        audiences: async () => [{ kind: "unknown" }],
         place: async () => "unconfirmed",
         routineOn: async () => false,
         askerKind: async () => "unknown",

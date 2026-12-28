@@ -3,7 +3,12 @@ import { ApiError, unwrap } from "@werft-ai/client";
 import fc from "fast-check";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { createApiClient } from "./client.ts";
-import { READ_RETRY_DELAYS_MS, retriedByClient, worthAsking } from "./retry.ts";
+import {
+  KEY_SERVICE_UNUSABLE,
+  READ_RETRY_DELAYS_MS,
+  retriedByClient,
+  worthAsking,
+} from "./retry.ts";
 
 const DELAYS = [1, 1, 1];
 
@@ -132,6 +137,39 @@ function expectedAsks(method: Method, answers: Answer[]) {
           };
   return { asks, outcome };
 }
+
+describe("an answer that names the key service", () => {
+  const refusal = async (details: unknown, status = 503) => {
+    const { client } = server(() =>
+      apiError(status, "BACKEND_UNAVAILABLE", "said", false, details),
+    );
+    const error = await unwrap(client.POST("/v1/auth/logout")).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    if (!(error instanceof ApiError)) throw new Error("no refusal");
+    return error;
+  };
+
+  test("reads as a code of its own and keeps the rest of the answer", async () => {
+    const details = { reason_code: "key_service" };
+    expect(await refusal(details)).toMatchObject({
+      status: 503,
+      code: KEY_SERVICE_UNUSABLE,
+      message: "said",
+      retryable: false,
+      requestId: "req-1",
+      details,
+    });
+  });
+
+  test.each([[{ reason_code: "secret_store_off" }], [{}], [null]])(
+    "any other cause keeps the API's code: %p",
+    async (details) => {
+      expect((await refusal(details)).code).toBe("BACKEND_UNAVAILABLE");
+    },
+  );
+});
 
 describe("asking again after a gateway failure", () => {
   test("the default waits are short and few", () => {

@@ -169,7 +169,7 @@ export const agentGitHubKo = {
   "agentGitHub.purpose.rerun": "다시 실행",
   "agentGitHub.purpose.review": "리뷰",
   "agentGitHub.purpose.outcome_refresh": "PR 상태 확인",
-  "agentGitHub.purpose.merge": "PR 머지",
+  "agentGitHub.purpose.merge": "PR 병합",
   "agentGitHub.purpose.pull_request_read": "PR 읽기",
   "agentGitHub.purpose.session": "세션의 GitHub 읽기",
   "agentGitHub.refusal.github_disabled": "GitHub 사용 꺼짐",
@@ -194,7 +194,7 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.ambiguous_app": "App 선택 필요",
   "agentGitHub.refusal.pinned_app_removed": "고정된 App 삭제됨",
   "agentGitHub.refusal.merge_off":
-    "머지가 꺼져 있음 (에이전트 GitHub 설정 또는 워크스페이스 상한)",
+    "병합이 꺼져 있음 (에이전트 GitHub 설정 또는 워크스페이스 상한)",
   "agentGitHub.refusal.review_off":
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 에이전트 관리자나 어드민이 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",

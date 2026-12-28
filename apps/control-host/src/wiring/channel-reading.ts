@@ -5,6 +5,7 @@ import {
   createPostgresCodeChannelStore,
   createPostgresConversationReadToolStore,
   createPostgresSecretStore,
+  createPostgresSharedChannelReader,
   createPostgresSlackAppStore,
   createPostgresSurfaceBindingStore,
   type Database,
@@ -15,7 +16,7 @@ import {
   channelSharingNow,
   createChannelReadGate,
   createChannelReads,
-  type SecretKey,
+  type SecretBox,
   searchPasses,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -38,6 +39,7 @@ import {
   wireSlackChannelGuests,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
+import { turnClockNotes } from "./slack-time-zone.ts";
 
 /**
  * A turn's reads of its chat's other channels: the gate, and the tools that
@@ -46,13 +48,14 @@ import {
  */
 export function wireChannelReads(
   deps: Parameters<typeof wireChannelReadGate>[0],
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ) {
   const { db, appStore, secrets, logger } = deps;
   const gate = wireChannelReadGate(deps);
   const slack = createSlackBotApi(slackApiOptions(deps));
   const reads = createChannelReads({
     gate,
+    timeZoneOf: turnClockNotes({ ...deps, slack }).zoneOfConversation,
     openPass: searchPasses(secretKey).open,
     store: createPostgresChannelReadStore(db),
     turns: createPostgresConversationReadToolStore(db),
@@ -141,17 +144,14 @@ export function wireOutboxReadChecks(
     codeChannels: wireCodeChannelGate(wired),
     readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>
       readByMembersOnly(deps.db, row),
-    threadSharingOf: slackThreadSharing(bounded),
   };
 }
 
 /**
- * Whether another organization shares the channel of a session's thread, by
- * the judgment the workspace's MCP servers go by: the word on the thread's
- * binding. One that is old, or was never had, is asked of Slack first, and
- * null is for one that is neither.
+ * Whether sharing with another organization keeps files out of a session's
+ * thread, by its link.
  */
-export function slackThreadSharing(
+export function slackThreadFiles(
   deps: Pick<
     Parameters<typeof wireAuthorization>[0],
     "db" | "appStore" | "secrets"
@@ -159,55 +159,82 @@ export function slackThreadSharing(
     Parameters<typeof slackApiOptions>[0],
 ): (linkId: string) => Promise<SlackChannelSharing | null> {
   const { db, appStore, secrets } = deps;
-  const reader = createSlackChannelSharingReader({
-    apps: appStore,
-    secrets: secrets(),
-    slack: createSlackBotApi(slackApiOptions(deps)),
-    bindings: createPostgresSurfaceBindingStore(db),
+  const sharingNow = channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: appStore,
+      secrets: secrets(),
+      slack: createSlackBotApi(slackApiOptions(deps)),
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+    switchesOf: createPostgresSharedChannelReader(db).switchesOf,
   });
   return async (linkId) => {
-    let { place, channel } = await slackThreadPlace(db, linkId);
-    if ((place === "stale" || place === "unconfirmed") && channel?.channelId) {
-      // What Slack says is kept on the binding, and judged from there.
-      await reader
-        .sharingOf(channel.workspaceId, channel.agentId, channel.channelId)
-        .catch(() => null);
-      ({ place } = await slackThreadPlace(db, linkId));
-    }
-    return place === "internal" || place === "external" ? place : null;
+    const { place, channel } = await slackThreadPlace(db, linkId);
+    if (place === "internal") return place;
+    if (!channel?.channelId) return null;
+    const { workspaceId, agentId, channelId, externalShared } = channel;
+    return sharingNow(
+      {
+        workspaceId,
+        agentId,
+        channelId,
+        externalShared,
+        sharingObservedAt: channel.externalSharedAt,
+      },
+      "files",
+    );
   };
 }
 
-/** Whether another organization shares an agent's channel now. */
-export function slackSharingNow(deps: {
+type SlackSharingDeps = {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
-}) {
-  const { db, slack } = deps;
-  return channelSharingNow({
-    sharing: createSlackChannelSharingReader({
-      apps: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: createPostgresSecretStore(db, deps.secretKey),
-      slack,
-      bindings: createPostgresSurfaceBindingStore(db),
-    }),
-  });
-}
+};
 
-/** The same of an outbox row's channel, from its live binding's last word. */
+const slackSharing = ({ db, secretKey, slack }: SlackSharingDeps) => ({
+  sharing: createSlackChannelSharingReader({
+    apps: createPostgresSlackAppStore(db, secretKey),
+    secrets: createPostgresSecretStore(db, secretKey),
+    slack,
+    bindings: createPostgresSurfaceBindingStore(db),
+  }),
+  switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+});
+
+/** `ChannelSharingNow` of an agent's channel, asked of Slack. */
+export const slackSharingNow = (deps: SlackSharingDeps) =>
+  channelSharingNow(slackSharing(deps));
+
+/** The same of what an outbox row posts, its turn's age among it. */
 export function slackOutboxSharing(
-  deps: Parameters<typeof slackSharingNow>[0],
+  deps: SlackSharingDeps,
 ): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
-  const sharingNow = slackSharingNow(deps);
-  const bindings = createPostgresSurfaceBindingStore(deps.db);
-  return async ({ workspaceId, agentId, installationId, channelId }) =>
-    sharingNow({
-      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
-      workspaceId,
-      agentId,
-      channelId,
-    });
+  const kept = createPostgresSharedChannelReader(deps.db);
+  const asks = slackSharing(deps);
+  const sharingNow = channelSharingNow(asks);
+  return async (row, use) => {
+    const { workspaceId, agentId, channelId } = row;
+    // Files are not taken back once posted: Slack is asked for each answer's.
+    if (
+      row.kind === "file_post" &&
+      (await asks.sharing
+        .sharingOf(workspaceId, agentId, channelId)
+        .catch(() => null)) === null
+    ) {
+      return null;
+    }
+    const channel = { workspaceId, agentId, channelId };
+    const heard = await kept.lastHeard(channel);
+    const sharing = await sharingNow({ ...heard, ...channel }, use);
+    // Asked after Slack: its answer is what dates the share.
+    const turnId = row.conversationTurnId;
+    return sharing === "internal" &&
+      turnId != null &&
+      (await kept.sharedSinceTurn(channel, turnId))
+      ? "external"
+      : sharing;
+  };
 }
 
 /** Whether words may pass between a code channel and where its work came from. */
@@ -254,14 +281,16 @@ export function wireChannelReadGate(
     slack: createSlackBotApi(slackApiOptions(deps)),
     bindings: createPostgresSurfaceBindingStore(db),
   });
+  const { switchesOf } = createPostgresSharedChannelReader(db);
   return createChannelReadGate({
     store: createPostgresChannelReadStore(db),
     authorization: deps.access.authorization,
     audience: wireChannelReadAudience(deps),
-    sharingNow: channelSharingNow({ sharing }),
+    sharingNow: channelSharingNow({ sharing, switchesOf }),
     sharingOf: turnChannelSharingNow({
       store: createPostgresConversationReadToolStore(db),
       sharing,
+      switchesOf,
     }),
   });
 }

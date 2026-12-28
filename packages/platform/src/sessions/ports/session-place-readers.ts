@@ -1,4 +1,4 @@
-import type { SessionPlaceOf } from "./session-place-observer.ts";
+import type { SessionPlaceOf } from "../../access-control/index.ts";
 
 /**
  * Has Slack asked, where what is kept is too old to go by, who reads the

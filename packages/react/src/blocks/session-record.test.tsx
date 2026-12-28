@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createApiClient } from "@werft-ai/client";
-import type {
-  PendingRequest,
-  SessionDetail,
-  TurnSummary,
-} from "@werft-ai/contracts";
+import type { SessionDetail, TurnSummary } from "@werft-ai/contracts";
+import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
@@ -53,6 +50,7 @@ const turn = (
   slack_channel: null,
   source_deleted_at: null,
   terminal_reason: null,
+  error_code: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
   context: null,
@@ -85,23 +83,14 @@ const toolUse = (id: string, at: string, call: string) =>
     },
   });
 
-const request = (patch: Record<string, unknown>): PendingRequest =>
-  ({
-    request_id: "r1",
-    kind: "permission",
-    tool: "Bash",
-    input: {},
-    summary: null,
-    questions: [],
-    created_at: "2026-12-19T02:47:30.000Z",
-    ...patch,
-  }) as unknown as PendingRequest;
-
-const client = createApiClient({
-  baseUrl: "https://console.test",
-  fetch: (async () =>
-    new Response(null, { status: 404 })) as unknown as typeof fetch,
-});
+const client = withQueryScope(
+  createApiClient({
+    baseUrl: "https://console.test",
+    fetch: (async () =>
+      new Response(null, { status: 404 })) as unknown as typeof fetch,
+  }),
+  { actor: "someone", workspace: "somewhere" },
+);
 
 const inProvider = (node: ReactNode, locale: "ko" | "en" | "ja" = "ko") =>
   render(
@@ -124,7 +113,6 @@ function record(props: {
   session?: SessionDetail;
   events?: SessionEventFrame[];
   turns?: TurnSummary[];
-  requests?: PendingRequest[];
   watching?: SessionWatching;
   locale?: "ko" | "en" | "ja";
 }) {
@@ -133,7 +121,6 @@ function record(props: {
       session={props.session ?? session()}
       events={props.events ?? []}
       turns={props.turns ?? []}
-      requests={props.requests ?? []}
       watching={props.watching}
       now={NOW}
     />,
@@ -180,6 +167,17 @@ describe("the activity tab's record", () => {
     });
     expect(rows[1]?.under).toMatch(/^김도현 · Slack #결제-운영 · /);
     expect(rows[0]?.under).not.toContain("Slack");
+  });
+
+  test("a post an emergency stop kept from the thread has its own row", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", { thread_posts_stopped: true }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toContain(
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+    );
   });
 
   test("an error reads as a failed turn, a reply as answered", () => {
@@ -525,7 +523,7 @@ describe("the activity tab's record", () => {
       view.unmount();
       return who.className.includes("line-clamp-1");
     };
-    expect(clamped({ requests: [request({})] })).toBe(true);
+    expect(clamped({ watching: watching({ rows: [watch("1")] }) })).toBe(true);
     // A routine the reader may not read says nothing to open.
     const unnamed = turn("1", "2026-12-19T01:00:00.000Z", {
       requester: { kind: "routine", id: "x" } as TurnSummary["requester"],
@@ -537,7 +535,7 @@ describe("the activity tab's record", () => {
 
   test("an opened line repeats who and when only if they did not fit", () => {
     const opened = (cut: boolean) => {
-      const { view } = record({ requests: [request({})] });
+      const { view } = record({ watching: watching({ rows: [watch("1")] }) });
       const button = view.container.querySelector("button") as HTMLElement;
       const who = button.querySelector(
         "[data-slot=session-record-under]",
@@ -549,7 +547,7 @@ describe("the activity tab's record", () => {
       return again?.textContent ?? null;
     };
     expect(opened(false)).toBeNull();
-    expect(opened(true)).toBe("12분째");
+    expect(opened(true)).toBe("12월 22일까지 · 건 때 12월 19일 10:02");
   });
 
   test("a routine's turn is a routine line; the agent's own is nobody's message", () => {
@@ -586,7 +584,7 @@ describe("the activity tab's record", () => {
   });
 
   test("a long line stays on one until it is opened", () => {
-    const { view } = record({ requests: [request({})] });
+    const { view } = record({ watching: watching({ rows: [watch("1")] }) });
     const button = view.container.querySelector("button") as HTMLElement;
     const what = () =>
       button.querySelector("[data-slot=session-record-what]")?.className;
@@ -595,50 +593,6 @@ describe("the activity tab's record", () => {
     act(() => button.click());
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(what()).not.toContain("truncate");
-  });
-
-  test("a waiting question is tagged as one and reads its prompt", () => {
-    const { rows } = record({
-      requests: [
-        request({
-          kind: "question",
-          questions: [{ prompt: "어느 브랜치에 올릴까요?" }],
-        }),
-      ],
-    });
-    expect(rows[0]?.tag).toBe("질문");
-    expect(rows[0]?.what).toBe("어느 브랜치에 올릴까요?");
-  });
-
-  test("a waiting approval reads its summary's target, else the input's, else the tool", () => {
-    const target = (patch: Record<string, unknown>) => {
-      const { view, rows } = record({ requests: [request(patch)] });
-      view.unmount();
-      return rows[0]?.what;
-    };
-    expect(target({ summary: { target: "git push origin main" } })).toBe(
-      "git push origin main",
-    );
-    expect(target({ input: { command: "rm -rf build" } })).toBe("rm -rf build");
-    expect(target({})).toBe("Bash");
-  });
-
-  test("a waiting request says how many whole minutes it has waited, never fewer than none", () => {
-    const waited = (created_at: string) => {
-      const { view, rows } = record({ requests: [request({ created_at })] });
-      view.unmount();
-      return [rows[0]?.status, rows[0]?.under];
-    };
-    // 12.5 minutes before NOW.
-    expect(waited("2026-12-19T02:47:30.000Z")).toEqual([
-      "기다리는 중",
-      " · 12분째",
-    ]);
-    // A clock ahead of ours.
-    expect(waited("2026-12-19T03:02:00.000Z")).toEqual([
-      "기다리는 중",
-      " · 0분째",
-    ]);
   });
 
   test("a closed session ends with its title, or the word session, at when the stream said it stopped", () => {

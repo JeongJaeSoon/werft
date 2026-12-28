@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import {
   addressKeys,
   addressMemory,
@@ -97,7 +98,7 @@ beforeEach(() => {
   dialled.length = 0;
 });
 
-const reportToken = () => `wed_${crypto.randomUUID()}`;
+const reportToken = () => mint("egressTraceId");
 
 /** One request straight to the proxy, as the worker sends its bind. */
 async function bind(
@@ -125,7 +126,7 @@ describe("a worker's POST /egress-bind", () => {
     expect(authority.asked).toEqual([
       { token, client: "127.0.0.1", start: true },
     ]);
-    expect(answer.text).not.toContain(token);
+    expect(answer.text.includes(token)).toBe(false);
     expect(dialled).toEqual([]);
   });
 

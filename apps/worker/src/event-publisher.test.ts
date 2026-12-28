@@ -316,6 +316,38 @@ describe("EventPublisher", () => {
       expect(batches[2]).not.toHaveProperty("tool_decisions");
     });
 
+    test("go out whole: the append of their turn waits for what one still lacks, and carries it without if that fails", async () => {
+      const { batches, publisher: events } = publisher(async (request) =>
+        accepted(request),
+      );
+      const digest = { input_sha256: "a".repeat(64), input_bytes: 2 };
+      const rest = Promise.withResolvers<typeof digest>();
+      events.audit(report("a"), "1", rest.promise);
+      events.audit(report("b"), "1", Promise.reject(new Error("no digest")));
+      events.publish([systemEvent("x")], "1");
+      await Bun.sleep(5);
+      expect(batches).toHaveLength(0);
+      rest.resolve(digest);
+      await events.idle();
+      expect(batches.map((batch) => batch.tool_decisions)).toEqual([
+        [{ ...report("a"), ...digest }, report("b")],
+      ]);
+    });
+
+    test("a stream abandoned while one is waited for writes nothing more", async () => {
+      const { batches, publisher: events } = publisher(async (request) =>
+        accepted(request),
+      );
+      const rest = Promise.withResolvers<object>();
+      events.audit(report("a"), "1", rest.promise);
+      events.publish([systemEvent("x")], "1");
+      events.abandon("lost");
+      rest.resolve({});
+      await events.idle().catch(() => {});
+      await Bun.sleep(5);
+      expect(batches).toHaveLength(0);
+    });
+
     test("leave the field out when there is nothing to report, so an older API is unaffected", async () => {
       const { batches, publisher: events } = publisher(async (request) =>
         accepted(request),
@@ -349,6 +381,22 @@ describe("EventPublisher", () => {
       await events.idle().catch(() => {});
       expect(batches).toHaveLength(0);
     });
+  });
+
+  test("says what was masked once, on the first of the events it was masked out of", async () => {
+    const { batches, publisher: events } = publisher(async (request) =>
+      accepted(request),
+    );
+    events.publish([systemEvent("a"), systemEvent("b")], "1", 3);
+    events.publish([systemEvent("c")], "1");
+    await events.idle();
+    const sent = batches.flatMap((batch) => batch.events);
+    expect(sent.map((event) => event.masked_secrets)).toEqual([
+      3,
+      undefined,
+      undefined,
+    ]);
+    expect(sent[2]).not.toHaveProperty("masked_secrets");
   });
 
   test("strips the frame cursor that is not this stream's", async () => {

@@ -105,7 +105,7 @@ function inviteStore(overrides: Partial<InviteStore> = {}): InviteStore {
       role: "member",
       sessionExpiresAt: new Date("2026-10-25T00:00:00.000Z"),
     }),
-    listMembers: async () => ({ items: [], next_cursor: null }),
+    listMembers: async () => ({ items: [], next_cursor: null, total: 0 }),
     changeMemberRole: async () => ({ outcome: "not_found" }),
     ...overrides,
   };

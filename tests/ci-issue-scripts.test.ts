@@ -6,6 +6,8 @@ import { join } from "node:path";
 const scripts = join(import.meta.dir, "..", ".github", "scripts");
 
 type Outcome = {
+  /** What was given as --body-file, one after another. */
+  bodies: string;
   calls: string[];
   exitCode: number;
   stderr: string;
@@ -31,6 +33,7 @@ async function run(
 ): Promise<Outcome> {
   const directory = await mkdtemp(join(tmpdir(), "ci-issue-"));
   const log = join(directory, "calls.log");
+  const bodyLog = join(directory, "bodies.md");
   const fakeGh = join(directory, "gh");
   const cases = Object.entries(replies)
     .map(([prefix, reply], index) => {
@@ -62,10 +65,11 @@ answer() {
   fi
   printf '%b\\n' "$1"
 }
-filter=
+filter=.
 previous=
 for arg in "$@"; do
   [ "$previous" != --jq ] || filter=$arg
+  [ "$previous" != --body-file ] || cat "$arg" >>"${bodyLog}"
   previous=$arg
 done
 case "$*" in
@@ -96,7 +100,8 @@ esac
     const calls = (await readFile(log, "utf8").catch(() => ""))
       .split("\n")
       .filter(Boolean);
-    return { calls, exitCode, stderr, stdout };
+    const bodies = await readFile(bodyLog, "utf8").catch(() => "");
+    return { bodies, calls, exitCode, stderr, stdout };
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
@@ -1254,5 +1259,143 @@ describe("main-failure-body.sh", () => {
 
     expect(outcome.exitCode).not.toBe(0);
     expect(outcome.calls).toEqual([]);
+  });
+});
+
+describe("daily-suite-failures.sh", () => {
+  const runs = "https://github.com/octo/repo/actions/runs";
+  const runsQuery =
+    "api repos/octo/repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&created=%3E%3D";
+  const issuesQuery =
+    "api repos/octo/repo/issues?labels=ci-conformance-daily-failure&state=all";
+  const daily = (
+    id: number,
+    conclusion: string | null,
+    { attempt = 1, actor = "github-actions[bot]" } = {},
+  ) => ({
+    id,
+    run_attempt: attempt,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    html_url: `${runs}/${id}`,
+    actor: { login: actor },
+  });
+  const listed = (...rows: ReturnType<typeof daily>[]) =>
+    `JSON:${JSON.stringify({ workflow_runs: rows })}`;
+  /** What main-failure-body.sh reads of a run with these jobs. */
+  const ended = (
+    id: number,
+    attempt: number,
+    conclusion: string,
+    jobs: [conclusion: string, name: string][],
+  ): Replies => ({
+    [`api repos/octo/repo/actions/runs/${id}/attempts/${attempt} --jq`]: `CI\\n${conclusion}\\nabc123\\n${runs}/${id}`,
+    [`api repos/octo/repo/actions/runs/${id}/attempts/${attempt}/jobs`]: jobs
+      .map(([of, name], n) =>
+        [of, "10:00", "10:05", name, `${runs}/${id}/job/${n}`, n].join("\\t"),
+      )
+      .join("\\n"),
+  });
+  const filing: Replies = {
+    "label create": "",
+    "issue list": '[{"number":5,"title":"CI: a daily suite failed on main"}]',
+    "issue comment 5": "",
+    "api repos/octo/repo/commits/abc123/pulls": "#41",
+    "api repos/octo/repo/check-runs/": supersededAnnotations,
+  };
+
+  test("reports each finished run that did not pass, however it ended, and none twice", async () => {
+    const outcome = await run("daily-suite-failures.sh", [], {
+      [runsQuery]: listed(
+        daily(16, "failure"),
+        daily(15, "failure"),
+        daily(14, "failure", { actor: "someone" }),
+        daily(13, null),
+        daily(12, "success"),
+        daily(11, "startup_failure"),
+        daily(10, "timed_out"),
+        daily(9, "cancelled"),
+        daily(8, "failure"),
+        daily(7, "failure", { attempt: 2 }),
+      ),
+      // 15 is named in a body, 16 in a comment, and of 7 only attempt 1.
+      [issuesQuery]: `JSON:${JSON.stringify([
+        { number: 5, body: `([run 15, attempt 1](${runs}/15/attempts/1)).` },
+        { number: 6, body: null },
+      ])}`,
+      "api repos/octo/repo/issues/5/comments": `JSON:${JSON.stringify([
+        { body: `([run 7, attempt 1](${runs}/7/attempts/1)).` },
+      ])}`,
+      "api repos/octo/repo/issues/6/comments": `JSON:${JSON.stringify([
+        { body: `([run 16, attempt 1](${runs}/16/attempts/1)).` },
+      ])}`,
+      ...ended(7, 2, "failure", [
+        ["failure", "e2e (scenario 2/3)"],
+        ["failure", "e2e"],
+        ["failure", "quickstart (docs/quickstart.md)"],
+        ["failure", "workspace-quota"],
+        ["failure", "web-snapshots"],
+        ["failure", "web-e2e"],
+        ["failure", "k8s-smoke-levels"],
+        ["failure", "compose-scenes"],
+        ["failure", "otel-ingest"],
+        ["failure", "conformance (claude_agent_sdk)"],
+        ["failure", "e2e-like x"],
+      ]),
+      ...ended(8, 1, "failure", [["failure", "changes"]]),
+      ...ended(9, 1, "cancelled", [["cancelled", "k8s-smoke"]]),
+      ...ended(10, 1, "timed_out", [["timed_out", "k8s-smoke"]]),
+      ...ended(11, 1, "startup_failure", []),
+      ...filing,
+    });
+
+    expect(outcome.stderr).toBe("");
+    expect(outcome.exitCode).toBe(0);
+    const failed = (suite: string) =>
+      `- failed: \`${suite}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${suite}\``;
+    const none = "- failed: no suite job listed; see the run below";
+    expect(
+      outcome.bodies
+        .split("<!-- ci-conformance-daily-failure -->\n")
+        .slice(1)
+        .map((report) => [
+          report.match(/\/runs\/(\d+\/attempts\/\d+)\)/)?.[1],
+          report.match(/ended `(\w+)`/)?.[1],
+          report.split("\n").filter((line) => line.startsWith("- failed:")),
+        ]),
+    ).toEqual([
+      [
+        "7/attempts/2",
+        "failure",
+        [
+          "compose-scenes",
+          "conformance",
+          "e2e",
+          "k8s-smoke",
+          "otel-ingest",
+          "quickstart",
+          "web-e2e",
+          "web-snapshots",
+          "workspace-quota",
+        ].map(failed),
+      ],
+      ["8/attempts/1", "failure", [none]],
+      ["9/attempts/1", "cancelled", [none]],
+      ["10/attempts/1", "timed_out", [failed("k8s-smoke")]],
+      ["11/attempts/1", "startup_failure", [none]],
+    ]);
+  });
+
+  test("a run that cannot be read fails the check, after the others are reported", async () => {
+    const outcome = await run("daily-suite-failures.sh", [], {
+      [runsQuery]: listed(daily(8, "failure"), daily(7, "failure")),
+      [issuesQuery]: "JSON:[]",
+      "api repos/octo/repo/actions/runs/7/attempts/1 --jq": "FAIL",
+      ...ended(8, 1, "failure", [["failure", "otel-ingest"]]),
+      ...filing,
+    });
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.bodies).toContain("/runs/8/attempts/1)");
   });
 });

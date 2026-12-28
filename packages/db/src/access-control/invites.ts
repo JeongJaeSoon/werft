@@ -25,6 +25,7 @@ import {
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gt,
@@ -48,7 +49,6 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
-  userPhotos,
   users,
   webSessions,
   workspaces,
@@ -711,34 +711,35 @@ export function createPostgresInviteStore(db: Database): InviteStore {
     async listMembers(workspaceId, query) {
       const cursor = query.cursor ? decodeMemberCursor(query.cursor) : null;
       const pattern = query.q === undefined ? null : containsPattern(query.q);
+      const matching = and(
+        eq(memberships.workspaceId, workspaceId),
+        pattern === null
+          ? undefined
+          : or(
+              sql`${users.displayName} ILIKE ${pattern}`,
+              sql`${users.email} ILIKE ${pattern}`,
+            ),
+        query.user_ids === undefined
+          ? undefined
+          : inArray(
+              memberships.userId,
+              query.user_ids.map((id) => id.toLowerCase()),
+            ),
+      );
       const rows = await db
         .select({
           ...memberColumns,
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
-          photoVersion: userPhotos.version,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
         .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
-        .leftJoin(userPhotos, eq(userPhotos.userId, memberships.userId))
         .where(
           and(
-            eq(memberships.workspaceId, workspaceId),
-            pattern === null
-              ? undefined
-              : or(
-                  sql`${users.displayName} ILIKE ${pattern}`,
-                  sql`${users.email} ILIKE ${pattern}`,
-                ),
-            query.user_ids === undefined
-              ? undefined
-              : inArray(
-                  memberships.userId,
-                  query.user_ids.map((id) => id.toLowerCase()),
-                ),
+            matching,
             cursor
               ? sql`(${memberships.createdAt}, ${memberships.userId}) > (${cursor.created_at}::timestamptz, ${cursor.user_id}::uuid)`
               : undefined,
@@ -758,10 +759,15 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, teams, activity] = await Promise.all([
+      const [administered, teams, activity, [counted]] = await Promise.all([
         administeredAgents(db, workspaceId, userIds),
         teamsOf(db, workspaceId, userIds),
         lastActivity(db, userIds),
+        db
+          .select({ total: count() })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(matching),
       ]);
       return {
         items: page.map(
@@ -770,12 +776,10 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             membershipDisabledAt,
             userDisabledAt,
             primaryOwner,
-            photoVersion,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
-            photoVersion,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             administeredAgents: administered.get(row.userId) ?? [],
@@ -790,6 +794,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
                 user_id: last.userId,
               })
             : null,
+        total: counted?.total ?? 0,
       };
     },
     changeMemberRole: (input) =>

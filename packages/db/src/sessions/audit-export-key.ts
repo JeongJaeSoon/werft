@@ -5,6 +5,7 @@ import {
   type AppRoleSession,
   MIGRATE_SERVICE,
   migrateStepLine,
+  startMigrateStep,
 } from "../app-role.ts";
 
 // Compose mounts this file from the checkout into the migrate container
@@ -109,6 +110,7 @@ export async function alignAuditExportKey(
 }
 
 if (import.meta.main) {
+  await startMigrateStep();
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString)
     throw new Error("DATABASE_URL is required to set the audit export key");

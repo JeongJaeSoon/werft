@@ -42,7 +42,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-50 max-w-[min(20rem,calc(100vw-2rem))] rounded-card border bg-popover px-3 py-2 text-caption text-popover-foreground shadow-pop outline-none",
+          "z-50 max-w-[min(20rem,calc(100vw-2rem))] rounded-card bg-popover px-3 py-2 text-caption text-popover-foreground shadow-pop outline-none",
           className,
         )}
         {...props}

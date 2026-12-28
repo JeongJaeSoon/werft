@@ -26,7 +26,7 @@ export const WERFT_MCP_UPSTREAM_PATH = builtinMcpPath(WERFT_MCP_SERVER);
  * tool it serves; the server reads only.
  */
 export function werftMcpEgress(deps: {
-  grantKey: Uint8Array;
+  grantKey: () => Promise<Uint8Array>;
   now?: () => number;
 }): BuiltinMcpEgress {
   return {
@@ -42,7 +42,10 @@ export function werftMcpEgress(deps: {
 }
 
 export function createWerftMcpEgress(
-  deps: { grantKey: Uint8Array; now?: () => number } & BuiltinMcpAudit,
+  deps: {
+    grantKey: () => Promise<Uint8Array>;
+    now?: () => number;
+  } & BuiltinMcpAudit,
 ) {
   return createBuiltinMcpEgress(werftMcpEgress(deps), deps);
 }

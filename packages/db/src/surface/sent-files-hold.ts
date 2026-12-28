@@ -12,8 +12,8 @@ import { rowsOf } from "../statement-rows.ts";
 /**
  * What holds back the files of turn `turn` of link `link`'s session, whatever
  * their thread takes: an emergency stop, one that ended since they were picked
- * too, or the session being hidden, by an admin or by the cleanup of unused
- * ones. Null for neither.
+ * too, the agent being deleted, or the session being hidden, by an admin or by
+ * the cleanup of unused ones. Null for none.
  */
 const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(
   SELECT CASE WHEN ${workspaceStoppedOf(sql`l.workspace_id`)} OR EXISTS (
@@ -24,8 +24,10 @@ const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(
       WHERE sf.session_id = l.session_id AND sf.turn_sequence = ${turn}
         AND sf.stopped_at IS NOT NULL
     ) THEN 'stopped'
-    WHEN ${sessionHidden("s")} OR ${sessionHiddenByAdmin(sql`s.id`)}
-      THEN 'hidden' END
+    WHEN ${sessionHidden("s")} OR ${sessionHiddenByAdmin(sql`s.id`)} OR EXISTS (
+      SELECT 1 FROM agents a
+      WHERE a.id = l.agent_id AND a.deleted_at IS NOT NULL
+    ) THEN 'gone' END
   ${fromSessions("s")} JOIN session_links l ON l.session_id = s.id
   WHERE l.id = ${link})`;
 

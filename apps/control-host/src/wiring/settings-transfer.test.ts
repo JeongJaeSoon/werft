@@ -496,6 +496,8 @@ describe("an import", () => {
       "setting:new_agent_packages",
       "setting:packages_redirect_hosts",
       "setting:public_web_read",
+      "setting:shared_channel_files",
+      "setting:shared_channel_tools",
       "setting:web_search",
     ]);
     expect(noted("all_tools")).toEqual(["mcp_server:docs"]);

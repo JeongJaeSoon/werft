@@ -1721,6 +1721,49 @@ describe("one conversation turn, with what it answered", () => {
     expect(await detail(turnId, OTHER_AGENT)).toBeNull();
   });
 
+  test("a page places each turn's own message as the turn's read does, and holds no text", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const dm = await conversation(AGENT, null);
+    const dmTopic = await topic(AGENT, dm, null, "dm");
+    const at = "2026-11-25 10:00:01+00";
+    const slack = await turn({ conversationId, topicId: place.id, at });
+    const web = await turn({
+      conversationId: dm,
+      topicId: dmTopic.id,
+      at: "2026-11-25 10:00:02+00",
+    });
+    const unasked = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:03+00",
+      requester: { kind: "operator", id: "ops@host" },
+    });
+    await queued(
+      slack,
+      await slackInput(place.id, "1764000100.000200"),
+      place.id,
+    );
+    await queued(web, await webInput(dm, dmTopic.id, "질문"), dmTopic.id);
+    const { rows } = await read();
+    expect(rows.map((row) => row.item.id as string)).toEqual([
+      unasked,
+      web,
+      slack,
+    ]);
+    for (const row of rows) {
+      const { proposal: _proposal, ...alone } =
+        (await detail(row.item.id)) ?? {};
+      expect<unknown>(row).toEqual(alone);
+    }
+    expect(rows.map((row) => row.message?.source ?? null)).toEqual([
+      null,
+      "web",
+      "slack",
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("질문");
+  });
+
   test("a proposing turn names its effect, its proposal's state and the result the started task's close gives", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);

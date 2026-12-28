@@ -6,14 +6,12 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Avatar,
   Badge,
   Code,
   EmptyState,
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
-  Pagination,
   SearchInput,
   SettingsSection,
   Sheet,
@@ -23,6 +21,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -30,17 +29,17 @@ import {
 } from "@werft-ai/ui";
 import { useMemo, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import {
+  ListPagination,
+  useClientPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
 
-const PAGE_SIZE = 25;
-
-// A phone lists these two under the model; pressing the row shows the rest.
-const PHONE_RATES: readonly string[] = ["input", "output"];
-const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-auto`;
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
   ["output", "settings.prices.output"],
@@ -48,14 +47,22 @@ const RATE_COLUMNS = [
   ["cache_write", "settings.prices.cacheWrite"],
   ["cache_write_long", "settings.prices.cacheWriteLong"],
 ] as const satisfies readonly (readonly [keyof ModelPrice, MessageKey])[];
+// A phone lists these two under the model; pressing the row shows the rest.
+const PHONE_RATES = RATE_COLUMNS.slice(0, 2);
 
 type Rates = Pick<ModelPrice, (typeof RATE_COLUMNS)[number][0]>;
 
 const USD = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
 const COUNT = new Intl.NumberFormat("en-US");
 
+const dollars = (usd: number | null) =>
+  usd === null ? "—" : `$${USD.format(usd)}`;
+/** Where nothing around it says what the price is for. */
 const perMtok = (usd: number | null) =>
-  usd === null ? "—" : `$${USD.format(usd)}/M`;
+  usd === null ? "—" : `${dollars(usd)}/M`;
+
+const keyOf = ({ operator_connection: connection, model }: ModelPrice) =>
+  `${connection ?? ""}:${model}`;
 
 /** Under the connections' key, so saving an operator's rates reads it again. */
 function modelPricesQuery(client: ApiClient) {
@@ -82,8 +89,15 @@ export function ModelPrices() {
   const [search, setSearch] = useState("");
   const [provider, setProvider] = useState("");
   const [series, setSeries] = useState("");
-  const [page, setPage] = useState(1);
-  const [picked, setPicked] = useState<ModelPrice | null>(null);
+  const [from, goTo] = useListFrom();
+  const toFirstPage = () => {
+    if (from > 1) goTo(1, { replace: true });
+  };
+  const opened = useOpened("price");
+  const setPicked = (price: ModelPrice) => opened.show(keyOf(price));
+  const picked = opened.open
+    ? prices.data?.items.find((price) => keyOf(price) === opened.id)
+    : undefined;
 
   const rows = useMemo(
     () =>
@@ -103,9 +117,11 @@ export function ModelPrices() {
       (series === "" || row.series === series) &&
       row.price.model.toLowerCase().includes(query),
   );
-  const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
-  const start = (Math.min(page, pageCount) - 1) * PAGE_SIZE;
-  const shown = found.slice(start, start + PAGE_SIZE);
+  const page = useClientPage({
+    items: prices.data ? found : undefined,
+    from,
+    goTo,
+  });
 
   const filter = (
     label: MessageKey,
@@ -118,7 +134,7 @@ export function ModelPrices() {
       value={value}
       onChange={(event) => {
         set(event.target.value);
-        setPage(1);
+        toFirstPage();
       }}
     >
       <NativeSelectOption value="">
@@ -149,14 +165,14 @@ export function ModelPrices() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
-              wrapperClassName="max-w-none basis-full sm:basis-40"
+              wrapperClassName="max-w-none basis-full sm:max-w-60 sm:basis-60"
               type="search"
               aria-label={t("settings.prices.search")}
               placeholder={t("settings.prices.search")}
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(1);
+                toFirstPage();
               }}
             />
             {filter(
@@ -172,7 +188,7 @@ export function ModelPrices() {
               choices((row) => row.series),
             )}
           </div>
-          {shown.length === 0 ? (
+          {page.items.length === 0 ? (
             <EmptyState framed title={t("settings.prices.empty")} />
           ) : (
             <>
@@ -196,10 +212,10 @@ export function ModelPrices() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {shown.map(({ price, provider }) => (
+                    {page.items.map(({ price }) => (
                       <TableRow
-                        key={`${price.operator_connection ?? ""}:${price.model}`}
-                        className={`${PHONE_ROW} cursor-pointer`}
+                        key={keyOf(price)}
+                        className="cursor-pointer"
                         onClick={(event) => {
                           if ((event.target as HTMLElement).closest("button"))
                             return;
@@ -207,20 +223,24 @@ export function ModelPrices() {
                         }}
                       >
                         <TableCell
-                          className={`${PHONE_LINE} whitespace-normal`}
+                          className="whitespace-normal"
+                          summary={
+                            <TableFacts
+                              facts={PHONE_RATES.map(
+                                ([part, label]) =>
+                                  `${t(label)} ${dollars(price[part])}`,
+                              )}
+                            />
+                          }
                         >
                           <button
                             type="button"
-                            className="flex min-w-0 cursor-pointer items-center gap-2 text-left"
+                            className="flex min-w-0 cursor-pointer flex-wrap items-center gap-x-2 text-left"
                             aria-label={t("settings.prices.open", {
                               model: price.model,
                             })}
                             onClick={() => setPicked(price)}
                           >
-                            <Avatar
-                              initials={provider.charAt(0).toUpperCase()}
-                              label={provider}
-                            />
                             <Code className="min-w-0 [overflow-wrap:anywhere]">
                               {price.model}
                             </Code>
@@ -229,15 +249,9 @@ export function ModelPrices() {
                             )}
                           </button>
                         </TableCell>
-                        {RATE_COLUMNS.map(([part, label]) => (
-                          <TableCell
-                            key={part}
-                            keepOnPhone={PHONE_RATES.includes(part)}
-                            variant="numeric"
-                            className={RATE}
-                            data-label={t(label)}
-                          >
-                            {perMtok(price[part])}
+                        {RATE_COLUMNS.map(([part]) => (
+                          <TableCell key={part} variant="numeric">
+                            {dollars(price[part])}
                           </TableCell>
                         ))}
                       </TableRow>
@@ -245,35 +259,16 @@ export function ModelPrices() {
                   </TableBody>
                 </Table>
               </TableContainer>
-              <Pagination
-                page={Math.min(page, pageCount)}
-                pageCount={pageCount}
-                onPageChange={setPage}
-                range={t("settings.prices.range", {
-                  total: COUNT.format(found.length),
-                  from: COUNT.format(start + 1),
-                  to: COUNT.format(start + shown.length),
-                })}
-                messages={{
-                  label: t("settings.prices.pages"),
-                  previous: t("settings.prices.previous"),
-                  next: t("settings.prices.next"),
-                  page: (n) => t("settings.prices.page", { page: n }),
-                }}
-              />
+              <ListPagination list={page} />
             </>
           )}
         </>
       )}
-      <Sheet
-        open={picked !== null}
-        onOpenChange={(open) => {
-          if (!open) setPicked(null);
-        }}
-      >
-        {picked === null ? null : (
+      <Sheet open={picked !== undefined} onOpenChange={opened.setOpen}>
+        {picked === undefined ? null : (
           <SheetContent
             side="right"
+            phone="page"
             title={picked.model}
             closeLabel={t("settings.prices.close")}
           >

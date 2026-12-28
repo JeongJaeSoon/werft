@@ -8,6 +8,7 @@ import {
   cn,
   RelativeTime,
   type TimestampLocale,
+  TOUCH_CLASS,
   useTimeFormat,
 } from "@werft-ai/ui";
 import {
@@ -754,7 +755,7 @@ function Summary({
   }
   return (
     <details className="min-w-0">
-      <summary className={cn(summaryClass, "cursor-pointer")}>
+      <summary className={cn(summaryClass, "cursor-pointer max-md:py-2.5")}>
         {summary}
         {stamp}
       </summary>
@@ -974,7 +975,9 @@ function NoiseItem({
       <KindIcon kind="system" messages={messages} small={true} />
       {presentation.detail ? (
         <details className="min-w-0">
-          <summary className={cn(NOISE_LINE, "cursor-pointer")}>{line}</summary>
+          <summary className={cn(NOISE_LINE, "cursor-pointer max-md:py-3")}>
+            {line}
+          </summary>
           <p className={DETAIL}>{presentation.detail}</p>
         </details>
       ) : (
@@ -1029,6 +1032,7 @@ function FoldItem({
         aria-expanded={expanded}
         onClick={onToggle}
         className={cn(
+          TOUCH_CLASS,
           "min-w-0 cursor-pointer justify-self-start text-left text-caption leading-4 text-muted-foreground hover:text-foreground",
           FOCUS,
         )}

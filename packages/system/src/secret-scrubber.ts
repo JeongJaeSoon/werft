@@ -1,4 +1,21 @@
 import { REDACTED } from "./redaction.ts";
+import {
+  FILE_LIMIT_MS,
+  type Found,
+  findLiterals,
+  findSecrets,
+  replaceSecrets,
+  rulePathOf,
+  SecretFilterError,
+} from "./secret-filter.ts";
+import { hiddenValueIn, withheldTextFor } from "./secret-mask.ts";
+
+export type ScrubMarks = {
+  /** For a value in the given text; `REDACTED` unless said. */
+  readonly hidden?: (text: string) => string;
+  /** For a text that could not be checked, which throws unless said. */
+  readonly withheld?: (text: string) => string;
+};
 
 /**
  * A value this short is replaced only where it stands alone: the local
@@ -6,16 +23,20 @@ import { REDACTED } from "./redaction.ts";
  * wreck the text while a dump of the environment still shows it whole.
  */
 const MIN_SUBSTRING_LENGTH = 8;
+const WORD = /[A-Za-z0-9]/;
 
 /**
  * Replaces the values of secrets a process holds wherever they appear in what
  * it sends out, keys included. By value, not by pattern: these tokens are
- * shaped like nothing in particular. A value re-encoded on the way (base64,
- * split across lines) passes through.
+ * shaped like nothing in particular. A value split across lines passes
+ * through.
+ *
+ * Throws `SecretFilterError` for a text that could not be checked, since it
+ * may hold one of them.
  */
 export class SecretScrubber {
-  private readonly secrets: string[];
-  private readonly shortSecrets: RegExp | null;
+  private readonly long: readonly string[];
+  private readonly short: readonly string[];
 
   constructor(values: ReadonlyArray<string | null | undefined>) {
     const known = [
@@ -26,62 +47,127 @@ export class SecretScrubber {
         ),
       ),
     ];
-    // Longest first, so a secret that contains another is replaced whole.
-    this.secrets = known
-      .filter((value) => value.length >= MIN_SUBSTRING_LENGTH)
-      .sort((a, b) => b.length - a.length);
-    const short = known.filter((value) => value.length < MIN_SUBSTRING_LENGTH);
-    this.shortSecrets =
-      short.length === 0
-        ? null
-        : new RegExp(
-            `(?<![A-Za-z0-9])(?:${short.map(escapeRegExp).join("|")})(?![A-Za-z0-9])`,
-            "g",
-          );
+    this.long = known.filter((value) => value.length >= MIN_SUBSTRING_LENGTH);
+    this.short = known.filter((value) => value.length < MIN_SUBSTRING_LENGTH);
   }
 
-  scrub<T>(value: T): T {
-    return this.walk(value) as T;
+  scrub<T>(value: T, marks: ScrubMarks = {}): T {
+    return this.walk(value, marks) as T;
   }
 
-  private text(value: string): string {
-    let out = value;
-    for (const secret of this.secrets) {
-      if (out.includes(secret)) out = out.split(secret).join(REDACTED);
-    }
-    if (this.shortSecrets !== null) {
-      out = out.replace(this.shortSecrets, REDACTED);
-    }
-    return out;
+  /**
+   * `value` for what a person reads, such as an event of a session. A text
+   * that could not be checked is left out and a sentence says so.
+   */
+  forReader<T>(value: T): T {
+    return this.scrub(value, {
+      hidden: hiddenValueIn,
+      withheld: withheldTextFor,
+    });
   }
 
-  private walk(value: unknown): unknown {
-    if (typeof value === "string") return this.text(value);
-    if (Array.isArray(value)) return value.map((item) => this.walk(item));
-    // An Error has no enumerable keys; walked as an object it would come out
-    // as `{}` and the logger would lose what failed.
-    if (value instanceof Error) {
-      const scrubbed = new Error(this.text(value.message));
-      scrubbed.name = this.text(value.name);
-      if (value.stack !== undefined) scrubbed.stack = this.text(value.stack);
-      const code = (value as { code?: unknown }).code;
-      if (typeof code === "string") {
-        Object.assign(scrubbed, { code: this.text(code) });
+  /** `value` for a log, whose line is written whatever is in it. */
+  forLog<T>(value: T): T {
+    return this.scrub(value, {
+      withheld: () => "[text withheld: secret check failed]",
+    });
+  }
+
+  /**
+   * Whether `text`, a file's name or what is in the file `path`, holds one of
+   * the values or anything else that keeps a file from being sent.
+   */
+  refuses(text: string, path = ""): boolean {
+    return (
+      this.find(text).length > 0 ||
+      findSecrets(text, "file", {
+        ...rulePathOf(path),
+        timeLimitMs: FILE_LIMIT_MS,
+      }).length > 0
+    );
+  }
+
+  private find(text: string): Found[] {
+    return [
+      ...findLiterals(text, this.long),
+      // As written alone: inside an encoded text it is a word like any other.
+      ...findLiterals(text, this.short).filter(
+        ({ start, end }) =>
+          this.short.includes(text.slice(start, end)) &&
+          !WORD.test(text[start - 1] ?? "") &&
+          !WORD.test(text[end] ?? ""),
+      ),
+    ];
+  }
+
+  private text(value: string, marks: ScrubMarks): string {
+    try {
+      return replaceSecrets(
+        value,
+        this.find(value),
+        () => marks.hidden?.(value) ?? REDACTED,
+      );
+    } catch (error) {
+      if (marks.withheld && error instanceof SecretFilterError) {
+        return marks.withheld(value);
       }
-      return scrubbed;
+      throw error;
     }
+  }
+
+  private walk(value: unknown, marks: ScrubMarks): unknown {
+    if (typeof value === "string") return this.text(value, marks);
+    if (Array.isArray(value)) {
+      return value.map((item) => this.walk(item, marks));
+    }
+    if (value instanceof Error) return this.error(value, new Set(), marks);
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
-          this.text(key),
-          this.walk(item),
+          this.text(key, marks),
+          this.walk(item, marks),
         ]),
       );
     }
     return value;
   }
+
+  /**
+   * An Error has no enumerable keys; walked as an object it would come out as
+   * `{}` and the logger would lose what failed. Kept is what a log line shows
+   * of one (log-record.ts), the errors under it included.
+   */
+  private error(value: Error, seen: Set<Error>, marks: ScrubMarks): Error {
+    seen.add(value);
+    const under = (held: unknown) =>
+      held instanceof Error && !seen.has(held)
+        ? this.error(held, seen, marks)
+        : undefined;
+    // Anything may have been assigned to a name or a text.
+    const message = this.text(String(value.message), marks);
+    const scrubbed =
+      value instanceof AggregateError
+        ? new AggregateError(value.errors.map(under), message)
+        : new Error(message);
+    scrubbed.name = this.text(String(value.name), marks);
+    if (value.stack !== undefined)
+      scrubbed.stack = this.text(String(value.stack), marks);
+    const cause = under(value.cause);
+    if (cause !== undefined) scrubbed.cause = cause;
+    for (const [name, held] of Object.entries(value)) {
+      if (ERROR_NAMES.has(name) && /^(string|boolean)$/.test(typeof held)) {
+        Object.assign(scrubbed, { [name]: this.walk(held, marks) });
+      }
+    }
+    return scrubbed;
+  }
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+/** What an error says of itself besides its text, as the log reads it. */
+const ERROR_NAMES: ReadonlySet<string> = new Set([
+  "category",
+  "code",
+  "retryable",
+  "source",
+  "sourceCode",
+]);

@@ -39,7 +39,7 @@ function job(
   skips: IntegrationJob["skips"] = [],
   shards = 1,
 ): IntegrationJob {
-  return { domain, paths, skips, shards, weights: {} };
+  return { domain, paths, skips, shards, processes: 3, weights: {} };
 }
 
 /** An unsharded domain's one matrix entry. */
@@ -54,6 +54,7 @@ function entry(
     name: domain,
     shard: 1,
     shards: 1,
+    processes: 3,
     postgres,
     localstack,
     docker,
@@ -197,6 +198,7 @@ describe("integration-jobs.ts", () => {
             localstack: false
             docker: false
             shards: 3
+            processes: 2
             paths: [packages/db/]
           - domain: egress
             postgres: false
@@ -204,13 +206,17 @@ describe("integration-jobs.ts", () => {
             docker: true
             paths: [apps/egress-proxy/]
 `);
-    expect(readJobs(sharded)[0]).toEqual(job("db", ["packages/db/"], [], 3));
+    expect(readJobs(sharded)[0]).toEqual({
+      ...job("db", ["packages/db/"], [], 3),
+      processes: 2,
+    });
     expect(matrix(sharded, '["db","egress"]')).toEqual([
       ...[1, 2, 3].map((shard) => ({
         domain: "db",
         name: `db ${shard}/3`,
         shard,
         shards: 3,
+        processes: 2,
         postgres: true,
         localstack: false,
         docker: false,
@@ -488,6 +494,11 @@ describe("integration-jobs.ts", () => {
     ]);
     const files = await run(["files", "db", "1"], env);
     expect(files.lines).toEqual([`./${file}`]);
+    const timings = await run(["timings", "db", "1"], env);
+    expect(JSON.parse(timings.lines[0]!)).toEqual({
+      version: 1,
+      files: { [file]: expect.any(Number) },
+    });
     const dir = await mkdtemp(join(tmpdir(), "integration-jobs-narrow-"));
     try {
       const report = join(dir, "junit.xml");

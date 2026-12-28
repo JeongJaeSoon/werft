@@ -6,6 +6,7 @@ import {
   type StoredSourceSet,
   SURFACE_ROW_ERROR_CODE,
   type SurfaceOutboxEntry,
+  type SurfaceOutboxRow,
   type SurfaceWorkReportDue,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -45,7 +46,7 @@ export const ANSWER_LANDS_BY = sql`now() + interval '30 seconds'`;
  * web input's post takes that post's thread later; one given up on goes
  * nowhere.
  */
-export const lacksDmThread = (row: SurfaceOutboxEntry) =>
+export const lacksDmThread = (row: SurfaceOutboxRow) =>
   row.heldForInputId == null && !row.givenUp && slackOutboxDmThreadRefused(row);
 
 // The outbox port names its fields for any surface; the table keeps Slack's.
@@ -76,9 +77,13 @@ export const rowOf = ({
   appId,
   surfaceUserId,
   givenUp,
+  dueInMs,
   ...rest
 }: SurfaceOutboxEntry) => ({
   ...rest,
+  ...(dueInMs !== undefined && {
+    nextAttemptAt: sql`now() + ${dueInMs} * interval '1 millisecond'`,
+  }),
   ...(givenUp && {
     status: "failed" as const,
     errorCode: SURFACE_ROW_ERROR_CODE,

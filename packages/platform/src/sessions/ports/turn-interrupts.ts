@@ -17,7 +17,7 @@ export type InterruptTurnResult =
   | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
   | { outcome: "conflict" | "not_found" }
   // The caller may not control the session any more, judged under the locks.
-  | { outcome: "actor_inactive" }
+  | { outcome: "actor_inactive" | "view_only" }
   // Queued input is not an interrupt target: it has not started, and an
   // interrupt never cancels input.
   | { outcome: "not_started" }

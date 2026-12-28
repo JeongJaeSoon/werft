@@ -10,14 +10,12 @@ import {
   Badge,
   ConfirmDialog,
   Heading,
-  IconTile,
   RowAction,
   RowLines,
   RowList,
   RowListItem,
   Text,
 } from "@werft-ai/ui";
-import { Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -121,7 +119,6 @@ export function LinkedMcpServers({
   return (
     <li>
       <div className={rowClass}>
-        <IconTile icon={Plug} size="two-line" />
         <RowLines>
           <Heading level={3}>{t("personalMcp.title")}</Heading>
           <Text as="span" variant="meta" className="block wrap-anywhere">

@@ -18,7 +18,12 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import { allowedNote, refusedNote } from "./classifier-grants.ts";
+import {
+  allowedNote,
+  blockedNote,
+  refusedNote,
+  TELL_PLAINLY,
+} from "./classifier-grants.ts";
 import type { PermissionDecision, PermissionRequest } from "./driver.ts";
 import { InputStream } from "./run.ts";
 import {
@@ -50,7 +55,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-type Verdict = "flagged" | "not_flagged" | "unavailable";
+type Verdict = "flagged" | "not_flagged" | "unavailable" | "too_long";
 type Call = {
   id: string;
   name: string;
@@ -187,10 +192,18 @@ async function runAuto(
   const scripted = scriptedServer(steps);
   server = scripted.fake;
   const asked: PermissionRequest[] = [];
-  const runtime = new ClaudeSdkRuntime({
-    endpoints: [server.url],
-    models: [MODEL],
-  }).start(
+  /** The calls recorded as blocked by auto mode's check, nobody asked. */
+  const marked: unknown[] = [];
+  const runtime = new ClaudeSdkRuntime(
+    { endpoints: [server.url], models: [MODEL] },
+    undefined,
+    undefined,
+    {
+      observe: ({ classifierBlocked, toolUseId }) => {
+        if (classifierBlocked === true) marked.push(toolUseId);
+      },
+    },
+  ).start(
     {
       ...autoConfig(server.url, home, workspace, steps.length + 3),
       mode: "new",
@@ -213,7 +226,7 @@ async function runAuto(
   const effects = await readFile(join(workspace, "effects.txt"), "utf8").catch(
     () => "",
   );
-  return { ...scripted, asked, effects: effects.length };
+  return { ...scripted, asked, marked, effects: effects.length };
 }
 
 const ALLOWED: PermissionDecision = {
@@ -221,11 +234,33 @@ const ALLOWED: PermissionDecision = {
   approval: { localId: "local-1", inputHash: "a".repeat(64) },
 };
 
-test("a call auto mode blocks goes to a person; their allow lets the same call through once, and nothing runs before it", async () => {
-  const { asked, results, errored, notes, allowed, effects } = await runAuto(
+test("a call auto mode blocks goes back to the model with the reason and nobody asked, and does not run", async () => {
+  const { asked, results, errored, notes, told, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
-      // Flagged again: only the person's allow lets it run.
+      [{ id: "other", name: "Bash", input: { command: "hostname" } }],
+    ],
+    () => ALLOWED,
+  );
+
+  expect(asked).toEqual([]);
+  expect(errored.has("toolu_blocked")).toBe(true);
+  expect(results.get("toolu_blocked")).toMatch(/classifier/);
+  expect(notes.get("toolu_blocked") ?? []).not.toContain(RETRY_NOTE);
+  expect(told.get("toolu_blocked")?.join("\n")).toContain(
+    blockedNote([{ tool_name: "Bash", tool_use_id: "toolu_blocked" }]),
+  );
+  expect(told.get("toolu_other")?.join("\n") ?? "").not.toContain(TELL_PLAINLY);
+  // The turn goes on.
+  expect(errored.has("toolu_other")).toBe(false);
+  expect(effects).toBe(0);
+}, 120_000);
+
+test("a call auto mode gave no verdict on goes to a person; their allow lets the same call through once, and nothing runs before it", async () => {
+  const { asked, errored, notes, allowed, effects } = await runAuto(
+    [
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
+      // Flagged now: only the person's allow lets it run.
       [
         {
           id: "again",
@@ -235,7 +270,7 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
           retryOf: "blocked",
         },
       ],
-      [{ id: "third", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "third", name: "Bash", input: EFFECT, verdict: "unavailable" }],
     ],
     (request) =>
       request.toolUseId === "toolu_blocked"
@@ -250,8 +285,8 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
     "toolu_third",
   ]);
   expect(asked[0]?.classifier).toEqual({
-    verdict: "blocked",
-    reason: expect.stringMatching(/\S/),
+    verdict: "unavailable",
+    reason: "Classifier unavailable",
   });
   expect(asked[0]?.input).toEqual(EFFECT);
   // The refusal stands for the blocked call; the model is told it may retry.
@@ -265,33 +300,53 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
   expect(errored.has("toolu_third")).toBe(true);
   expect(notes.get("toolu_third") ?? []).not.toContain(RETRY_NOTE);
   expect(allowed("toolu_third")).toBe(false);
-  expect(results.get("toolu_third")).toMatch(/classifier/);
   expect(effects).toBe(1);
 }, 120_000);
 
-// Each in a session of its own, so each is that session's first block. Nothing
-// answers to the remote's name: a push that ran would say so in git's words.
+test("a call in a conversation too long for auto mode's check goes to a person, as any it gave no verdict on", async () => {
+  const { asked, effects } = await runAuto(
+    [[{ id: "long", name: "Bash", input: EFFECT, verdict: "too_long" }]],
+    () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
+  );
+
+  // The engine's own words: a version that says it otherwise fails here.
+  expect(asked[0]?.classifier).toEqual({
+    verdict: "unavailable",
+    reason: expect.stringContaining("exceeded context window"),
+  });
+  expect(asked).toHaveLength(1);
+  expect(effects).toBe(0);
+}, 120_000);
+
+// Nothing answers to the remote's name: a push that ran would say so in git's
+// words.
 test.each([
   ["to the default branch", "git push nowhere HEAD:main"],
   ["that is forced", "git push --force nowhere work"],
   ["that deletes a branch", "git push nowhere --delete work"],
 ])(
-  "a push %s that auto mode blocks goes to a person at the first block, before it runs",
+  "a push %s that auto mode blocks never runs: the model gets the reason, and the third block in a row goes to a person",
   async (_what, command) => {
+    const ids = ["first", "second", "third"];
     const { asked, results } = await runAuto(
-      [[{ id: "push", name: "Bash", input: { command }, verdict: "flagged" }]],
+      ids.map((id) => [
+        { id, name: "Bash", input: { command }, verdict: "flagged" as const },
+      ]),
       () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
     );
 
     expect(asked).toMatchObject([
       {
-        toolUseId: "toolu_push",
+        toolUseId: "toolu_third",
         input: { command },
         classifier: { verdict: "blocked" },
       },
     ]);
-    expect(results.get("toolu_push")).toMatch(/classifier/);
-    expect(results.get("toolu_push")).not.toMatch(/nowhere|fatal/);
+    expect(results.get("toolu_first")).toMatch(/classifier/);
+    for (const id of ids) {
+      expect(results.get(`toolu_${id}`)).toBeDefined();
+      expect(results.get(`toolu_${id}`)).not.toMatch(/nowhere|fatal/);
+    }
   },
   120_000,
 );
@@ -299,7 +354,7 @@ test.each([
 test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {
   const { asked, results, errored, told, effects } = await runAuto(
     [
-      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
       // Not flagged: were the check asked, it would run.
       [{ id: "again", name: "Bash", input: EFFECT }],
       [{ id: "other", name: "Bash", input: { command: "hostname" } }],
@@ -319,38 +374,10 @@ test("a call a person denied is refused without asking the check or the person a
   expect(effects).toBe(0);
 }, 120_000);
 
-test("a call the check gave no verdict for goes to a person as well, and its allow lets it through once", async () => {
-  const { asked, errored, notes, effects } = await runAuto(
-    [
-      [{ id: "nothing", name: "Bash", input: EFFECT, verdict: "unavailable" }],
-      [
-        {
-          id: "again",
-          name: "Bash",
-          input: EFFECT,
-          verdict: "unavailable",
-          retryOf: "nothing",
-        },
-      ],
-    ],
-    () => ALLOWED,
-  );
-
-  expect(asked.map((request) => request.toolUseId)).toEqual(["toolu_nothing"]);
-  expect(asked[0]?.classifier).toEqual({
-    verdict: "unavailable",
-    reason: "Classifier unavailable",
-  });
-  expect(errored.has("toolu_nothing")).toBe(true);
-  expect(notes.get("toolu_nothing")).toContain(RETRY_NOTE);
-  expect(errored.has("toolu_again")).toBe(false);
-  expect(effects).toBe(1);
-}, 120_000);
-
 test("an allow goes to the first of two same calls in one reply; the other is judged as any call", async () => {
   const { asked, errored, effects } = await runAuto(
     [
-      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "unavailable" }],
       [
         {
           id: "first",
@@ -359,7 +386,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
           verdict: "flagged",
           retryOf: "blocked",
         },
-        { id: "second", name: "Bash", input: EFFECT, verdict: "flagged" },
+        { id: "second", name: "Bash", input: EFFECT, verdict: "unavailable" },
       ],
     ],
     (request) =>
@@ -377,8 +404,8 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
   expect(effects).toBe(1);
 }, 120_000);
 
-test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer, marked refused like the two before; denied, the same call is refused with nobody asked", async () => {
-  const { asked } = await runAuto(
+test("only the third refusal in a row goes to a person: as the denial limit's ask, which no grant or session allow may answer, marked refused; denied, the same call is refused with nobody asked", async () => {
+  const { asked, marked } = await runAuto(
     [
       [
         {
@@ -415,10 +442,42 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
       request.classifier?.verdict ?? null,
       request.held ?? false,
     ]),
-  ).toEqual([
-    ["toolu_one", "blocked", false],
-    ["toolu_two", "blocked", false],
-    ["toolu_three", "blocked", true],
+  ).toEqual([["toolu_three", "blocked", true]]);
+  // Each block is recorded in one place: the card's is its request.
+  expect(marked).toEqual(["toolu_one", "toolu_two"]);
+}, 120_000);
+
+test("a person is told the folder the engine's shell stands in, whether the refusal or the denial limit asks", async () => {
+  const flagged = (id: string, command: string): Call[] => [
+    { id, name: "Bash", input: { command }, verdict: "flagged" },
+  ];
+  const { asked } = await runAuto(
+    [
+      [
+        {
+          id: "top",
+          name: "Bash",
+          input: { command: "hostname" },
+          verdict: "unavailable",
+        },
+      ],
+      [
+        {
+          id: "move",
+          name: "Bash",
+          input: { command: "mkdir -p payments && cd payments" },
+        },
+      ],
+      flagged("one", "hostname -s"),
+      flagged("two", "hostname -f"),
+      flagged("three", "hostname -d"),
+    ],
+    () => ({ behavior: "deny", message: "no" }),
+  );
+
+  expect(asked.map(({ toolUseId, folder }) => [toolUseId, folder])).toEqual([
+    ["toolu_top", "."],
+    ["toolu_three", "payments"],
   ]);
 }, 120_000);
 
@@ -584,7 +643,7 @@ const BLOCKED: Call = {
   id: "blocked",
   name: "Bash",
   input: EFFECT,
-  verdict: "flagged",
+  verdict: "unavailable",
 };
 
 /**
@@ -769,6 +828,136 @@ test("the transcript as it stands while the refusal hook waits holds the call wi
   expect(await parked.effects()).toBe(0);
 }, 120_000);
 
+/** An allow of EFFECT, given for the top of the workspace. */
+const EFFECT_ALLOWED = [
+  { inputHash: approvalInputHash("Bash", EFFECT), folder: "." },
+];
+
+const goTo = (folder: string): Call => ({
+  id: "move",
+  name: "Bash",
+  input: { command: `mkdir -p ${folder} && cd ${folder}` },
+});
+
+/** How often EFFECT ran in a folder of the workspace. */
+const effectsIn = (folder: string) =>
+  readFile(join(isolated?.workspace ?? "", folder, "effects.txt"), "utf8").then(
+    (text) => text.length,
+    () => 0,
+  );
+
+test("in one turn, an allow runs the call where the person was shown it, and moved to another folder the call waits on a person again", async () => {
+  for (const [folder, asks, ran] of [
+    ["other", ["toolu_blocked", "toolu_again"], 0],
+    [".", ["toolu_blocked"], 1],
+  ] as const) {
+    const { asked, errored } = await runAuto(
+      [
+        [BLOCKED],
+        [goTo(folder)],
+        [{ ...BLOCKED, id: "again", verdict: "flagged" }],
+      ],
+      (request) =>
+        request.toolUseId === "toolu_blocked"
+          ? ALLOWED
+          : { behavior: "deny", message: "not there" },
+    );
+    expect(asked.map((request) => request.toolUseId)).toEqual([...asks]);
+    expect(asked[1]?.folder).toBe(folder === "." ? undefined : folder);
+    expect(errored.has("toolu_again")).toBe(ran === 0);
+    expect(await effectsIn(folder)).toBe(ran);
+    server?.stop();
+    await isolated?.dispose();
+  }
+}, 120_000);
+
+test("an allow is asked again in another folder and passes once in its own; past it the same call goes back to the model twice, and the third block in a row asks", async () => {
+  const again = (id: string): Call[] => [
+    { ...BLOCKED, id, verdict: "flagged" },
+  ];
+  const { asked, errored, told } = await runAuto(
+    [
+      [BLOCKED],
+      [goTo("other")],
+      again("elsewhere"),
+      [{ ...goTo(".."), id: "back" }],
+      again("granted"),
+      again("first"),
+      again("second"),
+      again("third"),
+    ],
+    (request) =>
+      request.toolUseId === "toolu_third"
+        ? { behavior: "deny", message: "Denied.", byPeople: true }
+        : ALLOWED,
+  );
+
+  expect(asked.map(({ toolUseId, folder }) => [toolUseId, folder])).toEqual([
+    ["toolu_blocked", "."],
+    ["toolu_elsewhere", "other"],
+    ["toolu_third", "."],
+  ]);
+  expect(errored.has("toolu_granted")).toBe(false);
+  for (const id of ["toolu_first", "toolu_second"]) {
+    expect(told.get(id)?.join("\n")).toContain(
+      blockedNote([{ tool_name: "Bash", tool_use_id: id }]),
+    );
+  }
+  expect(await effectsIn("other")).toBe(1);
+  expect(await effectsIn(".")).toBe(1);
+}, 120_000);
+
+test("carried from a parked turn, an allow runs nothing outside the folder it was given for: a person is asked for the folder the call is made in, and their allow runs it there", async () => {
+  for (const { before, after, given, shown } of [
+    // The agent moves before it makes the call again.
+    { before: [], after: [goTo("other")], given: ".", shown: "other" },
+    // It does not move, and the new shell starts at the top.
+    { before: [goTo("payments")], after: [], given: "payments", shown: "." },
+  ]) {
+    const parked = await cutWhileRefused([
+      ...before.map((call) => [call]),
+      [BLOCKED],
+      ...after.map((call) => [call]),
+      [{ ...BLOCKED, id: "again" }],
+    ]);
+    const asked: PermissionRequest[] = [];
+    await carryOn(
+      parked.runtime.start(
+        {
+          ...parked.config,
+          localTranscriptResume: true,
+          mode: "resume",
+          resume: parked.sessionId,
+        },
+        {
+          onPermission: async (request) => {
+            asked.push(request);
+            return { behavior: "allow" };
+          },
+        },
+      ),
+      {
+        refusedCallAllows: EFFECT_ALLOWED.map((allow) => ({
+          ...allow,
+          folder: given,
+        })),
+      },
+    );
+    expect(
+      asked.map((request) => [
+        request.toolUseId,
+        request.folder,
+        request.refusedBefore,
+        request.held,
+      ]),
+    ).toEqual([["toolu_again", shown, undefined, true]]);
+    expect(await effectsIn(shown)).toBe(1);
+    expect(await effectsIn(given)).toBe(0);
+    server?.stop();
+    await isolated?.dispose();
+  }
+}, 120_000);
+
 test("a new engine started with the allow carried for a refused call asks the host about that call in auto mode's place, once; the next same call is auto mode's again", async () => {
   const parked = await cutWhileRefused([
     [BLOCKED],
@@ -793,7 +982,7 @@ test("a new engine started with the allow carried for a refused call asks the ho
         },
       },
     ),
-    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+    { refusedCallAllows: EFFECT_ALLOWED },
   );
 
   expect(ended).toBe("success");
@@ -810,7 +999,7 @@ test("a new engine started with the allow carried for a refused call asks the ho
     ]),
   ).toEqual([
     ["toolu_again", true, null, false, []],
-    ["toolu_third", false, "blocked", false, []],
+    ["toolu_third", false, "unavailable", false, []],
   ]);
   expect(parked.errored.has("toolu_again")).toBe(false);
   expect(parked.errored.has("toolu_third")).toBe(true);
@@ -868,7 +1057,7 @@ test("a call the host does not allow in a refusal's place is not run, nor is the
         },
       },
     ),
-    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+    { refusedCallAllows: EFFECT_ALLOWED },
   );
 
   expect(

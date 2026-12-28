@@ -34,6 +34,7 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_sessions_open` | gauge | `agent`, `holding` | Sessions not closed (`admission` is not `stopping`, `stopped`, `closing` or `closed`), by agent slug and what each holds. A session counts once, under the first value in this order that fits: `seat` (a launch holds a worker slot), `paused` (`admission` is `pausing` or `paused`), `checkpoint` (set aside by a task's time rules; its volume can be reclaimed once a restore point covers it), `volume` (anything else: it holds its workspace volume with no worker). The four values add up to the open sessions. Only agents with an open session are reported. `agent="_none"` is a session with no agent; `agent="_unknown"` is one whose agent is not read back. There is no team label. Each scrape reads every open session once |
 | `werft_sessions_by_worker_image` | gauge | `image` | Sessions not `ended`, by the worker image their newest launch was pinned to. Sessions never launched are not counted. An image with no series has no session left whose newest launch used it |
 | `werft_turns_total` | counter | `status` | Turns ending as `completed`, `failed`, `interrupted`, or `cancelled` |
+| `werft_turns_failed_total` | counter | `code` | Turns ending as `failed`, by error code. They add up to `werft_turns_total{status="failed"}`. The code is the same as `error.code` in the logs and the turn's `error_code` in the API. A failure on the model's side is `PROVIDER_BUSY` (too busy), `PROVIDER_FAILED` (an error of the model), `PROVIDER_INTERRUPTED` (the answer was cut off partway), `PROVIDER_REFUSED` (refused over a key, permissions, billing, or the like), or `PROVIDER_UNREACHED` (not reached). `code="none"` is a failure without a code; every turn ended by a release before `v0.7.0` counts there |
 | `werft_turn_duration_seconds` | histogram | `status`, `le` | Start-to-finish duration for turns above that actually started. Buckets: 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600 seconds |
 | `werft_turns_outcome_unknown` | gauge | None | Turns with unknown outcomes after execution disappeared, awaiting operator recovery decisions |
 | `werft_tool_calls_total` | counter | `tool` | Tool calls made by the engine |
@@ -73,7 +74,7 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_input_queue_oldest_age_seconds` | gauge | None | Age of the oldest input not yet taken by a worker; 0 when empty |
 | `werft_egress_denials_last_10m` | gauge | None | Refusals first recorded in the last 10 minutes, all sessions together. A request the egress proxy refused a session's engine is written as one row per turn, host, port, method, and reason; the same refusal again adds no row and only raises that row's count |
 | `werft_egress_denials_top_session_last_10m` | gauge | None | The largest of those counts that one session recorded. The metric does not say which session; find it in the blocked-destination records ("Blocked destinations and refusals" below) |
-| `werft_tool_denials_last_10m` | gauge | `basis` | Tool calls refused in the last 10 minutes, by the basis in the tool-call audit record: `not_permitted` (the agent's tool policy), `hook_deny` (a hook refused), `approval_denied` (a person refused), `approval_expired` (expired unanswered), `approval_cancelled` (request cancelled). All five values always appear, 0 when none |
+| `werft_tool_denials_last_10m` | gauge | `basis` | Tool calls refused in the last 10 minutes, by the basis in the tool-call audit record: `not_permitted` (the agent's tool policy), `hook_deny` (a hook refused, or the `auto` mode classifier blocked the call without asking a person), `approval_denied` (a person refused), `approval_expired` (expired unanswered), `approval_cancelled` (request cancelled). All five values always appear, 0 when none |
 | `werft_conversation_turns_waiting` | gauge | `class` | Conversation turns the response server has not taken yet, by priority class: `called` (a post a person called the agent with: a mention, a DM, a web input), `engaged` (a reply in a thread the agent took part in), `overheard` (a channel post nobody addressed to it), `scheduled` (a routine's run, which the server runs itself and nobody waits on). All four classes are always given |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | Seconds the longest-waiting of those turns has waited since its try was queued; 0 when none waits |
 | `werft_conversation_turns_running` | gauge | `class` | Conversation turns the response server is running now, by priority class |
@@ -83,6 +84,7 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_input_storage_used_bytes` | gauge | None | Bytes of input messages the storage limit counts, as the installation's counter holds them |
 | `werft_input_storage_limit_bytes` | gauge | None | The storage limit (`STORAGE_LIMIT_BYTES`); absent while the installation config cannot be read |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 1 when the used bytes are at or past the `threshold` share (`0.8`, `1`) of the limit, else 0; absent while the limit cannot be read. At 1 for `threshold="1"`, new input held to the limit (sessions API, Slack) is refused with `413 STORAGE_LIMIT_EXCEEDED`; turns the platform writes itself are only counted |
+| `werft_package_advisory_list_age_seconds` | gauge | None | Seconds since the list of malicious packages in use was made. The api fetches a new one every 6 hours. Absent while there is no list. If it only grows for days, the api log line `Newer package advisory list not taken; the one held stays` says why. Installs go on meanwhile, and the list before it still blocks |
 
 To be warned before the storage limit is reached, alert on `werft_input_storage_limit_reached{threshold="0.8"} == 1`. Once a day (03:30 UTC) the api compares the counter with the bytes of the messages `turns` holds. When they differ it logs the warning `The storage counter differs from the turns` with `counter_bytes`, `actual_bytes` and `difference_bytes`; when they match, an info line. It never corrects the counter. With several replicas, no two of them read `turns` at the same time. The statement that reads all of `turns` stops after 15 seconds, and the check logs a warning.
 
@@ -163,6 +165,77 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_egress_authorizer_refusals_total` | counter | `code` | Answers of 401 or 409 from the egress authorizer listener (`EGRESS_AUTHORIZER_PORT`). 401 means the proxy's bearer was wrong, or a worker's egress token was missing, expired, or revoked. 409 means a report came again with values other than the one already taken. Each counted answer writes one api log line with `event: egress.authorizer.refused` (`fields.status`); Datadog counts those lines |
 | `werft_model_call_records_dropped_total` | counter | None | Records of how a model call ended that the egress proxies dropped. While the api cannot take them, each proxy holds up to 10,000 records in memory and drops new ones past that. The count arrives with the next record. The calls and their cost are not affected |
 | `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
+| `werft_api_db_connection_wait_seconds` | histogram | None | How long the api's requests stood in line for a database connection of the request pool. It is 0 when a connection was free, and one that gave up waiting is counted too. The worker heartbeat pool is not counted. When it grows, requests are waiting for a connection, not for the database. The pool's size is under [Database connections](/run-server/self-hosting/reference/database#api-풀의-크기) |
+| `werft_malicious_packages_blocked_total` | counter | None | Versions of [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) that sessions asked for and were refused. One attempt of a session counts the same version once. The failed `fetch_package` receipt names the package |
+
+<a id="otlp-이름" />
+## OTLP names
+
+[Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console sends the metrics of the same definitions under the names below. Labels are attributes of the same name. Units are UCUM. The API works them out every 60 seconds, and with several APIs the installation's figures are still sent once. Metrics each process counts for itself are told apart by `service.instance.id`.
+
+| `/metrics` | OTLP | Unit |
+|---|---|---|
+| `werft_sessions` | `werft.sessions` | `{session}` |
+| `werft_sessions_open` | `werft.sessions.open` | `{session}` |
+| `werft_sessions_by_worker_image` | `werft.sessions.by_worker_image` | `{session}` |
+| `werft_turns_total` | `werft.turns` | `{turn}` |
+| `werft_turns_failed_total` | `werft.turns.failed` | `{turn}` |
+| `werft_turn_duration_seconds` | `werft.turn.duration` | `s` |
+| `werft_turns_outcome_unknown` | `werft.turns.outcome_unknown` | `{turn}` |
+| `werft_sessions_waiting_for_capacity` | `werft.sessions.waiting_for_capacity` | `{session}` |
+| `werft_warm_seats` | `werft.warm_seats` | `{worker}` |
+| `werft_sessions_unsaved` | `werft.sessions.unsaved` | `{session}` |
+| `werft_held_replies_unanswered` | `werft.held_replies.unanswered` | `{reply}` |
+| `werft_unasked_answers_resumed` | `werft.unasked_answers.resumed` | `{answer}` |
+| `werft_slack_uninstall_purges_overdue` | `werft.slack.uninstall_purges.overdue` | `{install}` |
+| `werft_slack_outbox_row_errors` | `werft.slack.outbox.row_errors` | `{post}` |
+| `werft_slack_outbox_oldest_wait_seconds` | `werft.slack.outbox.oldest_wait` | `s` |
+| `werft_tool_calls_total` | `werft.tool.calls` | `{call}` |
+| `werft_tool_calls` | `werft.tool.calls.by_outcome` | `{call}` |
+| `werft_provider_tokens_total` | `werft.provider.tokens` | `{token}` |
+| `werft_provider_cost_usd_total` | `werft.provider.cost` | `{USD}` |
+| `werft_provider_throttled` | `werft.provider.throttled` | `1` |
+| `werft_provider_throttles_total` | `werft.provider.throttles` | `{answer}` |
+| `werft_provider_line_waiting` | `werft.provider.line.waiting` | `{call}` |
+| `werft_provider_line_oldest_wait_seconds` | `werft.provider.line.oldest_wait` | `s` |
+| `werft_provider_line_agent_waiting` | `werft.provider.line.agent.waiting` | `{call}` |
+| `werft_provider_line_agent_oldest_wait_seconds` | `werft.provider.line.agent.oldest_wait` | `s` |
+| `werft_provider_line_agent_sent_last_minute` | `werft.provider.line.agent.sent_last_minute` | `{call}` |
+| `werft_launch_queue_sessions` | `werft.launch_queue.sessions` | `{session}` |
+| `werft_launch_queue_oldest_wait_seconds` | `werft.launch_queue.oldest_wait` | `s` |
+| `werft_package_advisory_list_age_seconds` | `werft.package_advisory_list.age` | `s` |
+| `werft_seat_handover_requested_total` | `werft.seat_handover.requested` | `{worker}` |
+| `werft_seat_handover_duration_seconds` | `werft.seat_handover.duration` | `s` |
+| `werft_seat_handover_late_total` | `werft.seat_handover.late` | `{worker}` |
+| `werft_scheduler_pass_duration_seconds` | `werft.scheduler.pass.duration` | `s` |
+| `werft_scheduler_passes_total` | `werft.scheduler.passes` | `{pass}` |
+| `werft_scheduler_pass_launches_total` | `werft.scheduler.pass.launches` | `{worker}` |
+| `werft_scheduler_pass_reconciled_total` | `werft.scheduler.pass.reconciled` | `{execution}` |
+| `werft_scheduler_pass_idle_stops_total` | `werft.scheduler.pass.idle_stops` | `{worker}` |
+| `werft_scheduler_pass_workspaces_scanned_total` | `werft.scheduler.pass.workspaces_scanned` | `{volume}` |
+| `werft_scheduler_pass_phase_seconds_total` | `werft.scheduler.pass.phase.time` | `s` |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | `werft.scheduler.last_pass_end` | `s` |
+| `werft_worker_startups_total` | `werft.worker.startups` | `{startup}` |
+| `werft_worker_startup_duration_seconds` | `werft.worker.startup.duration` | `s` |
+| `werft_conversation_turns_waiting` | `werft.conversation.turns.waiting` | `{turn}` |
+| `werft_conversation_turns_oldest_wait_seconds` | `werft.conversation.turns.oldest_wait` | `s` |
+| `werft_conversation_turns_running` | `werft.conversation.turns.running` | `{turn}` |
+| `werft_conversation_overheard_unlistened_dropped_total` | `werft.conversation.overheard.unlistened_dropped` | `{post}` |
+| `werft_conversation_malformed_answers_total` | `werft.conversation.malformed_answers` | `{answer}` |
+| `werft_conversation_repository_reads_total` | `werft.conversation.repository_reads` | `{read}` |
+| `werft_egress_denials_last_10m` | `werft.egress.denials.last_10m` | `{destination}` |
+| `werft_egress_denials_top_session_last_10m` | `werft.egress.denials.top_session_last_10m` | `{destination}` |
+| `werft_tool_denials_last_10m` | `werft.tool.denials.last_10m` | `{call}` |
+| `werft_input_queue_oldest_age_seconds` | `werft.input_queue.oldest_age` | `s` |
+| `werft_input_storage_used_bytes` | `werft.input_storage.used` | `By` |
+| `werft_input_storage_limit_bytes` | `werft.input_storage.limit` | `By` |
+| `werft_input_storage_limit_reached` | `werft.input_storage.limit_reached` | `1` |
+| `werft_slack_event_responses_total` | `werft.slack.event_responses` | `{response}` |
+| `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
+| `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
+| `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
+| `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
+| `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
 
 <a id="라벨-규칙" />
 ## Label rules

@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   type McpRefusal,
-  slackMcpRefusalText,
+  slackMcpRefusalSaid,
+  slackNoticeShown,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type McpRefusedResult,
   mcpRefusalTold,
   mcpRefusedForAccount,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { takesOwnAccount } from "../extensions/index.ts";
@@ -129,6 +131,15 @@ export function tellMcpRefusal(
     const locale = to.locale ?? DEFAULT_USER_LOCALE;
     // A direct message has no one else to keep it from.
     const direct = to.channelId.startsWith("D");
+    const said = slackMcpRefusalSaid(locale, told);
+    // What is not for the asker alone goes under the turn's answer.
+    if (
+      !direct &&
+      to.linkId !== null &&
+      slackNoticeShown(said.tells).to === "everyone"
+    ) {
+      return told;
+    }
     const [row] = await tx
       .insert(slackOutbox)
       .values({
@@ -137,13 +148,15 @@ export function tellMcpRefusal(
         agentId: to.agentId,
         slackAppId: to.slackAppId,
         installationId: to.installationId,
-        kind: direct ? "failure_notice" : "notice",
+        ...surfaceOutboxSaid({
+          kind: direct ? "failure_notice" : "notice",
+          body: { ...said, locale },
+        }),
         channelId: to.channelId,
         threadTs: to.threadTs,
         slackUserId: direct ? null : to.slackUserId,
         sessionId,
         sessionLinkId: to.linkId,
-        body: { text: slackMcpRefusalText(locale, told), locale },
         dedupeKey: `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}`,
       })
       .onConflictDoNothing({ target: slackOutbox.dedupeKey })

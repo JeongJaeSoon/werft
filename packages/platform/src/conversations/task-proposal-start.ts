@@ -14,8 +14,10 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import { textLanguage } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
@@ -29,7 +31,6 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
-import { textLanguage } from "../text-language.ts";
 import type {
   ChannelReadAudience,
   ChannelReadGate,
@@ -47,7 +48,6 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
-  reasonCodeOf,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,
@@ -1027,7 +1027,7 @@ export async function startTaskProposal(
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     });
   return "started";

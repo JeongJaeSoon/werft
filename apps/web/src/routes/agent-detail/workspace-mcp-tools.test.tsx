@@ -56,10 +56,10 @@ function server(
 
 async function opened() {
   const mcp = (
-    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" })
+    await screen.findByRole("heading", { name: "MCP 서버" })
   ).closest("section") as HTMLElement;
   const user = await setupUser();
-  await user.click(await within(mcp).findByText("도구 권한"));
+  await user.click(await within(mcp).findByRole("button", { name: "wiki" }));
   return { mcp, user };
 }
 
@@ -131,7 +131,9 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     });
     const { mcp, user } = await opened();
     // Only a server with a blocked tool counts them.
-    const counted = within(mcp).queryAllByText(/도구 \d+개 막음/);
+    const counted = within(mcp)
+      .getAllByRole("row")
+      .filter((row) => /도구 \d+개 막음/.test(row.textContent ?? ""));
     expect(counted).toHaveLength(1);
     expect(counted[0]?.textContent).toContain("도구 1개 막음");
     const box = within(mcp).getByRole("checkbox", {

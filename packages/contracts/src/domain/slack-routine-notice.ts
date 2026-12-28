@@ -1,4 +1,5 @@
 import type { UserLocale } from "../access-control/auth.ts";
+import type { SlackNoticeMessage, SlackSaid } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
 /**
@@ -30,6 +31,44 @@ export type RoutineNotice =
   | { kind: "code_channel_held"; name: string; again: boolean };
 
 const SLACK_USER_ID = /^[UW][A-Z0-9]{2,}$/;
+
+const PAUSED_TELLS = {
+  missed: "routinePausedMissed",
+  run_token_max: "routinePausedRunTokenMax",
+  thread_gone: "routinePausedThreadGone",
+  maker_unseen: "routinePausedMakerUnseen",
+  once_maker_unseen: "routineSkippedMakerUnseen",
+  ignored: "routinePausedIgnored",
+} as const;
+
+function tellsOf(notice: RoutineNotice): SlackNoticeMessage {
+  switch (notice.kind) {
+    case "run_started":
+      return "routineLabel";
+    case "skips_continue":
+      return "routineSkipsContinue";
+    case "paused_itself":
+      return PAUSED_TELLS[notice.cause];
+    case "run_interrupted":
+      return "routineRunInterrupted";
+    case "run_token_max":
+      return "routineRunTokenMax";
+    case "server_down":
+      return "routineServerDown";
+    case "code_channel_held":
+      return notice.again
+        ? "routineCodeChannelHeld"
+        : "routineCodeChannelHeldLast";
+  }
+}
+
+export const routineNoticeSaid = (
+  locale: UserLocale,
+  notice: RoutineNotice,
+): SlackSaid => ({
+  tells: tellsOf(notice),
+  text: routineNoticeText(locale, notice),
+});
 
 function wholeAboveZero(field: string, value: number): string {
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -74,18 +113,10 @@ export function routineNoticeText(
       if (bad !== undefined) {
         throw new RangeError("mentionUserIds must be Slack user ids");
       }
-      const key = {
-        missed: "routinePausedMissed",
-        run_token_max: "routinePausedRunTokenMax",
-        thread_gone: "routinePausedThreadGone",
-        maker_unseen: "routinePausedMakerUnseen",
-        once_maker_unseen: "routineSkippedMakerUnseen",
-        ignored: "routinePausedIgnored",
-      } as const;
       // Checked only where a line says it: one stopped for its maker may
       // have missed no run.
       const text = named(
-        messages[key[notice.cause]].replaceAll("{count}", () =>
+        messages[PAUSED_TELLS[notice.cause]].replaceAll("{count}", () =>
           wholeAboveZero("count", notice.count),
         ),
         notice.name,

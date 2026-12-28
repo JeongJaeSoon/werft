@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { mint } from "@werft-ai/system/wire-values";
 import type { TCPSocketListener } from "bun";
 import {
   createDenialReporter,
@@ -11,7 +12,7 @@ import type { ProxyLogger } from "./logger.ts";
 import type { EgressResolver } from "./policy.ts";
 import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
 
-const TOKEN = "wed_attempt-marker";
+const TOKEN = mint("egressTraceId");
 const basic = (user: string, password: string) =>
   `Basic ${btoa(`${user}:${password}`)}`;
 
@@ -61,14 +62,34 @@ describe("egressTraceIdOf", () => {
   });
 
   test("reads a trace id as the user name beside none, and as werft's password", () => {
-    const trace = `egress-trace-${crypto.randomUUID()}`;
+    const trace = mint("egressTraceId");
     for (const field of [basic(trace, "none"), basic("werft", trace)]) {
       expect(egressTraceIdOf(field)).toBe(trace);
+    }
+    const former = trace.replace("egress-trace-", "wed_");
+    expect(egressTraceIdOf(basic("werft", former))).toBe(former);
+  });
+
+  test("a value that is not a prefix and 32 random bytes is no trace id", () => {
+    const trace = mint("egressTraceId");
+    for (const value of [
+      trace.slice(0, -1),
+      `${trace}a`,
+      `${trace.slice(0, -1)}.`,
+      `${trace.slice(0, -1)} `,
+      `${trace}\n`,
+      `a${trace}`,
+      trace.slice("egress-trace-".length),
+      "egress-trace-",
+    ]) {
+      for (const field of [basic(value, "none"), basic("werft", value)]) {
+        expect(egressTraceIdOf(field)).toBeUndefined();
+      }
     }
   });
 
   test("anything else is no trace id", () => {
-    const trace = `egress-trace-${crypto.randomUUID()}`;
+    const trace = mint("egressTraceId");
     for (const field of [
       basic(trace, ""),
       basic(trace, "operator-password"),
@@ -217,7 +238,7 @@ describe("the forward port reports what it refused", () => {
     ]) {
       const answer = await exchange(
         proxy.port,
-        `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic("werft", "wed_marker")}`,
+        `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
       );
       expect(answer).toStartWith("HTTP/1.1 403");
       expect(answer).toContain("destination is not allowlisted");
@@ -225,7 +246,7 @@ describe("the forward port reports what it refused", () => {
     }
     const portZero = await exchange(
       proxy.port,
-      `GET http://blocked.test:0/ HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic("werft", "wed_marker")}`,
+      `GET http://blocked.test:0/ HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
     );
     expect(portZero).toStartWith("HTTP/1.1 403");
     expect(portZero).not.toContain("blocked.test:0");
@@ -236,7 +257,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
     expect(long.length).toBeGreaterThan(253);
-    const token = `wed_${crypto.randomUUID()}`;
+    const token = mint("egressTraceId");
     const answer = await exchange(
       proxy.port,
       `CONNECT ${long}:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", token)}`,
@@ -249,11 +270,11 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", "wed_marker")}`,
+      `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
     );
     expect(answer).toContain("([2001:db8::1]:443)");
     expect(reported).toEqual([
-      { token: "wed_marker", host: "2001:db8::1", port: 443 },
+      { token: TOKEN, host: "2001:db8::1", port: 443 },
     ]);
   });
 

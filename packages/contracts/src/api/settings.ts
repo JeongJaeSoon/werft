@@ -108,7 +108,6 @@ type InstallationShape = {
   read?: string;
   move?: SettingMove;
   widens?: (value: never) => boolean;
-  env?: string;
   removedEnv?: string;
 };
 
@@ -145,11 +144,9 @@ function installationSettings<
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
- * key. `env` is the variable a key was read from before: migrate carries it in
- * once, while the key has no saved value, and nothing reads it again.
- * `removedEnv` is such a variable carried no more: migrate only says it
- * ignored it, and a row an earlier migrate refused still names it. A key born
- * in the console has neither.
+ * key. `removedEnv` is the variable a key was read from before: migrate only
+ * says it ignored it, and a row an earlier migrate refused still names it. A
+ * key born in the console has none.
  */
 export const INSTALLATION_CONFIG = installationSettings({
   /** How long a registered permission or question takes answers. */
@@ -559,21 +556,24 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_call",
   },
   /**
-   * Whether prompts, answers and tool input and output go on a worker's
-   * spans. A workspace may only turn them off. Read at each claim and input.
+   * Read by nothing: no prompt, answer or tool input and output is put on a
+   * span. This key, `trace_content_bytes` and `trace_bytes_per_trace` stay
+   * with their stored values for two releases, so an api of the release
+   * before still finds the choice that kept them off, and are removed after.
    */
   trace_content_mode: {
-    env: "TRACE_CONTENT_MODE",
+    removedEnv: "TRACE_CONTENT_MODE",
     schema: z.enum(["full", "metadata"]),
     default: "full",
     applies: "next_turn",
+    move: { file: false, why: "retired", ticket: "94S-1106" },
   },
-  /** Bytes of one content attribute on a span; read at each claim. */
   trace_content_bytes: {
     removedEnv: "TRACE_CONTENT_MAX_BYTES",
     schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
     default: 32_768,
     applies: "next_turn",
+    move: { file: false, why: "retired", ticket: "94S-1106" },
   },
   /** Bytes of one request the trace ingest takes; read at each request. */
   trace_ingest_request_bytes: {
@@ -592,15 +592,13 @@ export const INSTALLATION_CONFIG = installationSettings({
     default: 32 * MIB,
     applies: "next_call",
   },
-  /**
-   * Bytes the trace ingest forwards of one trace with their content; past
-   * them its spans go on without it. Read at each request.
-   */
+  /** Read by nothing, as `trace_content_mode` says. */
   trace_bytes_per_trace: {
     removedEnv: "TRACE_MAX_BYTES_PER_TRACE",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 20 * MIB,
     applies: "next_call",
+    move: { file: false, why: "retired", ticket: "94S-1106" },
   },
   /**
    * How long a Slack row held for a web input's post waits for Slack to
@@ -628,7 +626,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * 0 takes every release. Read at each package grant.
    */
   packages_min_release_age_days: {
-    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    removedEnv: "PACKAGES_MIN_RELEASE_AGE_DAYS",
     schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
     default: 7,
     applies: "next_call",
@@ -667,7 +665,7 @@ export const INSTALLATION_CONFIG = installationSettings({
       .int()
       .min(1)
       .max(7 * 24),
-    default: 24,
+    default: 1,
     applies: "next_run",
   },
 });

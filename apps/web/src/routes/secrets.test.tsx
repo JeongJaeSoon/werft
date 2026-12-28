@@ -100,19 +100,47 @@ describe("[보안] the workspace's secrets", () => {
         .getAllByRole("cell")
         .slice(1, 5)
         .map((cell) => cell.textContent);
+    // The changer's face is before the name; nobody known has none.
     expect(cells(report)).toEqual([
       "report.example.com",
       "읽기만",
       "없음",
-      "12월 2일 · 정서윤",
+      "12월 2일 ·서윤정서윤",
     ]);
     expect(cells(sentry)).toEqual([
       "sentry.example.com:8443",
-      "모든 요청",
+      "모두",
       "12월 9일",
-      "12월 2일 · 알 수 없음",
+      "12월 2일 ·알 수 없음",
     ]);
+    // A phone reads one line, so each date says what it is.
+    expect(
+      report?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toBe(
+      "report.example.com · 읽기만 · 마지막 사용 없음 · 값을 바꾼 때 12월 2일 · 정서윤",
+    );
   });
+
+  for (const [locale, label] of [
+    ["ko", "값을 바꾼 때"],
+    ["en", "Value changed"],
+    ["ja", "値の変更"],
+  ] as const)
+    test(`${locale}: the list and the change window say it is the value that changed`, async () => {
+      renderAt(
+        PAGE,
+        routes([shared("SENTRY_TOKEN", "sentry.example.com")]),
+        locale,
+      );
+      const table = await screen.findByRole("table");
+      expect(
+        within(table).getByRole("columnheader", { name: label }),
+      ).toBeDefined();
+      const user = await setupUser();
+      await user.click(within(table).getByRole("button"));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(label)).toBeDefined();
+    });
 
   for (const [header, sent] of [
     [null, { placement: "bearer" }],

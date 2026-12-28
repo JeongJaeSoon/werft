@@ -201,7 +201,7 @@ describe("an unasked turn's start", () => {
       const h = harness({
         issue: {
           outcome: "issued",
-          token: ["wec", listen].join("_"),
+          token: `wec_${crypto.randomUUID()}`,
           expiresAt: new Date(Date.now() + 180_000),
           place: "channel",
           listen,
@@ -229,7 +229,7 @@ describe("an unasked turn's start", () => {
     const dm = harness({
       issue: {
         outcome: "issued",
-        token: ["wec", "dm"].join("_"),
+        token: `wec_${crypto.randomUUID()}`,
         expiresAt: new Date(Date.now() + 180_000),
         place: "dm",
         listen: "free",

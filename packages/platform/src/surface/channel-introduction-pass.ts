@@ -4,13 +4,13 @@ import {
   DEFAULT_USER_LOCALE,
   type UserLocale,
 } from "@werft-ai/contracts";
+import { LANGUAGE_READ_MAX, textLanguage } from "@werft-ai/system";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
 import { dataBlock } from "../conversations/index.ts";
 import type {
   ConversationTurnOutcome,
   ConversationTurnQueue,
 } from "../ports/conversation-turn-queue.ts";
-import { LANGUAGE_READ_MAX, textLanguage } from "../text-language.ts";
 import type {
   ChannelIntroductionKey,
   ChannelIntroductionSource,
@@ -351,7 +351,7 @@ export async function runChannelIntroductionPass(
         result.failed += 1;
         deps.logger.warn("Channel introduction not advanced", {
           ...ids(intro),
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

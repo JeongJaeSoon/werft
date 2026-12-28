@@ -145,7 +145,6 @@ const MEMBER_ROW: MemberRowRecord = {
     { id: "00000000-0000-4000-8000-0000000000b2", name: "Platform" },
   ],
   lastActiveAt: new Date("2026-10-20T09:00:00.000Z"),
-  photoVersion: null,
 };
 
 function roleStore(overrides: Partial<InviteStore> = {}): InviteStore {
@@ -158,7 +157,11 @@ function roleStore(overrides: Partial<InviteStore> = {}): InviteStore {
     revokeInvite: unused,
     peekInvite: unused,
     acceptInvite: unused,
-    listMembers: async () => ({ items: [MEMBER_ROW], next_cursor: null }),
+    listMembers: async () => ({
+      items: [MEMBER_ROW],
+      next_cursor: null,
+      total: 1,
+    }),
     changeMemberRole: async (input) => ({
       outcome: "changed",
       member: { ...MEMBER, role: input.role },
@@ -389,6 +392,7 @@ describe("GET /v1/members", () => {
         },
       ],
       next_cursor: null,
+      total: 1,
       assignable_roles: ["admin", "member"],
     });
   });
@@ -399,7 +403,7 @@ describe("GET /v1/members", () => {
       roles: roleStore({
         listMembers: async (_workspaceId, query) => {
           seen.push(query);
-          return { items: [MEMBER_ROW], next_cursor: "page-2" };
+          return { items: [MEMBER_ROW], next_cursor: "page-2", total: 2 };
         },
       }),
     }).request("/v1/members?q=%20Ki%25_%20&limit=1&cursor=abc", {
@@ -416,7 +420,7 @@ describe("GET /v1/members", () => {
       roles: roleStore({
         listMembers: async (_workspaceId, query) => {
           seen.push(query);
-          return { items: [], next_cursor: null };
+          return { items: [], next_cursor: null, total: 0 };
         },
       }),
     }).request("/v1/members", { headers: owner });
@@ -443,7 +447,7 @@ describe("GET /v1/members", () => {
       roles: roleStore({
         listMembers: async (_workspaceId, query) => {
           seen.push(query);
-          return { items: [], next_cursor: null };
+          return { items: [], next_cursor: null, total: 0 };
         },
       }),
     });

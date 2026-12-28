@@ -442,23 +442,23 @@ describe("the inbox counts every open request", () => {
     });
   });
 
-  test("lists the oldest 100 of the caller's and counts them all", async () => {
-    const w = await world();
-    await ask(w, w.people.requester, "console", 120);
-    await ask(w, w.people.other, "console", 30);
-    const { service } = wire();
-    const requester = await service.listAnswerable(callerOf(w, "requester"));
-    expect([requester.session_count, requester.items.length]).toEqual([
-      120, 100,
-    ]);
-    expect(requester.more).toBe(true);
-    const admin = await service.listAnswerable(callerOf(w, "admin"));
-    expect([admin.session_count, admin.items.length, admin.more]).toEqual([
-      150,
-      100,
-      true,
-    ]);
-  });
+  test.each([
+    ["requester", 120],
+    ["admin", 150],
+  ] as const)(
+    "lists the oldest 100 of the %s's and counts all %i",
+    async (person, count) => {
+      const w = await world();
+      await ask(w, w.people.requester, "console", 120);
+      await ask(w, w.people.other, "console", 30);
+      const read = await wire().service.listAnswerable(callerOf(w, person));
+      expect([read.session_count, read.items.length, read.more]).toEqual([
+        count,
+        100,
+        true,
+      ]);
+    },
+  );
 
   test("names the agent to whoever may use it, and to its requester outside it only that there is one", async () => {
     const w = await world();
@@ -723,29 +723,33 @@ async function viewerOf(
 }
 
 describe("the fleet counts every open request it shows", () => {
-  test("past the oldest 100 open: the agent's count is the 30 newest, behind 120 the caller may not answer", async () => {
-    const w = await world();
-    await ask(w, w.people.requester, "console", 120);
-    await ask(w, w.people.other, "console", 30);
-    const { authorization } = wire();
-    const counts: Record<string, number | undefined> = {};
-    for (const person of ["other", "requester", "admin"] as const) {
+  // `other`'s are the 30 newest, behind 120 they may not answer.
+  test.each([
+    ["other", 30],
+    ["requester", 120],
+    ["admin", 150],
+  ] as const)(
+    "past the oldest 100 open: the agent's count for the %s is %i",
+    async (person, count) => {
+      const w = await world();
+      await ask(w, w.people.requester, "console", 120);
+      await ask(w, w.people.other, "console", 30);
+      const { authorization } = wire();
       const viewer = await viewerOf(authorization, w, person);
       const caller = callerOf(w, person);
       const counted = await fleetCounted(authorization, caller, viewer, [
         w.agentId,
       ]);
+      expect(counted.get(w.agentId)).toBe(count);
       expect(counted).toEqual(
         await fleetOneByOne(authorization, caller, viewer, [w.agentId]),
       );
-      counts[person] = counted.get(w.agentId);
       // The header's count reads the same requests without the agent page.
       expect(await fleetCounted(authorization, caller, viewer)).toEqual(
         counted,
       );
-    }
-    expect(counts).toEqual({ other: 30, requester: 120, admin: 150 });
-  });
+    },
+  );
 
   test("counts only what the caller sees and may answer, as each request's own decision does", async () => {
     const w = await world();

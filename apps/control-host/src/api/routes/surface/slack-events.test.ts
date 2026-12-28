@@ -121,7 +121,7 @@ const serviceWith = (
     sourceMarks: createMemorySlackSourceMarkStore().store,
     mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
     people: people.store,
-    searchPasses: { seal: () => "sealed" },
+    searchPasses: { seal: async () => "sealed" },
   });
 const service = serviceWith(openSlackEventsGate);
 const receives = { count: 0 };
@@ -608,7 +608,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
           fields?.retry_num,
           fields?.retry_reason,
         ]),
-    ).toEqual([["warn", 3, "http_error"]]);
+    ).toEqual([["info", 3, "http_error"]]);
   });
 
   test("a signed body that is not JSON is 400", async () => {
@@ -655,7 +655,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
       sourceMarks: createMemorySlackSourceMarkStore().store,
       mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
       people: people.store,
-      searchPasses: { seal: () => "sealed" },
+      searchPasses: { seal: async () => "sealed" },
     });
     const slowPost = appWith(slowService);
     const body = mention("Ev0SLOWDB");

@@ -1,7 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   type RoutineNotice,
-  routineNoticeText,
+  routineNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -135,7 +135,7 @@ export function createPostgresRoutinePausedLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, {
+        ...routineNoticeSaid(locale, {
           kind: "paused_itself",
           name: routine.name,
           cause:
@@ -175,6 +175,7 @@ export function createPostgresRoutineRunLines(
     ts: string,
     notice: RoutineNotice,
     dedupeKey: string,
+    work?: { work_session_id: string },
   ) => {
     const [first] = rowsOf<{ locale: UserLocale | null }>(
       await db.execute(sql`
@@ -194,8 +195,9 @@ export function createPostgresRoutineRunLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, notice),
+        ...routineNoticeSaid(locale, notice),
         locale,
+        ...work,
       },
       dedupeKey,
     });
@@ -209,13 +211,14 @@ export function createPostgresRoutineRunLines(
         { kind: "server_down", name: open.routine.name, count: 1 },
         routineRunDownKey(open.run.id),
       ),
-    codeChannelHeld: (open, place, ts, again) =>
+    codeChannelHeld: (open, place, ts, { sessionId, again }) =>
       post(
         open,
         place,
         ts,
         { kind: "code_channel_held", name: open.routine.name, again },
         routineRunHeldKey(open.run.id),
+        { work_session_id: sessionId },
       ),
   };
 }
@@ -352,7 +355,7 @@ export function createPostgresRoutineRunNotices(
         sessionLinkId: null,
         sessionId: null,
         body: {
-          text: routineNoticeText(locale, {
+          ...routineNoticeSaid(locale, {
             kind: "run_started",
             name: routine.name,
             createdBy: createdByName,

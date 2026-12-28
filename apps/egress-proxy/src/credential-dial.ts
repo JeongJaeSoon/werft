@@ -100,6 +100,7 @@ export function createDialing({
   selfAddresses,
   logger,
   reply,
+  retryLater,
 }: {
   resolve: EgressResolver;
   authorizeUrl: URL;
@@ -108,6 +109,7 @@ export function createDialing({
   selfAddresses: () => readonly string[];
   logger: ProxyLogger;
   reply: Reply;
+  retryLater: (purpose: EgressPurpose, message: string) => Response;
 }) {
   async function authorizerDestination(host: string): Promise<EgressDecision> {
     try {
@@ -272,7 +274,7 @@ export function createDialing({
       reason: verdict.reason,
     });
     return verdict.status === 503
-      ? reply(503, verdict.reason, purpose)
+      ? retryLater(purpose, verdict.reason)
       : reply(403, "egress denied: the destination is this proxy", purpose);
   }
 

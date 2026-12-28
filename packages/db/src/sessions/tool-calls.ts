@@ -561,21 +561,29 @@ export type ToolCallFinding = ToolCallTotals & {
 // histMedianMs does.
 const BUCKET_MS = `{${Array.from({ length: 161 }, (_, b) => bucketMs(b)).join(",")}}`;
 
+// One call that failed is not a tool that fails often.
+const FAILURE_RATE_MIN_CALLS = 5;
+
+// The engine's tool that waits for a person's answer: its time is theirs.
+const ASKS_A_PERSON = "AskUserQuestion";
+
 /**
  * Among every tool called in the period, the one taking the most time in
- * all, the one failing at the highest rate and the one with the slowest
- * median, ties to the first name in code-unit order; a kind none scores
- * above 0 on is left out. In FINDING_KINDS order.
+ * all, the one failing at the highest rate of FAILURE_RATE_MIN_CALLS calls or
+ * more and the one with the slowest median, ties to the first name in
+ * code-unit order; the two of time leave out ASKS_A_PERSON, and a kind none
+ * scores above 0 on is left out. In FINDING_KINDS order.
  */
 export async function toolCallFindings(
   db: Database,
   filter: UsageSummaryFilter,
   options: { since: Date; until?: Date; agentId?: string },
 ): Promise<ToolCallFinding[]> {
-  const pick = (kind: ToolCallFinding["kind"], score: SQL) =>
+  const pick = (kind: ToolCallFinding["kind"], score: SQL, among: SQL) =>
     sql`(SELECT ${kind}::text AS kind, name, calls, failed, total_ms, max_ms, hist
-      FROM scored WHERE ${score} > 0
+      FROM scored WHERE ${score} > 0 AND ${among}
       ORDER BY ${score} DESC, name COLLATE "C" LIMIT 1)`;
+  const working = sql`name <> ${ASKS_A_PERSON}`;
   // The median as histMedianMs takes it: the mean of the calls ranked
   // ceil(n/2) and floor(n/2) + 1 by bucket, rounded, never above max_ms.
   const result = await db.execute(sql`
@@ -594,9 +602,9 @@ export async function toolCallFindings(
         ) AS b
       ) AS m
     )
-    ${pick("most_time", sql`total_ms`)}
-    UNION ALL ${pick("fails_often", sql`fail_rate`)}
-    UNION ALL ${pick("slowest", sql`median_ms`)}`);
+    ${pick("most_time", sql`total_ms`, working)}
+    UNION ALL ${pick("fails_often", sql`fail_rate`, sql`calls >= ${FAILURE_RATE_MIN_CALLS}`)}
+    UNION ALL ${pick("slowest", sql`median_ms`, working)}`);
   const rows = rowsOf<TotalsRow & { kind: ToolCallFinding["kind"] }>(result);
   return FINDING_KINDS.flatMap((kind) =>
     rows

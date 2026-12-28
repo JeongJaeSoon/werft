@@ -1,6 +1,7 @@
 import type { ComponentProps, CSSProperties, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { type BarChartSeries, SERIES_FILL } from "../foundations/series.ts";
 
 export type MeterProps = Omit<
   ComponentProps<"span">,
@@ -18,6 +19,8 @@ export type MeterProps = Omit<
   readonly size?: "default" | "inline" | "share" | undefined;
   /** A share close to its limit. */
   readonly tone?: "caution" | undefined;
+  /** The hue its name has in the chart beside it. */
+  readonly series?: BarChartSeries | undefined;
 };
 
 /** A share of a whole as a bar; the figure itself is the text beside it. */
@@ -27,6 +30,7 @@ export function Meter({
   label,
   size = "default",
   tone,
+  series,
   className,
   ...props
 }: MeterProps): JSX.Element {
@@ -55,7 +59,9 @@ export function Meter({
           "block h-full w-(--meter-share) rounded-(--werft-radius-pill)",
           tone === "caution"
             ? "bg-(color:--werft-tone-caution-fg)"
-            : "bg-chart-mark",
+            : series
+              ? SERIES_FILL[series]
+              : "bg-chart-mark",
         )}
         style={
           {

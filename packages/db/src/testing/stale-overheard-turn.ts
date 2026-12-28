@@ -14,7 +14,7 @@ import {
 import {
   hashConversationCallToken,
   OVERHEARD_FRESH_MS,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
@@ -53,7 +53,7 @@ export type StaleOverheardTurnScene = {
 
 export async function staleOverheardTurnScene(
   db: Database,
-  key: SecretKey,
+  key: SecretBox,
 ): Promise<StaleOverheardTurnScene> {
   const fixture = await conversationTurnQueueFixture(db);
   const queue = createPostgresConversationTurnQueue(db, key);

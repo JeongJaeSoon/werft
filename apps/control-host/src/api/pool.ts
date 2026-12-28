@@ -80,9 +80,11 @@ export function createApiPool(
   logger: StructuredLogger,
   timeouts: PoolTimeouts = API_POOL_TIMEOUTS,
   tracer?: Tracer,
+  onWait?: (ms: number) => void,
 ): Pool {
   const pool = createEnforcedPool(connectionString, logger, "api", timeouts, {
     max: DEFAULT_REQUEST_CONNECTIONS,
+    ...(onWait === undefined ? {} : { onWait }),
   });
   return tracer === undefined ? pool : traceQueries(pool, tracer);
 }

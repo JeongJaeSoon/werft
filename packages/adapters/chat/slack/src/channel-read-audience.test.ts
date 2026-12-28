@@ -39,7 +39,7 @@ function setup() {
                 true,
               ),
             )
-          : Promise.resolve(state.place),
+          : Promise.resolve({ ...state.place, organizations: [] }),
     },
     botToken: () => Promise.resolve(state.connected ? "bot" : null),
   });

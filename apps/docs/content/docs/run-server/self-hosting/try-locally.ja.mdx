@@ -7,13 +7,11 @@ audience: "ローカル試用担当者"
 outcome: "ローカルで kind・chart 依存関係・LocalStack を使って試用設置し、片付ける"
 ---
 
-現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
-
 ## 作業内容 [#무엇을-하게-되나]
 
-ローカル試用担当者が本番クラスターや AWS S3 なしでローカル kind クラスターまたは Linux Docker Compose（LocalStack）に Werft を試用設置し、`/readyz` と `/docs` を確認して片付けます。
+本番クラスターや AWS S3 なしで、ローカル kind クラスターまたは Linux Docker Compose（LocalStack）に Werft を設置し、`/readyz` と `/docs` を確認してから片付けます。
 
-このページの PostgreSQL（`emptyDir`）と LocalStack（メモリ保存）は**試用専用**です。Pod・コンテナ・ホストの再起動で DB や checkpoint object が失われるため、本番データや本番資格情報は入れません。本番設置は [単一サーバー設置](/run-server/self-hosting/single-server) または [Kubernetes 設置](/run-server/self-hosting/kubernetes) に従います。
+このページの PostgreSQL（`emptyDir`）と LocalStack（メモリ保存）は**試用専用**です。Pod・コンテナ・ホストの再起動で DB や checkpoint object が失われるため、本番データや実際の資格情報は入れません。本番設置は [単一サーバー設置](/run-server/self-hosting/single-server) または [Kubernetes 設置](/run-server/self-hosting/kubernetes) に従います。
 
 ## 準備 [#준비물]
 
@@ -23,13 +21,16 @@ outcome: "ローカルで kind・chart 依存関係・LocalStack を使って試
 | kind 公開 chart（checkout なし） | Docker、`kind`、`helm` 3、`kubectl`、`curl`、`openssl` |
 | Linux Compose + LocalStack | Linux（`x86_64`・`arm64`）、Docker 28+、Compose 2.24.6+、`jq`、`curl`、`openssl` |
 
-kind クラスターは NetworkPolicy を強制する CNI を使い、クラスター名と registry ポートが他の作業と重ならないようにします。すべての経路で `ghcr.io` と Docker Hub からサインインなしでイメージを取得でき、セッションは `api.anthropic.com` と `github.com` へ接続できる必要があります。Linux Compose 経路は XFS `prjquota` ディスク（[ストレージの準備](/run-server/self-hosting/prepare-storage)）または下の XFS なし試用モードを使い、Docker Desktop は非対応です。checkout 設置では `git`、Bun 1.4.5、Docker Buildx が、リリースバンドル設置では `sha256sum` と `tar` が追加で必要です。
+どの経路でも `ghcr.io` と Docker Hub からサインインなしでイメージを取得できる必要があり、セッションは `api.anthropic.com` と `github.com` へ接続します。
+
+- **kind**: NetworkPolicy を強制する CNI を使い、クラスター名と registry ポートがほかの作業と重ならないようにします。
+- **Linux Compose**: XFS `prjquota` ディスク（[ストレージの準備](/run-server/self-hosting/prepare-storage)）または下の XFS なし試用モードを使います。Docker Desktop は非対応です。checkout で設置する場合は `git`、Bun 1.4.5、Docker Buildx が、リリースバンドルで設置する場合は `sha256sum` と `tar` がさらに必要です。
 
 ## 手順 [#단계]
 
 ### 1. kind harness で素早く試用（checkout） [#1-kind-harness로-빠르게-시험-checkout]
 
-リポジトリの checkout がある場合、試用 harness スクリプトがクラスター・registry・イメージ・namespace・DB・LocalStack・Secret・chart をまとめて準備し、rollout と `/readyz`・`/docs` を確認します。
+リポジトリの checkout がある場合、試用 harness スクリプト 1 つでクラスターから DB、LocalStack、chart まで起動し、rollout と `/readyz`・`/docs` を確認します。
 
 ```bash
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -38,11 +39,11 @@ CLUSTER_NAME=werft-try REGISTRY_PORT=15001 deploy/kind/up.sh
 export KUBECONFIG=~/.cache/werft/kind/werft-try/kubeconfig
 ```
 
-生成された kubeconfig のみを使用します。`EXTRA_VALUES` で設置値を上書きできますが、harness が固定する worker イメージの `--set` 値は変わりません。
+生成された kubeconfig のみを使います。`EXTRA_VALUES` で設置値を上書きできますが、harness が `--set` で固定する worker イメージは変わりません。
 
 ### 2. 公開 chart を kind で直接試用（checkout なし） [#2-게시-chart로-kind-시험-checkout-없음]
 
-リポジトリの checkout なしで公開 Helm chart を試用する場合は、専用の kind クラスターと kubeconfig を先に作成します。
+公開 Helm chart をそのまま試すには、専用の kind クラスターと kubeconfig を先に作成します。
 
 ```bash
 kind create cluster --name werft-try --kubeconfig "$HOME/.kube/werft-try"
@@ -54,7 +55,7 @@ kubectl config current-context
 
 ### 3. chart 試用用 DB と object store [#3-chart-시험용-db와-object-store]
 
-公開 chart の `examples/` に含まれる試用用 `postgres:16`（`emptyDir`）とメモリ上 LocalStack S3（bucket `claude-sessions`、Object Lock + SSE-S3 `AES256`、既定リージョン `ap-northeast-1`）を `werft` namespace に配置し、chart を設置します。両 Service は ClusterIP で、chart の worker NetworkPolicy が worker Pod からのアクセスを遮断します。
+公開 chart の `examples/` には、試用用の `postgres:16`（`emptyDir`）と LocalStack S3（メモリ、bucket `claude-sessions`、Object Lock + SSE-S3 `AES256`、既定リージョン `ap-northeast-1`）が入っています。この 2 つを `werft` namespace に配置し、chart を設置します。両 Service は ClusterIP で、chart の worker NetworkPolicy が worker Pod からのアクセスを遮断します。
 
 1. namespace と PostgreSQL パスワード Secret を作成します。一時ディレクトリ（`0700`）に書き出すことで、シェル履歴に秘密を残しません。
 
@@ -77,7 +78,7 @@ kubectl -n werft rollout status deploy/postgres --timeout=300s
 kubectl -n werft rollout status deploy/localstack --timeout=300s
 ```
 
-3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。アプリは `APP_DATABASE_URL` の role `werft_app` で接続します。この試験 DB では migrate が superuser で接続し、その role を作ります。
+3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。アプリは `APP_DATABASE_URL` の role `werft_app` で接続し、この試験 DB では superuser で接続した migrate がその role を作ります。
 
 ```bash
 { printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
@@ -91,7 +92,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. `values-test.yaml` を使って公開 chart を設置します。`endpointUrl` を `http://localstack:4566` に向け、`installation.profile: test` と `checkpoints.objectsLost: forget` を有効にすることで、LocalStack 再起動後の空 bucket でも api が失われた checkpoint を放棄して起動します。LocalStack と Git ホストは API が object store・リポジトリの設定で開くため、proxy に渡すリストはありません。
+4. `values-test.yaml` を使って公開 chart を設置します。このファイルは `endpointUrl` を `http://localstack:4566` に向けます。`installation.profile: test` と `checkpoints.objectsLost: forget` も有効にするため、LocalStack の再起動で bucket が空になっても、api は失われた checkpoint を放棄して起動します。
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -100,7 +101,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 ### 4. Linux で LocalStack を使った Compose 試用 [#4-linux에서-localstack으로-compose-시험]
 
-本番データと分離された Linux サーバーで Docker Compose と LocalStack を使って試用します。既存の設置と重なる場合は `TEST_OPS_PROJECT`（既定 `werft-test-ops`）と状態・秘密ディレクトリを分けて指定します。
+本番データと分離された Linux サーバーで試します。同じホストに別の設置がある場合は、`TEST_OPS_PROJECT`（既定 `werft-test-ops`）と状態・秘密ディレクトリを分けて指定します。
 
 1. ソースを取得します。`v*` リリースバンドル（[リリースバンドルで取得](/run-server/self-hosting/single-server#릴리스-번들로-받기)）を使うか、公開タグの digest を確認してリポジトリを checkout します。
 
@@ -155,9 +156,9 @@ TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh deploy /var/lib/werft/test-
 
 #### XFS なしで試用する [#xfs-없이-시험하기]
 
-XFS を用意できない試用ホストでは、設定ファイルで `EXECUTION_WORKSPACE_QUOTA=off` に変更します。このモードは `TEST_OPS_OBJECT_STORE=localstack` でのみ許可され、本番には使用しません。
+XFS を用意できない試用ホストでは、設定ファイルで `EXECUTION_WORKSPACE_QUOTA=off` に変更します。`TEST_OPS_OBJECT_STORE=localstack` でのみ使え、本番には使用しません。
 
-カーネル quota の代わりに worker が作業空間を最短 1 分間隔で計測し、`EXECUTION_WORKSPACE_QUOTA_MB`（既定 4096）または `EXECUTION_WORKSPACE_QUOTA_INODES`（既定 1,000,000）を超えると `WORKSPACE_ENFORCE` の設定に関係なくその turn を停止します。`/readyz` は `detail.no_disk_quota: true` を返し、コンソールのワークスペース設定に閉じられない試用モード通知が表示されます。
+このモードでは、カーネル quota の代わりに worker が作業空間を最短 1 分間隔で計測します。`EXECUTION_WORKSPACE_QUOTA_MB`（既定 4096）または `EXECUTION_WORKSPACE_QUOTA_INODES`（既定 1,000,000）を超えると、`WORKSPACE_ENFORCE` の設定に関係なくその turn を停止します。`/readyz` は `detail.no_disk_quota: true` を返し、コンソールのワークスペース設定には閉じられない試用モード通知が表示されます。
 
 ## 確認 [#확인]
 
@@ -193,7 +194,7 @@ else
 fi
 ```
 
-`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら空設置の準備は完了です。最初の管理者を作るときは port-forward を再度開いて [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドを実行し、終わったら `kill "$PF"` で閉じます。
+`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら、空の設置の準備は完了です。最初の管理者は、port-forward を再度開いて [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドで作ります。終わったら `kill "$PF"` で閉じます。
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -203,12 +204,12 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack の確認 [#compose--localstack-확인]
 
-`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初の管理者と key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も本番 S3 権限やデータ入りの復元は証明しません。
+`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初の管理者と key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も、本番 S3 の権限やデータ入りの復元までは確認できません。
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **LocalStack 再起動で bucket が空になった**: LocalStack はメモリ保存のため、コンテナやホストの再起動で object が消えます。api は次の起動時に未回収 checkpoint を放棄して起動し、該当する未終了セッションは `recovery_required` になります（`/readyz` の `detail.checkpoints_forgotten_on_boot`、コンソール上部バナー、ログ `The object store came back empty` に出力）。LocalStack のみ再起動した場合は、新しい checkpoint が書かれる前に Kubernetes では `kubectl -n werft rollout restart deploy/werft-api`、Compose では `scripts/test-ops.sh stop` 後に `start` で api を再起動します。
-- **Compose 計画再起動で文脈を保つ**: 再起動前に `backup --stop` でバックアップし、再起動後は `start` ではなく `reseed` で復元します（バンドルは `backup`・`reseed` を拒否するため、そのリリースの `source_commit` の checkout から実行します）。
+- **LocalStack 再起動で bucket が空になった**: LocalStack はメモリにだけ保存するため、コンテナやホストの再起動で object が消えます。api は次の起動時に未回収 checkpoint を放棄し、該当する未終了セッションは `recovery_required` になります（`/readyz` の `detail.checkpoints_forgotten_on_boot`、コンソール上部バナー、ログ `The object store came back empty` で知らせます）。LocalStack のみ再起動した場合は、新しい checkpoint が書かれる前に api も再起動します。Kubernetes は `kubectl -n werft rollout restart deploy/werft-api`、Compose は `scripts/test-ops.sh stop` のあと `start` です。
+- **Compose を計画的に再起動するとき**: セッションの文脈を保つには、再起動前に `backup --stop` でバックアップし、再起動後は `start` ではなく `reseed` で復元します。バンドルは `backup` と `reseed` を拒否するため、そのリリースの `source_commit` の checkout から実行します。
 
 ```bash
 # Back up, leave the writers stopped, restart the host, then restore the objects
@@ -226,7 +227,7 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 
-- **コンテナ読み取り権限エラー**: `preflight` がコンテナユーザー（postgres uid 999、migrate uid 1000）の読み取り不可を報告したら、checkout・バンドルに `chmod -R o+rX`、設定ファイルに `chmod o+r` を適用します。
+- **コンテナ読み取り権限エラー**: コンテナユーザー（postgres uid 999、migrate uid 1000）がファイルを読めないと `preflight` が知らせたら、checkout・バンドルに `chmod -R o+rX`、設定ドキュメントに `chmod o+r` を適用します。
 - **一時 Secret の後始末**: chart 依存関係の手順 1〜3 の途中で止めたら `rm -r "${SECRETS:?}"` で一時ディレクトリを削除します。LocalStack Pod が ready にならない場合は `kubectl -n werft describe pod -l app=localstack` と `kubectl -n werft logs deploy/localstack` を確認します。
 
 ## 元に戻す [#되돌리기]

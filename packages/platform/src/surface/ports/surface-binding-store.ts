@@ -71,13 +71,17 @@ export type ChannelKindChanged = ChannelScopePlan & {
  * receipt carries the same `ref`.
  */
 export type ChannelScopeChange = {
-  /** The scheduled check's run (`run_id`), or the Slack event (`event_id`). */
+  /**
+   * The scheduled check's run or the answer Slack gave (`run_id`), or the
+   * Slack event (`event_id`).
+   */
   ref: { run_id: string } | { event_id: string };
   reason:
     | "slack_channel_converted"
     | "slack_message_channel_kind"
+    | "slack_answered_private"
     | "daily_channel_kind_check";
-  by: "slack_event" | "scheduled_check";
+  by: "slack_event" | "slack_answer" | "scheduled_check";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */
   noInstall(): boolean;
 };
@@ -124,6 +128,15 @@ export type SurfaceBindingRecord = {
    * null until it was asked. Absent where a store does not read it.
    */
   sharingObservedAt?: Date | null;
+  /**
+   * While another organization shares the channel: whether an agent's admin
+   * turned on connected tools and posting files there, and whether the
+   * workspace lets agents be called there. Absent where a store does not read
+   * them.
+   */
+  sharedTools?: boolean;
+  sharedFiles?: boolean;
+  sharedCalls?: boolean;
   /** The emergency stop the channel is under; null when there is none. */
   emergencyStop?: SurfaceEmergencyStop | null;
   /** When, by whom and where `listen` last changed; null until it did. */
@@ -189,6 +202,11 @@ export type SetSurfaceBindingResult =
   // The agent's account asked for where Slack last said another organization
   // shares the channel.
   | { outcome: "external_shared" }
+  // Tools or files asked for in a channel not shared, in one Slack did not
+  // say who shares, or while the workspace has them off.
+  | { outcome: "not_shared" }
+  | { outcome: "sharing_unknown" }
+  | { outcome: "workspace_off" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
@@ -203,6 +221,8 @@ export type ChangeSurfaceBindingInput = {
   listen?: BindingListen;
   reportMode?: ReportModeChoice | null;
   agentAccount?: boolean;
+  sharedTools?: boolean;
+  sharedFiles?: boolean;
   home?: boolean;
   reason?: string;
 };
@@ -542,15 +562,21 @@ export interface SurfaceBindingStore {
    * share at an equal time passes, so a retried channel_shared runs again; an
    * unshare at an equal time does not undo a share. Shared, the channel's
    * held posts are removed in the same transaction, and no post of it is held
-   * until an answer says otherwise; newly so, whoever asked for each task open
-   * there is told, once a task. What the binding holds then: this answer,
-   * or a newer one it kept; null with no live binding.
+   * until an answer says otherwise. Newly shared, or with an organization
+   * `organizations` did not name before: connected tools and files are off
+   * there again, the agent's routines that post there are paused, and the
+   * threads of its sessions there are detached, with whoever asked for each
+   * open one told. `organizations` is left out where Slack did not say who
+   * shares it, which is taken as one more organization.
+   * What the binding holds then: this answer, or a newer one it kept; null
+   * with no live binding.
    */
   recordExternalShared(
     agentId: string,
     channelId: string,
     shared: boolean,
     at: Date,
+    organizations?: readonly string[],
   ): Promise<SlackChannelSharing | null>;
   /**
    * Slack could not say, as of `at`, whether another organization shares the

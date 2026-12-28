@@ -1,8 +1,10 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
+import type { MemorySaving } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
+import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
 import { agentsNamedIn } from "./agent-names.ts";
@@ -20,18 +22,27 @@ import {
   requesterStands,
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
-import { memoryAccessNow } from "./memory-turns.ts";
+import {
+  handedOther,
+  heldByWorker,
+  memoryNow,
+  NO_MEMORY,
+} from "./memory-turns.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
+  Pick<SessionPlaceParticipation, "place"> &
+  MemoryReaders &
   CutTurnRequesterParticipation &
   AskerKindParticipation & {
-    /** What others' own sessions posted in the session's threads since the
-     * last turn its engine holds: one the save has (`through`), or one this
-     * attempt ran. */
+    /**
+     * What others' own sessions posted in the session's threads since the last
+     * turn its engine holds: one the save has (`through`), or one this attempt
+     * ran. Else the posts of its own, of any earlier turn, that an emergency
+     * stop kept from its thread.
+     */
     threadPosts: (
       tx: Database,
       turn: { sessionId: string; sequence: number },
@@ -111,8 +122,35 @@ async function answersOutside(
   return place === "external";
 }
 
+/**
+ * What goes ahead of an input whose session was handed memory before that this
+ * turn is not: the engine's transcript still lists its files. Said each turn,
+ * as SHARED_CHANNEL_LINE is.
+ */
+export const WITHDRAWN_MEMORY_LINE =
+  "Some of the memory you were given earlier in this session is not given to you now. Do not use it, and do not mention its files, their names or descriptions, or that it exists.";
+
+/**
+ * What goes ahead of an input whose turn saves nothing to the agent's memory,
+ * so that it is never said to be saved. It gives no reason, and has none
+ * given: why would tell of who spoke here, or of memory kept for others.
+ */
+export function unsavedMemoryLine(
+  saving: MemorySaving | null,
+  place: "thread" | "session",
+): string | null {
+  if (saving === null || saving === "here") return null;
+  const answer =
+    saving === "new_thread"
+      ? `say only that you cannot save to memory in this ${place}, and ask them to say it again in a new ${place}`
+      : "say only that you cannot save to memory here and that nothing was saved";
+  return `This turn cannot save anything to your memory. When someone asks you to remember something, or to change or forget what you remember, never say or suggest that you did: ${answer}. Give no reason and guess at none, and do not say that there is other memory.`;
+}
+
 /** Recheck the first delivery under the session lock. A redelivery repeats
- * the same attempt's decision, including its original memory access.
+ * the same attempt's decision, including the memory it was handed. A turn that
+ * reads other memory than the attempt's worker holds is `other_memory`: that
+ * worker goes, and the next one takes it.
  */
 export async function prepareTurnHandoff(
   tx: Database,
@@ -163,20 +201,41 @@ export async function prepareTurnHandoff(
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
   }
-  const memoryAccess = redelivery
-    ? null
-    : await memoryAccessNow(
-        tx,
-        {
-          session,
-          turn,
-          prepended:
-            delivered.record?.prependSkipReason === null
-              ? delivered.record.prependedTurn
-              : null,
-        },
-        sources,
-      );
+  const judgedNow = await memoryNow(
+    tx,
+    {
+      session,
+      turn,
+      prepended:
+        !redelivery && delivered.record?.prependSkipReason === null
+          ? delivered.record.prependedTurn
+          : null,
+    },
+    sources,
+  );
+  const memory = redelivery ? null : judgedNow;
+  const held =
+    memory === null ? "same" : await heldByWorker(tx, attempt.id, memory);
+  if (held === "other") return "other_memory";
+  if (
+    memory?.withdrawn ??
+    (await handedOther(tx, session.id, turn.memoryFolderIds ?? []))
+  ) {
+    delivered.message = `${WITHDRAWN_MEMORY_LINE}\n\n${delivered.message}`;
+  }
+  // A worker handed no memory, or a turn handed out as reading only, saves
+  // nothing even where one judged now would.
+  const saves =
+    held !== "none" && (memory !== null || turn.memoryAccess === "read_write");
+  const unsaved = unsavedMemoryLine(
+    judgedNow.saving === "here" && !saves ? "nowhere" : judgedNow.saving,
+    session.parentConversationId === null && turn.slackMessage === null
+      ? "session"
+      : "thread",
+  );
+  if (unsaved !== null) {
+    delivered.message = `${unsaved}\n\n${delivered.message}`;
+  }
   const preface = await agentsMdAtHandOut(tx, session, turn, attempt.id);
   const revoked =
     !redelivery &&
@@ -185,7 +244,11 @@ export async function prepareTurnHandoff(
     !(await requesterStands(tx, session, judged, sources));
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
-  if (!revoked) return { delivered, memoryAccess, preface };
+  if (!revoked) {
+    // A worker that was handed none reads none, whatever the turn may.
+    const handed = held === "none" ? NO_MEMORY : memory;
+    return { delivered, memory: handed, preface };
+  }
   // One queued before deletions ended what waits lost no permission.
   await cancelQueuedInput(
     tx,

@@ -12,12 +12,8 @@ import {
   installedRuntimes,
   installedRuntimeVersions,
   launchableKindsFromEnv,
-  loadSecretKey,
-  MasterKeyError,
   restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
-  SECRET_KEY_FILE_SETTING,
-  SECRET_KEY_SETTING,
 } from "./catalog-config.ts";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -59,114 +55,6 @@ test("the worker gateway reads each installed runtime's skill calling and engine
     expect(calling).toEqual(installedRuntimes.skillCalling(kind));
   }
   expect(installedGatewayRuntimes.engines).toBe(installedEngines);
-});
-
-describe("what no longer starts", () => {
-  test("a missing or empty master key is refused, a bad one without its value", () => {
-    for (const env of [{}, { [SECRET_KEY_SETTING]: "" }]) {
-      expect(() => loadSecretKey(env)).toThrow(
-        `${SECRET_KEY_SETTING} is required`,
-      );
-    }
-    let message = "";
-    try {
-      loadSecretKey({ [SECRET_KEY_SETTING]: "not-hex-value" });
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain(SECRET_KEY_SETTING);
-    expect(message).not.toContain("not-hex-value");
-    expect(
-      loadSecretKey({ [SECRET_KEY_SETTING]: "ab".repeat(32) }),
-    ).toBeDefined();
-  });
-});
-
-describe("the master key from a file", () => {
-  const HEX = "cd".repeat(32);
-  const files = (content: Record<string, string>) => (path: string) => {
-    const value = content[path];
-    if (value === undefined) throw new Error("ENOENT");
-    return value;
-  };
-  const codeOf = (run: () => unknown) => {
-    try {
-      run();
-    } catch (error) {
-      expect(error).toBeInstanceOf(MasterKeyError);
-      const { code, message } = error as MasterKeyError;
-      expect(message).not.toContain(HEX);
-      expect(message).not.toContain("ab".repeat(32));
-      return code;
-    }
-    throw new Error("loaded");
-  };
-
-  test("the file alone, with or without its trailing newline, gives the key", () => {
-    for (const content of [HEX, `${HEX}\n`, `${HEX}\r\n`]) {
-      const read = files({ "/run/secrets/k": content });
-      const fromFile = loadSecretKey(
-        { [SECRET_KEY_FILE_SETTING]: "/run/secrets/k" },
-        read,
-      );
-      const fromEnv = loadSecretKey({ [SECRET_KEY_SETTING]: HEX });
-      expect(fromFile.bytes().equals(fromEnv.bytes())).toBe(true);
-    }
-  });
-
-  test("both settings agreeing is the same key; differing is master_key_mismatch", () => {
-    const read = files({ "/k": HEX });
-    const both = { [SECRET_KEY_SETTING]: HEX, [SECRET_KEY_FILE_SETTING]: "/k" };
-    expect(loadSecretKey(both, read).bytes().toString("hex")).toBe(HEX);
-    // The same key in upper case in one place and lower case in the other.
-    expect(
-      loadSecretKey(
-        {
-          [SECRET_KEY_SETTING]: HEX.toUpperCase(),
-          [SECRET_KEY_FILE_SETTING]: "/k",
-        },
-        read,
-      )
-        .bytes()
-        .toString("hex"),
-    ).toBe(HEX);
-    expect(
-      codeOf(() =>
-        loadSecretKey(
-          {
-            [SECRET_KEY_SETTING]: "ab".repeat(32),
-            [SECRET_KEY_FILE_SETTING]: "/k",
-          },
-          read,
-        ),
-      ),
-    ).toBe("master_key_mismatch");
-  });
-
-  test("an unreadable or empty file is master_key_missing, a bad value master_key_invalid", () => {
-    const read = files({ "/empty": "\n", "/bad": "not-a-key\n" });
-    expect(
-      codeOf(() => loadSecretKey({ [SECRET_KEY_FILE_SETTING]: "/none" }, read)),
-    ).toBe("master_key_missing");
-    expect(
-      codeOf(() =>
-        loadSecretKey({ [SECRET_KEY_FILE_SETTING]: "/empty" }, read),
-      ),
-    ).toBe("master_key_missing");
-    expect(
-      codeOf(() => loadSecretKey({ [SECRET_KEY_FILE_SETTING]: "/bad" }, read)),
-    ).toBe("master_key_invalid");
-    expect(codeOf(() => loadSecretKey({}, read))).toBe("master_key_missing");
-    // Compose passes an unset variable through as empty.
-    expect(
-      codeOf(() =>
-        loadSecretKey(
-          { [SECRET_KEY_SETTING]: "", [SECRET_KEY_FILE_SETTING]: "" },
-          read,
-        ),
-      ),
-    ).toBe("master_key_missing");
-  });
 });
 
 describe("installed runtimes", () => {

@@ -2,6 +2,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SlackNoticeName,
   type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
@@ -13,6 +14,7 @@ import type {
   CallerLimitDimension,
   CheckpointStateInput,
   FailingSaves,
+  SessionSignalCounts,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
@@ -49,6 +51,7 @@ export type SessionThreadNotices = {
     input: {
       sessionId: string;
       requestId: string;
+      tells: SlackNoticeName;
       text: string;
       locale: UserLocale;
     },
@@ -93,10 +96,6 @@ export type SessionThreadNotices = {
       reason: ReleaseUnappliedReason;
     },
   ): Promise<number>;
-  enqueueWorkerImageReplacedNotices(
-    tx: Database,
-    input: { sessionId: string; generation: number },
-  ): Promise<number>;
   /**
    * The admins of the agent hear in a direct message that its sessions ran
    * at the standard level for want of a highest one; not the thread, where
@@ -105,6 +104,14 @@ export type SessionThreadNotices = {
   enqueueIsolationLoweredDms(
     tx: Database,
     input: { sessionId: string; agentId: string },
+  ): Promise<number>;
+  /**
+   * The admins of the agent hear in a direct message that much was refused or
+   * masked in one session since its window opened (`noteSessionSignals`).
+   */
+  enqueueSignalDms(
+    tx: Database,
+    window: SessionSignalCounts & { sessionId: string; openedAt: Date },
   ): Promise<number>;
   enqueueCheckpointFallbackNotices(
     tx: Database,

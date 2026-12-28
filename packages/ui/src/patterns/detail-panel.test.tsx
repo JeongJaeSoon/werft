@@ -152,7 +152,7 @@ describe("DetailLayout", () => {
       "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
     );
     expect(chat?.firstElementChild?.className).toContain(
-      "lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]",
+      "lg:grid-cols-[minmax(0,60rem)_var(--werft-layout-chat-panel-width)]",
     );
     const classes = (root: Element | null | undefined) =>
       root?.querySelector("aside")?.className.split(" ") ?? [];

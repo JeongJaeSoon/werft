@@ -290,6 +290,7 @@ describe("the forward listener", () => {
       "GET http://two.test:3129/mcp HTTP/1.1\r\nhost: two.test:3129\r\n\r\n",
     );
     expect(statusOf(answer)).toBe("HTTP/1.1 503 Service Unavailable");
+    expect(answer).toContain("retry-after: 1\r\n");
     expect(dialled).toEqual(["10.244.46.10:3129"]);
   });
 

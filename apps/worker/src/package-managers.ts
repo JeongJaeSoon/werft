@@ -3,6 +3,7 @@ import {
   mkdir,
   readdir,
   rename,
+  rm,
   symlink,
   unlink,
   writeFile,
@@ -12,22 +13,45 @@ import { workerScratch } from "./workspace.ts";
 import { openDirectories } from "./workspace-tree.ts";
 
 /**
- * Where npm, Bundler and Go look for their user configuration under the
+ * Where the package managers look for their user configuration under the
  * engine's HOME. Only these are written: a repository's own files are the
  * session's work, and changing them would show up in its diff.
  */
 export const PACKAGE_MANAGER_FILES = {
   npm: ".npmrc",
+  yarn: ".yarnrc.yml",
   bundler: ".bundle/config",
   go: ".config/go/env",
   pip: ".config/pip/pip.conf",
+  cargo: ".cargo/config.toml",
+  maven: ".m2/settings.xml",
+  mavenrc: ".mavenrc",
+  gradle: ".gradle/init.d/werft.gradle",
 } as const;
 
+const UV_FILE = ".config/uv/uv.toml";
+
 /**
- * Where npm, pip and Go put what they download, install for the user and
- * compile, under the engine's HOME.
+ * Where the package managers put what they download, install for the user
+ * and compile, under the engine's HOME.
  */
-export const PACKAGE_DIRECTORIES = [".cache", ".local", ".npm", "go"] as const;
+export const PACKAGE_DIRECTORIES = [
+  ".cache",
+  ".local",
+  ".npm",
+  ".yarn",
+  "go",
+  ".cargo/bin",
+  ".cargo/git",
+  ".cargo/registry",
+  ".m2/repository",
+  ".m2/wrapper",
+  ".gradle/caches",
+  ".gradle/daemon",
+  ".gradle/jdks",
+  ".gradle/native",
+  ".gradle/wrapper",
+] as const;
 
 const GO_BUILD_DIRECTORY = "go/tmp";
 
@@ -42,7 +66,32 @@ function bundlerKey(setting: string): string {
 }
 
 /**
- * The user-level configuration that points npm, Bundler, Go and pip at the
+ * Sends Maven Central to the packages route wherever a build names it, and
+ * leaves every other repository as the build has it.
+ */
+const gradleInit = (route: string) => `def route = "${route}"
+def central = ~'^https?://(repo\\\\.maven\\\\.apache\\\\.org|repo\\\\.apache\\\\.maven\\\\.org|repo1\\\\.maven\\\\.org|maven-central(-eu|-asia)?\\\\.storage(-download)?\\\\.googleapis\\\\.com)/maven2/?$'
+def toRoute = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url.toString() ==~ central) {
+            repo.url = uri(route)
+            repo.allowInsecureProtocol = true
+        }
+    }
+}
+beforeSettings { settings ->
+    toRoute(settings.buildscript.repositories)
+    toRoute(settings.pluginManagement.repositories)
+    toRoute(settings.dependencyResolutionManagement.repositories)
+}
+beforeProject { project ->
+    toRoute(project.buildscript.repositories)
+    toRoute(project.repositories)
+}
+`;
+
+/**
+ * The user-level configuration that points the package managers at the
  * worker's relay (credential-relay.ts) for the egress proxy's packages route,
  * keyed by the file under HOME. The relay adds the attempt's token, so no
  * file holds one. Go gets no `direct` fallback and its checksum database
@@ -105,7 +154,116 @@ export function packageManagerFiles(
       "break-system-packages = true",
       "",
     ].join("\n"),
+    // Yarn 2 and later, which read no `.npmrc`.
+    yarn: [
+      `npmRegistryServer: "${base}/npm"`,
+      "unsafeHttpWhitelist:",
+      `  - "${new URL(relayOrigin).hostname}"`,
+      "",
+    ].join("\n"),
+    cargo: [
+      "[source.crates-io]",
+      'replace-with = "werft"',
+      "",
+      "[source.werft]",
+      `registry = "sparse+${base}/crates/"`,
+      "",
+    ].join("\n"),
+    maven: `<settings>
+  <mirrors>
+    <mirror>
+      <id>werft</id>
+      <mirrorOf>central</mirrorOf>
+      <url>${base}/maven/</url>
+    </mirror>
+  </mirrors>
+</settings>
+`,
+    // Java takes its user's home from the password file, not from HOME.
+    mavenrc: 'MAVEN_OPTS="$MAVEN_OPTS -Duser.home=$HOME"\n',
+    gradle: gradleInit(`${base}/maven/`),
   };
+}
+
+/**
+ * What only a variable tells: Gradle, a Java program too, where its
+ * configuration is, and Maven's wrapper where to fetch Maven itself.
+ */
+export const packageManagerVariables = (home: string, relayOrigin: string) => ({
+  GRADLE_USER_HOME: join(home, ".gradle"),
+  MVNW_REPOURL: `${relayOrigin}/packages/maven`,
+});
+
+/** The first uv that can take a proxy for PyPI; an older one refuses the file. */
+const UV_WITH_PROXY_INDEX = ">=0.13.13";
+
+/** The version in the name of a uv distribution on PyPI; null for any other file. */
+export function uvVersionOfFile(file: string): string | null {
+  return (
+    /^uv-(\d+\.\d+\.\d+)(?:-[^/]+\.whl|\.tar\.gz)$/.exec(file)?.[1] ?? null
+  );
+}
+
+/**
+ * uv's configuration, there only while the uv that last came into the
+ * session, the image's or one downloaded since, can read it. With no uv yet
+ * it is there: a newer one may come some other way than PyPI.
+ */
+export function uvConfiguration(home: string, installed: string | null) {
+  let version = installed;
+  let base: string | null = null;
+  const apply = async () => {
+    if (base === null) return;
+    const path = join(home, UV_FILE);
+    if (
+      version !== null &&
+      !Bun.semver.satisfies(version, UV_WITH_PROXY_INDEX)
+    ) {
+      await rm(path, { force: true });
+      return;
+    }
+    await replaceFile(
+      path,
+      [
+        'preview-features = ["proxy-index"]',
+        "",
+        "[[proxy-index]]",
+        'name = "werft"',
+        `url = "${base}/pypi/simple/"`,
+        `artifact-base-url = "${base}/pypi-files/packages/"`,
+        'proxy-for = "https://pypi.org/simple"',
+        "",
+      ].join("\n"),
+    );
+  };
+  return {
+    write(relayOrigin: string): Promise<void> {
+      base = `${relayOrigin}/packages`;
+      return apply();
+    },
+    /** Called with each file the session downloads from PyPI. */
+    async downloaded(file: string): Promise<void> {
+      const next = uvVersionOfFile(file);
+      if (next === null) return;
+      version = next;
+      await apply();
+    },
+  };
+}
+
+/** The version of the uv the session's commands find; null without one. */
+export async function installedUv(path: string | undefined) {
+  const uv = Bun.which("uv", { PATH: path ?? "" });
+  if (uv === null) return null;
+  const child = Bun.spawn([uv, "--version"], {
+    env: {},
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    timeout: 5_000,
+  });
+  const said = await new Response(child.stdout).text();
+  return /^uv (\d+\.\d+\.\d+)/.exec(said)?.[1] ?? null;
 }
 
 /**
@@ -126,8 +284,10 @@ export async function placePackageDirectories(
     const found = await lstat(path).catch(() => null);
     if (found !== null && !found.isSymbolicLink()) continue;
     if (found !== null) await unlink(path);
-    await mkdir(join(scratch as string, name));
-    await symlink(join(scratch as string, name), path);
+    const place = join(scratch as string, name);
+    await mkdir(place, { recursive: true });
+    await mkdir(dirname(path), { recursive: true });
+    await symlink(place, path);
   }
   await mkdir(join(home, GO_BUILD_DIRECTORY), { recursive: true });
 }
@@ -165,11 +325,16 @@ export async function writePackageManagerConfig(
     privateModules,
   );
   for (const [manager, relative] of Object.entries(PACKAGE_MANAGER_FILES)) {
-    const path = join(home, relative);
-    const content = contents[manager as keyof typeof PACKAGE_MANAGER_FILES];
-    await mkdir(dirname(path), { recursive: true });
-    const staged = `${path}.${process.pid}.tmp`;
-    await writeFile(staged, content, { mode: 0o600 });
-    await rename(staged, path);
+    await replaceFile(
+      join(home, relative),
+      contents[manager as keyof typeof PACKAGE_MANAGER_FILES],
+    );
   }
+}
+
+async function replaceFile(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const staged = `${path}.${process.pid}.tmp`;
+  await writeFile(staged, content, { mode: 0o600 });
+  await rename(staged, path);
 }

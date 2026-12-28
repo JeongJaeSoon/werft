@@ -78,6 +78,11 @@ export type EgressProxyOptions = {
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
   /**
+   * How a request the authorizer gave no answer about is held: for how long
+   * and the waits between asks.
+   */
+  undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
+  /**
    * The certificates a tunnel's TLS is ended with where an entry for its
    * address names methods or paths (intercept.ts); unset, such a tunnel is
    * refused.

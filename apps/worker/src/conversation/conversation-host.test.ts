@@ -30,7 +30,7 @@ import type { ConversationTurnSource } from "./turn-source.ts";
 
 const INPUT = "the input text that stays out of the log";
 const ANSWER = "the answer text that stays out of the log";
-const TOKEN = ["wec", "one-call-token"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 
 let root: string;
 beforeEach(async () => {
@@ -401,7 +401,7 @@ describe("ConversationHost", () => {
     expect(h.events()).toContain("conversation_runtime.poll_refused");
   });
 
-  test("the exit of a refused run is one JSON line with the code, the reason and the stack as fields", async () => {
+  test("the exit of a refused run is one log line with the reason and the error's code", async () => {
     const refused = new WorkerGatewayRequestError(
       403,
       "FORBIDDEN",
@@ -423,9 +423,12 @@ describe("ConversationHost", () => {
     expect(JSON.parse(lines[0] as string)).toMatchObject({
       level: "error",
       event: "conversation_runtime.exited",
-      fields: { reason: "영구 오류라 종료", status: 403, code: "FORBIDDEN" },
+      error: {
+        code: "FORBIDDEN",
+        message: "POST /next-turn failed with FORBIDDEN",
+      },
+      fields: { reason: "영구 오류라 종료", status: 403 },
     });
-    expect(JSON.parse(lines[0] as string).fields.stack).toContain("Error");
   });
 
   test("a poll that failed the way an outage does is asked again: 429, 5xx, a lost socket and an unknown error", async () => {

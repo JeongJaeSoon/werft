@@ -12,10 +12,8 @@ import { FOLLOW_UP_WAKING } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
-  cn,
-  formatTimestamp,
+  formatTableDateTime,
   Heading,
-  IconTile,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
@@ -27,17 +25,11 @@ import {
   StatusText,
   Text,
   Link as TextLink,
-  type TileIcon,
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
-import {
-  GitHubTileMark,
-  GoogleDriveMark,
-  SlackMark,
-} from "../components/brand-marks.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -50,18 +42,11 @@ const SECTION_ID = "linked-accounts";
 
 // One row per service: 64px tall, its button as wide as a row action.
 const SERVICE_ROW =
-  "flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]";
-// Lines under a service start where its name does: inset, mark, gap.
-const SERVICE_INDENT =
-  "pl-[calc(var(--werft-row-padding-x)+var(--werft-size-tile-two-line)+0.75rem)]";
-const SERVICE_ITEM = cn(
-  SERVICE_INDENT,
-  "flex-col items-start sm:flex-row sm:items-center",
-);
-const SERVICE_DETAIL = cn(
-  SERVICE_INDENT,
-  "border-t pr-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]",
-);
+  "flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 max-sm:flex-col max-sm:items-start px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]";
+// An account goes on from the service's own lines, with no line between.
+const SERVICE_ITEM = "flex-col items-start pt-0 sm:flex-row sm:items-center";
+const SERVICE_DETAIL =
+  "border-t px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]";
 
 // Refusals whose server message is the product copy written for the person
 // linking (contracts LINK_MESSAGES); the page shows those words unchanged.
@@ -255,7 +240,6 @@ export function LinkedAccounts() {
         />
         <li>
           <div className={SERVICE_ROW}>
-            <IconTile icon={SlackMark} size="two-line" />
             <RowLines>
               <span className="flex flex-wrap items-center gap-2">
                 <Heading
@@ -325,11 +309,7 @@ export function LinkedAccounts() {
           detailClass={SERVICE_DETAIL}
           onOutcome={setOutcome}
         />
-        <SoonService
-          mark={GoogleDriveMark}
-          name="Google Workspace"
-          use={t("linked.use.google")}
-        />
+        <SoonService name="Google Workspace" use={t("linked.use.google")} />
       </RowList>
       <ConfirmDialog
         open={confirming !== null}
@@ -376,11 +356,9 @@ export function slackUnlinkHint(
 function LinkState({ linked }: { readonly linked: boolean }) {
   const { t } = useI18n();
   return (
-    <Text as="span" variant="meta">
-      <StatusText status={linked ? "done" : "idle"}>
-        {t(linked ? "linked.connected" : "linked.notLinked")}
-      </StatusText>
-    </Text>
+    <StatusText status={linked ? "done" : "idle"} className="text-description">
+      {t(linked ? "linked.connected" : "linked.notLinked")}
+    </StatusText>
   );
 }
 
@@ -438,7 +416,6 @@ function GitHubService({
   return (
     <li>
       <div className={SERVICE_ROW}>
-        <IconTile icon={GitHubTileMark} size="two-line" />
         <RowLines>
           <span className="flex flex-wrap items-center gap-2">
             <Heading level={3}>GitHub</Heading>
@@ -472,7 +449,7 @@ function GitHubService({
         ) : null}
       </div>
       {linked ? (
-        <RowList variant="joined" framed={false} className="border-t">
+        <RowList variant="joined" framed={false}>
           {accounts.map((account) => (
             <RowListItem
               key={account.id}
@@ -500,7 +477,9 @@ function GitHubService({
                   className="block [overflow-wrap:anywhere]"
                 >
                   {t("linked.verified", {
-                    at: formatTimestamp(account.verified_at, locale),
+                    at: formatTableDateTime(account.verified_at, locale, {
+                      dateAlone: true,
+                    }),
                   })}
                 </Text>
               </RowLines>
@@ -525,18 +504,15 @@ function GitHubService({
  * row says so and offers nothing to press.
  */
 function SoonService({
-  mark,
   name,
   use,
 }: {
-  readonly mark: TileIcon;
   readonly name: string;
   readonly use: string;
 }) {
   const { t } = useI18n();
   return (
     <li data-soon="true" className={SERVICE_ROW}>
-      <IconTile icon={mark} size="two-line" />
       <RowLines>
         <Heading level={3}>{name}</Heading>
         <Text
@@ -547,7 +523,7 @@ function SoonService({
           {use}
         </Text>
       </RowLines>
-      <Text as="span" variant="meta" className="ml-auto">
+      <Text as="span" variant="meta" className="sm:ml-auto">
         {t("linked.soon")}
       </Text>
     </li>
@@ -570,7 +546,7 @@ function SlackAccounts({
   // Nothing linked reads from the row's badge; no second empty line.
   if (accounts.length === 0) return null;
   return (
-    <RowList variant="joined" framed={false} className="border-t">
+    <RowList variant="joined" framed={false}>
       {accounts.map((account) => (
         <RowListItem
           key={account.id}
@@ -581,7 +557,7 @@ function SlackAccounts({
             <SlackAccountName account={account} />
             {account.status === "stale" ? (
               // A status line keeps its own colour.
-              <span className="block text-muted-foreground text-xs [overflow-wrap:anywhere]">
+              <span className="block text-muted-foreground text-caption leading-4 [overflow-wrap:anywhere]">
                 {t("linked.stale")}
               </span>
             ) : (
@@ -591,7 +567,9 @@ function SlackAccounts({
                 className="block [overflow-wrap:anywhere]"
               >
                 {t("linked.verified", {
-                  at: formatTimestamp(account.verified_at, locale),
+                  at: formatTableDateTime(account.verified_at, locale, {
+                    dateAlone: true,
+                  }),
                 })}
               </Text>
             )}

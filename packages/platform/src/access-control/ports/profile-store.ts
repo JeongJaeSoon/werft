@@ -38,8 +38,14 @@ export interface ProfileStore {
    * or the person is no longer a live member anywhere.
    */
   syncPhoto(source: PhotoSource, photo: Photo | null): Promise<void>;
-  /** The version of the person's photo; null when they have none. */
-  photoVersion(userId: string): Promise<string | null>;
+  /**
+   * The versions of these people's photos, by user id. A person without one,
+   * or of no membership of the workspace, has no entry.
+   */
+  photoVersions(
+    workspaceId: string,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>>;
   /** The photo of a member of the workspace, suspended ones included. */
   readPhoto(
     workspaceId: string,

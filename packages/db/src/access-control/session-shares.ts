@@ -88,6 +88,7 @@ import {
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
+import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
@@ -109,18 +110,9 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
   return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
-/**
- * The share of work handed on: the one it is started with, a private
- * channel's staying its members' however public the channel is later. With
- * none, its person's alone in a direct message, else the workspace's, which
- * who sees the session it came from narrows (`sessionVisibleTo`).
- */
-export const handedScope = (start: {
-  shareScope?: "private" | "private_channel";
-  parentConversationId?: string;
-}) =>
-  start.shareScope ??
-  sql`CASE WHEN EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${start.parentConversationId ?? null}::uuid AND hdm.kind = 'dm') THEN 'private' ELSE 'workspace' END`;
+/** Its share went with its content: `readScope` then reads the default. */
+export const shareGone = (session: SQL): SQL =>
+  sessionCleanupHid(sql`${session}.id`);
 
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
@@ -403,8 +395,11 @@ export async function submittedSessionsInShare(
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
     : null;
   const outside = kind === "guest" || kind === "external";
+  const viewed = await sessionsOnlyViewedBy(db, sessionIds, viewer);
   return new Set(
-    rows.flatMap((row) => (row.closedToGuests && outside ? [] : [row.id])),
+    rows.flatMap((row) =>
+      (row.closedToGuests && outside) || viewed.has(row.id) ? [] : [row.id],
+    ),
   );
 }
 
@@ -970,6 +965,11 @@ export function createPostgresSessionShareStore(
         )
         .limit(1);
       return row !== undefined;
+    },
+
+    async shareAccess(_ownerId, sessionId, viewer) {
+      const only = await sessionsOnlyViewedBy(db, [sessionId], viewer);
+      return only.size > 0 ? "view" : "continue";
     },
 
     async privateChannels(ownerId, sessionId) {

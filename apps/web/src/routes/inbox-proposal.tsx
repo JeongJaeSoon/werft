@@ -105,40 +105,45 @@ export function ProposalInboxDetail({
     },
   ];
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div data-window-part className="flex min-w-0 flex-col gap-3">
       {proposal.words ? (
         <Markdown text={proposal.words} className="wrap-anywhere" />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <ProposalStart
-          agentId={proposal.agent_id}
-          proposalId={proposal.id}
-          open={!ended}
-          onPressed={(said) => {
-            // A person who has to link their account presses again after.
-            if (said !== null && said.reason !== "unlinked") setEnded(true);
-            onPressed(said?.session_id);
-          }}
-        />
-        {ended ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={skipping}
-            // The next proposal's [Skip] takes this one's place.
-            once={true}
-            onClick={() => void skip()}
-          >
-            {t("inbox.proposal.skip")}
-          </Button>
-        )}
+      <div data-window-answers className="contents">
+        <div
+          data-window-buttons
+          className="flex min-w-0 flex-wrap items-start gap-2"
+        >
+          <ProposalStart
+            agentId={proposal.agent_id}
+            proposalId={proposal.id}
+            open={!ended}
+            onPressed={(said) => {
+              // A person who has to link their account presses again after.
+              if (said !== null && said.reason !== "unlinked") setEnded(true);
+              onPressed(said?.session_id);
+            }}
+          />
+          {ended ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={skipping}
+              // The next proposal's [Skip] takes this one's place.
+              once={true}
+              onClick={() => void skip()}
+            >
+              {t("inbox.proposal.skip")}
+            </Button>
+          )}
+        </div>
+        {failed ? (
+          <Text variant="sub" role="alert">
+            {t(failed)}
+          </Text>
+        ) : null}
       </div>
-      {failed ? (
-        <Text variant="sub" role="alert">
-          {t(failed)}
-        </Text>
-      ) : null}
       <section
         aria-label={t("inbox.proposal.why")}
         className="mt-1 flex min-w-0 flex-col gap-2 border-t pt-4"

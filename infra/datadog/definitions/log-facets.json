@@ -1,7 +1,13 @@
 {
   "facets": [
     { "path": "@event", "type": "string", "display_name": "Event" },
+    { "path": "@error.code", "type": "string", "display_name": "Error code" },
     { "path": "@error.kind", "type": "string", "display_name": "Error kind" },
+    {
+      "path": "@error.source_code",
+      "type": "string",
+      "display_name": "Error source code"
+    },
     {
       "path": "@fields.operation",
       "type": "string",
@@ -110,9 +116,9 @@
     "@turn_id",
     "@conversation_turn_id",
     "@attempt_id",
+    "@exchange_id",
     "@request_id",
     "@trace_id",
-    "@fields.exchange_id",
     "@fields.control_id",
     "@fields.session_ids",
     "@fields.execution_id",

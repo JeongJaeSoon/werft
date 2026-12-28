@@ -74,7 +74,7 @@ function wiring(
     listen?: "free" | "mention" | "off";
   } = {},
 ) {
-  const turnToken = ["turn", crypto.randomUUID()].join("-");
+  const turnToken = crypto.randomUUID();
   const asked = {
     judged: [] as FollowUpWakeInput[],
     late: [] as unknown[],
@@ -401,7 +401,7 @@ describe("the follow-ups' step of the Slack role's pass", () => {
       {
         level: "warn",
         message: "Slack follow-ups pass failed",
-        fields: { error: "store down" },
+        fields: { error: new Error("store down") },
       },
     ]);
   });

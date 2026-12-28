@@ -130,12 +130,12 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "place_unreachable" };
     }
-    if (routine.kind === "look_around") {
-      const sharing = await deps.sharingOf({ ...live, channelId });
-      if (sharing === null) return { block: "sharing_unconfirmed" };
-      // Shared with another organization, or one invited, since it was made.
-      if (sharing === "external") return { block: "channel_shared" };
-    }
+    const sharing = await deps.sharingOf(
+      { ...live, channelId },
+      routine.kind === "look_around" ? "listen" : "call",
+    );
+    if (sharing === null) return { block: "sharing_unconfirmed" };
+    if (sharing === "external") return { block: "channel_shared" };
     const at: RoutineRunPlace = {
       bindingId: live.id,
       teamId: identity.teamId,

@@ -29,6 +29,8 @@ type ActionRule = {
     | "conversation";
   /** What a manager may do on a session outside its share, given a reason. */
   outOfShare?: true;
+  /** Refused to one whom the session's share lets only read it. */
+  viewOnlyRefused?: true;
   /** What an agent's admin may also do on that agent, whatever their role. */
   agentAdmin?: true;
   /**
@@ -88,12 +90,20 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // The same people turn one on again; this alone is let through on Slack.
   "routine.resume": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
   "session.read": { scope: "sessions:read", readOnly: true },
-  "session.submit": { scope: "sessions:write" },
+  "session.submit": { scope: "sessions:write", viewOnlyRefused: true },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
-  "session.control": { scope: "sessions:control", outOfShare: true },
-  "session.recover": { scope: "sessions:recover", outOfShare: true },
+  "session.control": {
+    scope: "sessions:control",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
+  "session.recover": {
+    scope: "sessions:recover",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
   "session.share": { judged: "share", recordAllowed: true },
-  "session.rename": { sharedScope: "sessions:write" },
+  "session.rename": { sharedScope: "sessions:write", viewOnlyRefused: true },
   "session.audit_read": {
     roles: MANAGERS,
     primaryOwner: true,
@@ -175,6 +185,9 @@ export const MANAGEMENT_ROLES: Partial<
 export const OUT_OF_SHARE_ACTIONS = actionsWhere(
   (rule) => rule.outOfShare === true,
 );
+export const VIEW_ONLY_REFUSED_ACTIONS = actionsWhere(
+  (rule) => rule.viewOnlyRefused === true,
+);
 export const AGENT_ADMIN_ACTIONS = actionsWhere(
   (rule) => rule.agentAdmin === true,
 );
@@ -210,6 +223,17 @@ const READ_ONLY_ACTIONS: ReadonlySet<string> = actionsWhere(
  */
 export function readOnlyAction(action: string): boolean {
   return READ_ONLY_ACTIONS.has(action);
+}
+
+/**
+ * Whether a role action names a change. Its allow on a request that only
+ * reads is the right to open that screen, not a change that was made; the
+ * actions named for a read or a list are kept as what they say.
+ */
+export function namesChange(action: AuthorizationAction): boolean {
+  return (
+    ACTION_RULES[action].roles !== undefined && !/(read|list)$/.test(action)
+  );
 }
 
 /** Whether the policy has a way to judge the action at all. */

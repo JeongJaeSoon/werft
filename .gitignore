@@ -10,3 +10,4 @@ coverage/
 backups/
 .agents/
 .scratch/
+package-advisories-v1.gz

@@ -1,6 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
-  slackScheduledLine,
+  slackScheduledSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -182,12 +182,15 @@ export function createPostgresScheduledWork(db: Database) {
         sessionLinkId: null,
         sessionId: null,
         body: asWerftNotice({
-          text: slackScheduledLine(locale, {
+          ...slackScheduledSaid(locale, {
             ...work,
             ...(stopped === undefined ? {} : { stopped }),
           }),
           locale,
-          ...(stopped === undefined ? {} : { mention_user_ids: [stopped.by] }),
+          // The answer to the person who stopped it; one that asks is a turn's.
+          ...(stopped === undefined
+            ? {}
+            : { mention_user_ids: [stopped.by], under_stop: "goes" }),
           ...(work.kind === "routine"
             ? { resume_routine_id: work.id }
             : stopped === undefined

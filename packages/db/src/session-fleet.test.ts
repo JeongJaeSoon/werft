@@ -423,32 +423,39 @@ describe("the fleet reads the sessions the list shows", () => {
       });
     });
 
-    test("is exactly the counts' complement: in view plus out of view is the workspace", async () => {
-      const reader = createPostgresSessionReader(db);
-      // A filter by agent reaches only someone who may name the agent, so the
-      // stranger is left out of those.
-      const everything: [CountSessionsQuery, number, string[]][] = [
-        [{}, 6, [member, requester, stranger]],
-        [{ status: "idle,needs_input" }, 6, [member, requester, stranger]],
-        [{ status: "idle" }, 2, [member, requester, stranger]],
-        [{ admission_state: "active" }, 6, [member, requester, stranger]],
-        [{ admission_state: "closed" }, 0, [member, requester, stranger]],
-        [{ agent_id: agentA }, 5, [member, requester]],
-        [
-          { status: "idle", admission_state: "active", agent_id: agentA },
-          2,
-          [member, requester],
-        ],
-      ];
-      for (const [query, all, viewers] of everything) {
-        for (const who of viewers) {
-          const viewer = viewerOf(who);
+    test.each([
+      ["a member", () => member],
+      ["the requester", () => requester],
+      ["a stranger", () => stranger],
+    ])(
+      "is exactly the counts' complement for %s: in view plus out of view is the workspace",
+      async (_, who) => {
+        const reader = createPostgresSessionReader(db);
+        const viewer = viewerOf(who());
+        const everything: [CountSessionsQuery, number][] = [
+          [{}, 6],
+          [{ status: "idle,needs_input" }, 6],
+          [{ status: "idle" }, 2],
+          [{ admission_state: "active" }, 6],
+          [{ admission_state: "closed" }, 0],
+        ];
+        // A filter by agent reaches only someone who may name the agent.
+        if (who() !== stranger) {
+          everything.push(
+            [{ agent_id: agentA }, 5],
+            [
+              { status: "idle", admission_state: "active", agent_id: agentA },
+              2,
+            ],
+          );
+        }
+        for (const [query, all] of everything) {
           const seen = await reader.countSessions(ws, query, viewer);
           const out = await unseen(viewer, query);
           expect(seen.total + total(out)).toBe(all);
         }
-      }
-    });
+      },
+    );
 
     // One workspace of its own, so the counts above keep their sessions.
     test("a session no person started, one the cleanup hid, and an admission state are told apart", async () => {

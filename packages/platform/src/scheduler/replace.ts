@@ -130,7 +130,7 @@ export async function replace(
       summary.failedLaunches.push(ref);
       logger.error("Replacement would not launch; resource left as is", {
         ...fieldsOf(ref),
-        error: messageOf(error),
+        error,
         reason,
         replacement_count: execution.replacementCount,
         session_id: execution.sessionId,
@@ -267,7 +267,7 @@ export async function teardown(
     summary.reconcileFailed.push(ref);
     logger.error("Replacing an execution resource failed", {
       ...fieldsOf(ref),
-      error: messageOf(error),
+      error,
       reason,
       session_id: execution.sessionId,
     });

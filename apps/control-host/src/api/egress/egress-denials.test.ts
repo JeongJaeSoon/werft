@@ -193,7 +193,7 @@ describe("egress denial reports", () => {
 
   test("[보안] a model call refused for its web search tool is recorded by its token's hash, and a report naming a session or a body is refused", async () => {
     const { calls, handler } = setup();
-    const carried = ["call", crypto.randomUUID()].join("-");
+    const carried = crypto.randomUUID();
     const report = {
       token: carried,
       host: "litellm.example.com",

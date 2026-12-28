@@ -164,6 +164,8 @@ export function InspectedHttps() {
     );
   }
 
+  // With its year: a certificate is made in one and ends in another.
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: "long" });
   const staging = !items.some((ca) => ca.state === "next");
   return (
     <SettingsSection
@@ -197,21 +199,22 @@ export function InspectedHttps() {
         aria-label={title}
       >
         {items.map((ca) => (
-          <RowListItem key={ca.id} className="items-start">
+          <RowListItem
+            key={ca.id}
+            className="max-sm:flex-col max-sm:items-start"
+          >
             <RowLines>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge>{stateText(t, ca.state)}</Badge>
                 <Text as="span" variant="meta">
                   {t("networkAccess.ca.fingerprint")}
                 </Text>
+                <Code className="wrap-anywhere">{ca.fingerprint}</Code>
               </div>
-              <Text as="span" className="wrap-anywhere">
-                <Code size="inherit">{ca.fingerprint}</Code>
-              </Text>
               <Text as="span" variant="meta">
                 {t("networkAccess.ca.dates", {
-                  created: formatTimestamp(ca.created_at, locale),
-                  expires: formatTimestamp(ca.expires_at, locale),
+                  created: day.format(new Date(ca.created_at)),
+                  expires: day.format(new Date(ca.expires_at)),
                 })}
               </Text>
               {ca.trusted_until === null ? null : (

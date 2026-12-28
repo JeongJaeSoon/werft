@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -46,8 +47,15 @@ const HELD_LINES = {
 
 type Followed = Pick<
   FollowUpRecord,
-  "id" | "workspaceId" | "agentId" | "topicId" | "armedTurnId" | "askedBy"
+  "workspaceId" | "agentId" | "topicId" | "armedTurnId"
 >;
+
+type Said = {
+  message: SlackNoticeMessage;
+  dedupeKey: string;
+  /** The Slack user it calls; none when left out. */
+  calls?: string | null;
+};
 
 /**
  * The follow-ups as their thread hears of them: each cancel by its agent's
@@ -73,13 +81,10 @@ export function createPostgresToldFollowUps(db: Database): FollowUpStore {
           await createPostgresFollowUpStore(tx).cancelAtomic(input);
         if (cancelled === null) return null;
         const { followUp } = cancelled;
-        const line = await lineOfThread(tx, followUp);
-        if (line !== null) {
-          await tell(tx, followUp, line, {
-            message: "followUpCancelled",
-            dedupeKey: followUpCancelledKey(followUp.id),
-          });
-        }
+        await tellItsThread(tx, followUp, {
+          message: "followUpCancelled",
+          dedupeKey: followUpCancelledKey(followUp.id),
+        });
         return cancelled;
       }),
     wakeAtomic: (input) =>
@@ -151,10 +156,20 @@ async function lineOfThread(
   return line ?? null;
 }
 
+/** `tell`, in the topic's thread as it stands; nothing where the agent left. */
+export async function tellItsThread(
+  tx: Database,
+  followUp: Followed,
+  said: Said,
+): Promise<void> {
+  const line = await lineOfThread(tx, followUp);
+  if (line !== null) await tell(tx, followUp, line, said);
+}
+
 /** Calls the one who asked: the chain goes on only when a person writes. */
 const held = async (
   tx: Database,
-  followUp: Followed,
+  followUp: Followed & Pick<FollowUpRecord, "askedBy">,
   line: FollowUpLine,
   reason: FollowUpHoldReason,
 ) =>
@@ -174,12 +189,7 @@ async function tell(
   tx: Database,
   followUp: Followed,
   line: FollowUpLine,
-  said: {
-    message: Parameters<typeof slackNoticeText>[1]["message"];
-    dedupeKey: string;
-    /** The Slack user it calls; none when left out. */
-    calls?: string | null;
-  },
+  said: Said,
 ): Promise<void> {
   const [as] = rowsOf<{
     slack_app_id: string | null;
@@ -211,6 +221,7 @@ async function tell(
     sessionLinkId: null,
     sessionId: null,
     body: asWerftNotice({
+      tells: said.message,
       text: said.calls ? `<@${said.calls}> ${text}` : text,
       locale,
       ...(said.calls ? { mention_user_ids: [said.calls] } : {}),

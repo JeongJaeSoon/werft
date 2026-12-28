@@ -2,8 +2,6 @@ import type { Locale } from "../../messages/index.ts";
 
 export interface UsageInitiatorSplitMessages {
   readonly title: string;
-  /** The two parts, sessions and conversation calls alike. */
-  readonly description: string;
   readonly personStarted: string;
   readonly agentItself: string;
   /** Over each person's line, which counts their conversation calls alone. */
@@ -30,7 +28,6 @@ export const USAGE_INITIATOR_SPLIT_MESSAGES: Readonly<
 > = {
   ko: {
     title: "누가 시작했나",
-    description: "두 줄을 더하면 이 기간의 비용입니다",
     personStarted: "사람이 시작",
     agentItself: "에이전트 스스로 (루틴, 타이머)",
     peopleCaption: "그 가운데 대화 호출, 사람별",
@@ -48,7 +45,6 @@ export const USAGE_INITIATOR_SPLIT_MESSAGES: Readonly<
   },
   en: {
     title: "Who started it",
-    description: "The two add up to this period's cost",
     personStarted: "Started by a person",
     agentItself: "The agent itself (routines, timers)",
     peopleCaption: "Conversation calls among them, by person",
@@ -66,7 +62,6 @@ export const USAGE_INITIATOR_SPLIT_MESSAGES: Readonly<
   },
   ja: {
     title: "誰が始めたか",
-    description: "2行を足すとこの期間のコストです",
     personStarted: "人が開始",
     agentItself: "エージェント自身(ルーティン・タイマー)",
     peopleCaption: "そのうち会話呼び出し、人別",
