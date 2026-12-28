@@ -28,6 +28,8 @@ export const MEMORY_FILE_FIELDS = [
   "from_folder_id",
   "folder_id",
   "folder",
+  "told_channels",
+  "posting_off_channels",
   // For nobody: the text it is of may be from before the file came to where
   // its reader reads it.
   "body_sha256",
@@ -67,6 +69,10 @@ export function withMemoryFileShown(
     text(id) !== null && !shown.folderIds.has(id as string);
   drop("body_sha256");
   if (!shown.file) drop(...MEMORY_FILE_FIELDS);
+  // That a channel was to be told says one of the two folders is a channel's.
+  if (unseen(kept.from_folder_id) || unseen(kept.folder_id)) {
+    drop("told_channels", "posting_off_channels");
+  }
   if (unseen(kept.from_folder_id)) drop("from_folder_id");
   if (unseen(kept.folder_id)) drop("folder_id", "folder");
   return { ...receipt, result: kept };

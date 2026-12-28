@@ -6,6 +6,7 @@ import {
   type MemoryDestination,
   type MemoryMoveRefusal,
   type MoveMemoryFilesRequest,
+  type MoveMemoryFilesResponse,
   memoryMovedText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -185,6 +186,16 @@ async function inChannelNow(
   return there === undefined ? null : { name: there.channel_name };
 }
 
+const channelTold = async (
+  db: Database,
+  reader: MemoryFileReader,
+  at: SlackChannelAt,
+): Promise<MemoryChannel> => ({
+  slack_team_id: at.slackTeamId,
+  channel_id: at.channelId,
+  name: (await inChannelNow(db, reader, at))?.name ?? null,
+});
+
 /** Whether the person may put the file where `to` says, wherever it is from. */
 function mayGo(
   reader: MemoryFileReader,
@@ -214,38 +225,44 @@ function mayGo(
 type Telling = SlackChannelAt & {
   to: Parameters<typeof memoryMovedText>[1]["to"];
   count: number;
+  receiptIds: string[];
 };
+
+/** A channel the agent is in, and whether its posting there is turned off. */
+type Heard = SlackChannelAt & { postingOff: boolean };
 
 const addTelling = (
   tellings: Telling[],
   at: SlackChannelAt,
   to: Telling["to"],
+  receiptIds: string[] = [],
 ) => {
   const same = tellings.find(
     (one) =>
       sameChannel(one, at) && JSON.stringify(one.to) === JSON.stringify(to),
   );
-  if (same === undefined) tellings.push({ ...at, to, count: 1 });
-  else same.count += 1;
+  if (same === undefined) tellings.push({ ...at, to, count: 1, receiptIds });
+  else {
+    same.count += 1;
+    same.receiptIds.push(...receiptIds);
+  }
 };
 
-/** The channels a move of the files to `key` is told to, with the count. */
-function tellingsOf(
-  files: readonly Whereabouts[],
-  key: MemoryFolderKey,
-  to: Telling["to"],
-): Telling[] {
-  const tellings: Telling[] = [];
-  for (const { tells } of files) {
-    for (const at of tells) {
-      const stays =
-        (key.kind === "channel" || key.kind === "shared_channel") &&
-        sameChannel(key, at);
-      if (!stays) addTelling(tellings, at, to);
-    }
-  }
-  return tellings;
-}
+/** The channels a move of the file to `key` is told to. */
+const toldOf = ({ tells }: Whereabouts, key: MemoryFolderKey) =>
+  tells.filter(
+    (at) =>
+      (key.kind !== "channel" && key.kind !== "shared_channel") ||
+      !sameChannel(key, at),
+  );
+
+/** What a receipt says of who was told; nothing where there was nobody to. */
+const toldIn = (heard: readonly Heard[]) => {
+  const off = heard.filter(({ postingOff }) => postingOff).length;
+  return heard.length === 0
+    ? {}
+    : { told_channels: heard.length - off, posting_off_channels: off };
+};
 
 const wordsOf = (
   mover: { name: string | null; locale: UserLocale },
@@ -287,25 +304,55 @@ export function createMemoryMoves(
     }
   };
 
-  const tellAll = async (
-    tx: Database,
-    reader: MemoryFileReader,
-    tellings: readonly Telling[],
-    back: boolean,
-  ) => {
-    if (tellings.length === 0) return;
+  /** Collects what one move or its undoing says, and to which channels. */
+  const newsOf = (tx: Database, reader: MemoryFileReader, back: boolean) => {
     const { agentId, userId } = reader;
-    const mover = await channels.mover(tx, { agentId, userId });
-    for (const telling of tellings) {
-      await channels.tell(tx, {
-        id: randomUUID(),
-        agentId,
-        slackTeamId: telling.slackTeamId,
-        channelId: telling.channelId,
-        locale: mover.locale,
-        words: wordsOf(mover, telling, back),
-      });
-    }
+    const tellings: Telling[] = [];
+    const all: Heard[] = [];
+    return {
+      async heardBy(ats: readonly SlackChannelAt[]): Promise<Heard[]> {
+        const heard: Heard[] = [];
+        for (const at of ats) {
+          const place = await channels.placeOf(tx, agentId, at);
+          if (place !== null) {
+            heard.push({ ...at, postingOff: place.postingOff });
+          }
+        }
+        return heard;
+      },
+      add(heard: readonly Heard[], to: Telling["to"], receiptId: string) {
+        for (const { postingOff, ...at } of heard) {
+          if (!all.some((one) => sameChannel(one, at))) {
+            all.push({ ...at, postingOff });
+          }
+          if (!postingOff) addTelling(tellings, at, to, [receiptId]);
+        }
+      },
+      async tell(): Promise<MoveMemoryFilesResponse["notices"]> {
+        if (tellings.length > 0) {
+          const mover = await channels.mover(tx, { agentId, userId });
+          for (const telling of tellings) {
+            await channels.tell(tx, {
+              id: randomUUID(),
+              agentId,
+              slackTeamId: telling.slackTeamId,
+              channelId: telling.channelId,
+              locale: mover.locale,
+              words: wordsOf(mover, telling, back),
+              receiptIds: telling.receiptIds,
+            });
+          }
+        }
+        const notices = [];
+        for (const { postingOff, ...at } of all) {
+          notices.push({
+            channel: await channelTold(tx, reader, at),
+            told: !postingOff,
+          });
+        }
+        return notices;
+      },
+    };
   };
 
   /** Puts the file in the folder, or says why it has no place there. */
@@ -452,43 +499,39 @@ export function createMemoryMoves(
     const mover = await channels.mover(db, { agentId, userId });
     const alone = new Map<string, Promise<boolean>>();
     const noticesOf = async (key: MemoryFolderKey, to: Telling["to"]) => {
-      const tellings = tellingsOf(
-        placed
-          .filter(({ row, where }) => mayGo(reader, row, where, key))
-          .map(({ where }) => where),
-        key,
-        to,
-      );
+      const tellings: Telling[] = [];
+      for (const { row, where } of placed) {
+        if (!mayGo(reader, row, where, key)) continue;
+        for (const at of toldOf(where, key)) addTelling(tellings, at, to);
+      }
       const notices = await Promise.all(
         tellings.map(async (telling) => {
           const { slackTeamId, channelId } = telling;
-          const installationId = await channels.installationOf(
-            db,
-            agentId,
-            telling,
-          );
-          if (installationId === null) return [];
+          const place = await channels.placeOf(db, agentId, telling);
+          if (place === null) return [];
           const at = `${slackTeamId}/${channelId}`;
           const asked =
             alone.get(at) ??
             membersAlone({
               workspaceId,
               agentId,
-              installationId,
+              installationId: place.installationId,
               teamId: slackTeamId,
               channelId,
             }).catch(() => false);
           alone.set(at, asked);
           const words = wordsOf(mover, telling);
           const members = (await asked) ? words.members : null;
-          const there = await inChannelNow(db, reader, telling);
+          const channel = await channelTold(db, reader, telling);
+          // Read after Slack was asked, whose answer may be the first word
+          // that another organization shares the channel.
+          const now = await channels.placeOf(db, agentId, telling);
+          if (now?.postingOff === true) {
+            return [{ channel, text: null, plain: false }];
+          }
           return [
             {
-              channel: {
-                slack_team_id: slackTeamId,
-                channel_id: channelId,
-                name: there?.name ?? null,
-              },
+              channel,
               text: members ?? words.plain,
               plain: members === null,
             },
@@ -571,7 +614,13 @@ export function createMemoryMoves(
       const reaches =
         (key.kind !== "channel" && key.kind !== "shared_channel") ||
         (await inChannelNow(tx, reader, key)) !== null;
-      const moved: Whereabouts[] = [];
+      const told: Telling["to"] =
+        key.kind === "everyone"
+          ? { kind: "everyone" }
+          : team !== null
+            ? { kind: "team", name: team.name }
+            : { kind: "other" };
+      const news = newsOf(tx, reader, false);
       const moveOne = async (
         file: (typeof files)[number],
       ): Promise<{ receiptId: string | null } | MemoryMoveRefusal> => {
@@ -590,7 +639,7 @@ export function createMemoryMoves(
         if (folder.id === where.folder?.id) return { receiptId: null };
         const refused = await put(tx, reader, row, folder.id);
         if (refused !== null) return refused;
-        moved.push(where);
+        const heard = await news.heardBy(toldOf(where, key));
         const receiptId = await writeSucceededReceipt(tx, reader.principal, {
           operation: "move_memory_file",
           ...receiptTarget(reader),
@@ -600,8 +649,10 @@ export function createMemoryMoves(
             from_folder_id: where.folder?.id ?? null,
             folder_id: folder.id,
             folder: key.kind,
+            ...toldIn(heard),
           },
         });
+        news.add(heard, told, receiptId);
         await tx.insert(memoryMoves).values({
           id: receiptId,
           documentId: row.id,
@@ -621,20 +672,13 @@ export function createMemoryMoves(
           refused: typeof done === "string" ? done : null,
         });
       }
-      const told: Telling["to"] =
-        key.kind === "everyone"
-          ? { kind: "everyone" }
-          : team !== null
-            ? { kind: "team", name: team.name }
-            : { kind: "other" };
-      await tellAll(tx, reader, tellingsOf(moved, key, told), false);
-      return answers;
+      return { files: answers, notices: await news.tell() };
     });
 
   const moveBack: MemoryFileStore["moveBack"] = (reader, receiptIds) =>
     db.transaction(async (tx) => {
       await lockFolder(tx, reader.agentId);
-      const tellings: Telling[] = [];
+      const news = newsOf(tx, reader, true);
       const backOne = async (receiptId: string) => {
         const file = sql`d`;
         const fromNone = reader.manages
@@ -683,6 +727,12 @@ export function createMemoryMoves(
           if (refused !== null) return refused;
         }
         const back = (await whereaboutsOf(tx, reader, [row.id])).get(row.id);
+        // A move within one channel's two folders was told to nobody.
+        const heard = await news.heardBy(
+          done.to_kind === "everyone" || done.to_kind === "team"
+            ? (back?.tells ?? [])
+            : [],
+        );
         const receipt = await writeSucceededReceipt(tx, reader.principal, {
           operation: "move_memory_file_back",
           ...receiptTarget(reader),
@@ -692,6 +742,7 @@ export function createMemoryMoves(
             from_folder_id: done.to_folder_id,
             folder_id: done.from_folder_id,
             folder: back?.folder?.kind ?? null,
+            ...toldIn(heard),
           },
         });
         await tx.insert(memoryMoves).values({
@@ -709,10 +760,7 @@ export function createMemoryMoves(
             : done.to_kind === "team"
               ? { kind: "team", name: done.to_team ?? "" }
               : { kind: "other" };
-        // A move within one channel's two folders was told to nobody.
-        if (done.to_kind === "everyone" || done.to_kind === "team") {
-          for (const at of back?.tells ?? []) addTelling(tellings, at, to);
-        }
+        news.add(heard, to, receipt);
         return null;
       };
       const answers = [];
@@ -722,8 +770,7 @@ export function createMemoryMoves(
           refused: await backOne(receipt_id),
         } as const);
       }
-      await tellAll(tx, reader, tellings, true);
-      return answers;
+      return { files: answers, notices: await news.tell() };
     });
 
   const deleteFiles: MemoryFileStore["delete"] = (reader, files) =>

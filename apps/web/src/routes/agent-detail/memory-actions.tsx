@@ -4,6 +4,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   MemoryMoveRefusal,
   MoveMemoryFilesBackResponse,
+  MoveMemoryFilesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, ConfirmDialog } from "@werft-ai/ui";
@@ -24,6 +25,7 @@ import {
   nameOf,
   useReadAgain,
 } from "./memory-files-data.ts";
+import { channelName } from "./memory-folder-words.ts";
 
 const REFUSED = {
   changed: "agent.memory.files.left.changed",
@@ -41,10 +43,7 @@ type Said = {
   readonly done: string | null;
   /** The files left as they were, each with why. */
   readonly left: readonly string[];
-  readonly undo?: {
-    readonly files: readonly MovedFile[];
-    readonly channels: readonly string[];
-  };
+  readonly undo?: readonly MovedFile[];
 };
 
 type Asking = {
@@ -55,8 +54,23 @@ type Asking = {
 const leftLine = (t: Translate, name: string, reason: MessageKey) =>
   t("agent.memory.files.left", { name, reason: t(reason) });
 
-const listed = (names: readonly string[], locale: string) =>
-  names.join(locale === "ja" ? "、" : ", ");
+/** Which channels are told, by `tells`, and which are not. */
+function toldLines(
+  t: Translate,
+  locale: string,
+  tells: MessageKey,
+  notices: MoveMemoryFilesResponse["notices"],
+): string[] {
+  const line = (said: boolean, words: MessageKey) => {
+    const names = notices
+      .filter(({ told }) => told === said)
+      .map(({ channel }) => channelName(t, channel));
+    return names.length === 0
+      ? []
+      : [t(words, { channels: names.join(locale === "ja" ? "、" : ", ") })];
+  };
+  return [...line(true, tells), ...line(false, "agent.memory.files.toldNot")];
+}
 
 /** Moving and deleting files: the windows that ask, and what was done after. */
 export function useMemoryActions({
@@ -140,8 +154,8 @@ export function useMemoryActions({
           files={asking.files.filter((file) => file.movable)}
           leftOut={asking.files.filter((file) => !file.movable).length}
           onClose={() => setAsking(null)}
-          onMoved={({ folder, channels }, answers) => {
-            const moved = answers.flatMap(({ document_id, receipt_id }) =>
+          onMoved={(folder, { files, notices }) => {
+            const moved = files.flatMap(({ document_id, receipt_id }) =>
               receipt_id === null
                 ? []
                 : [
@@ -166,15 +180,19 @@ export function useMemoryActions({
                     });
             answered({
               done:
-                done === null || channels.length === 0
-                  ? done
-                  : `${done} ${t("agent.memory.files.tells", {
-                      channels: listed(channels, locale),
-                    })}`,
-              left: left(answers),
-              ...(only === undefined
-                ? {}
-                : { undo: { files: moved, channels } }),
+                done === null
+                  ? null
+                  : [
+                      done,
+                      ...toldLines(
+                        t,
+                        locale,
+                        "agent.memory.files.tells",
+                        notices,
+                      ),
+                    ].join(" "),
+              left: left(files),
+              ...(only === undefined ? {} : { undo: moved }),
             });
           }}
           returnFocus={(event) => {
@@ -229,34 +247,31 @@ function WhatWasDone({
   const role = useRole();
   const readAgain = useReadAgain(agentId);
   const back = useMutation<
-    MoveMemoryFilesBackResponse["files"],
+    MoveMemoryFilesBackResponse,
     ApiError,
-    NonNullable<Said["undo"]>
+    readonly MovedFile[]
   >({
-    mutationFn: async ({ files }) => {
-      const answer = await unwrap(
+    mutationFn: (files) =>
+      unwrap(
         client.POST("/v1/agents/{id}/memory/files/move-back", {
           params: { path: { id: agentId } },
           body: { receipt_ids: files.map(({ receiptId }) => receiptId) },
         }),
-      );
-      return (answer as MoveMemoryFilesBackResponse).files;
-    },
-    onSuccess: async (answers, { files, channels }) => {
+      ) as Promise<MoveMemoryFilesBackResponse>,
+    onSuccess: async (answer, files) => {
       onSaid({
-        done: answers.some(({ refused }) => refused === null)
+        done: answer.files.some(({ refused }) => refused === null)
           ? [
               t("agent.memory.files.undone"),
-              ...(channels.length === 0
-                ? []
-                : [
-                    t("agent.memory.files.tellsToo", {
-                      channels: listed(channels, locale),
-                    }),
-                  ]),
+              ...toldLines(
+                t,
+                locale,
+                "agent.memory.files.tellsToo",
+                answer.notices,
+              ),
             ].join(" ")
           : null,
-        left: answers.flatMap(({ receipt_id, refused }) =>
+        left: answer.files.flatMap(({ receipt_id, refused }) =>
           refused === null
             ? []
             : [

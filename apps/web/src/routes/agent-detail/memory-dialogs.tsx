@@ -51,15 +51,7 @@ import {
   sameFolder,
 } from "./memory-folder-words.ts";
 
-type Moved = MoveMemoryFilesResponse["files"];
 type Deleted = DeleteMemoryFilesResponse["files"];
-
-/** Where the files went, as it is said afterwards. */
-export type MovedTo = {
-  readonly folder: string;
-  /** The channels that are told of it. */
-  readonly channels: readonly string[];
-};
 
 const asAsked = (to: MemoryDestination): MoveMemoryFilesRequest["to"] =>
   to.kind === "team"
@@ -84,7 +76,8 @@ type MoveProps = {
   /** How many of those picked cannot be moved. */
   readonly leftOut: number;
   readonly onClose: () => void;
-  readonly onMoved: (to: MovedTo, moved: Moved) => void;
+  /** `folder` is the name of the one they went to. */
+  readonly onMoved: (folder: string, moved: MoveMemoryFilesResponse) => void;
 };
 
 /**
@@ -180,29 +173,25 @@ function MoveForm({
   const staying = files.length - going.length;
   const named = (to: MemoryDestination) =>
     folderText(t, destinationRef(to), folders);
-  const move = useMutation<Moved, ApiError, MemoryDestination>({
-    mutationFn: async (to) => {
-      const answer = await unwrap(
+  const move = useMutation<
+    MoveMemoryFilesResponse,
+    ApiError,
+    MemoryDestination
+  >({
+    mutationFn: (to) =>
+      unwrap(
         client.POST("/v1/agents/{id}/memory/files/move", {
           params: { path: { id: agentId } },
           body: { to: asAsked(to), files: going.map(asShown) },
         }),
-      );
-      return (answer as MoveMemoryFilesResponse).files;
-    },
+      ) as Promise<MoveMemoryFilesResponse>,
     onMutate: () => onBusy(true),
     onSettled: () => onBusy(false),
     onSuccess: async (moved, to) => {
       // The list first: closed before it, the dialog would give the keyboard
       // back to a button that goes with the files.
       await readAgain();
-      onMoved(
-        {
-          folder: named(to),
-          channels: to.notices.map(({ channel }) => channelName(t, channel)),
-        },
-        moved,
-      );
+      onMoved(named(to), moved);
     },
     // Who hears the folder may have changed with what refused it.
     onError: () => void preview.refetch(),
@@ -502,21 +491,24 @@ function Hearers({
 /** What each channel the files were learned in will be told, word for word. */
 function Notices({ goal }: { readonly goal: MemoryDestination }) {
   const { t } = useI18n();
-  return goal.notices.map(({ channel, text, plain }) => (
-    <Part
-      key={`${channel.slack_team_id}/${channel.channel_id}`}
-      title={t("agent.memory.files.notice", {
-        channel: channelName(t, channel),
-      })}
-    >
-      <Text className="whitespace-pre-line rounded-card border px-4 py-3 wrap-anywhere">
-        {text}
+  return goal.notices.map(({ channel, text, plain }) => {
+    const key = `${channel.slack_team_id}/${channel.channel_id}`;
+    const named = { channel: channelName(t, channel) };
+    return text === null ? (
+      <Text key={key} as="p" className="m-0 wrap-anywhere">
+        {t("agent.memory.files.tellsNot", named)}
       </Text>
-      {plain ? (
-        <Text variant="meta">{t("agent.memory.files.noticePlain")}</Text>
-      ) : null}
-    </Part>
-  ));
+    ) : (
+      <Part key={key} title={t("agent.memory.files.notice", named)}>
+        <Text className="whitespace-pre-line rounded-card border px-4 py-3 wrap-anywhere">
+          {text}
+        </Text>
+        {plain ? (
+          <Text variant="meta">{t("agent.memory.files.noticePlain")}</Text>
+        ) : null}
+      </Part>
+    );
+  });
 }
 
 /** One of the texts to move, read once it is unfolded. */

@@ -26,8 +26,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  answeringFiles,
   type OldRevision,
   oldMemoryScene,
   said,
@@ -68,7 +70,8 @@ describe("the memory files that no folder could be chosen for", () => {
 
   async function scene() {
     const s = await oldMemoryScene(client, db);
-    const store = createPostgresMemoryFileStore(db, deletions);
+    const whole = createPostgresMemoryFileStore(db, deletions);
+    const store = answeringFiles(whole);
     const admin = await person(db, s.workspaceId, "admin");
     /** `who` managing the agent, in those of its private channels now. */
     const as = (
@@ -97,7 +100,7 @@ describe("the memory files that no folder could be chosen for", () => {
     const team = { kind: "team" as const, team_id: s.team };
     const preview = (reader: MemoryFileReader, ids: string[], alone = false) =>
       store.preview(reader, ids as never, async () => alone);
-    return { ...s, store, admin, as, paths, shown, team, preview };
+    return { ...s, whole, store, admin, as, paths, shown, team, preview };
   }
   type Scene = Awaited<ReturnType<typeof scene>>;
 
@@ -1033,6 +1036,154 @@ describe("the memory files that no folder could be chosen for", () => {
     expect((await told()).slice(1)).toEqual([
       ["C0FIRST", back.plain, back.members],
     ]);
+  });
+
+  test("a channel where posting is turned off is told of neither the move nor its undoing, as of each, and the answers and the audit log say so", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const from = { by: await s.session(), from: [said("C0FIRST")] };
+    await s.file("a.md", from);
+    await s.file("b.md", from);
+    const mover = s.as(s.admin, first);
+    const files = await s.shown(mover);
+    const ids = files.map(({ document_id }) => document_id as string);
+    const calls = (on: boolean) =>
+      client.query(
+        "UPDATE workspaces SET settings = settings || jsonb_build_object('shared_channel_calls', $1::boolean)",
+        [on],
+      );
+    const shares = (by: boolean) =>
+      client.query(
+        "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+        [by],
+      );
+    const channel = {
+      slack_team_id: "T1",
+      channel_id: "C0FIRST",
+      name: null,
+    };
+    const texts = async () =>
+      (await s.preview(mover, ids)).destinations.flatMap(({ kind, notices }) =>
+        kind === "everyone" ? notices.map(({ text }) => text) : [],
+      );
+    /** Moves both and takes them back, `between` the window and the move. */
+    const round = async (between: () => Promise<unknown>) => {
+      const before = (await told()).length;
+      await between();
+      const moved = await s.whole.move(mover, everyone, files);
+      expect(moved?.files.map(({ refused }) => refused)).toEqual([null, null]);
+      const back = await s.whole.moveBack(
+        mover,
+        (moved?.files ?? []).map(({ receipt_id }) => receipt_id as string),
+      );
+      expect(back.files.map(({ refused }) => refused)).toEqual([null, null]);
+      expect(await s.shown(mover)).toEqual(files);
+      return {
+        notices: [...(moved?.notices ?? []), ...back.notices],
+        lines: (await told()).length - before,
+        kept: (await receipts())
+          .slice(-4)
+          .map(({ result }) => [
+            (result as Record<string, unknown>).told_channels,
+            (result as Record<string, unknown>).posting_off_channels,
+          ]),
+      };
+    };
+    const spoken = {
+      notices: [
+        { channel, told: true },
+        { channel, told: true },
+      ],
+      lines: 2,
+      kept: [
+        [1, 0],
+        [1, 0],
+        [1, 0],
+        [1, 0],
+      ],
+    };
+    const silent = {
+      notices: [
+        { channel, told: false },
+        { channel, told: false },
+      ],
+      lines: 0,
+      kept: [
+        [0, 1],
+        [0, 1],
+        [0, 1],
+        [0, 1],
+      ],
+    };
+
+    await shares(true);
+    expect(await texts()).toEqual([expect.any(String)]);
+    expect(await round(async () => {})).toEqual(spoken);
+    // Turned off once the window is open.
+    expect(await round(() => calls(false))).toEqual(silent);
+    expect(await texts()).toEqual([null]);
+    // The company's own channel is told whatever the setting says.
+    expect(await round(() => shares(false))).toEqual(spoken);
+    expect(await texts()).toEqual([expect.any(String)]);
+
+    // Learned of as Slack is asked who is in the channel.
+    const answer = await s.store.preview(mover, ids as never, async () => {
+      await shares(true);
+      return false;
+    });
+    expect(
+      answer.destinations.flatMap(({ notices }) =>
+        notices.map(({ text }) => text),
+      ),
+    ).toEqual([null, null]);
+  });
+
+  test("a line that is refused just as it is sent is taken off what the audit log counts as told, once for each file", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const from = { by: await s.session(), from: [said("C0FIRST")] };
+    await s.file("a.md", from);
+    await s.file("b.md", from);
+    await s.file("open.md", { by: await s.session() });
+    const mover = s.as(s.admin, first);
+    const outbox = createPostgresSlackOutboxStore(db);
+    const lease = { limit: 5, leaseMs: 60_000 };
+    const counts = async () =>
+      (await receipts()).map(({ result }) => {
+        const { told_channels, posting_off_channels } = result as Record<
+          string,
+          unknown
+        >;
+        return told_channels === undefined
+          ? null
+          : `${told_channels}/${posting_off_channels}`;
+      });
+    const settle = async (outcome: object) => {
+      const [row] = await outbox.claim(lease);
+      expect(await outbox.settle(row as never, outcome as never)).toBe(true);
+    };
+    const moved = await s.whole.move(mover, everyone, await s.shown(mover));
+    expect((await counts()).sort()).toEqual(["1/0", "1/0", null]);
+    await settle({ status: "failed", errorCode: "channel_shared" });
+    expect((await counts()).sort()).toEqual(["0/1", "0/1", null]);
+
+    await s.whole.moveBack(
+      mover,
+      (moved?.files ?? []).map(({ receipt_id }) => receipt_id as string),
+    );
+    await settle({ status: "failed", errorCode: "is_archived" });
+    expect((await counts()).slice(3).sort()).toEqual(["0/0", "0/0", null]);
+    expect((await counts()).slice(0, 3).sort()).toEqual(["0/1", "0/1", null]);
+
+    await s.whole.move(mover, everyone, await s.shown(mover));
+    await settle({ status: "sent", slackTs: "1700000000.000200" });
+    expect((await counts()).slice(6).sort()).toEqual(["1/0", "1/0", null]);
   });
 
   test("a mover with no name but their email is told of in the plain words alone, and a channel the agent left is told nothing", async () => {

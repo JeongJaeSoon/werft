@@ -32,6 +32,7 @@ import type {
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
+  CHANNEL_SHARED_CODE,
   PROGRESS_STATE_TAIL,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
@@ -182,6 +183,7 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { countUntold } from "./memory-channels.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
@@ -2542,8 +2544,13 @@ export function createPostgresSlackOutboxStore(
             threadTs: t.threadTs,
             progressTs: t.progressTs,
             kind: t.kind,
+            receiptIds: sql<string[] | null>`${t.body} -> 'receipt_ids'`,
           });
         if (row === undefined) return false;
+        if (outcome.status === "failed" && row.receiptIds !== null) {
+          const off = outcome.errorCode === CHANNEL_SHARED_CODE;
+          await countUntold(tx, row.receiptIds, off);
+        }
         // The limit holds the install's other rows it covers too (claim,
         // beginSend): an edit's is chat.update's, a post's its channel's,
         // a progress update's post where its edit found none included.

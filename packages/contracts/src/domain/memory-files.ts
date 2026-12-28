@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { photoUrlSchema } from "../shared/named-person.ts";
 import {
-  MEMORY_BODY_MAX_BYTES,
   MEMORY_FOLDER_KIND_VALUES,
-  MEMORY_FOLDER_MAX_FILES,
   MEMORY_TITLE_MAX_LENGTH,
   memoryDocumentIdSchema,
 } from "./memory.ts";
@@ -40,20 +38,20 @@ export const memoryFileSchema = z
   })
   .strict();
 
-const namedTeamSchema = z
-  .object({ id: z.uuid(), name: z.string() })
-  .strict()
-  .nullable();
-
-/** A folder the caller may read and change, with every file in it. */
-export const memoryFolderSchema = z
+const whichFolderSchema = z
   .object({
-    id: z.uuid(),
     kind: z.enum(MEMORY_FOLDER_KIND_VALUES),
     /** The team of a `team` folder; null for the others. */
-    team: namedTeamSchema,
+    team: z.object({ id: z.uuid(), name: z.string() }).strict().nullable(),
     /** The channel of a `channel` or `shared_channel` folder. */
     channel: memoryChannelSchema.nullable(),
+  })
+  .strict();
+
+/** A folder the caller may read and change, with every file in it. */
+export const memoryFolderSchema = whichFolderSchema
+  .extend({
+    id: z.uuid(),
     /**
      * Of a channel's folder: whether it is the one of its two that is used
      * now. Null for the others, and while who is in the channel is not known.
@@ -85,13 +83,6 @@ export const memoryPlaceSchema = z
     channel: memoryChannelSchema.nullable(),
     reads: z.array(z.enum(MEMORY_FOLDER_KIND_VALUES)),
     writes: z.enum(MEMORY_FOLDER_KIND_VALUES).nullable(),
-  })
-  .strict();
-
-export const listMemoryFilesQuerySchema = z
-  .object({
-    /** Only files with this in their path or text, whatever its case. */
-    q: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
 
@@ -132,19 +123,8 @@ export const memoryChangeSchema = z
      * Where a move put it; null for any other change, for one back to no
      * folder, and for a folder the caller is not among the readers of.
      */
-    folder: z
-      .object({
-        kind: z.enum(MEMORY_FOLDER_KIND_VALUES),
-        team: namedTeamSchema,
-        channel: memoryChannelSchema.nullable(),
-      })
-      .strict()
-      .nullable(),
+    folder: whichFolderSchema.nullable(),
   })
-  .strict();
-
-export const memoryFileParamsSchema = z
-  .object({ id: z.uuid(), document_id: memoryDocumentIdSchema })
   .strict();
 
 export const memoryFileResponseSchema = memoryFileSchema
@@ -156,26 +136,10 @@ export const memoryFileResponseSchema = memoryFileSchema
   })
   .strict();
 
-export const editMemoryFileRequestSchema = z
-  .object({
-    /** The revision the text was made from. */
-    revision: z.number().int().min(1),
-    body: z.string().min(1).max(MEMORY_BODY_MAX_BYTES),
-  })
-  .strict();
-
 export const editMemoryFileResponseSchema = z
   .object({
     document_id: memoryDocumentIdSchema,
     revision: z.number().int().min(1),
-  })
-  .strict();
-
-export const deleteMemoryFileLinesRequestSchema = z
-  .object({
-    revision: z.number().int().min(1),
-    /** The lines of that revision's text to delete, counted from 1. */
-    lines: z.array(z.number().int().min(1)).min(1).max(MEMORY_BODY_MAX_BYTES),
   })
   .strict();
 
@@ -199,26 +163,6 @@ export const MEMORY_EDIT_REFUSAL_VALUES = [
 ] as const;
 export type MemoryEditRefusal = (typeof MEMORY_EDIT_REFUSAL_VALUES)[number];
 
-const some = <T extends z.ZodType>(item: T) =>
-  z.array(item).min(1).max(MEMORY_FOLDER_MAX_FILES);
-
-/**
- * The folders a file can be moved to: everyone's, the managing team's, the
- * one of the private channel it was learned in, and the caller's own.
- */
-const placedInSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("everyone") }).strict(),
-  z.object({ kind: z.literal("team"), team_id: z.uuid() }).strict(),
-  z
-    .object({
-      kind: z.enum(["channel", "shared_channel"]),
-      slack_team_id: z.string().min(1),
-      channel_id: z.string().min(1),
-    })
-    .strict(),
-  z.object({ kind: z.literal("person") }).strict(),
-]);
-
 const hearersSchema = z.object({
   /** How many people it is used to answer, once there. */
   people_count: z.number().int().min(0),
@@ -238,7 +182,8 @@ const hearersSchema = z.object({
     z
       .object({
         channel: memoryChannelSchema,
-        text: z.string(),
+        /** Null where the agent's posting is turned off: nothing is said. */
+        text: z.string().nullable(),
         /** True when `text` leaves out who moved what and where to. */
         plain: z.boolean(),
       })
@@ -265,10 +210,6 @@ export const memoryDestinationSchema = z.discriminatedUnion("kind", [
   hearersSchema.extend({ kind: z.literal("person") }).strict(),
 ]);
 
-export const previewMemoryFilesRequestSchema = z
-  .object({ document_ids: some(memoryDocumentIdSchema) })
-  .strict();
-
 export const previewMemoryFilesResponseSchema = z
   .object({
     /**
@@ -280,17 +221,6 @@ export const previewMemoryFilesResponseSchema = z
     /** The sessions running now that were handed one of the files. */
     running_sessions: z.number().int().min(0),
   })
-  .strict();
-
-const shownFileSchema = z
-  .object({
-    document_id: memoryDocumentIdSchema,
-    revision: z.number().int().min(1),
-  })
-  .strict();
-
-export const moveMemoryFilesRequestSchema = z
-  .object({ to: placedInSchema, files: some(shownFileSchema) })
   .strict();
 
 /** `details.reason_code` of the 409 for a team that manages the agent no more. */
@@ -310,9 +240,18 @@ export const MEMORY_MOVE_REFUSAL_VALUES = [
 ] as const;
 export type MemoryMoveRefusal = (typeof MEMORY_MOVE_REFUSAL_VALUES)[number];
 
+/**
+ * The private channels the files that went were learned in, each once; `told`
+ * is false where the agent's posting is turned off.
+ */
+const tellingsSchema = z.array(
+  z.object({ channel: memoryChannelSchema, told: z.boolean() }).strict(),
+);
+
 /** Each file on its own: the others are moved whatever is left. */
 export const moveMemoryFilesResponseSchema = z
   .object({
+    notices: tellingsSchema,
     files: z.array(
       z
         .object({
@@ -329,12 +268,9 @@ export const moveMemoryFilesResponseSchema = z
   })
   .strict();
 
-export const moveMemoryFilesBackRequestSchema = z
-  .object({ receipt_ids: some(z.uuid()) })
-  .strict();
-
 export const moveMemoryFilesBackResponseSchema = z
   .object({
+    notices: tellingsSchema,
     files: z.array(
       z
         .object({
@@ -346,10 +282,6 @@ export const moveMemoryFilesBackResponseSchema = z
         .strict(),
     ),
   })
-  .strict();
-
-export const deleteMemoryFilesRequestSchema = z
-  .object({ files: some(shownFileSchema) })
   .strict();
 
 export const deleteMemoryFilesResponseSchema = z
@@ -370,42 +302,25 @@ export type MemoryFileSummary = z.infer<typeof memoryFileSchema>;
 export type MemoryFolderResponse = z.infer<typeof memoryFolderSchema>;
 export type MemoryPlace = z.infer<typeof memoryPlaceSchema>;
 export type MemoryChange = z.infer<typeof memoryChangeSchema>;
-export type ListMemoryFilesQuery = z.infer<typeof listMemoryFilesQuerySchema>;
 export type ListMemoryFilesResponse = z.infer<
   typeof listMemoryFilesResponseSchema
 >;
 export type MemoryFileResponse = z.infer<typeof memoryFileResponseSchema>;
-export type EditMemoryFileRequest = z.infer<typeof editMemoryFileRequestSchema>;
 export type EditMemoryFileResponse = z.infer<
   typeof editMemoryFileResponseSchema
->;
-export type DeleteMemoryFileLinesRequest = z.infer<
-  typeof deleteMemoryFileLinesRequestSchema
 >;
 export type DeleteMemoryFileLinesResponse = z.infer<
   typeof deleteMemoryFileLinesResponseSchema
 >;
 export type MemoryDestination = z.infer<typeof memoryDestinationSchema>;
-export type PreviewMemoryFilesRequest = z.infer<
-  typeof previewMemoryFilesRequestSchema
->;
 export type PreviewMemoryFilesResponse = z.infer<
   typeof previewMemoryFilesResponseSchema
->;
-export type MoveMemoryFilesRequest = z.infer<
-  typeof moveMemoryFilesRequestSchema
 >;
 export type MoveMemoryFilesResponse = z.infer<
   typeof moveMemoryFilesResponseSchema
 >;
-export type MoveMemoryFilesBackRequest = z.infer<
-  typeof moveMemoryFilesBackRequestSchema
->;
 export type MoveMemoryFilesBackResponse = z.infer<
   typeof moveMemoryFilesBackResponseSchema
->;
-export type DeleteMemoryFilesRequest = z.infer<
-  typeof deleteMemoryFilesRequestSchema
 >;
 export type DeleteMemoryFilesResponse = z.infer<
   typeof deleteMemoryFilesResponseSchema

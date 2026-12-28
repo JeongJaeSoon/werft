@@ -529,6 +529,8 @@ describe("기억 파일의 폴더 옮기기", () => {
     folders: readonly Folder[],
     destinations: readonly object[],
     name: string,
+    /** What the channels were told, of the move and of its undoing. */
+    answered: { moved?: object[]; back?: object[] } = {},
   ) => {
     const { api } = renderAt(
       TAB,
@@ -543,6 +545,19 @@ describe("기억 파일의 폴더 옮기기", () => {
               receipt_id: crypto.randomUUID(),
               refused: null,
             })),
+            notices: answered.moved ?? [],
+          });
+        },
+        [`POST ${FILES}/move-back`]: async (request) => {
+          const { receipt_ids } = (await request.json()) as {
+            receipt_ids: string[];
+          };
+          return json(200, {
+            files: receipt_ids.map((receipt_id) => ({
+              receipt_id,
+              refused: null,
+            })),
+            notices: answered.back ?? [],
           });
         },
       }),
@@ -575,6 +590,7 @@ describe("기억 파일의 폴더 옮기기", () => {
         ]),
       ],
       NOTICE.name,
+      { moved: [{ channel: INCIDENT.channel, told: true }] },
     );
     expect(dialog.textContent).toContain("#장애-대응에 알리는 글");
     expect(
@@ -598,6 +614,57 @@ describe("기억 파일의 폴더 옮기기", () => {
         files: [{ document_id: NOTICE.document_id, revision: 2 }],
       },
     ]);
+  });
+
+  test("where posting is turned off the window says nothing is told instead of the words, and the file moves all the same", async () => {
+    const not = [{ channel: INCIDENT.channel, told: false }];
+    const { user, dialog, inside } = await asked(
+      [EVERYONE, INCIDENT],
+      [toTeam([{ channel: INCIDENT.channel, text: null, plain: false }])],
+      NOTICE.name,
+      { moved: not, back: not },
+    );
+    expect(
+      inside.getByText("#장애-대응에는 쓰기를 꺼 두어 알리지 않습니다."),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain("알리는 글");
+    await user.click(
+      inside.getByRole("button", { name: `“${TEAM.name}” 폴더로 옮기기` }),
+    );
+    const said = await screen.findByText(
+      /폴더로 옮겼습니다\..*#장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다\./,
+    );
+    expect(said.textContent).not.toContain("에 알립니다");
+    await user.click(screen.getByRole("button", { name: "되돌리기" }));
+    await screen.findByText(
+      "옮기기 전으로 되돌렸습니다. #장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다.",
+    );
+  });
+
+  test("turned off after the window was opened, what is said afterwards is what the server answered", async () => {
+    const { user, inside } = await asked(
+      [EVERYONE, INCIDENT],
+      [
+        toTeam([
+          { channel: INCIDENT.channel, text: "옮겼습니다.", plain: false },
+        ]),
+      ],
+      NOTICE.name,
+      {
+        moved: [{ channel: INCIDENT.channel, told: false }],
+        back: [{ channel: INCIDENT.channel, told: true }],
+      },
+    );
+    await user.click(
+      inside.getByRole("button", { name: `“${TEAM.name}” 폴더로 옮기기` }),
+    );
+    await screen.findByText(
+      /#장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다\./,
+    );
+    await user.click(screen.getByRole("button", { name: "되돌리기" }));
+    await screen.findByText(
+      "옮기기 전으로 되돌렸습니다. #장애-대응에도 알립니다.",
+    );
   });
 
   test("the folder a file is in is no place to move it to, and everyone's is not picked for a person", async () => {
@@ -649,6 +716,7 @@ describe("기억 파일의 폴더 옮기기", () => {
               receipt_id: crypto.randomUUID(),
               refused: null,
             })),
+            notices: [],
           });
         },
       }),

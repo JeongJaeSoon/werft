@@ -94,7 +94,10 @@ const WRITES = [
           team_id: TEAM,
           team_name: "Support",
           ...hearers,
-          notices: [{ channel: CHANNEL, text: "Moved.", plain: true }],
+          notices: [
+            { channel: CHANNEL, text: "Moved.", plain: true },
+            { channel: CHANNEL, text: null, plain: false },
+          ],
         },
         { kind: "channel", channel: CHANNEL, ...hearers, notices: [] },
       ],
@@ -110,6 +113,7 @@ const WRITES = [
     body: { to: { kind: "team", team_id: TEAM }, files: [SHOWN] },
     answer: {
       files: [{ document_id: DOCUMENT, receipt_id: RECEIPT, refused: null }],
+      notices: [{ channel: CHANNEL, told: false }],
     },
     bad: [
       { files: [SHOWN] },
@@ -126,7 +130,10 @@ const WRITES = [
     path: `${base}/move-back`,
     of: [AGENT],
     body: { receipt_ids: [RECEIPT] },
-    answer: { files: [{ receipt_id: RECEIPT, refused: "changed" }] },
+    answer: {
+      files: [{ receipt_id: RECEIPT, refused: "changed" }],
+      notices: [{ channel: CHANNEL, told: true }],
+    },
     bad: [{}, { receipt_ids: [] }],
   },
   {

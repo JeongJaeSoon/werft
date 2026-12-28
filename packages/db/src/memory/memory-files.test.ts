@@ -28,7 +28,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, memoryFolders, memoryRevisions } from "../schema.ts";
 import { agentOf, teamMemory } from "../testing/memory-scenes.ts";
-import { type OldRevision, oldMemoryScene } from "../testing/old-memory.ts";
+import {
+  answeringFiles,
+  type OldRevision,
+  oldMemoryScene,
+} from "../testing/old-memory.ts";
 import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
@@ -56,7 +60,8 @@ const deletions: DeletionRecords = {
   list: async () => [],
   read: async () => "",
 };
-const files = () => createPostgresMemoryFileStore(db, deletions);
+const files = () =>
+  answeringFiles(createPostgresMemoryFileStore(db, deletions));
 
 const readerOf = (
   principal: Principal,

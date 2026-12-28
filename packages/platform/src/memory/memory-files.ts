@@ -110,12 +110,12 @@ export interface MemoryFileStore {
     reader: MemoryFileReader,
     to: MoveMemoryFilesRequest["to"],
     files: MoveMemoryFilesRequest["files"],
-  ): Promise<MoveMemoryFilesResponse["files"] | null>;
+  ): Promise<MoveMemoryFilesResponse | null>;
   /** Puts files back where those moves took them from, untouched since. */
   moveBack(
     reader: MemoryFileReader,
     receiptIds: MoveMemoryFilesBackRequest["receipt_ids"],
-  ): Promise<MoveMemoryFilesBackResponse["files"]>;
+  ): Promise<MoveMemoryFilesBackResponse>;
   /**
    * Deletes files with every revision, their receipts and one deletion
    * record in one transaction: a record that cannot be written is a 503 and
@@ -364,7 +364,7 @@ export function createMemoryFileService(deps: {
           { reason_code: MEMORY_TEAM_CHANGED },
         );
       }
-      return { files: moved };
+      return named(reader, moved);
     },
 
     async moveMemoryFilesBack(
@@ -373,9 +373,8 @@ export function createMemoryFileService(deps: {
       body: () => Promise<MoveMemoryFilesBackRequest>,
     ): Promise<MoveMemoryFilesBackResponse> {
       const reader = await readerOf(caller, agentId);
-      return {
-        files: await store.moveBack(reader, (await body()).receipt_ids),
-      };
+      const { receipt_ids } = await body();
+      return named(reader, await store.moveBack(reader, receipt_ids));
     },
 
     async deleteMemoryFiles(

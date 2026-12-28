@@ -2,6 +2,7 @@
 // folders left them, with the sessions and channels they are from.
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { MemoryFileStore } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import { sortMemory } from "../conversations/sort-memory.ts";
@@ -30,6 +31,15 @@ export const said = (channelId: string, ts = TS) => ({
   team_id: "T1",
   channel_id: channelId,
   ts,
+});
+
+/** The store, its moves answering what became of the files alone. */
+export const answeringFiles = (store: MemoryFileStore) => ({
+  ...store,
+  move: async (...asked: Parameters<MemoryFileStore["move"]>) =>
+    (await store.move(...asked))?.files ?? null,
+  moveBack: async (...asked: Parameters<MemoryFileStore["moveBack"]>) =>
+    (await store.moveBack(...asked)).files,
 });
 
 export type OldRevision = {

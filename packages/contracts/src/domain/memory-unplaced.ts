@@ -1,19 +1,13 @@
 import { z } from "zod";
-import { MEMORY_TITLE_MAX_LENGTH, memoryDocumentIdSchema } from "./memory.ts";
+import { memoryFileSchema } from "./memory-files.ts";
 
 /**
  * A file of an agent's memory from before it had folders that is in none:
  * read by no session until a person who may see it places it.
  */
-export const memoryUnplacedFileSchema = z
-  .object({
-    document_id: memoryDocumentIdSchema,
-    path: z.string().min(1).max(MEMORY_TITLE_MAX_LENGTH),
-    /** The revision shown: a file written since is not moved or deleted. */
-    revision: z.number().int().min(1),
-    /** The `name` and `description` of its front matter; null for none. */
-    name: z.string().nullable(),
-    description: z.string().nullable(),
+export const memoryUnplacedFileSchema = memoryFileSchema
+  .omit({ first_written_at: true, written_at: true })
+  .extend({
     /** False for one that can only be read and deleted. */
     movable: z.boolean(),
   })

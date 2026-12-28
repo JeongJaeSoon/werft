@@ -619,6 +619,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
         files: [
           { document_id: document, receipt_id: null, refused: "not_found" },
         ],
+        notices: [],
       });
       expect(
         await memory.deleteMemoryFiles(caller, agents.a, async () => ({

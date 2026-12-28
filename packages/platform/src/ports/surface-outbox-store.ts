@@ -410,6 +410,8 @@ export type SurfaceOutboxBody = {
    * name or an address no one else may read, which `text` itself never holds.
    */
   for_members?: string;
+  /** The receipts that count this line as told, set right if it is not sent. */
+  receipt_ids?: string[];
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];

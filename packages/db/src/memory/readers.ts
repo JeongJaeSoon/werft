@@ -35,12 +35,15 @@ export interface MemoryChannels {
     agentId: string,
     at: SlackChannelAt,
   ): Promise<SlackAudience>;
-  /** The install the agent is in the channel by now; null where it is not. */
-  installationOf(
+  /**
+   * How the agent is in the channel now, and whether its posting there is
+   * turned off, as last heard of who shares it; null where it is not in it.
+   */
+  placeOf(
     db: Database,
     agentId: string,
     at: SlackChannelAt,
-  ): Promise<string | null>;
+  ): Promise<{ installationId: string; postingOff: boolean } | null>;
   /** Who moves files, and the language the agent's channels are told of it in. */
   mover(
     db: Database,
@@ -59,6 +62,8 @@ export interface MemoryChannels {
       agentId: string;
       locale: UserLocale;
       words: { plain: string; members: string | null };
+      /** Those that count the channel as told, set right if it is not. */
+      receiptIds: string[];
     },
   ): Promise<void>;
 }

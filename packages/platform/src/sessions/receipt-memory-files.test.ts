@@ -45,6 +45,19 @@ test("a receipt of a memory file names the file, and each folder, to who reads t
   expect(shownOf(moved, false, "from", "to")).toEqual({});
 });
 
+test("whether channels were told of a move is said to who reads both of its folders", () => {
+  const counted = { told_channels: 0, posting_off_channels: 1 };
+  const told = receipt("move_memory_file", {
+    ...(moved.result as object),
+    ...counted,
+  });
+  expect(shownOf(told, true, "from", "to")).toEqual(told.result);
+  for (const folder of ["from", "to"]) {
+    expect(shownOf(told, true, folder)).toEqual(shownOf(moved, true, folder));
+  }
+  expect(shownOf(told, false, "from", "to")).toEqual({});
+});
+
 test("the hash of a file's text is told to nobody, and what is not of the file to all", () => {
   const again = receipt("delete_memory_again", {
     document_id: "file",

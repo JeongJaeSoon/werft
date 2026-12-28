@@ -13,6 +13,22 @@ import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { slackOutbox } from "./schema.ts";
 import { agentChannelAudience } from "./session-slack-place.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
+
+/** Sets the receipts of a line that was queued and then not sent right. */
+export async function countUntold(
+  tx: Database,
+  receiptIds: readonly string[],
+  postingOff: boolean,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE receipts SET result = result || jsonb_build_object(
+      'told_channels', (result ->> 'told_channels')::int - 1,
+      'posting_off_channels',
+        (result ->> 'posting_off_channels')::int + ${postingOff ? 1 : 0}::int)
+    WHERE id = ANY(${`{${receiptIds.join(",")}}`}::uuid[])
+      AND result ? 'told_channels'`);
+}
 
 /** By what the agent is in the channel now. */
 async function placeIn(db: Database, agentId: string, at: SlackChannelAt) {
@@ -20,9 +36,11 @@ async function placeIn(db: Database, agentId: string, at: SlackChannelAt) {
     workspace_id: string;
     installation_id: string;
     slack_app_id: string;
+    posting_off: boolean;
   }>(
     await db.execute(sql`
-      SELECT b.workspace_id, b.installation_id, sa.id AS slack_app_id
+      SELECT b.workspace_id, b.installation_id, sa.id AS slack_app_id,
+        ${callsTurnedOff(sql`b.installation_id`, sql`b.external_surface_id`)} AS posting_off
       FROM surface_bindings b
       JOIN slack_installations i ON i.id = b.installation_id
         AND i.team_id = ${at.slackTeamId}
@@ -39,8 +57,14 @@ async function placeIn(db: Database, agentId: string, at: SlackChannelAt) {
 export const memoryChannels: MemoryChannels = {
   audience: agentChannelAudience,
 
-  async installationOf(db, agentId, at) {
-    return (await placeIn(db, agentId, at))?.installation_id ?? null;
+  async placeOf(db, agentId, at) {
+    const place = await placeIn(db, agentId, at);
+    return place === null
+      ? null
+      : {
+          installationId: place.installation_id,
+          postingOff: place.posting_off,
+        };
   },
 
   async mover(db, { agentId, userId }) {
@@ -77,6 +101,7 @@ export const memoryChannels: MemoryChannels = {
             ? {}
             : { for_members: slackEscaped(words.members) }),
           locale,
+          receipt_ids: notice.receiptIds,
         },
       }),
       channelId,

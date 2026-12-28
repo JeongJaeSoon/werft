@@ -10,6 +10,7 @@ export * from "./input-origin.ts";
 export * from "./isolation-check.ts";
 export * from "./look-around-unread-notices.ts";
 export * from "./memory.ts";
+export * from "./memory-file-requests.ts";
 export * from "./memory-files.ts";
 export * from "./memory-unplaced.ts";
 export * from "./model-call.ts";
