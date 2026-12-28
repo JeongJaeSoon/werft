@@ -297,13 +297,15 @@ integration(
       };
       const first = Promise.allSettled(Array.from({ length: 3 }, read));
       await reading(3);
-      const left = expect(
+      const left = Promise.allSettled([
         runWithRequestSignal(leaving.signal, read),
-      ).rejects.toBeInstanceOf(RequestDeadlineExceededError);
+      ]);
       const rest = Promise.all([read(), read()]);
       await reading(3);
       leaving.abort();
-      await left;
+      expect(await left).toMatchObject([
+        { reason: expect.any(RequestDeadlineExceededError) },
+      ]);
       // One that fails gives its place to the next.
       reads[0]?.reject(new Error("get refused"));
       await reading(4);

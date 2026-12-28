@@ -542,7 +542,7 @@ if [ -n "$FROM_RELEASE" ]; then
       console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
         jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
       console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
-    } | jq -S 'if type == "object" then del(.refreshed_at) else . end' >"$1"
+    } | jq -S 'if type == "object" then del(.refreshed_at, .usual) else . end' >"$1" # .usual is of the last week
     jq -es --arg s "$s_old" '(.[1].items | length >= 2 and all(.session_id == $s))
       and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
