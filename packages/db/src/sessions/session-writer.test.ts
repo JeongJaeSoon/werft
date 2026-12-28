@@ -669,13 +669,23 @@ describe("a stop by who may interrupt a session but not control it", () => {
           .select({ settledAt: schema.pendingRequests.settledAt })
           .from(schema.pendingRequests)
       )[0]?.settledAt === null;
+    // Nor does the session rest on it (session-rest.ts).
+    const rests = async () =>
+      (
+        await db
+          .select({ heldBy: schema.sessionStops.heldBy })
+          .from(schema.sessionStops)
+          .where(eq(schema.sessionStops.sessionId, sessionId))
+      ).some(({ heldBy }) => heldBy !== null);
     expect(await CONTROLS.interrupt[1](user)).toMatchObject({
       outcome: "accepted",
       response: { receipt_status: "succeeded" },
     });
     expect(await open()).toBe(true);
+    expect(await rests()).toBe(false);
     await CONTROLS.interrupt[1](admin);
     expect(await open()).toBe(false);
+    expect(await rests()).toBe(true);
   });
 
   test("leaves what the work waits on: another's question, another's approval and the agent's own wait, which who controls the session takes back", async () => {

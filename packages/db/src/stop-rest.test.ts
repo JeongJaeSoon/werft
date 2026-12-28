@@ -85,9 +85,11 @@ const {
   handed,
   takesTurn,
   running,
+  asks,
   nextWorker,
   ends,
   noOneSends,
+  parks,
   sends,
   queued,
   setAside,
@@ -252,6 +254,36 @@ test("what a person sent before the stop on the web goes on after it, with what 
   ]);
   await ends(taken);
   expect(await handed(worker)).toBeNull();
+});
+
+describe("stopped while it waits for an answer", () => {
+  async function waits() {
+    const worker = await running();
+    await parks(worker, await asks(worker));
+    return worker;
+  }
+
+  test.each(PLACES)(
+    "in %s: what no person sent starts no turn, and goes along with a person's words",
+    async (place) => {
+      const worker = await waits();
+      if (place === "the web") await stops[place](worker);
+      else {
+        const { outcome } = await createPostgresSessionStops(db).cancelQueued({
+          principal: owner,
+          sessionId: worker.sessionId,
+          idempotencyKey: randomUUID(),
+        });
+        expect(outcome).toBe("cancelled");
+      }
+      await noOneSends(worker.sessionId, "checks finished");
+      expect(await handed(worker)).toBeNull();
+      expect(await setAside(worker.sessionId)).toEqual(["checks finished"]);
+      await sendInput(db, owner, worker.sessionId, "do the docs instead");
+      const taken = await takesTurn(worker);
+      expectWords(taken.message, "do the docs instead", ["checks finished"]);
+    },
+  );
 });
 
 test("a stop in Slack takes back what a person had waiting", async () => {

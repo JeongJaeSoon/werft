@@ -7,7 +7,7 @@ import {
   WORKER_LEASE_LOST_END_REASON,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, max, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import {
   createPostgresEgressForwardBinding,
@@ -17,6 +17,9 @@ import {
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  checkpoints,
+  pendingRequests,
+  queueMessages,
   sessions,
   turns,
   unassignedSessions,
@@ -232,6 +235,48 @@ export function sessionAtWork(
     return { ...row, listed: row?.listed != null };
   }
 
+  /** Leaves the turn's request open for an answer, its session active. */
+  async function parks(worker: Running, requestId: string) {
+    const [turn] = await at()
+      .db.update(turns)
+      .set({
+        status: "interrupted",
+        endedAt: sql`now()`,
+        terminalReason: "input_wait_parked",
+      })
+      .where(
+        and(
+          eq(turns.sessionId, worker.sessionId),
+          eq(turns.sequence, Number(worker.turnId)),
+        ),
+      )
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("no turn");
+    await at()
+      .db.update(pendingRequests)
+      .set({ parkedAt: sql`now()` })
+      .where(eq(pendingRequests.requestId, requestId));
+    await at()
+      .db.delete(queueMessages)
+      .where(eq(queueMessages.turnId, turn.id));
+    await at().db.execute(sql`SET session_replication_role = replica`);
+    await at()
+      .db.insert(checkpoints)
+      .values({
+        sessionId: worker.sessionId,
+        revision: 0,
+        manifestRef: `manifests/${worker.sessionId}/0`,
+        manifestSha256: "c".repeat(64),
+        parentRevision: null,
+        turnId: turn.id,
+      });
+    await at().db.execute(sql`SET session_replication_role = origin`);
+    await at()
+      .db.update(sessions)
+      .set({ checkpointRevision: 0 })
+      .where(eq(sessions.id, worker.sessionId));
+  }
+
   /** The ways a worker at work goes before its turn ended. */
   const goes = {
     "with no word": (worker: Worker) =>
@@ -261,6 +306,7 @@ export function sessionAtWork(
     denies,
     ends,
     noOneSends,
+    parks,
     sends,
     turnsOf,
     queued,

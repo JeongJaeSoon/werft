@@ -22,7 +22,6 @@ import {
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
-  checkpoints,
   deletedSources,
   editedSources,
   installationConfig,
@@ -104,6 +103,7 @@ const {
   ends,
   goes: workerGoes,
   noOneSends,
+  parks,
   sends,
   queued,
   setAside,
@@ -792,44 +792,6 @@ describe("a routine's run", () => {
 });
 
 describe("a request of a turn before, its worker gone to save", () => {
-  /** Leaves the turn's request open for an answer, its session active. */
-  async function parks(worker: Running, requestId: string) {
-    const [turn] = await db
-      .update(turns)
-      .set({
-        status: "interrupted",
-        endedAt: sql`now()`,
-        terminalReason: "input_wait_parked",
-      })
-      .where(
-        and(
-          eq(turns.sessionId, worker.sessionId),
-          eq(turns.sequence, Number(worker.turnId)),
-        ),
-      )
-      .returning({ id: turns.id });
-    if (!turn) throw new Error("no turn");
-    await db
-      .update(pendingRequests)
-      .set({ parkedAt: sql`now()` })
-      .where(eq(pendingRequests.requestId, requestId));
-    await db.delete(queueMessages).where(eq(queueMessages.turnId, turn.id));
-    await client.exec("SET session_replication_role = replica");
-    await db.insert(checkpoints).values({
-      sessionId: worker.sessionId,
-      revision: 0,
-      manifestRef: `manifests/${worker.sessionId}/0`,
-      manifestSha256: "c".repeat(64),
-      parentRevision: null,
-      turnId: turn.id,
-    });
-    await client.exec("SET session_replication_role = origin");
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 0 })
-      .where(eq(sessions.id, worker.sessionId));
-  }
-
   test("denied while a person's later turn runs: that turn goes on when the platform cuts it, and ends no rest", async () => {
     const worker = await running();
     const old = await asks(worker);
