@@ -216,6 +216,11 @@ export {
 export { repliesBecame } from "./thread-replies.ts";
 export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export {
+  dropTopicSummariesOfSource,
+  dropTopicSummariesOfTopics,
+  endFloorsOf,
+} from "./topic-summaries.ts";
+export {
   askerReaches,
   slackAskerOf,
   turnClosedToAsker,

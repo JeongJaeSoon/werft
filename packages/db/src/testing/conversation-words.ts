@@ -193,6 +193,9 @@ export async function putWords(
     ON CONFLICT (workspace_id, team_id, channel_id, ts, file_id)
       DO UPDATE SET name = excluded.name`);
   await run(sql`
+    INSERT INTO conversation_topic_summaries (id, topic_id, text, from_at)
+    VALUES (gen_random_uuid(), ${topicId}::uuid, ${word}, now())`);
+  await run(sql`
     INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
       source_ts, due_at, note, state)

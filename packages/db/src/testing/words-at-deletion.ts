@@ -36,6 +36,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "slack_team_id slack_channel_id refs sources release_id call_key outcome decision reason rule_decision rule_reason summary target_ts answer task_reply_kind start_result",
   conversation_runtime_tokens:
     "seat token_hash origin enrolled_via revoke_reason",
+  conversation_topic_summaries: "-text",
+  conversation_topic_summary_sources: "slack_ts slack_team_id slack_channel_id",
   conversation_topics:
     "conversation_kind slack_team_id slack_channel_id slack_thread_ts",
   conversation_turn_channel_reads: "team_id channel_id channel_name",

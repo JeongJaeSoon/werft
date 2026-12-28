@@ -399,6 +399,7 @@ export const SESSION_TABLE_ITEM = {
   conversation_hide_requests: "audit",
   conversation_inputs: ["conversation", "sources"],
   conversation_judgments: "history",
+  conversation_topics: "places",
   conversation_turn_sessions: "places",
   conversation_turns: "history",
   egress_accesses: "audit",
