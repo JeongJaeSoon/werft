@@ -210,6 +210,74 @@ describe("the agents", () => {
     expect(cells(table).map((row) => row[2])).toEqual(["성과 6", "—"]);
   });
 
+  // Both moments are the 1st of January where the reader is.
+  test.each([
+    ["2026-12-31T23:59:00.000Z", "admin", 3],
+    ["2027-01-01T00:01:00.000Z", "admin", 2],
+    ["2026-12-31T23:59:00.000Z", "agent admin", 3],
+    ["2027-01-01T00:01:00.000Z", "agent admin", 2],
+  ])(
+    "at %s the month's achievements an %s opens add up to the same figure",
+    async (now, reader, count) => {
+      setSystemTime(new Date(now));
+      // The one a month that is listed is of a session the reader can see.
+      const earned = [
+        { at: "2026-12-01T00:00:00.000Z", seen: true },
+        { at: "2026-12-31T16:00:00.000Z", seen: false },
+        { at: "2026-12-31T23:58:00.000Z", seen: false },
+        { at: "2027-01-01T00:00:00.000Z", seen: true },
+        { at: "2027-01-01T00:00:00.000Z", seen: false },
+      ];
+      const { api } = renderAt("/", {
+        ...ownerReads,
+        ...(reader === "admin" ? {} : agentAdminReads),
+        ...answering({ agents: agents.slice(0, 1) }),
+        [`GET /v1/agents/${AGENT_ID}/budget-limit`]: () =>
+          json(200, monthOf(AGENT_ID, 20)),
+        "GET /v1/achievement-categories": () => json(200, { items: [] }),
+        "GET /v1/usage/outcomes": () => apiError(500, "INTERNAL", "down"),
+        "GET /v1/usage/achievements": (request: Request) => {
+          const query = new URL(request.url).searchParams;
+          const since = query.get("since") ?? "";
+          const until = query.get("until") ?? "";
+          const counted = earned.filter(({ at }) => at >= since && at < until);
+          const answer = recorded("/v1/usage/achievements");
+          const [category] = answer.by_category;
+          const [row] = answer.recent;
+          return json(200, {
+            ...answer,
+            achievement_count: counted.length,
+            by_category: [
+              { ...category, name: "코드", achievement_count: counted.length },
+            ],
+            recent: counted
+              .filter(({ seen }) => seen)
+              .map(({ at }) => ({ ...row, created_at: at })),
+          });
+        },
+      });
+      const figure = await screen.findByRole("link", { name: `코드 ${count}` });
+      act(() => figure.click());
+      await screen.findByRole("heading", { level: 1, name: "성과" });
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=stat-card]")?.textContent,
+        ).toStartWith(`집계된 성과${count}`),
+      );
+      const recent = (
+        await screen.findAllByRole("region", { name: "최근 성과" })
+      ).at(-1) as HTMLElement;
+      expect(within(recent).getAllByRole("row")).toHaveLength(2);
+      expect(
+        new Set(
+          api.calls
+            .filter((call) => call.path === "/v1/usage/achievements")
+            .map((call) => new URLSearchParams(call.search).get("scope")),
+        ),
+      ).toEqual(new Set([reader === "admin" ? "installation" : "agent"]));
+    },
+  );
+
   test("a workspace that counts no achievements has no column for them", async () => {
     renderAt("/", {
       ...ownerReads,
