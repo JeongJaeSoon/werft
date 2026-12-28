@@ -100,46 +100,51 @@ function filterOfWerft(): Filter {
   return held;
 }
 
-let shared: { left: number } | undefined;
+/** Where `threadWorkMs` stands when the limit of `inOneLimit` is reached. */
+let sharedEnd: number | undefined;
 
 /**
  * Runs `run` with one limit for all the searches it makes that name none of
- * their own, for a value of many texts. Past it they throw as one search does.
+ * their own, for a value of many texts. Past it they throw as one search does,
+ * before they start. What `run` works between them counts as well.
  */
 export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
-  if (shared !== undefined) return run();
-  shared = { left: limitMs };
+  if (sharedEnd !== undefined) return run();
+  // Loading the rules, once, is no work of the texts.
+  filterOfWerft();
+  sharedEnd = threadWorkMs() + limitMs;
   try {
     return run();
   } finally {
-    shared = undefined;
+    sharedEnd = undefined;
   }
 }
+
+/** Whether a search made now would throw before it starts: the limit is spent. */
+export const isTimeSpent = (): boolean =>
+  sharedEnd !== undefined && threadWorkMs() >= sharedEnd;
 
 function searchInline(text: string, options: FindOptions): Found[] {
   if (text.length > MOST_LENGTH) {
     throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
   }
   const by = filterOfWerft();
-  const budget = shared ?? { left: INLINE_LIMIT_MS };
+  const end = sharedEnd ?? threadWorkMs() + INLINE_LIMIT_MS;
   for (let tries = 1; ; tries++) {
-    if (budget.left <= 0) {
+    const before = threadWorkMs();
+    const left = end - before;
+    if (left <= 0) {
       throw new SecretFilterError("TIME_LIMIT", "no time is left for the text");
     }
     // The package goes by the clock on the wall, so a stop of the machine runs
     // it out too. What the thread worked meanwhile tells the two apart.
     const limit =
-      text.length <= SHORT_TEXT
-        ? Math.max(SHORT_TEXT_LIMIT_MS, budget.left)
-        : budget.left;
-    const before = threadWorkMs();
+      text.length <= SHORT_TEXT ? Math.max(SHORT_TEXT_LIMIT_MS, left) : left;
     try {
       return search(by, text, { ...options, timeLimitMs: limit });
     } catch (error) {
       const heldUp = ranOutOfTime(error) && threadWorkMs() - before < limit / 2;
       if (!heldUp || tries === TRIES) throw error;
-    } finally {
-      budget.left -= threadWorkMs() - before;
     }
   }
 }
