@@ -3,7 +3,7 @@ import {
   type McpConfirmRequest,
   WORKSPACE_FILE,
 } from "@werft-ai/contracts";
-import { REDACTED, REPLACEMENT } from "@werft-ai/system";
+import { REPLACEMENT, showsHidden } from "@werft-ai/system";
 import {
   type McpConfirmReply,
   mcpCallSha256,
@@ -46,7 +46,7 @@ export type McpConfirmDeps = {
 
 const holdsMask = (value: unknown) => {
   const text = JSON.stringify(value);
-  return text.includes(REDACTED) || text.includes(REPLACEMENT);
+  return showsHidden(text) || text.includes(REPLACEMENT);
 };
 
 /** Whether the input has a file's path at the place, a JSON pointer. */
