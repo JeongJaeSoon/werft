@@ -72,8 +72,9 @@ describe("the next release's upgrade notes", () => {
     expect(() => readNotes(repo)).not.toThrow();
   });
 
-  test("a release writes them into the pages, newest ticket first", () => {
+  test("a release writes them into the pages, its own notes and then the newest ticket first", () => {
     const root = repository({
+      ...each("v0.5.1/upgrade-compose", compose("판")),
       ...each("94S-990/upgrade-compose", through + compose("먼저")),
       ...each("94S-1002/upgrade-compose", through + compose("나중")),
       ...each("94S-1002/upgrade-kubernetes", "### 노드\n\n`vPREVIOUS` 다음\n"),
@@ -81,7 +82,7 @@ describe("the next release's upgrade notes", () => {
     release(root);
 
     const body =
-      "`v0.5.0`을 거쳐 올린다.\n\n#### 나중\n\n`v0.5.0` 나중\n\n#### 먼저\n\n`v0.5.0` 먼저";
+      "`v0.5.0`을 거쳐 올린다.\n\n#### 판\n\n`v0.5.0` 판\n\n#### 나중\n\n`v0.5.0` 나중\n\n#### 먼저\n\n`v0.5.0` 먼저";
     const at = '<a id="v050-다음-판으로-올릴-때" />\n';
     for (const [file, heading] of [
       ["upgrade-compose.mdx", "### `v0.5.0` 다음 판으로 올릴 때"],
