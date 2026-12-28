@@ -225,6 +225,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "memory_folders",
           "telemetry",
           "left_out_tools",
+          "engine_telemetry",
         ] satisfies ConversationTurnTake[],
       },
       AbortSignal.any([

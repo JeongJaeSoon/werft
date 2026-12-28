@@ -54,6 +54,7 @@ export {
 } from "./authz-decisions.ts";
 export {
   codeChannelAsked,
+  codeChannelOpenTo,
   codeChannelPlaces,
   codeChannelPrivateNow,
   originPrivateNow,
@@ -130,6 +131,7 @@ export {
 } from "./routine-writer.ts";
 export { workspaces } from "./schema.ts";
 export {
+  andOfGiver,
   approverCandidatePages,
   behindPrivateChannel,
   channelsToAnswer,
@@ -150,6 +152,7 @@ export {
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
+  shareScope,
   submittedSessionsInShare,
   turnPlace,
   turnPlacesWithoutChannels,
@@ -158,6 +161,7 @@ export {
 } from "./session-shares.ts";
 export {
   agentSpans,
+  openedToLiveTeam,
   openedToTeam,
   openToWorkspace,
   partOf,

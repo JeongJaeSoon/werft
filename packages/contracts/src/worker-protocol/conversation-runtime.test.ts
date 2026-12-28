@@ -416,6 +416,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "memory_folders",
       "telemetry",
       "left_out_tools",
+      "engine_telemetry",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -638,6 +639,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "memory_folders",
       "telemetry",
       "left_out_tools",
+      "engine_telemetry",
     ]);
   });
 });

@@ -1,10 +1,15 @@
 # What the api sends, written as OTLP/JSON lines for the scene to read. Each
-# file is added to: the scene stops the collector and starts it again.
+# file is added to: the scene stops the collector and starts it again. The
+# engine's own connection has an address and files of its own.
 receivers:
   otlp:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+  otlp/engine:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4320
 
 processors:
   batch:
@@ -23,6 +28,18 @@ exporters:
     path: /otel/metrics.jsonl
     append: true
     flush_interval: 200ms
+  file/engine-traces:
+    path: /otel/engine-spans.jsonl
+    append: true
+    flush_interval: 200ms
+  file/engine-logs:
+    path: /otel/engine-logs.jsonl
+    append: true
+    flush_interval: 200ms
+  file/engine-metrics:
+    path: /otel/engine-metrics.jsonl
+    append: true
+    flush_interval: 200ms
 
 service:
   pipelines:
@@ -38,3 +55,15 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [file/metrics]
+    traces/engine:
+      receivers: [otlp/engine]
+      processors: [batch]
+      exporters: [file/engine-traces]
+    logs/engine:
+      receivers: [otlp/engine]
+      processors: [batch]
+      exporters: [file/engine-logs]
+    metrics/engine:
+      receivers: [otlp/engine]
+      processors: [batch]
+      exporters: [file/engine-metrics]

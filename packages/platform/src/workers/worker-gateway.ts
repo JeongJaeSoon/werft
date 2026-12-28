@@ -13,7 +13,6 @@ import type {
   CheckpointRequestResponse,
   ClaimGit,
   ClaimGitAuthor,
-  ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -43,7 +42,6 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
-  TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -182,6 +180,10 @@ import {
   type ClaimSessionDeps,
   claimSessionFields,
 } from "./claim-session-fields.ts";
+import {
+  type ClaimTelemetrySource,
+  telemetryOnWire,
+} from "./claim-telemetry.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -343,19 +345,6 @@ export type CheckpointProtocol = {
   }): Promise<CheckpointRequestDecision>;
   getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
-
-/**
- * What the gateway needs to say about tracing, owned here so the gateway
- * depends on no tracing package. A workspace's content mode can only lower the
- * installation's ceiling, which is the source's job to enforce.
- */
-export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
-  /** Undefined while tracing is off. */
-  contentMode(
-    workspaceContentMode?: TraceContentMode,
-  ): Promise<TraceContentMode | undefined>;
-}
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -1883,9 +1872,10 @@ export function createWorkerGateway(
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,
-            ...(deps.telemetry === undefined
-              ? {}
-              : { telemetry: await deps.telemetry.claim() }),
+            ...(await telemetryOnWire(
+              deps.telemetry,
+              binding.spec.runtime.kind,
+            )),
           };
         }
       }

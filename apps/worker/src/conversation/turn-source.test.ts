@@ -138,6 +138,7 @@ describe("HttpConversationTurnSource", () => {
           "memory_folders",
           "telemetry",
           "left_out_tools",
+          "engine_telemetry",
         ],
       },
     });

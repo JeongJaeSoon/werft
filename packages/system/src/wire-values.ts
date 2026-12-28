@@ -79,6 +79,13 @@ export const WIRE_VALUES = {
     masked: true,
     encoding: "hex",
   },
+  /** Between an engine and the listener beside it that hands its data on. */
+  telemetryRelayKey: {
+    kind: "token",
+    prefix: "",
+    masked: true,
+    encoding: "hex",
+  },
 } as const satisfies Record<string, WireValueShape>;
 
 export type WireValueName = keyof typeof WIRE_VALUES;

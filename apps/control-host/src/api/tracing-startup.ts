@@ -3,6 +3,7 @@ import {
   createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
+  registeredModels,
   telemetrySenderOf,
 } from "@werft-ai/db";
 import {
@@ -19,7 +20,7 @@ import {
   postgresTurnTraceDirectory,
 } from "../ingest/adapters.ts";
 import { withCallNumbers } from "../ingest/call-numbers.ts";
-import type { LineSink } from "../ingest/ports.ts";
+import type { EngineSink, LineSink } from "../ingest/ports.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { MonitoringPipeline } from "../monitoring/pipeline.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
@@ -31,6 +32,35 @@ export const linesTo = (
 ): LineSink => ({
   wanted: () => pipeline.wants("logs"),
   write: (record, resource) => pipeline.log(otlpLogOf(record, resource)),
+});
+
+/** Where what an engine writes about itself goes. */
+export const engineTo = ({
+  pipeline,
+  telemetry,
+  models,
+}: {
+  pipeline: Pick<
+    MonitoringPipeline,
+    "resource" | "wants" | "span" | "log" | "metric"
+  >;
+  telemetry: EngineSink["known"];
+  models: EngineSink["models"];
+}): EngineSink => ({
+  resource: pipeline.resource,
+  known: telemetry,
+  models,
+  wanted: pipeline.wants,
+  spans: (spans) => {
+    for (const { place, bare, worded } of spans)
+      pipeline.span({
+        place,
+        bare: readableSpanOf(bare),
+        worded: () => readableSpanOf(worded()),
+      });
+  },
+  log: pipeline.log,
+  metric: pipeline.metric,
 });
 
 /**
@@ -48,6 +78,9 @@ export function startTelemetryIngest(
       MonitoringPipeline,
       "log" | "spanExporter" | "wants"
     >;
+    readonly engine?:
+      | Omit<Parameters<typeof engineTo>[0], "models">
+      | undefined;
     /** Writes to stdout alone, so nothing said of a request here is sent on. */
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
@@ -81,6 +114,9 @@ export function startTelemetryIngest(
     ),
     lines: linesTo(pipeline),
     spansWanted: () => pipeline.wants("traces"),
+    engine:
+      deps.engine &&
+      engineTo({ ...deps.engine, models: () => registeredModels(db) }),
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,
     logger,

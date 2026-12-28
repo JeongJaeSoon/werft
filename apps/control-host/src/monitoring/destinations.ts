@@ -6,7 +6,7 @@ import {
 import {
   type Database,
   type MonitoringCredential,
-  readMonitoringTarget,
+  readMonitoringTargets,
 } from "@werft-ai/db";
 import { egressHostOf } from "@werft-ai/platform";
 
@@ -26,10 +26,12 @@ export function baseUrlOf(target: MonitoringTarget): string {
   }
 }
 
-/** The host the server's data goes to now, which no agent is let reach. */
-export async function monitoringHost(db: Database): Promise<string | null> {
-  const target = await readMonitoringTarget(db);
-  return target && egressHostOf(new URL(baseUrlOf(target)).hostname);
+/** The hosts monitoring data goes to now, which no agent is let reach. */
+export async function monitoringHosts(db: Database): Promise<string[]> {
+  const targets = await readMonitoringTargets(db);
+  return targets.flatMap(
+    (target) => egressHostOf(new URL(baseUrlOf(target)).hostname) ?? [],
+  );
 }
 
 export const signalUrlOf = (

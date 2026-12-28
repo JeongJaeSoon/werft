@@ -30,7 +30,10 @@ import {
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
-import { claimTelemetrySchema } from "./telemetry.ts";
+import {
+  claimEngineTelemetrySchema,
+  claimTelemetrySchema,
+} from "./telemetry.ts";
 
 export {
   CONVERSATION_TURN_TEXT_MAX,
@@ -624,6 +627,12 @@ export const conversationRuntimeTurnSchema = z
      */
     telemetry: claimTelemetrySchema.optional(),
     /**
+     * What an engine this turn starts is to send of itself, as a session claim
+     * says it. Never stored with the turn. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`).
+     */
+    engine_telemetry: claimEngineTelemetrySchema.optional(),
+    /**
      * For a new session of the topic, which keeps it. Only in a turn handed to
      * a runtime that said it takes the field (`takes`).
      */
@@ -667,6 +676,7 @@ export const CONVERSATION_TURN_TAKES = [
   "memory_folders",
   "telemetry",
   "left_out_tools",
+  "engine_telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
