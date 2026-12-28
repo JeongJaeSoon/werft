@@ -77,7 +77,7 @@ integration("skill repositories against fake GitHub", () => {
   let service: ReturnType<typeof createSkillRepositoryService>;
   let skillService: ReturnType<typeof createSkillService>;
   let bundleStore: ExtensionBundleStore;
-  /** The secret scan: the image's gitleaks is not here. The rules run as they do in the API. */
+  /** What the secret scan answers. The rules run as they do in the API. */
   const gate = {
     findings: [] as SecretFinding[],
     /** Runs once the rules passed a version, before its write. */

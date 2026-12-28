@@ -136,7 +136,8 @@ function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
     typeof answer === "object"
       ? answer.script
       : {
-          tagged: "exit 0",
+          // Every tag is on another commit than the one planned.
+          tagged: `case "$*" in */git/ref/tags/*) echo "commit ${"e".repeat(40)}" ;; */releases*) echo v0.2.0 ;; esac`,
           // No tag (a confirmed 404) and no Release.
           untagged:
             'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
@@ -826,6 +827,7 @@ describe("a main commit a release needs runs the kind jobs", () => {
     const f = fixture();
     put(f.repo, "CHANGELOG.md", changelog(...before));
     const base = commit(f.repo);
+    if (gh === "tagged") git(f.repo, "tag", before[0] ?? "");
     put(f.repo, "CHANGELOG.md", changelog(...after));
     put(f.repo, path, "after\n");
     commit(f.repo);
@@ -956,6 +958,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
       const f = fixture();
       put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
       const base = commit(f.repo);
+      if (gh === "tagged") git(f.repo, "tag", "v0.2.0");
       put(f.repo, path, "after\n");
       commit(f.repo);
       const result = plan(f, "push", base, "main", gh, "", env);
@@ -976,7 +979,8 @@ describe("the heavy jobs of a main push and a manual run", () => {
     }
     // images.yml plans the chart publish from k8s, so it stays by path there.
     expect(push("tagged", "docs/a.md", {})).toEqual(none);
-  });
+    // Sixteen plans, each a chain of git processes.
+  }, 30_000);
 
   test("a manual run plans all of them", () => {
     expect(
@@ -1481,6 +1485,8 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "runtime-core module.ts",
     "runtime-core platform-mcp.ts",
     "runtime-core sha256.ts",
+    "system aside-thread.ts",
+    "system breathe.ts",
     "system fresh-lookup.ts",
     "system git-runner.ts",
     "system index.ts",
@@ -1488,11 +1494,18 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system log-record.ts",
     "system package-advisories.ts",
     "system redaction.ts",
+    "system secret-filter.ts",
     "system secret-lines.ts",
+    "system secret-mask-aside.ts",
+    "system secret-mask-thread.ts",
+    "system secret-mask.ts",
+    "system secret-rules.ts",
     "system secret-scrubber.ts",
     "system storable-json.ts",
+    "system text-language.ts",
     "system trace-id.ts",
     "system unseen-text.ts",
+    "system values-after-names.ts",
     "system wire-values.ts",
   ]);
 });
@@ -2293,27 +2306,6 @@ describe("the declared rules choose a pull request's integration domains when th
       }).files;
       expect(files).toEqual([held!]);
     });
-  });
-
-  test("a change to the worker protocol baseline alone runs the test that reads it", () => {
-    const repo = join(import.meta.dir, "..");
-    const domains = assign(suiteFiles(repo), readJobs(declaration));
-    const fixture = "tests/fixtures/worker-protocol-baseline.json";
-    const reader = "tests/worker-protocol-compat.test.ts";
-    expect(existsSync(join(repo, fixture))).toBe(true);
-    const { files } = newList({
-      domains,
-      changed: [fixture],
-      exists: () => true,
-      reachOf: () => [],
-      preload: [],
-      treeReaders: [],
-      declaration,
-      alwaysWith: alwaysWith(declaration),
-    });
-    expect(files).toContain(reader);
-    const owner = [...domains].find(([, owned]) => owned.includes(reader))![0];
-    expect(selectDomains(declaration, [fixture]).domains).toContain(owner);
   });
 
   describe("the policy domain", () => {

@@ -16,7 +16,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import { MIGRATIONS_FOLDER, readBaseline } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import {
   diffCatalogs,
@@ -363,7 +363,7 @@ integrationTest(
     const folder = mkdtempSync(join(tmpdir(), "migrations-"));
     folders.push(folder);
     cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
-    const file = join(folder, "0111_next_havok.sql");
+    const file = join(folder, `${readBaseline(folder).tag}.sql`);
     const original = readFileSync(file, "utf8");
     const edited = original
       .split("\n")

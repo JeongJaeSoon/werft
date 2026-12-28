@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
-import { type ApiClient, unwrap } from "@werft-ai/client";
-import type {
-  AgentBudgetUsage,
-  ListAgentBudgetsResponse,
-} from "@werft-ai/contracts";
-import { scopedKey } from "@werft-ai/core";
+import type { AgentBudgetUsage } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
@@ -35,6 +30,10 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Locale, useI18n } from "../i18n/i18n.tsx";
 import {
+  type AgentBudgetRow,
+  agentBudgetsQuery,
+} from "./agent-budgets-data.ts";
+import {
   BUDGET_STATE,
   budgetPercentOf,
   budgetStateOf,
@@ -42,9 +41,6 @@ import {
 } from "./agent-detail/budget.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 
-type AgentBudgetRow = ListAgentBudgetsResponse["items"][number];
-
-const PAGE = 100;
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
 /** Coloured only where an agent has stopped spending the team's budget. */
@@ -54,23 +50,6 @@ const STATE_BADGE = {
   stop: "red",
   zero: "amber",
 } as const satisfies Record<keyof typeof BUDGET_STATE, string>;
-
-/** Every page: the table is ordered by state and the chart adds them all up. */
-async function readBudgets(client: ApiClient): Promise<AgentBudgetRow[]> {
-  // An agent renamed between two pages can come twice.
-  const agents = new Map<string, AgentBudgetRow>();
-  let cursor: string | undefined;
-  do {
-    const page: ListAgentBudgetsResponse = await unwrap(
-      client.GET("/v1/agent-budgets", {
-        params: { query: { limit: PAGE, ...(cursor ? { cursor } : {}) } },
-      }),
-    );
-    for (const agent of page.items) agents.set(agent.agent_id, agent);
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor);
-  return [...agents.values()];
-}
 
 const URGENCY = { zero: 0, stop: 1, own: 2, ok: 3 } as const;
 
@@ -155,11 +134,7 @@ function Budgets() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
-  const read = useQuery({
-    queryKey: scopedKey(client, "agent-budgets"),
-    queryFn: () => readBudgets(client),
-    retry: false,
-  });
+  const read = useQuery(agentBudgetsQuery(client));
   if (read.isError && !read.data)
     return (
       <Card className="py-0">

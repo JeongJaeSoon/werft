@@ -6,6 +6,7 @@ import {
   baseImageOf,
   CLAUDE_CODE_BUN,
   embeddedBunVersions,
+  hasLicenseFile,
   holderOf,
   imageClosure,
   isLicenseFile,
@@ -129,10 +130,6 @@ describe("image closure from bun.lock", () => {
     ]);
   });
 
-  test("the egress proxy installs nothing", () => {
-    expect(ids("egress-proxy")).toEqual([]);
-  });
-
   test("a required dependency missing from the lockfile is an error, not a gap", () => {
     const broken: Lockfile = {
       ...lock,
@@ -149,8 +146,8 @@ describe("image closure from bun.lock", () => {
     const controlHost = imageClosure(real, "control-host");
     const worker = imageClosure(real, "worker");
     // The Dockerfiles' own promises: the SDK only in the worker, the database
-    // driver and ORM only in control-host, nothing in the proxy. The web
-    // console bundle that control-host serves keeps its components listed.
+    // driver and ORM only in control-host, the secret filter alone in the
+    // proxy. The web console bundle that control-host serves keeps its components listed.
     const names = (closure: typeof worker) =>
       new Set([...closure.values()].map((pkg) => pkg.name));
     expect(names(worker).has("@anthropic-ai/claude-agent-sdk")).toBe(true);
@@ -164,7 +161,9 @@ describe("image closure from bun.lock", () => {
     for (const name of ["react", "@radix-ui/react-dialog", "openapi-fetch"]) {
       expect(names(controlHost).has(name)).toBe(true);
     }
-    expect(imageClosure(real, "egress-proxy").size).toBe(0);
+    expect([...names(imageClosure(real, "egress-proxy"))]).toEqual([
+      "@94soon/secret-filter",
+    ]);
   });
 
   test("the worker image holds the Claude engine and no Codex", () => {
@@ -352,6 +351,10 @@ describe("license policy", () => {
     for (const file of ["README.md", "licenses.json", "NOTICE"]) {
       expect(isLicenseFile(file)).toBe(false);
     }
+    // Its license is in dist/; the test's own folder has none.
+    const installed = join(root, "node_modules/@94soon/secret-filter");
+    expect(hasLicenseFile(installed)).toBe(true);
+    expect(hasLicenseFile(import.meta.dir)).toBe(false);
     // No maintainer address is republished.
     expect(
       holderOf({

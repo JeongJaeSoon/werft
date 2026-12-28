@@ -274,13 +274,58 @@ export interface UsageBarsProps {
   readonly picked?: BarChartSeries | undefined;
   readonly average?: number | undefined;
   readonly tall?: boolean | undefined;
+  /** Beside other parts of a page, not a page's own chart. */
+  readonly small?: boolean | undefined;
   /** Few bars with their amounts, as on a phone, whatever the width. */
   readonly few?: boolean | undefined;
   /** The last bar's date even while it is counted, where the page has no other. */
   readonly dated?: boolean | undefined;
   /** More of a bar, after its amount in its tooltip. */
   readonly detail?: ((row: UsageRow) => string) | undefined;
+  /** How many rows a bar holds, where the caller has put them together. */
+  readonly pieces?: number | undefined;
+  /** Presses a bar: see `pickIn` for what it is called with. */
+  readonly onPick?: ((pick: string) => void) | undefined;
+  /** As on `BarChart`: the pressed bar's key, null while none is. */
+  readonly pickedBar?: string | null | undefined;
 }
+
+/** After the first bucket's key, when a pick is a bar of several buckets. */
+const WHOLE = "~";
+
+/** A day's or a week's key is its first midnight: its date says as much. */
+const bucketId = (row: UsageRow) => row.key.replace(/T00:00:00\.000Z$/, "");
+
+/**
+ * A pressed bar as an address holds it: a bucket's key, "2026-12-08", or a
+ * bar of several, "2026-12-03~". Undefined once the period has no such bucket.
+ */
+export function pickIn(
+  rows: readonly UsageRow[],
+  size: number,
+  pick: string | undefined,
+) {
+  const whole = pick?.endsWith(WHOLE) ?? false;
+  const key = whole ? pick?.slice(0, -WHOLE.length) : pick;
+  const at = rows.findIndex((row) => bucketId(row) === key);
+  if (at < 0) return undefined;
+  // `groupRows` counts its pieces back from the last row.
+  const end = rows.length - Math.floor((rows.length - 1 - at) / size) * size;
+  const inside = rows.slice(Math.max(0, end - size), end);
+  const [piece] = groupRows(inside, size);
+  if (!piece) return undefined;
+  return {
+    piece,
+    /** The buckets the bar holds. */
+    inside,
+    /** The one bucket picked in it, if one is. */
+    bucket: whole || inside.length === 1 ? undefined : rows[at],
+  };
+}
+
+/** The pick of a bar that holds `size` buckets. */
+export const pickOf = (row: UsageRow, size: number) =>
+  size > 1 ? `${bucketId(row)}${WHOLE}` : bucketId(row);
 
 /**
  * A period's bars, the one still being counted hatched. On a phone thirty
@@ -295,15 +340,19 @@ export function UsageBars({
   picked,
   average,
   tall,
+  small,
   few,
   dated = false,
   detail,
+  pieces,
+  onPick,
+  pickedBar,
 }: UsageBarsProps): JSX.Element {
   const { locale } = useWerft();
   const messages = USAGE_COST_TREND_MESSAGES[locale];
   const phone = useMediaQuery(PHONE_QUERY, false);
   const labelled = few ?? phone;
-  const size = labelled ? pieceSize(unit, rows.length) : 1;
+  const size = pieces ?? (labelled ? pieceSize(unit, rows.length) : 1);
   const shown = groupRows(rows, size);
   const byKey = new Map(shown.map((row) => [row.key, row]));
   const last = shown.at(-1);
@@ -340,6 +389,7 @@ export function UsageBars({
     <BarChart
       label={label}
       tall={tall}
+      small={small}
       average={labelled ? undefined : average}
       picked={picked}
       data={shown.map((row) => ({
@@ -363,6 +413,15 @@ export function UsageBars({
         const row = byKey.get(datum.x);
         return row ? tip(row) : datum.x;
       }}
+      onPick={
+        onPick
+          ? (x) => {
+              const row = byKey.get(x);
+              if (row) onPick(pickOf(row, size));
+            }
+          : undefined
+      }
+      pickedBar={pickedBar}
     />
   );
 }

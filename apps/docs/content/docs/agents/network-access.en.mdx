@@ -15,7 +15,7 @@ Allowed addresses are managed only on the console screens. They are not for API 
 
 | Role | Allowed addresses | Refused addresses | Allow requests |
 | --- | --- | --- | --- |
-| Workspace admin | Read, add, and remove all | Read all | Allow and return |
+| Workspace admin | Read, add, and remove all | Read all | Allow and decline |
 | Agent admin | Read addresses applying to their agent | Read for their agent | Submit and read status |
 | Regular member · API key | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
@@ -30,6 +30,8 @@ Workspace admins manage entries in the console under **Settings > System > Websi
 5. To delete an entry, click **Remove** on its row and confirm. A row with methods or paths shows them along with the note "Werft reads the content sent to this address".
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
+
+An agent's **Connections** tab shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
 
 ### Block an address [#block]
 
@@ -237,7 +239,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
 2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise with **Read only**. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog. Only an entry with **All requests** lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
-4. To return a request, enter a reason and press **Return**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen returns all open workspace requests with one reason.
+4. To decline a request, enter a reason and press **Decline**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason. The agent's **Connections** tab shows a declined request as **Returned**.
 
 ### Allow request responses and error codes
 
@@ -249,7 +251,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 | `400 not_denied` | No recorded refusal for that `host:port` on this agent |
 | `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
-| `409 request_closed` | Request was already allowed, returned, or cancelled because the responsible team changed |
+| `409 request_closed` | Request was already allowed, declined, or cancelled because the responsible team changed |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Three ways out [#outbound-ways]
@@ -268,7 +270,7 @@ If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A **Read only** entry is enough.
 - WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > Organization > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Settings > System > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Public web reading [#public-web-read]
 

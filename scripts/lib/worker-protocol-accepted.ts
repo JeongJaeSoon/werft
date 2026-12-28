@@ -1,6 +1,6 @@
 /**
- * Differences from the worker protocol baseline that do not break a worker of
- * that release, each with the test that shows why. A pull request lists its
+ * Differences from the newest release's worker protocol that do not break a
+ * worker of that release, each with the test that shows why. A pull request lists its
  * own in worker-protocol-accepted/<ticket>.ts, whose default export is an
  * Accepted[] (docs/ci/release-fragments.md).
  *
@@ -8,10 +8,10 @@
  * workers that announce a capability the baseline worker cannot send, proved
  * by the gateway test that leaves it out without that capability.
  *
- * Refreshing the baseline turns entries stale; the command deletes the files
- * whose entries all are.
+ * A release that carries a file has the difference itself, so from then on the
+ * file says nothing; the next release pull request deletes it (release-pr.ts).
  */
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { UNION_REFUSES } from "./schema-subset.ts";
 
@@ -59,17 +59,4 @@ export function openProblems(
       under.some((next) => !isUnion(next) && !accepted.has(next))
     );
   });
-}
-
-/** Deletes the files whose differences are gone from `problems`; returns their names. */
-export function deleteStale(problems: string[]): string[] {
-  const stale = [...ACCEPTED_BY_FILE]
-    .filter(([, entries]) =>
-      entries.every(
-        ({ problem }) => isUnion(problem) || !problems.includes(problem),
-      ),
-    )
-    .map(([file]) => file);
-  for (const file of stale) rmSync(join(dir, file));
-  return stale;
 }

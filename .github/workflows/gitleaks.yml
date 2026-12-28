@@ -9,7 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    # The default types, and a person turning on auto-merge (ci.yml says why).
+    types: [opened, synchronize, reopened, auto_merge_enabled]
 
 permissions:
   contents: read

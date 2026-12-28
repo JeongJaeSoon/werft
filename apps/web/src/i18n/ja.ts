@@ -30,6 +30,7 @@ import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetZeroJa } from "./budget-zero.ts";
+import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
@@ -40,7 +41,6 @@ import { githubDeliveriesJa } from "./github-deliveries.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
 import { homeJa } from "./home.ts";
-import { homeTimelineJa } from "./home-timeline.ts";
 import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
@@ -480,12 +480,12 @@ export const slackJa = {
 
 export const ja: Record<MessageKey, string> = {
   ...slackJa,
+  ...characterJa,
   ...commonJa,
   ...conversationRuntimesJa,
   ...shellJa,
   ...authJa,
   ...homeJa,
-  ...homeTimelineJa,
   ...inboxJa,
   ...managingTeamChangeJa,
   ...membersJa,

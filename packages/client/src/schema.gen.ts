@@ -2295,6 +2295,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was done today and what stands now
+         * @description What the console's overview shows. `day` counts what was done at or after `since`; `agents` splits the same figures by agent, the last to work first. A workspace admin reads them of every agent, anyone else of the agents they administer. Only sessions and conversations the caller can read are counted, named or dated, so each figure is as long as the list it stands for: `finished`, `failed`, `running` and `queued` that of `GET /v1/sessions` with `finished_since`, `failed_since` or `status` (and `relation=administered` for anyone but a workspace admin), `replies` that of `GET /v1/conversation-replies`. A session is in `finished` or `failed` once, by its last turn that ended. Costs and execution slots are not told here. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversation-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The messages agents answered in a conversation
+         * @description Lists, the last first, the messages an agent answered at or after `since` where they were asked, with no session. A workspace admin reads every agent's, anyone else those of the agents they administer, and either only of the conversations they may see: public channels, the private channels they are in now, and their own DMs. An item says when, where and who asked, never what was said; read the turn itself with `GET /v1/agents/{id}/conversation-turns/{turn_id}`. `agent_id` keeps one agent's. `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor` with the same `since` for the next page. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listConversationReplies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/timeline": {
         parameters: {
             query?: never;
@@ -4669,7 +4713,7 @@ export interface paths {
         };
         /**
          * Network access: the allowed addresses that apply to the agent
-         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. `last_used_on` is the UTC date the agent last reached the row's address (for a wildcard, any name under it), null when no use is recorded and absent on a block. It is the address's date, not the row's: a use counts for every allow row the name and port fall under, exact or wildcard, the workspace's or the agent's, and which of them let a request through is not recorded, so it does not show that a row's methods or paths were used; for an agent's admin it leaves out uses from before the managing team came to the agent. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5509,7 +5553,7 @@ export interface paths {
         put?: never;
         /**
          * Read a skill repository's listing again now
-         * @description Admins signed in to the console as a person. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
+         * @description Admins signed in to the console as a person. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what the rules of the secret check match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5574,7 +5618,7 @@ export interface paths {
         get?: never;
         /**
          * Switch a repository's skill on or off
-         * @description Admins signed in to the console as a person. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
+         * @description Admins signed in to the console as a person. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what the rules of the secret check match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9835,6 +9879,21 @@ export interface components {
              * @constant
              */
             requester_departed?: "true";
+            /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
         };
         ListAgentsQuery: {
             cursor?: string;
@@ -10128,10 +10187,41 @@ export interface components {
              */
             requester_departed?: "true";
             /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
+            /**
              * @description `agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.
              * @enum {string}
              */
             by?: "agent";
+        };
+        OverviewQuery: {
+            /**
+             * Format: date-time
+             * @description When the reader's day began, by their own clock.
+             */
+            since: string;
+        };
+        ListConversationRepliesQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: uuid */
+            agent_id?: string;
         };
         TimelineQuery: {
             cursor?: string;
@@ -11995,7 +12085,7 @@ export interface components {
             next_cursor: string | null;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed`, `finished_since`, `failed_since`, `long_wait` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -12009,7 +12099,7 @@ export interface components {
                  */
                 cut_off: number;
             };
-            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Nor is it present with `finished_since`, `failed_since` or `long_wait`. Absent from a server older than the field. */
             out_of_view?: {
                 queued: number;
                 running: number;
@@ -12272,6 +12362,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -12526,6 +12618,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -16225,6 +16319,117 @@ export interface components {
             /** @enum {string} */
             view: "home";
             seen_at: string | null;
+        };
+        OverviewResponse: {
+            day: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                /** @description Of `finished`, the sessions that asked nobody for a permission or an answer since `since`. */
+                finished_without_asking: number;
+                queued: number;
+            };
+            /** @description Up to 5 agents, the last to work first. One that never worked where the reader may see is left out. */
+            agents: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** Format: date-time */
+                last_active_at: string;
+            }[];
+            /** @description Sessions whose request has waited over 30 minutes, as `long_wait` of `GET /v1/sessions` lists them, and whom they wait for: who asked for the work or, when that is no live member, the agent's admins. */
+            long_waits: {
+                sessions: number;
+                oldest_at: string | null;
+                people: {
+                    /** Format: uuid */
+                    user_id: string;
+                    /** @description Null for a person with no display name of their own. */
+                    display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
+                    sessions: number;
+                }[];
+            };
+            /** @description Routines that stopped without a person pausing them. */
+            stopped_routines: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
+            }[];
+        };
+        ListConversationRepliesResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                at: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                place: "channel" | "dm";
+                slack_channel: {
+                    name: string | null;
+                    is_private: boolean;
+                } | null;
+                requester: ({
+                    /** @constant */
+                    kind: "user";
+                    /** Format: uuid */
+                    user_id: string;
+                } | {
+                    /** @constant */
+                    kind: "slack_user";
+                } | {
+                    /** @constant */
+                    kind: "slack_bot";
+                } | {
+                    /** @constant */
+                    kind: "operator";
+                } | {
+                    /** @constant */
+                    kind: "agent";
+                } | {
+                    /** @constant */
+                    kind: "routine";
+                }) | {
+                    kind: string;
+                };
+            }[];
+            next_cursor: string | null;
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
+            }[];
         };
         TimelineResponse: {
             items: {
@@ -22614,6 +22819,7 @@ export interface components {
             } | null;
             /** Format: date-time */
             created_at: string;
+            last_used_on?: string | null;
         };
         EgressDestinationList: {
             items: components["schemas"]["EgressDestination"][];
@@ -43940,6 +44146,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
             };
             header?: never;
             path?: never;
@@ -44275,6 +44484,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
                 by?: "agent";
             };
             header?: never;
@@ -44338,6 +44550,261 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readOverview: {
+        parameters: {
+            query: {
+                since: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The day's figures, and what waits for a person. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "day": {
+                     *         "finished": 12,
+                     *         "finished_without_asking": 9,
+                     *         "failed": 1,
+                     *         "replies": 34,
+                     *         "running": 2,
+                     *         "queued": 0
+                     *       },
+                     *       "agents": [
+                     *         {
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "finished": 12,
+                     *           "failed": 1,
+                     *           "replies": 34,
+                     *           "running": 2,
+                     *           "last_active_at": "2026-10-12T08:30:00Z"
+                     *         }
+                     *       ],
+                     *       "long_waits": {
+                     *         "sessions": 1,
+                     *         "oldest_at": "2026-10-12T07:10:00Z",
+                     *         "people": [
+                     *           {
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *             "display_name": "Ada",
+                     *             "sessions": 1
+                     *           }
+                     *         ]
+                     *       },
+                     *       "stopped_routines": [
+                     *         {
+                     *           "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *           "name": "Nightly dependency check",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "paused_reason": "misses"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listConversationReplies: {
+        parameters: {
+            query: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of answered messages. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0b9d6f7e-3c1a-4f58-8e2d-7a4c5b6d8e90",
+                     *           "at": "2026-10-12T08:30:00Z",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "place": "channel",
+                     *           "slack_channel": {
+                     *             "name": "releases",
+                     *             "is_private": false
+                     *           },
+                     *           "requester": {
+                     *             "kind": "user",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "people": [
+                     *         {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada",
+                     *           "active": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListConversationRepliesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. A query its schema refuses, or a `cursor` this list did not hand out. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60005,7 +60472,8 @@ export interface operations {
                      *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "display_name": "Mina Park"
                      *           },
-                     *           "created_at": "2026-12-08T01:00:00.000Z"
+                     *           "created_at": "2026-12-08T01:00:00.000Z",
+                     *           "last_used_on": "2026-12-01"
                      *         }
                      *       ]
                      *     }

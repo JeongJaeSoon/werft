@@ -253,6 +253,8 @@ import {
   listAuditTargetsResponseSchema,
   listConnectionOptionsResponseSchema,
   listConversationHideRequestsResponseSchema,
+  listConversationRepliesQuerySchema,
+  listConversationRepliesResponseSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
@@ -358,6 +360,8 @@ import {
   newAgentPackagesResponseSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
+  overviewQuerySchema,
+  overviewResponseSchema,
   PHOTO_CONTENT_TYPE_VALUES,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
@@ -764,6 +768,8 @@ const requestComponents = {
   ConversationHidingQuery: conversationHidingQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
+  OverviewQuery: overviewQuerySchema,
+  ListConversationRepliesQuery: listConversationRepliesQuerySchema,
   TimelineQuery: timelineQuerySchema,
   LimitsQuery: limitsQuerySchema,
   UsageSummaryQuery: usageSummaryQuerySchema,
@@ -1032,6 +1038,8 @@ const responseComponents = {
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
   ListLoginSessionsResponse: listLoginSessionsResponseSchema,
   ViewMarkResponse: viewMarkResponseSchema,
+  OverviewResponse: overviewResponseSchema,
+  ListConversationRepliesResponse: listConversationRepliesResponseSchema,
   TimelineResponse: timelineResponseSchema,
   RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
@@ -2021,7 +2029,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
 const SKILL_REPOSITORY_LISTING =
   "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted.";
 const SKILL_REPOSITORY_CHECK =
-  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time.";
+  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what the rules of the secret check match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time.";
 const SKILL_GITHUB_WAIT =
   "Here GitHub's rate limit adds `details.retry_at`, when it resets: send the request again after it. Nothing is scheduled.";
 const SKILL_MANAGERS = "Admins signed in to the console as a person.";
@@ -6177,6 +6185,99 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/overview",
+    operationId: "readOverview",
+    tag: "Sessions",
+    summary: "What was done today and what stands now",
+    description:
+      "What the console's overview shows. `day` counts what was done at or after `since`; `agents` splits the same figures by agent, the last to work first. A workspace admin reads them of every agent, anyone else of the agents they administer. Only sessions and conversations the caller can read are counted, named or dated, so each figure is as long as the list it stands for: `finished`, `failed`, `running` and `queued` that of `GET /v1/sessions` with `finished_since`, `failed_since` or `status` (and `relation=administered` for anyone but a workspace admin), `replies` that of `GET /v1/conversation-replies`. A session is in `finished` or `failed` once, by its last turn that ended. Costs and execution slots are not told here. It changes nothing.",
+    auth: "session",
+    query: "OverviewQuery",
+    success: {
+      status: 200,
+      schema: "OverviewResponse",
+      description: "The day's figures, and what waits for a person.",
+      example: {
+        day: {
+          finished: 12,
+          finished_without_asking: 9,
+          failed: 1,
+          replies: 34,
+          running: 2,
+          queued: 0,
+        },
+        agents: [
+          {
+            agent: { id: EXAMPLE_AGENT_ID, name: "release-helper" },
+            finished: 12,
+            failed: 1,
+            replies: 34,
+            running: 2,
+            last_active_at: "2026-10-12T08:30:00Z",
+          },
+        ],
+        long_waits: {
+          sessions: 1,
+          oldest_at: "2026-10-12T07:10:00Z",
+          people: [
+            { user_id: EXAMPLE_USER_ID, display_name: "Ada", sessions: 1 },
+          ],
+        },
+        stopped_routines: [
+          {
+            id: EXAMPLE_ROUTINE.id,
+            name: "Nightly dependency check",
+            agent: { id: EXAMPLE_AGENT_ID, name: "release-helper" },
+            paused_reason: "misses",
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/conversation-replies",
+    operationId: "listConversationReplies",
+    tag: "Sessions",
+    summary: "The messages agents answered in a conversation",
+    description:
+      "Lists, the last first, the messages an agent answered at or after `since` where they were asked, with no session. A workspace admin reads every agent's, anyone else those of the agents they administer, and either only of the conversations they may see: public channels, the private channels they are in now, and their own DMs. An item says when, where and who asked, never what was said; read the turn itself with `GET /v1/agents/{id}/conversation-turns/{turn_id}`. `agent_id` keeps one agent's. `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor` with the same `since` for the next page. It changes nothing.",
+    auth: "session",
+    query: "ListConversationRepliesQuery",
+    success: {
+      status: 200,
+      schema: "ListConversationRepliesResponse",
+      description: "One page of answered messages.",
+      example: {
+        items: [
+          {
+            id: "0b9d6f7e-3c1a-4f58-8e2d-7a4c5b6d8e90",
+            at: "2026-10-12T08:30:00Z",
+            agent: { id: EXAMPLE_AGENT_ID, name: "release-helper" },
+            place: "channel",
+            slack_channel: { name: "releases", is_private: false },
+            requester: { kind: "user", user_id: EXAMPLE_USER_ID },
+          },
+        ],
+        next_cursor: null,
+        people: [
+          { user_id: EXAMPLE_USER_ID, display_name: "Ada", active: true },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 503],
+    errorNotes: {
+      BAD_REQUEST:
+        "A query its schema refuses, or a `cursor` this list did not hand out.",
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+  },
+  {
+    method: "get",
     path: "/v1/timeline",
     operationId: "readTimeline",
     tag: "Sessions",
@@ -9420,13 +9521,15 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Network access: the allowed addresses that apply to the agent",
     description:
-      "The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.",
+      "The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. `last_used_on` is the UTC date the agent last reached the row's address (for a wildcard, any name under it), null when no use is recorded and absent on a block. It is the address's date, not the row's: a use counts for every allow row the name and port fall under, exact or wildcard, the workspace's or the agent's, and which of them let a request through is not recorded, so it does not show that a row's methods or paths were used; for an agent's admin it leaves out uses from before the managing team came to the agent. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.",
     auth: "session",
     success: {
       status: 200,
       schema: "EgressDestinationList",
       description: "The addresses that apply to the agent.",
-      example: { items: [EXAMPLE_EGRESS_DESTINATION] },
+      example: {
+        items: [{ ...EXAMPLE_EGRESS_DESTINATION, last_used_on: "2026-12-01" }],
+      },
     },
     errors: [401, 403, 404, 503],
   },

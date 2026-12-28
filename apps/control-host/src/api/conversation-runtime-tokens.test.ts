@@ -14,7 +14,7 @@ import {
 } from "./conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./routes/workers/conversation-runtime.ts";
 
-const bearer = () => ["runtime", "bearer", randomUUID()].join("-");
+const bearer = () => `runtime-${randomUUID()}`;
 const shaped = (prefix: string) =>
   `${prefix}${randomBytes(32).toString("base64url")}`;
 

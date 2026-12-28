@@ -3,7 +3,6 @@
 # GITHUB_OUTPUT:
 #
 #   olds=[{name, commit, control_host, worker, worker_codex, egress_proxy}]
-#   baseline_ref=<the newest release among them, or empty>
 #
 # OLD (a dispatch) names one set: a release tag, or main-<12 hex> for main's
 # images of that commit. Without it the set is the SUPPORT_WINDOW newest
@@ -25,7 +24,6 @@ fi
 
 emit() {
   echo "olds=$1" >>"$GITHUB_OUTPUT"
-  echo "baseline_ref=$2" >>"$GITHUB_OUTPUT"
   echo "$1" | jq .
 }
 
@@ -36,7 +34,7 @@ skip() {
     echo
     echo "$1"
   } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
-  emit '[]' ''
+  emit '[]'
   exit 0
 }
 
@@ -59,7 +57,7 @@ if [ -n "$old" ]; then
   case "$old" in
     v[0-9]*)
       set_json="$(from_release "$old")"
-      emit "[${set_json}]" "$old" ;;
+      emit "[${set_json}]" ;;
     main-[0-9a-f]*)
       short="${old#main-}"
       [[ "$short" =~ ^[0-9a-f]{12}$ ]] || { echo "::error::main-<12 hex>, not ${old}"; exit 1; }
@@ -70,7 +68,7 @@ if [ -n "$old" ]; then
           worker: "\($p)-worker:\($t)",
           worker_codex: "\($p)-worker-codex:\($t)",
           egress_proxy: "\($p)-egress-proxy:\($t)"
-        }]')" "" ;;
+        }]')" ;;
     *) echo "::error::OLD is a release tag or main-<12 hex>, not ${old}"; exit 1 ;;
   esac
   exit 0
@@ -79,7 +77,22 @@ fi
 # A failed lookup must fail the gate, not read as an empty window.
 releases="$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 \
   --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName')"
-newest="$(grep -vxF "${release_tag:-//none//}" <<<"$releases" | sed -n "1,${SUPPORT_WINDOW}p" || true)"
+newest=""
+passed=""
+while IFS= read -r tag; do
+  if [ -z "$tag" ] || [ "$tag" = "$release_tag" ]; then continue; fi
+  state="$("$(dirname "$0")/../../scripts/lib/release-tags.sh" is "$tag")"
+  if [ "$state" = release ]; then
+    newest="$tag"
+    break
+  fi
+  passed=1
+  echo "::warning::${tag} is not counted as a release: ${state#other: }"
+done <<<"$releases"
+if [ -z "$newest" ] && [ -n "$passed" ]; then
+  echo "::error::none of the published releases has a release tag: there is no old version to check against"
+  exit 1
+fi
 [ -n "$newest" ] || skip "no published release${release_tag:+ other than ${release_tag}}."
 set_json="$(from_release "$newest")"
-emit "[${set_json}]" "$newest"
+emit "[${set_json}]"

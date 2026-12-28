@@ -74,7 +74,7 @@ function wiring(
     listen?: "free" | "mention" | "off";
   } = {},
 ) {
-  const turnToken = ["turn", crypto.randomUUID()].join("-");
+  const turnToken = crypto.randomUUID();
   const asked = {
     judged: [] as FollowUpWakeInput[],
     late: [] as unknown[],

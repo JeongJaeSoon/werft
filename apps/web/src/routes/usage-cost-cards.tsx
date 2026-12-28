@@ -24,6 +24,8 @@ import {
   usageSummaryQuery,
 } from "./usage.tsx";
 
+export const USAGE_STALE_MS = 60_000;
+
 interface PeriodProps {
   readonly since: string;
   readonly until: string;
@@ -70,7 +72,11 @@ export function CostliestSessions({
   since,
   until,
   narrow,
-}: PeriodProps & { readonly scope: "installation" | "me" }) {
+  as: View = CostliestSessionsCard,
+}: PeriodProps & {
+  readonly scope: "installation" | "me";
+  readonly as?: typeof CostliestSessionsCard;
+}) {
   const { client } = useWerft();
   const sessions = useQuery({
     queryKey: scopedKey(
@@ -96,10 +102,12 @@ export function CostliestSessions({
         }),
       ) as Promise<UsageSessionsResponse>,
     placeholderData: keepPreviousData,
+    // The card and the cost's details show one answer.
+    staleTime: USAGE_STALE_MS,
     retry: false,
   });
   return (
-    <CostliestSessionsCard
+    <View
       sessions={sessions.data?.sessions}
       error={
         sessions.isError ? (

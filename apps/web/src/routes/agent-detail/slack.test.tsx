@@ -25,6 +25,9 @@ import { expectStackGap } from "../../test-support/stack-gap.ts";
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
 const { UNVERIFIED_POLL_MS } = await import("./slack/shared.ts");
+// The tab loads on its first open; loaded here, so that the first test's wait
+// for the screen does not pay for reading the modules.
+await import("./slack.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -440,6 +443,49 @@ describe("Slack management", () => {
     ).toHaveLength(1);
   });
 
+  test("[보안] names a channel the first page of the picker's list left out, and one the server withholds stays without its name", async () => {
+    const row = (id: string, over: Partial<typeof BINDING>) => ({
+      ...BINDING,
+      id: crypto.randomUUID(),
+      external_surface_id: id,
+      home: false,
+      ...over,
+    });
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, {
+          items: [
+            HOME_ROW,
+            row("C0LATER", {}),
+            row("C0SECRET", {
+              surface_kind: "private_channel",
+              status: "left",
+            }),
+            row("C0GONE", { status: "gone" }),
+          ],
+        }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, {
+          items: [
+            { id: "C0HOME", name: "ops", state: "known" },
+            { id: "C0LATER", name: "release", state: "known" },
+            { id: "C0SECRET", name: "unknown", state: "unknown" },
+          ],
+        }),
+    });
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    expect(await within(list).findByText("#ops")).toBeDefined();
+    expect(within(list).getByText("#release")).toBeDefined();
+    expect(within(list).getByText("비공개 채널 C0SECRET")).toBeDefined();
+    expect(within(list).getByText("채널 ID: C0GONE")).toBeDefined();
+    expect(
+      api.calls
+        .filter((call) => call.path === `${PATH}/slack-channels`)
+        .map((call) => new URLSearchParams(call.search).get("ids")),
+    ).toContain("C0HOME,C0LATER,C0SECRET");
+  });
+
   test("labels unresolved bindings as channel IDs without scanning every channel page", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
@@ -512,7 +558,7 @@ describe("Slack management", () => {
       "Slack",
       "대화",
       "채널",
-      "Slack 채널 검색",
+      "공개 채널 검색",
       "판단 기록",
       "Slack 앱 생성",
       "Slack 앱",
@@ -2182,7 +2228,7 @@ describe("Slack management", () => {
     expect(headings).toEqual([
       "대화",
       "채널",
-      "Slack 채널 검색",
+      "공개 채널 검색",
       "판단 기록",
       "Slack 앱 생성",
       "Slack 앱",
@@ -2796,10 +2842,10 @@ describe("Slack management", () => {
     const shown = async (extra: Parameters<typeof renderAt>[1] = {}) => {
       const { api } = renderAt(DETAIL, { ...routes(APP, true), ...extra });
       const box = await screen.findByRole("region", {
-        name: "Slack 채널 검색",
+        name: "공개 채널 검색",
       });
       const toggle = await within(box).findByRole("switch", {
-        name: "이 에이전트의 Slack 채널 검색",
+        name: "들어가지 않은 공개 채널에서도 찾기",
       });
       return { api, box, toggle };
     };
@@ -2825,7 +2871,7 @@ describe("Slack management", () => {
         [`GET ${SEARCH}`]: () => apiError(500, "INTERNAL", "boom", true),
       });
       const box = await screen.findByRole("region", {
-        name: "Slack 채널 검색",
+        name: "공개 채널 검색",
       });
       expect(
         await within(box).findByRole("button", { name: "다시 시도" }),
@@ -2883,7 +2929,7 @@ describe("Slack management", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("false");
       expect(toggle.hasAttribute("disabled")).toBe(true);
       expect(box.textContent).toContain(
-        "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
+        "워크스페이스 설정에서 꺼져 있어 이 에이전트도 들어간 채널만 읽습니다.",
       );
     });
 
@@ -2895,7 +2941,7 @@ describe("Slack management", () => {
             reauthorization: { missing_scopes: [scope] },
           }),
       });
-      const text = "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다.";
+      const text = "Slack 앱에 검색 권한이 아직 없습니다.";
       const first = await shown(missing("search:read.public"));
       expect(first.box.textContent).toContain(text);
       cleanup();
@@ -2908,9 +2954,15 @@ describe("Slack management", () => {
         "GET /v1/auth/me": () => json(200, memberMe()),
       });
       expect(toggle.hasAttribute("disabled")).toBe(true);
-      expect(box.textContent).toContain(
-        "워크스페이스 어드민만 바꿀 수 있습니다.",
+      const why = document.getElementById(
+        toggle.getAttribute("aria-describedby") ?? "",
       );
+      expect(why?.textContent).toContain("워크스페이스 어드민만 바꿉니다.");
+      expect(
+        within(box)
+          .getByRole("link", { name: "워크스페이스 설정" })
+          .getAttribute("href"),
+      ).toBe("/settings/workspace/integrations/slack#slack-search");
     });
   });
 
@@ -3522,7 +3574,7 @@ describe("Slack management", () => {
           .map((link) => link.textContent),
       ).toEqual([
         "Slack",
-        ...(installed ? ["대화", "채널", "Slack 채널 검색", "판단 기록"] : []),
+        ...(installed ? ["대화", "채널", "공개 채널 검색", "판단 기록"] : []),
         "Slack 앱 생성",
         "Slack 앱",
         ...(app ? ["위험 구역"] : []),

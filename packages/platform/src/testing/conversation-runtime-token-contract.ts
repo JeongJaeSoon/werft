@@ -26,7 +26,7 @@ export type ConversationRuntimeTokenSubject = {
 
 const START = new Date("2026-12-16T09:00:00.000Z");
 const at = (seconds: number) => new Date(START.getTime() + seconds * 1_000);
-const bearer = () => ["runtime", "bearer", crypto.randomUUID()].join("-");
+const bearer = () => `runtime-${crypto.randomUUID()}`;
 
 /**
  * What enrolling, leaving and revoking do to a seat's tokens and to the

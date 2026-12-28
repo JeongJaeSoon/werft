@@ -47,8 +47,8 @@ describe(WERFT_PROGRESS_TOOL, () => {
       for (const part of ["plan", "now", "changed", "learned"] as const) {
         const { write, written } = world();
         await write({ now: "reading", [part]: `the key is ${value} here` });
+        expect(JSON.stringify(written).includes(value)).toBe(false);
         expect(written).toHaveLength(1);
-        expect(JSON.stringify(written)).not.toContain(value);
       }
     }
   });

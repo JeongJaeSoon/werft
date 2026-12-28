@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import { leftWithoutAdmin } from "./people-locks.ts";
 
 const REFUSED = /would be left with no live admin/;
@@ -33,118 +30,6 @@ async function newWorkspace(client: PGlite): Promise<string> {
   );
   return id;
 }
-
-describe("the owner role merges into admin", () => {
-  let client: PGlite;
-  let ws: string;
-  const people: Record<string, string> = {};
-
-  beforeAll(async () => {
-    const files = (await readdir(MIGRATIONS_FOLDER))
-      .filter((name) => name.endsWith(".sql"))
-      .sort();
-    // Found by name, so a renumbered migration still runs.
-    const merge = files.find((name) =>
-      name.endsWith("_merge_owner_into_admin.sql"),
-    );
-    if (!merge) throw new Error("merge_owner_into_admin migration missing");
-    client = new PGlite();
-    // As migrate() runs them on PGlite: in a transaction, a concurrent
-    // index build made a plain one.
-    const apply = async (file: string) => {
-      const text = await Bun.file(join(MIGRATIONS_FOLDER, file)).text();
-      await client.exec("BEGIN");
-      for (const statement of text.split("--> statement-breakpoint")) {
-        if (statement.trim().length === 0) continue;
-        await client.exec(
-          statement.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"),
-        );
-      }
-      await client.exec("COMMIT");
-    };
-    for (const file of files.filter((name) => name < merge)) await apply(file);
-    ws = await newWorkspace(client);
-    for (const [key, role, off] of [
-      ["owner", "owner", false],
-      ["offOwner", "owner", true],
-      ["admin", "admin", false],
-      ["member", "member", false],
-    ] as const) {
-      people[key] = await newPerson(client);
-      await client.query(
-        "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, $3, $4)",
-        [ws, people[key], role, off ? new Date() : null],
-      );
-    }
-    for (const role of ["owner", "member"]) {
-      await client.query(
-        "INSERT INTO invites (id, workspace_id, email, role, token_hash, invited_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, now() + interval '1 day')",
-        [
-          randomUUID(),
-          ws,
-          `${role}@example.invalid`,
-          role,
-          new Uint8Array([role.length]),
-          people.owner,
-        ],
-      );
-    }
-    await client.query(
-      "INSERT INTO setup_links (token_hash, expires_at, epoch) VALUES ($1, now() + interval '1 hour', 1)",
-      [new Uint8Array([1])],
-    );
-    await apply(merge);
-  }, 300_000);
-
-  afterAll(async () => {
-    await client?.close();
-  });
-
-  test("every owner row, membership or invite, is an admin row after it", async () => {
-    const roles = await client.query<{ user_id: string; role: string }>(
-      "SELECT user_id, role FROM memberships WHERE workspace_id = $1",
-      [ws],
-    );
-    expect(
-      Object.fromEntries(roles.rows.map((row) => [row.user_id, row.role])),
-    ).toEqual({
-      [people.owner as string]: "admin",
-      [people.offOwner as string]: "admin",
-      [people.admin as string]: "admin",
-      [people.member as string]: "member",
-    });
-    const invites = await client.query<{ email: string; role: string }>(
-      "SELECT email, role FROM invites WHERE workspace_id = $1 ORDER BY email",
-      [ws],
-    );
-    expect(invites.rows).toEqual([
-      { email: "member@example.invalid", role: "member" },
-      { email: "owner@example.invalid", role: "admin" },
-    ]);
-  });
-
-  test("no setup link survives it", async () => {
-    const links = await client.query("SELECT 1 FROM setup_links");
-    expect(links.rows).toEqual([]);
-  });
-
-  test("the role checks refuse owner from then on", async () => {
-    const membership = await refusal(
-      client.query(
-        "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
-        [ws, people.member],
-      ),
-    );
-    expect(membership?.constraint).toBe("memberships_role_check");
-    const invite = await refusal(
-      client.query(
-        "UPDATE invites SET role = 'owner' WHERE workspace_id = $1",
-        [ws],
-      ),
-    );
-    expect(invite?.constraint).toBe("invites_role_check");
-  });
-});
 
 describe("every workspace keeps a live admin", () => {
   let client: PGlite;

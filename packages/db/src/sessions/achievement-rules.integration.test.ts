@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   ACHIEVEMENT_RULE_LIMIT,
   ACHIEVEMENT_TYPE_LIMIT,
@@ -37,7 +35,6 @@ import {
 } from "./achievement-rules.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MIGRATIONS = join(import.meta.dir, "../../migrations");
 
 const DEFINITION = "Only a merged pull request counts. SECRET-DEFINITION-TEXT";
 
@@ -659,73 +656,6 @@ integration("built-in achievement types at bootstrap", () => {
       "code_review",
       "document",
       "pull_request",
-    ]);
-  });
-});
-
-integration("built-in achievement types by the migration", () => {
-  let database: TempDatabase;
-  let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
-
-  beforeAll(async () => {
-    database = await createTempDatabase({ prefix: "achievement_backfill_it" });
-    pool = new Pool({ connectionString: database.url, max: 2 });
-    db = drizzle(pool, { schema });
-  }, 60_000);
-
-  afterAll(async () => {
-    await pool.end();
-    await database.drop();
-  }, 60_000);
-
-  test("the migration gives a workspace made before it the built-in types", async () => {
-    const files = (await readdir(MIGRATIONS)).filter((name) =>
-      name.endsWith("_achievement_rules.sql"),
-    );
-    expect(files).toHaveLength(1);
-    const backfill = (await readFile(join(MIGRATIONS, files[0] ?? ""), "utf8"))
-      .split("--> statement-breakpoint")
-      .filter((statement) => statement.includes("INSERT INTO"));
-    expect(backfill).toHaveLength(1);
-    const older = randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: older, slug: "older", name: "Older" });
-    await db.execute(sql.raw(backfill[0] ?? ""));
-    const rows = await db
-      .select({
-        key: achievementTypes.key,
-        name: achievementTypes.name,
-        evidenceKind: achievementTypes.evidenceKind,
-        builtin: achievementTypes.builtin,
-        createdBy: achievementTypes.createdBy,
-      })
-      .from(achievementTypes)
-      .where(eq(achievementTypes.workspaceId, older))
-      .orderBy(achievementTypes.key);
-    expect(rows).toEqual([
-      {
-        key: "code_review",
-        name: "코드 리뷰",
-        evidenceKind: "github_review",
-        builtin: true,
-        createdBy: null,
-      },
-      {
-        key: "document",
-        name: "문서",
-        evidenceKind: "out_file",
-        builtin: true,
-        createdBy: null,
-      },
-      {
-        key: "pull_request",
-        name: "GitHub PR",
-        evidenceKind: "github_pull_request",
-        builtin: true,
-        createdBy: null,
-      },
     ]);
   });
 });

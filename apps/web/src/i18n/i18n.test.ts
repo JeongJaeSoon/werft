@@ -106,6 +106,7 @@ import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
+import { characterEn, characterJa, characterKo } from "./character.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -137,11 +138,6 @@ import {
   hiddenConversationsKo,
 } from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
-import {
-  homeTimelineEn,
-  homeTimelineJa,
-  homeTimelineKo,
-} from "./home-timeline.ts";
 import {
   errorKey,
   initialLocale,
@@ -509,6 +505,8 @@ describe("i18n", () => {
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
+    "home.todo.keyRefused",
+    "home.todo.modelsRefused",
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
@@ -867,12 +865,12 @@ describe("i18n", () => {
     const areas = {
       ko: [
         slackKo,
+        characterKo,
         commonKo,
         conversationRuntimesKo,
         shellKo,
         authKo,
         homeKo,
-        homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -955,12 +953,12 @@ describe("i18n", () => {
       ],
       ja: [
         slackJa,
+        characterJa,
         commonJa,
         conversationRuntimesJa,
         shellJa,
         authJa,
         homeJa,
-        homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -1043,12 +1041,12 @@ describe("i18n", () => {
       ],
       en: [
         slackEn,
+        characterEn,
         commonEn,
         conversationRuntimesEn,
         shellEn,
         authEn,
         homeEn,
-        homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,

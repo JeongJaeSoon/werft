@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { TURN_DRAIN_HELD } from "@werft-ai/contracts";
-import { egressClientAddressOf, type SessionCatalog } from "@werft-ai/platform";
+import { egressClientAddressOf } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, max, sql } from "drizzle-orm";
@@ -24,8 +24,8 @@ import {
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { lastCutOffTurn, turnsForStatus } from "./session-lookups.ts";
@@ -36,25 +36,6 @@ import { lastCutOffTurn, turnsForStatus } from "./session-lookups.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-0000000000d7");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

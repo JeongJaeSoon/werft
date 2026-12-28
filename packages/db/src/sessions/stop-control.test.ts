@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SseEvent } from "@werft-ai/contracts";
 import { TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -16,38 +16,18 @@ import * as schema from "../schema.ts";
 import { executions, sessions, turns, unassignedSessions } from "../schema.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import {
   claimedSession,
   newPartitionedSession,
   type PartitionedSession,
   sendInput,
 } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A stop that reaches a task session before its first turn started: the
 // session admission machine's active → closed for it, and active stays for
 // every other session a stop reaches.
-
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: Database;

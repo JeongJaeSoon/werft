@@ -2,7 +2,7 @@
 
 If the database owner's password, `POSTGRES_PASSWORD`, is blank or the local-stack default in `infra/compose.core.yml`, migrate stops without changing anything. Installations made with `init-config`, installations on an outside database, and Kubernetes installations have nothing to do.
 
-For an installation that has been running on the default, we recommend changing it in the order below **before the upgrade**. If you upgrade without changing it, migrate may refuse after `upgrade` has stopped the old servers, and the installation then stays down until you change the password and finish the `upgrade`. **Change the password in the database first and the setting second.** With the setting alone changed, the database still has the old password and migrate cannot connect. Your data stays, and the apps connect as another role, so you can do this while they run.
+For an installation that has been running on the default, change it in the order below and then upgrade. If you upgrade without changing it, `scripts/test-ops.sh upgrade` refuses with exit code `3` before it stops the old servers and prints the order to change it in. The installation keeps running as it was. **Change the password in the database first and the setting second.** With the setting alone changed, the database still has the old password and migrate cannot connect. Your data stays, and the apps connect as another role, so you can do this while they run.
 
 1. Make a new value.
 
@@ -17,6 +17,6 @@ docker exec -it '<postgres-container>' \
   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'
 ```
 
-3. Set `POSTGRES_PASSWORD` in the env file to the same value. Before the upgrade, apply it with `scripts/test-ops.sh start` and then upgrade. After migrate has stopped, run the same `upgrade` command again; `start` is refused while an `upgrade` is unfinished. The postgres container is recreated; its volume stays.
+3. Set `POSTGRES_PASSWORD` in the env file to the same value and run `upgrade`. After a refusal, run the same command again. The postgres container is recreated; its volume stays.
 
-If you changed the setting first and migrate stopped with `password authentication failed`, do step 2 with the value now in the setting and run the command that stopped (`start` or `upgrade`) again. When you go back to an earlier release, keep the new password.
+If you run `upgrade` with only one of the two changed, it refuses with exit code `3` before it stops any service and prints what is left. If only the database was changed, do step 3. If only the setting was changed, do step 2 with the value now in the setting. Then run the same command again. If you changed only the setting and ran `start`, and migrate stopped with `password authentication failed`, also do step 2 with the value now in the setting and run `start` again. When you go back to an earlier release, keep the new password.

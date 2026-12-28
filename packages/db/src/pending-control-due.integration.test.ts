@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   createPendingRequestService,
-  type SessionCatalog,
   workerTokenHash,
 } from "@werft-ai/platform";
 import {
@@ -19,11 +18,11 @@ import {
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 // A pendingControl poll that reports nothing and has nothing waiting is
 // answered without the session row lock, while another transaction holds
@@ -31,26 +30,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
 // for the lock and answers what the fenced read always answered.
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 integration("a pendingControl poll and the session row lock", () => {
   let database: TempDatabase;

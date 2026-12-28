@@ -728,16 +728,21 @@ export function SlackChannels({
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
-  // Slack's channel list leaves an archived channel out, so its name comes
-  // from a lookup by id.
-  const archivedIds = rows.flatMap((row) =>
-    row.membership?.error === ARCHIVED_ERROR &&
+  // The picker's list is read a page at a time and leaves archived channels
+  // out, so the names it did not bring come from a lookup by id. Slack tells
+  // nothing of a deleted channel.
+  const unnamedIds = rows.flatMap((row) =>
+    row.status !== "gone" &&
     row.external_surface_id &&
     !names[row.external_surface_id]
       ? [row.external_surface_id]
       : [],
   );
-  const archivedNames = useSlackChannelNames(agentId, archivedIds);
+  const lookedUpNames = useSlackChannelNames(
+    agentId,
+    unnamedIds,
+    manages && !channels.isPending,
+  );
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -821,18 +826,17 @@ export function SlackChannels({
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = archivedNames.data?.items.find(
+    const lookedUp = lookedUpNames.data?.items.find(
       (item) => item.id === row.external_surface_id,
     );
-    const archivedName =
-      row.membership?.error === ARCHIVED_ERROR
-        ? (known?.name ??
-          (lookedUp?.state === "known" ? lookedUp.name : undefined))
-        : undefined;
-    if (archivedName) return t("slack.archivedChannel", { name: archivedName });
-    if (known) return `#${known.name}`;
+    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const name =
+      known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
+    if (name)
+      return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
     return t(
-      row.surface_kind === "private_channel" || lookedUp?.state === "unknown"
+      row.surface_kind === "private_channel" ||
+        (archived && lookedUp?.state === "unknown")
         ? "slack.privateChannel"
         : "slack.channelId",
       { id: row.external_surface_id ?? "" },

@@ -8,7 +8,6 @@ const { fireEvent, render, within } = await setupDom();
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
 const { UsageCard } = await import("./usage-card.tsx");
-const { UsageMeter } = await import("./usage-meter.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 const { toolCallRows, UsageToolCallsCard } = await import(
   "./usage-tool-calls.tsx"
@@ -164,46 +163,6 @@ describe("도구 호출 묶음", () => {
       .map((row) => row.textContent);
     expect(head).toBe("시각 (UTC)도구 호출");
     expect(last).toBe("12:0023");
-  });
-});
-
-describe("사용량 막대", () => {
-  test("한 가지 막대다: 6px 두께, 둥근 끝, 회색 바탕을 토큰으로 두고, 읽는 동안도 같은 높이다", () => {
-    const { getByRole, container, rerender } = withPlatform(
-      <UsageMeter value={1} max={4} label="입력의 몫" />,
-    );
-    const meter = getByRole("meter", { name: "입력의 몫" });
-    expect(meter.getAttribute("data-size")).toBe("share");
-    expect([...meter.classList]).toEqual(
-      expect.arrayContaining([
-        "h-(--werft-space-1-5)",
-        "rounded-(--werft-radius-pill)",
-        "bg-chart-track",
-      ]),
-    );
-    const mark = meter.querySelector('[data-slot="meter-mark"]');
-    expect([...(mark?.classList ?? [])]).toEqual(
-      expect.arrayContaining([
-        "rounded-(--werft-radius-pill)",
-        "bg-chart-mark",
-      ]),
-    );
-    expect((mark as HTMLElement).style.getPropertyValue("--meter-share")).toBe(
-      "25%",
-    );
-    rerender(
-      <WerftProvider
-        client={{} as ApiClient}
-        locale="ko"
-        renderLink={({ children }) => <span>{children}</span>}
-      >
-        <UsageMeter value={undefined} max={4} label="입력의 몫" />
-      </WerftProvider>,
-    );
-    expect(container.querySelector('[role="meter"]')).toBeNull();
-    expect(
-      (container.querySelector(".werft-skeleton") as HTMLElement).style.height,
-    ).toBe("var(--werft-space-1-5)");
   });
 });
 

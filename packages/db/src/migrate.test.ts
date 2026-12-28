@@ -77,8 +77,8 @@ describe("the database owner's password on a Compose installation", () => {
       const said = await migrateWith(password);
       expect(said).toStartWith(REFUSED);
       expect(said).toContain("POSTGRES_PASSWORD");
-      expect(said.indexOf("docker compose exec postgres")).toBeGreaterThan(0);
-      expect(said.indexOf("docker compose exec postgres")).toBeLessThan(
+      expect(said.indexOf("docker exec -it")).toBeGreaterThan(0);
+      expect(said.indexOf("docker exec -it")).toBeLessThan(
         said.indexOf("set POSTGRES_PASSWORD to the same value"),
       );
       expect(said).not.toContain("postgresql://");

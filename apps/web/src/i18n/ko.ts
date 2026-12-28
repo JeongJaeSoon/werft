@@ -30,6 +30,7 @@ import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
 import { authKo } from "./auth.ts";
 import { budgetZeroKo } from "./budget-zero.ts";
+import { characterKo } from "./character.ts";
 import { commonKo } from "./common.ts";
 import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
@@ -40,7 +41,6 @@ import { githubDeliveriesKo } from "./github-deliveries.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
-import { homeTimelineKo } from "./home-timeline.ts";
 import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
@@ -481,12 +481,12 @@ export const slackKo = {
 
 export const ko = {
   ...slackKo,
+  ...characterKo,
   ...commonKo,
   ...conversationRuntimesKo,
   ...shellKo,
   ...authKo,
   ...homeKo,
-  ...homeTimelineKo,
   ...inboxKo,
   ...managingTeamChangeKo,
   ...membersKo,

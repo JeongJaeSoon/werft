@@ -62,7 +62,6 @@ always_with:
       - packages/db/src/claim-replay.integration.test.ts
       - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
       - packages/db/src/managing-team-overlap.integration.test.ts
-      - packages/db/src/retire-catalog-mcp-locks.integration.test.ts
       - packages/db/src/scheduler/launch-plans.integration.test.ts
       - packages/db/src/scheduler/scheduler-store.integration.test.ts
       - packages/db/src/session-write-races.integration.test.ts
@@ -77,13 +76,6 @@ always_with:
       - packages/db/src/workspace-reclaim.integration.test.ts
       - tests/lease-clock.integration.test.ts
       - tests/scheduler-launch-claim.integration.test.ts
-  # The test reads the fixture through a path a script builds, which reach does
-  # not follow: a change to the fixture alone would pass without it.
-  - name: worker protocol baseline
-    when:
-      - tests/fixtures/worker-protocol-baseline.json
-    files:
-      - tests/worker-protocol-compat.test.ts
 domains:
   # The PostgreSQL stores and the queue: unit and integration suites.
   - domain: db
@@ -126,7 +118,6 @@ domains:
       packages/db/src/conversations/judgment-batches.test.ts: 19
       packages/db/src/waits/stop-holds.test.ts: 18
       packages/db/src/surface/attached-session-stops.test.ts: 18
-      packages/db/src/channel-introduction-proposals-migration.test.ts: 18
       packages/db/src/extensions/api-connections/levels.test.ts: 18
       packages/db/src/surface/conversation-records.test.ts: 18
       packages/db/src/memory/deletion-records.test.ts: 17
@@ -405,6 +396,7 @@ domains:
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.
+      - scripts/image-prune.
       - scripts/lib/
       - scripts/server-commands.txt
       - scripts/test-ops.sh
@@ -610,6 +602,8 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-asserts.
       - tests/release-auto.
+      - tests/release-pr.
+      - tests/release-tags.
       - tests/release-versions.
       - tests/regen-only-check.
       - tests/schema-subset.
@@ -621,7 +615,6 @@ domains:
       - tests/ui-release.
       - tests/unit-part.
       - tests/verify-stack.
-      - tests/worker-protocol-baseline.
       - tests/worker-protocol-compat.
     skips:
       # skipIf(no browser): the runner has neither ego lite nor Playwright's
@@ -807,6 +800,8 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-filter-use.
+      - tests/secret-mask-prose.
       - tests/secret-places.
       - tests/server-auth-wiring.
       - tests/server-file-read.

@@ -13,7 +13,7 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Admins and members
 
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
-3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
+3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first. **Choose a character** shows all 20 shapes and 15 colors at once. If you choose none, Werft gives the agent one, and you can change it later in the **Settings** tab.
 4. In **What it does**, select a model connection, model, and response language. If you are an admin, also enter a **Monthly budget (USD)**. Then click **Save and test**. An agent with a budget of $0 does not run. An agent created by someone who is not an admin starts at $0 and runs once an admin [sets its budget](/usage-and-limits). Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Configure model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
@@ -45,7 +45,7 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 ### Use as the current settings [#activate]
 
-Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the detail settings. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
+Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the **Settings** tab. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
 
 Using the settings that are already current again returns `200` and leaves `activation_revision` as it is. This holds when the request's `expected_revision` is the current value or the one just before it, and the settings can still run.
 
@@ -69,7 +69,7 @@ Treat any unrecognized `activation` value as not switched on.
 
 ## Test before you publish [#try-it-before-you-publish]
 
-An agent with no current settings is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
+An agent with no current settings is **not published** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
 2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.

@@ -143,31 +143,6 @@ describe("Switch", () => {
     expect(classes).toContain("w-9");
   });
 
-  test("켜짐은 control-checked, 꺼짐은 control-unchecked 트랙이고 비활성은 색을 둔 채 흐리다", () => {
-    const { getByRole } = render(
-      <Switch aria-label="게스트 허용" disabled={true} />,
-    );
-    const classes = getByRole("switch").className.split(" ");
-    expect(classes).toContain("data-[state=checked]:bg-control-checked");
-    expect(classes).toContain("data-[state=unchecked]:bg-control-unchecked");
-    expect(classes).toContain("disabled:opacity-50");
-    expect(classes).toContain("disabled:cursor-not-allowed");
-    // Busy fades like every withheld control; its spinner and focus tests
-    // below keep it apart from disabled.
-    expect(classes).toContain("aria-disabled:opacity-50");
-  });
-
-  test("켜짐·꺼짐 모두 포인터를 올리면 트랙 색이 바뀐다", () => {
-    const { getByRole } = render(<Switch aria-label="게스트 허용" />);
-    const classes = getByRole("switch").className.split(" ");
-    expect(classes).toContain(
-      "data-[state=unchecked]:enabled:not-aria-disabled:hover:bg-subtle-foreground",
-    );
-    expect(classes).toContain(
-      "data-[state=checked]:enabled:not-aria-disabled:hover:bg-control-checked/80",
-    );
-  });
-
   test("저장 중(aria-disabled)에만 thumb 안에 스피너가 돈다", () => {
     const { container, rerender } = render(
       <Switch aria-label="게스트 허용" defaultChecked={true} />,

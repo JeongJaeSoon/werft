@@ -35,7 +35,7 @@ const { act, render, renderAt, screen, waitFor, within } = await appHarness();
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
 const { translate } = await import("../i18n/i18n.tsx");
-const { CHARACTER_KINDS, formatSettingLabel } = await import("@werft-ai/ui");
+const { formatSettingLabel } = await import("@werft-ai/ui");
 const { createBrowserHistory } = await import("@tanstack/react-router");
 const { App } = await import("../app.tsx");
 const { createServices } = await import("../services.tsx");
@@ -5344,12 +5344,18 @@ describe("새 에이전트: 브라우저 history", () => {
     await user.click(
       within(group).getByRole("button", { name: "캐릭터 고르기" }),
     );
-    await user.click(
-      within(group).getByRole("button", { name: "다른 캐릭터" }),
+    const board = within(
+      await screen.findByRole("dialog", { name: "캐릭터 고르기" }),
     );
-    const kind = group.querySelector<HTMLElement>("[data-slot=character]")
-      ?.dataset.kind;
-    expect(kind).toBe(CHARACTER_KINDS[1]);
+    await user.click(board.getByRole("radio", { name: "문어" }));
+    await user.click(board.getByRole("radio", { name: "파랑" }));
+    await user.click(board.getByRole("button", { name: "이 캐릭터로 하기" }));
+    await waitFor(() =>
+      expect(
+        group.querySelector<HTMLElement>("[data-slot=character]")?.dataset.kind,
+      ).toBe("octopus"),
+    );
+    within(group).getByRole("button", { name: "다른 캐릭터" });
     await toJobStep(user);
     await waitFor(() => expect(stepsInState()).toContain("job"));
 
@@ -5358,7 +5364,7 @@ describe("새 에이전트: 브라우저 history", () => {
     await fillJob(user);
     await atStep("시험");
     expect(posted(api, "/v1/agents")).toMatchObject({
-      character: { kind, color: expect.any(String) },
+      character: { kind: "octopus", color: "blue" },
     });
   });
 
