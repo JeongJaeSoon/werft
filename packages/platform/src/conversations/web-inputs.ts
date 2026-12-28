@@ -14,6 +14,7 @@ import {
   conversationDecisionTools,
   storesAsSent,
   type UserId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
@@ -201,6 +202,8 @@ export type ReceiveWebInput = {
   agentId: string;
   /** The signed-in person; the server's record, never the client's word. */
   requesterUserId: UserId;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId: WebSessionId | null;
   place: WebInputPlace;
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
@@ -315,6 +318,7 @@ export function createWebInputService(deps: {
       workspaceId: input.workspaceId,
       agentId: input.agentId,
       requesterUserId: input.requesterUserId,
+      webSessionId: input.webSessionId,
       conversationId: conversation.id,
       topicId: input.topicId,
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),

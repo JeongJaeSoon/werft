@@ -5,6 +5,7 @@ import type {
   ConversationInputSlackMirror,
   ConversationTopicId,
   DmNotStartedReason,
+  WebSessionId,
 } from "@werft-ai/contracts";
 
 /** A web input as the server took it. */
@@ -22,6 +23,8 @@ export type TakeWebInputRequest = {
   agentId: string;
   /** The signed-in person, a Werft user id. */
   requesterUserId: string;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId?: WebSessionId | null;
   conversationId: ConversationId;
   /** Null is no thread: a DM's own talk, or a new topic in a channel. */
   topicId: ConversationTopicId | null;

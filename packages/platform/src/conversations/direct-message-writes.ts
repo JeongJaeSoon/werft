@@ -8,6 +8,7 @@ import {
   parseUserId,
   type ResendDmMirrorResponse,
   scopesForRole,
+  type WebSessionId,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -117,7 +118,14 @@ export type DmRequester = (
   request: Pick<
     WebInputTurnRequest,
     "workspaceId" | "agentId" | "conversationId" | "requesterUserId"
-  >,
+  > & {
+    /**
+     * Their own sign-in the message was written in: what is done for it is
+     * theirs in person, as what the console starts for them is. That stays so
+     * once the sign-in has ended; the person is judged as they are now.
+     */
+    webSessionId?: WebSessionId | null;
+  },
 ) => Promise<Caller | RequesterRefusal>;
 
 export function createDmRequester(
@@ -127,7 +135,13 @@ export function createDmRequester(
     roleOf(userId: string, workspaceId: string): Promise<WorkspaceRole | null>;
   },
 ): DmRequester {
-  return async ({ workspaceId, agentId, conversationId, requesterUserId }) => {
+  return async ({
+    workspaceId,
+    agentId,
+    conversationId,
+    requesterUserId,
+    webSessionId,
+  }) => {
     const role = await deps.roleOf(requesterUserId, workspaceId);
     if (role === null) return "requester_not_allowed";
     const { reach } = await dmReach(deps, workspaceId, agentId, {
@@ -147,6 +161,8 @@ export function createDmRequester(
       },
       { kind: "web" },
       crypto.randomUUID(),
+      undefined,
+      webSessionId ?? undefined,
     );
     try {
       await requireAllowed(deps.authorization, caller, "conversation.post", {
@@ -289,6 +305,7 @@ export function createDirectMessageWriteService(deps: {
         workspaceId,
         agentId,
         requesterUserId: parseUserId(principal.id),
+        webSessionId: caller.actor?.webSessionId ?? null,
         place: { kind: "dm" },
         topicId: request.topic_id,
         clientMessageId: request.client_message_id,

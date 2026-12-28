@@ -6,6 +6,7 @@ import {
   parseSessionId,
   type SlackNoticeMessage,
   type UserId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
@@ -62,6 +63,7 @@ export function createPostgresWebTasks(
       topic_id: ConversationTopicId;
       requester_id: UserId;
       input_id: ConversationInputId;
+      web_session_id: WebSessionId | null;
       sources: StoredSourceSet | null;
       stopped: boolean;
       release_id: string | null;
@@ -71,7 +73,12 @@ export function createPostgresWebTasks(
       await db.execute(sql`
         SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
           t.requester_id, q.input_id, t.sources, t.release_id, t.task_draft,
-          t.routed_session_id, t.given_up_at IS NOT NULL AS stopped
+          t.routed_session_id, t.given_up_at IS NOT NULL AS stopped,
+          -- Only a sign-in of that person's own.
+          (SELECT w.id FROM conversation_inputs i
+           JOIN web_sessions w ON w.id = i.web_session_id
+             AND w.user_id::text = t.requester_id
+           WHERE i.id = q.input_id) AS web_session_id
         FROM conversation_turns t
         JOIN conversation_turn_queue q ON q.turn_id = t.id
         JOIN conversations c ON c.id = t.conversation_id AND c.kind = 'dm'
@@ -92,6 +99,7 @@ export function createPostgresWebTasks(
         topicId: turn.topic_id,
         inputId: turn.input_id,
         requesterUserId: turn.requester_id,
+        webSessionId: turn.web_session_id,
         sources: turn.sources,
         stopped: turn.stopped,
       },

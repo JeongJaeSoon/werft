@@ -5,16 +5,20 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   scopesForRole,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
+  createDmRequester,
   routeWebTurn,
   type SessionService,
   SessionServiceError,
   spawnWebTask,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -76,7 +80,15 @@ export function dmWork(db: Database, world: World) {
     return taken.response;
   };
 
-  function effects(dm: Dm, over: { allowed?: boolean } = {}) {
+  const authorization = {
+    authorize: async () =>
+      ({ outcome: "allow", reason_code: "allowed" }) as never,
+  };
+
+  function effects(
+    dm: Dm,
+    over: { allowed?: boolean; signIn?: WebSessionId } = {},
+  ) {
     const caller: Caller = callerFor(
       {
         kind: "user",
@@ -87,16 +99,25 @@ export function dmWork(db: Database, world: World) {
       },
       { kind: "web" },
       crypto.randomUUID(),
+      undefined,
+      over.signIn,
     );
     const deps: Parameters<typeof spawnWebTask>[0] = {
       store: createPostgresWebTasks(db, world.secretKey),
       sessions: { createSession, appendMessage },
-      authorization: {
-        authorize: async () =>
-          ({ outcome: "allow", reason_code: "allowed" }) as never,
-      },
-      requester: async () =>
-        over.allowed === false ? "requester_not_allowed" : caller,
+      authorization,
+      requester:
+        over.allowed === false
+          ? async () => "requester_not_allowed"
+          : createDmRequester({
+              authorization: authorization as never,
+              agents: {
+                get: async () => ({ agent: { dm_enabled: true } }) as never,
+              },
+              usage: createDatabaseAgentAuthority(db),
+              roleOf: (userId, workspaceId) =>
+                findLiveRole(db, userId, workspaceId),
+            }),
       repositoriesOf: async () => null,
       channelReads: {
         standing: async () => ({

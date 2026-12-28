@@ -8,6 +8,7 @@ import type {
   SessionId,
   SlackNoticeMessage,
   UserId,
+  WebSessionId,
 } from "@werft-ai/contracts";
 import { parseSessionId } from "@werft-ai/contracts";
 import {
@@ -46,6 +47,8 @@ type PendingWebAsk = {
   topicId: ConversationTopicId;
   inputId: ConversationInputId;
   requesterUserId: UserId;
+  /** That person's sign-in the message was written in; null for none known. */
+  webSessionId: WebSessionId | null;
   sources: StoredSourceSet | null;
   /** As `PendingConversationTask.stopped`. */
   stopped: boolean;

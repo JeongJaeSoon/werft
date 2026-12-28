@@ -1,6 +1,6 @@
 // Test fixtures only: a person's DM with an agent, written from the web and
 // from Slack, over the real stores.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
@@ -11,6 +11,8 @@ import {
   parseUserId,
   TASK_PROPOSAL_OPEN_FOR_MS,
   type UserId,
+  type WebSessionId,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
@@ -32,6 +34,7 @@ import {
   slackApps,
   slackInstallations,
   users,
+  webSessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationProposals } from "../surface/conversation-proposals.ts";
@@ -226,9 +229,26 @@ export async function dmTalkWorld(db: Database) {
       if (outcome !== "queued") throw new Error(`turn ${outcome}`);
       return turnId;
     }
+    let webSessionId: WebSessionId | null = null;
     return {
       ...person,
       place,
+
+      /** Signs in on the web; what is sent from now on is written in it. */
+      async signIn(endsInMs = 3_600_000): Promise<WebSessionId> {
+        webSessionId = webSessionIdSchema.parse(randomUUID());
+        await db.insert(webSessions).values({
+          id: webSessionId,
+          userId: person.userId,
+          tokenHash: randomBytes(32),
+          expiresAt: new Date(Date.now() + endsInMs),
+        });
+        return webSessionId;
+      },
+      /** What is sent from now on names this sign-in, whoever's it is. */
+      writesIn(signIn: WebSessionId) {
+        webSessionId = signIn;
+      },
 
       send(
         text: string,
@@ -239,6 +259,7 @@ export async function dmTalkWorld(db: Database) {
           workspaceId,
           agentId,
           requesterUserId: person.userId,
+          webSessionId,
           conversationId: person.conversationId,
           topicId,
           clientMessageId: clientMessageIdSchema.parse(clientMessageId),

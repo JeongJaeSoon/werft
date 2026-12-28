@@ -11,7 +11,9 @@ import {
   type PostDmMessageRequest,
   parseUserId,
   scopesForRole,
+  type WebSessionId,
   type WorkspaceRole,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -56,7 +58,11 @@ const catalog = {
   },
 } as never;
 
-const callerOf = (userId: string, role: WorkspaceRole = "member") =>
+const callerOf = (
+  userId: string,
+  role: WorkspaceRole = "member",
+  signIn?: WebSessionId,
+) =>
   callerFor(
     {
       kind: "user",
@@ -67,6 +73,8 @@ const callerOf = (userId: string, role: WorkspaceRole = "member") =>
     },
     { kind: "web" },
     randomUUID(),
+    undefined,
+    signIn,
   );
 
 async function person(): Promise<string> {
@@ -422,6 +430,21 @@ describe("writing to an agent in the person's own DM", () => {
       files: [],
     });
     expect(JSON.stringify(handed)).not.toContain("note.md");
+  });
+
+  test("a message keeps the sign-in it was written in", async () => {
+    const agentId = await agent();
+    const signIn = webSessionIdSchema.parse(randomUUID());
+    const sent = await world().service.post(
+      callerOf(await person(), "member", signIn),
+      agentId,
+      async () => message(),
+    );
+    const { rows: kept } = await client.query(
+      "SELECT web_session_id FROM conversation_inputs WHERE id = $1",
+      [sent.id],
+    );
+    expect(kept).toEqual([{ web_session_id: signIn }]);
   });
 
   test("the same client_message_id twice with the same body answers the same message and one turn; with another body 409 IDEMPOTENCY_CONFLICT, nothing kept", async () => {
@@ -960,6 +983,7 @@ describe("writing to an agent in the person's own DM", () => {
       workspaceId,
       agentId,
       requesterUserId: parseUserId(me),
+      webSessionId: null,
       place: { kind: "dm" },
       topicId: null,
       clientMessageId: `web-${randomUUID()}`,
