@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
@@ -170,4 +172,41 @@ test("a token Slack no longer takes disconnects the app and sends nothing more",
   await step(db);
   expect(await w.statuses()).toEqual(["failed", "failed"]);
   expect([...w.told(w.from), ...w.told(w.to)]).toEqual([]);
+});
+
+test("a request to hide a conversation is told to each admin, and says what became of it where it was told", async () => {
+  const w = await world(db);
+  const requestId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_hide_requests (id, workspace_id, session_id,
+      state, requested_by_user_id, requested_at)
+    VALUES (${requestId}::uuid, ${w.workspaceId}::uuid, gen_random_uuid(),
+      'waiting', ${w.to.id}::uuid, now())`);
+  await schema.enqueueMemberNotice(db, {
+    workspaceId: w.workspaceId,
+    userId: w.from.id,
+    sourceKey: `hide_request:${requestId}`,
+    kind: "conversation_hide_asked",
+    facts: { requester_name: "김도현", reason: null },
+  });
+  await step(db);
+  const [asked] = w.told(w.from);
+  expect(asked?.text).toContain("대화 숨기기 부탁이 왔습니다");
+  const here = () => slack.updates.filter((update) => update.ts === asked?.ts);
+  await step(db);
+  expect(here()).toEqual([]);
+
+  await db.execute(sql`
+    UPDATE conversation_hide_requests SET state = 'hidden', settled_at = now()
+    WHERE id = ${requestId}::uuid`);
+  await step(db);
+  await step(db);
+  expect(here()).toEqual([
+    expect.objectContaining({
+      channelId: w.from.slackUserId.replace("U", "D"),
+      text: expect.stringContaining("어드민이 숨겼습니다"),
+    }),
+  ]);
+  expect(JSON.stringify(here())).not.toContain("/sessions/hidden");
+  expect(w.told(w.from)).toHaveLength(1);
 });

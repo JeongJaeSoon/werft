@@ -153,8 +153,9 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-owner-card.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
-    // The workspace's own app, to one member of their own account.
-    [`${slack}/slack-member-notice.ts`]: 1,
+    // The workspace's own app, to one member of their own account, and what
+    // became of a request it sent an admin.
+    [`${slack}/slack-member-notice.ts`]: 2,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     // The outbox's own sender, past `beginSend`.

@@ -502,3 +502,154 @@ test("a request is told to the admins once, and a refusal to who asked alone", a
     ],
   });
 });
+
+/** What each admin's message still asks for is settled as, taken once each. */
+const overs = async () => {
+  const notices = createPostgresMemberNoticeStore(db);
+  const all = [];
+  for (;;) {
+    const over = await notices.claimOver();
+    if (over === null) return all;
+    if (over.workspaceId === world.workspaceId) all.push(over);
+  }
+};
+const sendAsk = async (channelId: string | undefined = "D0ADMIN") => {
+  const notices = createPostgresMemberNoticeStore(db);
+  for (;;) {
+    const claim = await notices.claim();
+    if (claim === null) return;
+    const asked = claim.kind === "conversation_hide_asked";
+    await notices.settle(claim, {
+      status: "sent",
+      slackTs: asked ? "7.1" : "8.1",
+      ...(channelId !== undefined && { channelId }),
+    });
+  }
+};
+const settleAs = {
+  hidden: async (requestId: string) => {
+    const done = await store.hide({ ...actIn(world, world.admin), requestId });
+    expect(done.outcome).toBe("hidden");
+  },
+  refused: async (requestId: string) => {
+    expect(
+      await store.refuse({ ...actIn(world, world.admin), requestId }),
+    ).toBe(true);
+  },
+  cancelled: async (requestId: string) => {
+    expect(
+      await store.withdraw({
+        workspaceId: world.workspaceId,
+        userId: idOf(world.member),
+        requestId,
+      }),
+    ).toBe(true);
+  },
+};
+/** A request sent to the admins as asked, and the id it has. */
+const askSent = async (channelId?: string) => {
+  const mine = await hidingThread(db, world, ts());
+  const request = await ask(mine.sessionId);
+  await sendAsk(channelId);
+  return request?.id ?? "";
+};
+const dueNow = () =>
+  db.execute(sql`
+    UPDATE slack_member_notices SET next_attempt_at = now() - interval '1 second'
+    WHERE workspace_id = ${world.workspaceId}::uuid`);
+
+test.each(["hidden", "refused", "cancelled"] as const)(
+  "the message that asks an admin says so once the request is %s, and once only",
+  async (state) => {
+    const requestId = await askSent();
+    expect(await overs()).toEqual([]);
+    await settleAs[state](requestId);
+    // What the settling itself told people is sent, and asks for nothing.
+    await sendAsk();
+    const taken = await overs();
+    // The admin and the primary owner, each in their own.
+    expect(taken).toHaveLength(2);
+    for (const over of taken) {
+      expect(over).toMatchObject({
+        channelId: "D0ADMIN",
+        slackTs: "7.1",
+        attempts: 1,
+        settled: { state, requester_name: "Asker" },
+      });
+      await createPostgresMemberNoticeStore(db).settleOver(over, null);
+    }
+    await dueNow();
+    expect(await overs()).toEqual([]);
+  },
+);
+
+test("an edit whose pass died, or that has to wait, is taken again once it is due", async () => {
+  await settleAs.refused(await askSent());
+  const notices = createPostgresMemberNoticeStore(db);
+  const [first] = await overs();
+  if (first === undefined) throw new Error("nothing was taken");
+  await dueNow();
+  const again = await overs();
+  expect(again.map((over) => over.attempts)).toEqual([2, 2]);
+  // The pass thought dead answers after all: the later try holds the row.
+  await notices.settleOver(first, null);
+  await dueNow();
+  const third = await overs();
+  expect(third.map((over) => over.attempts)).toEqual([3, 3]);
+  for (const over of third) await notices.settleOver(over, 60_000);
+  expect(await overs()).toEqual([]);
+});
+
+test("a message a build before the column sent stays as it is", async () => {
+  const requestId = await askSent();
+  await db.execute(sql`
+    UPDATE slack_member_notices SET standing_channel_id = NULL
+    WHERE workspace_id = ${world.workspaceId}::uuid`);
+  await settleAs.refused(requestId);
+  expect(await overs()).toEqual([]);
+});
+
+test("a request settled before its message goes out is not sent to the admins", async () => {
+  const mine = await hidingThread(db, world, ts());
+  const request = await ask(mine.sessionId);
+  await settleAs.cancelled(request?.id ?? "");
+  await sendAsk();
+  const rows = rowsOf<{ status: string; error_code: string }>(
+    await db.execute(sql`
+      SELECT status, error_code FROM slack_member_notices
+      WHERE workspace_id = ${world.workspaceId}::uuid`),
+  );
+  expect(rows).toEqual(
+    Array(2).fill({ status: "skipped", error_code: "already_settled" }),
+  );
+});
+
+test("[보안] who may not settle a request any more is not told what became of it", async () => {
+  const change = {
+    "no longer an admin": (id: string) =>
+      db.execute(
+        sql`UPDATE memberships SET role = 'member' WHERE user_id = ${id}::uuid`,
+      ),
+    "out of the workspace": (id: string) =>
+      db.execute(
+        sql`UPDATE memberships SET disabled_at = now() WHERE user_id = ${id}::uuid`,
+      ),
+    "at another account": (id: string) =>
+      db.execute(
+        sql`UPDATE linked_accounts SET external_user_id = 'U0OTHER' WHERE user_id = ${id}::uuid`,
+      ),
+  };
+  const left = await Promise.all(
+    Object.keys(change).map(async (name) =>
+      named(await person(db, world.workspaceId, "admin"), name),
+    ),
+  );
+  const requestId = await askSent();
+  for (const [at, make] of Object.values(change).entries()) {
+    await make(idOf(left[at] as Caller));
+  }
+  await settleAs.refused(requestId);
+  const told = await overs();
+  expect(told).toHaveLength(5);
+  expect(told.filter((over) => over.settled === null)).toHaveLength(3);
+});
