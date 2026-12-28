@@ -1611,7 +1611,7 @@ const werftMcpServerParts = werftMcpParts(
     slackChannelKinds,
     slackFiles.tool,
   ),
-).concat(handoffs.tools, work.part, agentStatus.part);
+).concat(handoffs.tools, work.part, agentStatus.parts);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,

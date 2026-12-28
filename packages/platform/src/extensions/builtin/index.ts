@@ -13,6 +13,7 @@ export type {
   WerftMcpToolResult,
 } from "./part.ts";
 export { errorResult, toolInputSchema, werftTool } from "./part.ts";
+export { type AddressAskTurn, addressAskPart } from "./parts/address-ask.ts";
 export {
   type CodeChannelAsker,
   codeChannelPart,

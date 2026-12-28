@@ -52,6 +52,10 @@ import {
 import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
 import {
+  type AddressAsker,
+  createAddressAskPress,
+} from "./slack-address-ask.ts";
+import {
   slackAiLabelSuffix,
   slackWerftCardLabel,
   withSlackAiLabel,
@@ -169,6 +173,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
   docker?: DockerBlocker;
+  /** Asks for an address for whoever pressed [Ask to allow]. */
+  addresses?: AddressAsker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Ends a wait for whoever pressed [Turn off] on its line. */
   waits?: WaitTurner;
@@ -752,6 +758,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAlone = createAlonePress(pressHost, {
     ...deps,
+    addressAsk: createAddressAskPress(pressHost, { ...deps, closeCard }),
     ownerCard: owner.press,
     accountAsk: createMcpAskPress(pressHost, { ...deps, closeCard }),
   });

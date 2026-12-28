@@ -205,12 +205,15 @@ export function AskToAllow({
   agentId,
   host,
   port,
+  note,
   request,
   onOutcome,
 }: {
   readonly agentId: string;
   readonly host: string;
   readonly port: number;
+  /** What the note starts with, for the asker to change. */
+  readonly note?: string;
   readonly request: EgressAllowRequest | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -280,7 +283,12 @@ export function AskToAllow({
       >
         <Field>
           <FieldLabel>{t("agentEgress.request.note")}</FieldLabel>
-          <Input name="note" maxLength={500} autoComplete="off" />
+          <Input
+            name="note"
+            defaultValue={note}
+            maxLength={500}
+            autoComplete="off"
+          />
           <FieldDescription>
             {t("agentEgress.request.noteHint")}
           </FieldDescription>

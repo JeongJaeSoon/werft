@@ -1,0 +1,53 @@
+import type { AddressAsk } from "@werft-ai/react/blocks";
+import { Alert, AlertActions, AlertDescription, Text } from "@werft-ai/ui";
+import { useState } from "react";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import {
+  AskToAllow,
+  RequestState,
+  useAgentRequests,
+} from "./agent-detail/egress-request.tsx";
+import { addressOf } from "./egress-allow-requests-data.ts";
+
+/**
+ * The agent offers to ask for an address its session was refused. Nothing is
+ * asked until its reader presses the button.
+ */
+export function SessionAddressAsk({
+  agentId,
+  ask: { host, port, why, at },
+}: {
+  readonly agentId: string;
+  readonly ask: AddressAsk;
+}) {
+  const { t } = useI18n();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const latest = useAgentRequests(agentId)?.get(addressOf(host, port));
+  const request =
+    latest?.decided_at && Date.parse(latest.decided_at) < Date.parse(at)
+      ? undefined
+      : latest;
+  return (
+    <Alert className="mt-2" data-slot="session-address-ask">
+      <AlertDescription className="[overflow-wrap:anywhere]">
+        <Text>
+          {t("agentEgress.card.body", { address: addressOf(host, port) })}
+        </Text>
+        <Text variant="meta">{t("agentEgress.card.why", { why })}</Text>
+        <OutcomeLine outcome={outcome} live />
+      </AlertDescription>
+      <AlertActions>
+        {request ? <RequestState request={request} /> : null}
+        <AskToAllow
+          agentId={agentId}
+          host={host}
+          port={port}
+          note={why}
+          request={request}
+          onOutcome={setOutcome}
+        />
+      </AlertActions>
+    </Alert>
+  );
+}

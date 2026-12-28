@@ -233,7 +233,7 @@ beforeEach(async () => {
       version: WERFT_VERSION,
       objectStoreUrl: null,
       minReleaseAgeDays: async () => 7,
-    }).part,
+    }).parts,
   );
   const store = createPostgresGitHubMcpStore(db);
   gateway = createWorkerGateway({

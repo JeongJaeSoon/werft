@@ -95,6 +95,7 @@ import {
 import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
+  type SessionChatProps,
   StreamRestMark,
   sessionEndedAt,
 } from "./session-chat.tsx";
@@ -191,6 +192,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's admins are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  /** Drawn for a viewer who may read the session's refused addresses. */
+  readonly addressAsk?: SessionChatProps["addressAsk"];
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -293,6 +296,7 @@ export function SessionDetail({
   finishedNote,
   watching,
   noApproverAction,
+  addressAsk,
   shareAction,
   carryOn,
   dockerGuide,
@@ -792,6 +796,7 @@ export function SessionDetail({
             {...(noApproverAction === undefined
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
+            addressAsk={detail.egress_denials_readable ? addressAsk : undefined}
             turns={turns.data?.items}
             restarts={restarts.data?.items}
             restartLine={(restart) => (

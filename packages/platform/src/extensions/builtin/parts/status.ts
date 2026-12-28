@@ -1,17 +1,11 @@
-import type {
-  AuthorizationRequest,
-  AuthorizationSubject,
-} from "@werft-ai/contracts";
+import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
   type AgentPlace,
   agentError,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
-import {
-  type AuthorizationPolicy,
-  AuthorizationUndecidedError,
-} from "../../../access-control/index.ts";
+import type { AuthorizationPolicy } from "../../../access-control/index.ts";
 import type {
   StatusAddress,
   StatusAsk,
@@ -26,6 +20,11 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../part.ts";
+import {
+  personHolds,
+  personSubject,
+  unlessUndecided,
+} from "../person-holds.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
 
@@ -101,58 +100,30 @@ type Judge = {
   privateChannels(): Promise<{ ids: ReadonlySet<string>; pending: boolean }>;
 };
 
-/**
- * What the person alone with the agent may be told, asked of the policy as the
- * console asks it. Whatever cannot be confirmed is held back, save a store
- * that could not be read: the call fails, to be tried again.
- */
+/** What the person alone with the agent may be told. */
 function judgeOf(
   authorization: AuthorizationPolicy,
   ask: StatusAsk,
   requestId: string,
 ): Judge {
   const { alone, workspaceId, agentId } = ask;
-  const subject: AuthorizationSubject | null =
-    alone === null
-      ? null
-      : {
-          // The policy reads the role again and holds the scopes to it.
-          principal: {
-            kind: "user",
-            id: alone,
-            workspace_id: workspaceId,
-            role: "member",
-            scopes: [],
-          },
-          actor_user_id: alone,
-          surface: { kind: "api" },
-        };
-  const unlessUndecided = <T>(error: unknown, otherwise: T): T => {
-    if (error instanceof AuthorizationUndecidedError) throw error;
-    return otherwise;
-  };
   return {
-    async holds(action) {
-      if (subject === null || ask.outsiders) return false;
-      try {
-        const { outcome } = await authorization.authorize({
-          subject,
-          action,
-          resource: { kind: "agent", id: agentId, owner_scope: workspaceId },
-          request_id: requestId,
-        });
-        return outcome === "allow";
-      } catch (error) {
-        return unlessUndecided(error, false);
-      }
-    },
+    holds: async (action) =>
+      alone !== null &&
+      !ask.outsiders &&
+      personHolds(
+        authorization,
+        { workspaceId, agentId, userId: alone },
+        action,
+        requestId,
+      ),
     async privateChannels() {
       const none = { ids: new Set<string>(), pending: false };
-      if (subject === null) return none;
+      if (alone === null) return none;
       try {
         // Cached member lists alone: a model's call never waits on Slack.
         const found = await authorization.privateChannelsOf?.(
-          subject,
+          personSubject(workspaceId, alone),
           workspaceId,
         );
         return found === undefined

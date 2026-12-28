@@ -14,6 +14,7 @@ import {
   surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
+import { addressAskActions } from "./slack-address-ask.ts";
 import {
   type SlackAiLabel,
   slackWerftCardLabel,
@@ -455,6 +456,7 @@ export function slackOutboxPresentation(
           blocks: [
             ...withDockerActions([...said, ...lines], claim.body, locale),
             ...button,
+            ...addressAskActions(claim.body, locale),
           ],
           fallback: true,
         };

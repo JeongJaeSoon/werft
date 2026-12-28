@@ -3,6 +3,7 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  addressAskPart,
   type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,

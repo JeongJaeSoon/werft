@@ -30,6 +30,7 @@ import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { sessionAddressAskPart } from "../packages/platform/src/sessions/address-ask-part.ts";
 import { findWorkPart } from "../packages/platform/src/sessions/find-work-part.ts";
 import { createSessionOutputService } from "../packages/platform/src/sessions/output-service.ts";
 import { sessionStatusPart } from "../packages/platform/src/sessions/status-part.ts";
@@ -100,6 +101,8 @@ const TOOL_WAYS: Record<string, string> = {
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
+  offer_address_request:
+    "the person who asked alone is shown the text, and sends it by pressing",
   move_to_code_channel: "a session answering in a channel alone has it",
   send_files: "a session with a link to a thread alone has it",
   // Only what the call answers the session itself.
@@ -321,6 +324,7 @@ test("each tool of the built-in server is listed with what its call lets out", (
       } as never),
       findWorkPart({} as never),
       sessionStatusPart({} as never),
+      sessionAddressAskPart({} as never),
     ]
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),

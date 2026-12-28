@@ -59,6 +59,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { OwnAccountLines } from "./own-account-lines.tsx";
+import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
   stoppedTurnKey,
@@ -786,6 +787,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The card of a refused address the agent offers to ask for. */
+  readonly addressAsk?: ((ask: AddressAsk) => ReactNode) | undefined;
   /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
   readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
@@ -1048,6 +1051,7 @@ export function SessionChat({
   onWake,
   lostTurnAction,
   noApproverAction,
+  addressAsk,
   finishedAt,
   unconfirmed = [],
   finishedNote,
@@ -1242,7 +1246,15 @@ export function SessionChat({
                 />
               ) : null
             ) : item.kind === "tools" ? (
-              <ToolCalls calls={item.calls} />
+              <>
+                <ToolCalls calls={item.calls} />
+                {item.calls.map((call) => {
+                  const ask = addressAsk && addressAskOf(call);
+                  return ask ? (
+                    <Fragment key={call.id}>{addressAsk(ask)}</Fragment>
+                  ) : null;
+                })}
+              </>
             ) : item.kind === "notice" ? (
               <Text variant="meta" className="text-center">
                 {time(item.at)} · {item.text}

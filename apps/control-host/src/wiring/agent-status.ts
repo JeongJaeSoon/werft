@@ -1,4 +1,5 @@
 import {
+  createPostgresAddressAskStore,
   createPostgresWerftStatusStore,
   createPostgresWorkReadStore,
   type Database,
@@ -6,14 +7,15 @@ import {
   sessionStatusReads,
   type WerftStatusReads,
 } from "@werft-ai/db";
-import { sessionStatusPart } from "@werft-ai/platform";
+import { sessionAddressAskPart, sessionStatusPart } from "@werft-ai/platform";
 import { egressCredentialRoutesOf } from "../api/egress/egress-credential-route.ts";
 
 type PartDeps = Parameters<typeof sessionStatusPart>[0];
 
 /**
  * How an agent stands in Werft now, read one way: as the tool of its
- * sessions, and what its conversations' turns call the same tool with.
+ * sessions, and what its conversations' turns call the same tool with. With
+ * it, the sessions' card about an address that reading shows as refused.
  */
 export function wireAgentStatus({
   db,
@@ -42,5 +44,15 @@ export function wireAgentStatus({
     }),
     reads: createPostgresWorkReadStore(db),
   };
-  return { deps, part: sessionStatusPart(deps) };
+  return {
+    deps,
+    parts: [
+      sessionStatusPart(deps),
+      sessionAddressAskPart({
+        ...asked,
+        store: createPostgresAddressAskStore(db),
+        reads: deps.reads,
+      }),
+    ],
+  };
 }

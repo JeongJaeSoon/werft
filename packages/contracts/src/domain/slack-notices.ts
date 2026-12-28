@@ -9,6 +9,7 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
@@ -489,6 +490,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
   dockerBlockUnavailable:
     "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  ...SLACK_ADDRESS_ASK_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
   routineAlreadyOn: "이 루틴은 이미 켜져 있어요",
@@ -894,6 +896,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントのDockerをブロックする権限がありません",
     dockerBlockUnavailable:
       "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
+    ...SLACK_ADDRESS_ASK_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
     routineAlreadyOn: "このルーティンはすでに動いています",
     routineResumeNoRight: "このルーティンを再開する権限がありません",
@@ -1281,6 +1284,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to block Docker for this agent",
     dockerBlockUnavailable:
       "Docker couldn't be blocked right now. Press again in a moment",
+    ...SLACK_ADDRESS_ASK_NOTICES.en,
     routineResumed: "The routine is back on",
     routineAlreadyOn: "This routine is already on",
     routineResumeNoRight:

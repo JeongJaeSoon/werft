@@ -891,6 +891,7 @@ export const createPostgresManagingTeamStore = (db: Database) =>
 
 export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
 export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
+export { createPostgresAddressAskStore } from "./surface/address-asks.ts";
 
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>

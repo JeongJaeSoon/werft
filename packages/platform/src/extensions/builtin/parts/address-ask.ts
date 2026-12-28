@@ -1,0 +1,144 @@
+import { ADDRESS_ASK_TOOL, ADDRESS_ASK_WHY_MAX } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
+import { z } from "zod";
+import type { AuthorizationPolicy } from "../../../access-control/index.ts";
+import type { AddressAskStore } from "../../ports/address-ask-store.ts";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpToolResult,
+  werftTool,
+} from "../part.ts";
+import { personHolds } from "../person-holds.ts";
+
+const DESCRIPTION =
+  "Shows the person who asked a card that offers to ask the workspace's admins to allow an address this session was refused. Nothing is asked until they press it, and a workspace admin then decides. Offer it only for an address the work needs. It says when that person cannot send such a request, and who can.";
+
+const said = (value: Record<string, unknown>): WerftMcpToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  structuredContent: value,
+});
+
+/** The turn a call is made in, by the server's records alone. */
+export type AddressAskTurn = {
+  workspaceId: string;
+  agentId: string;
+  /** The people whose requests it runs. */
+  askers: readonly string[];
+  handed: boolean;
+  outsiders: boolean;
+};
+
+export function addressAskPart(deps: {
+  store: AddressAskStore;
+  authorization: AuthorizationPolicy;
+  /** Null for a call whose turn is over. */
+  turnOf(call: WerftMcpCall): Promise<AddressAskTurn | null>;
+  consoleOrigin: string | null;
+}): WerftMcpPart {
+  return {
+    tools: [
+      {
+        ...werftTool({
+          name: ADDRESS_ASK_TOOL,
+          description: DESCRIPTION,
+          input: z.strictObject({
+            host: z
+              .string()
+              .min(1)
+              .max(253)
+              .describe(
+                "The refused address: a name or IP, no scheme or path.",
+              ),
+            port: z
+              .number()
+              .int()
+              .min(1)
+              .max(65_535)
+              .optional()
+              .describe("Left out: the port it was last refused at."),
+            why: z
+              .string()
+              .trim()
+              .min(1)
+              .max(ADDRESS_ASK_WHY_MAX)
+              .describe(
+                "One sentence on what the work needs it for. The card and the request show it.",
+              ),
+          }),
+          async call({ host, port, why }, call) {
+            const turn = await deps.turnOf(call);
+            if (turn === null) return errorResult(agentError("TURN_OVER"));
+            if (turn.handed) {
+              return errorResult(agentError("ADDRESS_ASK_HANDED"));
+            }
+            if (turn.outsiders) {
+              return errorResult(agentError("ADDRESS_ASK_OUTSIDERS"));
+            }
+            const { workspaceId, agentId, askers } = turn;
+            if (askers.length === 0) {
+              return errorResult(agentError("NO_PERSON_ASKED"));
+            }
+            let userId: string | undefined;
+            for (const asker of askers) {
+              const holds = await personHolds(
+                deps.authorization,
+                { workspaceId, agentId, userId: asker },
+                "egress_request.create",
+                call.requestId,
+              );
+              if (holds) userId = asker;
+            }
+            if (userId === undefined) {
+              return errorResult(agentError("ADDRESS_ASK_NEEDS_ADMIN"));
+            }
+            const answer = await deps.store.offer({
+              workspaceId,
+              agentId,
+              sessionId: call.sessionId,
+              attemptId: call.attemptId,
+              userId,
+              host,
+              port,
+              why,
+            });
+            switch (answer.outcome) {
+              case "turn_over":
+                return errorResult(agentError("TURN_OVER"));
+              case "not_refused":
+                return errorResult(
+                  agentError("ADDRESS_NOT_REFUSED_HERE", { fill: { host } }),
+                );
+              case "allowed":
+                return errorResult(
+                  agentError("ADDRESS_OPEN_NOW", { fill: { host } }),
+                );
+              case "blocked":
+                return errorResult(
+                  agentError("ADDRESS_SHUT", {
+                    fill: { host },
+                    place: { consoleOrigin: deps.consoleOrigin },
+                  }),
+                );
+              case "asked":
+                return said({
+                  state: "asked_already",
+                  address: { host: answer.host, port: answer.port },
+                  note: "A request for this address is open. It waits for a workspace admin.",
+                });
+              case "offered":
+                return said({
+                  state: "card_shown",
+                  address: { host: answer.host, port: answer.port },
+                  why: answer.why,
+                  note: "The card waits for the person to press it. Nothing was asked yet, and you are not told when it is.",
+                });
+            }
+          },
+        }),
+        writes: true,
+      },
+    ],
+  };
+}

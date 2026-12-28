@@ -36,6 +36,7 @@ import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
 import type {
   SurfaceOutboxEntry,
   SurfaceOutboxFact,
+  SurfaceOutboxPresses,
 } from "./surface-outbox-said.ts";
 
 /**
@@ -395,7 +396,7 @@ export type SurfaceOutboxStatus =
  * image goes with it. `locale`: the language of the words the platform adds,
  * the link's label included; rows from before it have none and read English.
  */
-export type SurfaceOutboxBody = {
+export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   text: string;
   /**
    * The last lines of `text`, Werft's own, kept whole where a long `text` is
@@ -548,11 +549,6 @@ export type SurfaceOutboxBody = {
    * which goes on elsewhere. An emergency stop there ends the line.
    */
   work_session_id?: string;
-  /**
-   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
-   * its [Block] names and its link opens.
-   */
-  docker_agent_id?: string;
   /**
    * On an `agent_admin_dm` about a channel's agent account: the agent whose
    * channel settings its link opens.

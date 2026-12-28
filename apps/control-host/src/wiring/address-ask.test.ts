@@ -1,0 +1,451 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { ADDRESS_ASK_TOOL, type WorkspaceRole } from "@werft-ai/contracts";
+import { readAgentError } from "@werft-ai/contracts/agent-error";
+import * as schema from "@werft-ai/db";
+import {
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresDecisionLog,
+  createPostgresEgressAllowRequestStore,
+  createPostgresLinkedAccountStore,
+  type Database,
+} from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+} from "@werft-ai/db/testing/spec-pins";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  createAuthorizationPolicy,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { drizzle } from "drizzle-orm/pglite";
+import { wireAgentStatus } from "./agent-status.ts";
+import { slackAddressAsker } from "./slack-address-ask.ts";
+
+// The card that offers to ask for an address the session was refused, over
+// the real policy and stores: who is shown it, that it asks nothing by
+// itself, and that its button asks as whoever pressed it.
+
+const TEAM = "T0ACME";
+const ROOM = "C0ROOM";
+const HOST = "api.example.com";
+const WHO = ["member", "agentAdmin", "teammate", "admin"] as const;
+type Who = (typeof WHO)[number];
+
+let client: PGlite;
+let db: Database;
+let authorization: AuthorizationPolicy;
+let release: string;
+let agentId: string;
+const ws = crypto.randomUUID();
+const installation = crypto.randomUUID();
+const people = {} as Record<Who, Caller>;
+const slackIdOf = (who: Who) => `U0${who.toUpperCase()}`;
+
+const run = <T>(text: string, values: unknown[] = []) =>
+  client.query<T>(text, values);
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  release = await makeFixtureRelease(db, { workspaceId: ws });
+  ({ agentId } = await releaseAgent(db, release));
+  for (const who of WHO) {
+    const role: WorkspaceRole = who === "admin" ? "admin" : "member";
+    people[who] = await person(db, ws, role);
+    await run(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'slack_oidc', now())",
+      [ws, idOf(people[who]), TEAM, slackIdOf(who)],
+    );
+    await run(
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, 'member', now())",
+      [installation, slackIdOf(who)],
+    );
+  }
+  await db.insert(schema.agentAdmins).values({
+    workspaceId: ws,
+    agentId,
+    userId: idOf(people.agentAdmin),
+  });
+  await joinFixtureTeam(db, ws, idOf(people.teammate));
+  await run(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', $3)",
+    [installation, ws, TEAM],
+  );
+  await run(
+    "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, redirect_url) VALUES (gen_random_uuid(), $1, 'agent', $2, 'creating', 'A0APP', 'https://example.test')",
+    [ws, agentId],
+  );
+  await run(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, external_shared, external_shared_at)
+     VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'public_channel', 'on', '{}', 'summary', false, now())`,
+    [ws, agentId, installation, ROOM],
+  );
+  await run(
+    "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, $2, $3, now())",
+    [installation, ROOM, WHO.map(slackIdOf)],
+  );
+  await run(
+    "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+    [installation],
+  );
+  authorization = createAuthorizationPolicy({
+    identity: createDatabaseIdentityReader(db),
+    agents: createDatabaseAgentAuthority(db),
+    decisions: createPostgresDecisionLog(db),
+  });
+}, 60_000);
+
+afterAll(() => client.close());
+
+beforeEach(async () => {
+  await client.exec(
+    "DELETE FROM slack_outbox; DELETE FROM egress_denials; DELETE FROM egress_allow_request_agents; DELETE FROM egress_allow_requests; DELETE FROM egress_bundle_places; DELETE FROM egress_bundle_entries; DELETE FROM egress_bundles; UPDATE slack_people_kinds SET kind = 'member'",
+  );
+});
+
+type Asked = {
+  by?: { kind: string; id: string };
+  channel?: string | null;
+  handed?: boolean;
+};
+
+/** A session whose running turn `who` asked, in the room unless told not to. */
+async function asked(
+  who: Who,
+  { by, channel = ROOM, handed = false }: Asked = {},
+) {
+  const sessionId = crypto.randomUUID();
+  const attemptId = `att_${sessionId}`;
+  await run(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id)
+     VALUES ($1, $2::text, $2::uuid, 'none', $3)`,
+    [sessionId, ws, release],
+  );
+  if (handed) {
+    await db.insert(schema.agentHandoffs).values({
+      id: crypto.randomUUID(),
+      workspaceId: ws,
+      giverAgentId: crypto.randomUUID(),
+      giverSessionId: crypto.randomUUID(),
+      giverTurnSequence: 1,
+      receiverAgentId: agentId,
+      receiverSessionId: sessionId,
+      sendKey: crypto.randomUUID(),
+      askedByUserId: idOf(people[who]),
+      personWroteAt: new Date(),
+      openedAt: new Date(),
+      state: "working",
+    } as never);
+  }
+  await run(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::uuid, 'workspace')",
+    [sessionId, ws],
+  );
+  await run(
+    "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 0, 0, 0, 'running', now() + interval '1 hour')",
+    [attemptId, sessionId],
+  );
+  if (channel !== null) {
+    await run(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
+       VALUES (gen_random_uuid(), $1::uuid, $1::text, $2, $3, (SELECT id FROM surface_bindings LIMIT 1), $4, $5, '1700.1', '1700.1', $6, $7)`,
+      [ws, sessionId, installation, sessionId, channel, agentId, release],
+    );
+  }
+  const requester = by ?? { kind: "user", id: idOf(people[who]) };
+  const { rows } = await run<{ id: number }>(
+    `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, slack_message)
+     VALUES ($1, 1, 'fetch the notes', 'running', $2, $3, $4, $5::jsonb) RETURNING id`,
+    [
+      sessionId,
+      attemptId,
+      requester.kind,
+      requester.id,
+      channel === null
+        ? null
+        : JSON.stringify({ team_id: TEAM, channel_id: channel, ts: "1700.2" }),
+    ],
+  );
+  return { sessionId, attemptId, turnId: rows[0]?.id };
+}
+type Call = Awaited<ReturnType<typeof asked>>;
+
+const refuse = (of: Call, host = HOST, port = 443) =>
+  run(
+    "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)",
+    [of.sessionId, of.attemptId, of.turnId, host, port],
+  );
+
+const WHY = "It reads the release notes from there.";
+
+async function offer(of: Call, input: Record<string, unknown> = {}) {
+  const { parts } = wireAgentStatus({
+    db,
+    consoleOrigin: "https://werft.example",
+    readers: { settle: async () => {} },
+    authorization,
+    version: "test",
+    objectStoreUrl: null,
+    minReleaseAgeDays: async () => 7,
+  });
+  const tool = parts
+    .flatMap((part) => part.tools ?? [])
+    .find(({ name }) => name === ADDRESS_ASK_TOOL);
+  if (tool === undefined) throw new Error("no such tool");
+  const result = await tool.call({ host: HOST, why: WHY, ...input }, {
+    sessionId: of.sessionId,
+    attemptId: of.attemptId,
+    requestId: crypto.randomUUID(),
+  } as never);
+  const [content] = result.content as { text: string }[];
+  const text = content?.text ?? "";
+  return {
+    said: JSON.parse(text) as Record<string, unknown>,
+    code: readAgentError(JSON.parse(text).error)?.code ?? null,
+  };
+}
+
+const cards = async () =>
+  (
+    await run<{
+      channel_id: string;
+      slack_user_id: string | null;
+      body: Record<string, unknown>;
+    }>("SELECT channel_id, slack_user_id, body FROM slack_outbox")
+  ).rows;
+const requests = async () =>
+  (
+    await run<{ host: string; port: number; note: string | null }>(
+      "SELECT r.host, r.port, a.note FROM egress_allow_requests r JOIN egress_allow_request_agents a ON a.request_id = r.id",
+    )
+  ).rows;
+
+const press = (who: Who | "stranger", host = HOST) =>
+  slackAddressAsker({
+    db,
+    authorization,
+    links: createPostgresLinkedAccountStore(db),
+  }).ask({
+    agentId,
+    workspaceId: ws,
+    teamId: TEAM,
+    slackUserId: who === "stranger" ? "U0STRANGER" : slackIdOf(who),
+    host,
+    port: 443,
+    why: WHY,
+  });
+
+describe("offering the card", () => {
+  test.each(["agentAdmin", "teammate", "admin"] as const)(
+    "[보안] %s, who asked, is shown it alone in the channel, and nothing is asked yet",
+    async (who) => {
+      const call = await asked(who);
+      await refuse(call);
+      const { said } = await offer(call);
+      expect(said).toMatchObject({
+        state: "card_shown",
+        address: { host: HOST, port: 443 },
+        why: WHY,
+      });
+      expect(await cards()).toEqual([
+        {
+          channel_id: ROOM,
+          slack_user_id: slackIdOf(who),
+          body: expect.objectContaining({
+            tells: "addressAsk",
+            address_ask: { host: HOST, port: 443, why: WHY },
+          }),
+        },
+      ]);
+      expect(await requests()).toEqual([]);
+    },
+  );
+
+  test("[보안] a member is shown none, and the agent is told who can ask", async () => {
+    const call = await asked("member");
+    await refuse(call);
+    const { said, code } = await offer(call);
+    expect(code).toBe("address_ask_needs_admin");
+    expect(said).toMatchObject({
+      error: {
+        next: "ask_person",
+        who: "an admin of this agent or a workspace admin",
+      },
+    });
+    expect(await cards()).toEqual([]);
+  });
+
+  test("[보안] a turn no person asked, a session handed on, and one outsiders read are shown none", async () => {
+    const routine = await asked("admin", {
+      by: { kind: "routine", id: crypto.randomUUID() },
+    });
+    await refuse(routine);
+    expect((await offer(routine)).code).toBe("no_person_asked");
+    const handed = await asked("admin", { handed: true });
+    await refuse(handed);
+    expect((await offer(handed)).code).toBe("address_ask_handed");
+    const guests = await asked("admin");
+    await refuse(guests);
+    await run(
+      "UPDATE slack_people_kinds SET kind = 'guest' WHERE slack_user_id = $1",
+      [slackIdOf("member")],
+    );
+    expect((await offer(guests)).code).toBe("address_ask_outsiders");
+    expect(await cards()).toEqual([]);
+  });
+
+  test("[보안] an address refused in another session alone is told as one never refused", async () => {
+    const [call, other] = [await asked("admin"), await asked("admin")];
+    await refuse(other);
+    const never = await offer(call, { host: "never.example.com" });
+    const elsewhere = await offer(call);
+    expect(elsewhere.code).toBe("address_not_refused_here");
+    expect(JSON.stringify(elsewhere.said)).toBe(
+      JSON.stringify(never.said).replaceAll("never.example.com", HOST),
+    );
+    expect(await cards()).toEqual([]);
+  });
+
+  test("[보안] once the turn is over there is none", async () => {
+    const call = await asked("admin");
+    await refuse(call);
+    await run("UPDATE turns SET status = 'completed' WHERE session_id = $1", [
+      call.sessionId,
+    ]);
+    expect((await offer(call)).code).toBe("turn_over");
+    expect(await cards()).toEqual([]);
+  });
+
+  test("one allowed or blocked by now, or asked for already, needs no card", async () => {
+    const call = await asked("admin");
+    await refuse(call);
+    await press("admin");
+    expect((await offer(call)).said).toMatchObject({ state: "asked_already" });
+    await fixtureEgressEntry(db, {
+      workspaceId: ws,
+      agentId,
+      host: HOST,
+      port: 443,
+    });
+    expect((await offer(call)).code).toBe("address_open_now");
+    await fixtureEgressEntry(db, {
+      workspaceId: ws,
+      agentId: null,
+      host: HOST,
+      port: 443,
+      kind: "block",
+    } as never);
+    expect((await offer(call)).code).toBe("address_shut");
+    expect(await cards()).toEqual([]);
+  });
+
+  test("offered again it is one card, and another port is another", async () => {
+    const call = await asked("admin");
+    await refuse(call);
+    await offer(call);
+    await offer(call, { host: "API.example.com" });
+    expect(await cards()).toHaveLength(1);
+    await refuse(call, HOST, 8443);
+    await offer(call, { port: 8443 });
+    expect(await cards()).toHaveLength(2);
+  });
+
+  test("a direct message gets it too, and a question from the web gets none in Slack", async () => {
+    const dm = await asked("admin", { channel: "D0ADMIN" });
+    await refuse(dm);
+    await offer(dm);
+    expect(await cards()).toMatchObject([
+      { channel_id: "D0ADMIN", slack_user_id: slackIdOf("admin") },
+    ]);
+    const web = await asked("admin", { channel: null });
+    await refuse(web);
+    expect((await offer(web)).said).toMatchObject({ state: "card_shown" });
+    expect(await cards()).toHaveLength(1);
+  });
+
+  test("[보안] the reason goes on one line with its secrets masked", async () => {
+    const call = await asked("admin");
+    await refuse(call);
+    const secret = fakeSecret("github-pat");
+    const { said } = await offer(call, { why: `It needs\n\nthis: ${secret}` });
+    expect(said.why).toStartWith("It needs this: ");
+    expect(JSON.stringify([said, await cards()])).not.toContain(secret);
+  });
+});
+
+describe("[Ask to allow] in Slack", () => {
+  test.each([
+    ["member", "refused"],
+    ["agentAdmin", "asked"],
+    ["teammate", "asked"],
+    ["admin", "asked"],
+    ["stranger", "refused"],
+  ] as const)(
+    "[보안] is judged by who pressed it: %s is %s",
+    async (who, outcome) => {
+      await refuse(await asked("admin"));
+      expect(await press(who)).toBe(outcome);
+      expect(await requests()).toEqual(
+        outcome === "asked" ? [{ host: HOST, port: 443, note: WHY }] : [],
+      );
+    },
+  );
+
+  test("pressed twice, or by another person after, it is one request", async () => {
+    await refuse(await asked("admin"));
+    expect(await press("admin")).toBe("asked");
+    expect(await press("admin")).toBe("asked_before");
+    expect(await press("agentAdmin")).toBe("asked_before");
+    expect(await requests()).toHaveLength(1);
+  });
+
+  test("an address allowed since says so and asks nothing", async () => {
+    await refuse(await asked("admin"));
+    await fixtureEgressEntry(db, {
+      workspaceId: ws,
+      agentId,
+      host: HOST,
+      port: 443,
+    });
+    expect(await press("admin")).toBe("allowed");
+    expect(await requests()).toEqual([]);
+  });
+
+  test("joins the request another agent made of the same address", async () => {
+    await refuse(await asked("admin"));
+    const { agentId: other } = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: ws }),
+    );
+    const id = crypto.randomUUID();
+    await run(
+      "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state) VALUES ($1, $2, $3, 443, 'open')",
+      [id, ws, HOST],
+    );
+    expect(await press("admin")).toBe("asked");
+    const page = await createPostgresEgressAllowRequestStore(db).list({
+      workspaceId: ws as never,
+      state: "open",
+      limit: 10,
+    } as never);
+    expect(page?.items.map((item) => item.id)).toEqual([id] as never);
+    expect(other).not.toBe(agentId);
+  });
+});

@@ -80,6 +80,7 @@ import { ToastProvider } from "../components/toast.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
+import { SessionAddressAsk } from "./session-address-ask.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import {
   useAgentStopOnSession,
@@ -879,6 +880,11 @@ export function SessionDetailScreen() {
           noApproverAction={(session) =>
             session.agent ? (
               <NoApproverAdminsLink agentId={session.agent.id} />
+            ) : null
+          }
+          addressAsk={(ask) =>
+            session?.agent ? (
+              <SessionAddressAsk agentId={session.agent.id} ask={ask} />
             ) : null
           }
           unavailable={{

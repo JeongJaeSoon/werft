@@ -126,6 +126,52 @@ function personOf(caller: Caller): string {
   return user.id;
 }
 
+/** An agent's admin asks for an address that agent was refused. */
+export const egressAllowAsk =
+  ({
+    authorization,
+    store,
+  }: Pick<EgressAllowRequestServiceDeps, "authorization"> & {
+    store: Pick<EgressAllowRequestStore, "create">;
+  }) =>
+  async (
+    caller: Caller,
+    rawAgentId: string,
+    body: CreateEgressAllowRequest,
+  ): Promise<CreateEgressAllowRequestResponse> => {
+    const agentId = rawAgentId.toLowerCase();
+    await requirePermitted(authorization, caller, "egress_request.create", {
+      kind: "agent",
+      id: agentId,
+    });
+    const userId = personOf(caller);
+    const host = egressHostOf(body.host);
+    if (host === null) {
+      throw refused(
+        "BAD_REQUEST",
+        "host_invalid",
+        "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+      );
+    }
+    // A manager is allowed whatever the id names.
+    const made = await store.create({
+      principal: caller,
+      actorUserId: userId,
+      workspaceId: caller.ownerId,
+      agentId,
+      presentTeamOnly: await readsPresentTeamOnly(
+        authorization,
+        caller,
+        "egress_denial.read",
+      ),
+      host,
+      port: body.port,
+      note: body.note ?? null,
+    });
+    const created = accepted(made);
+    return { outcome: created.outcome, request: created.request };
+  };
+
 export function createEgressAllowRequestService(
   deps: EgressAllowRequestServiceDeps,
 ) {
@@ -147,44 +193,7 @@ export function createEgressAllowRequestService(
   });
 
   return {
-    /** An agent's admin asks for an address that agent was refused. */
-    async create(
-      caller: Caller,
-      rawAgentId: string,
-      body: CreateEgressAllowRequest,
-    ): Promise<CreateEgressAllowRequestResponse> {
-      const agentId = rawAgentId.toLowerCase();
-      await requirePermitted(authorization, caller, "egress_request.create", {
-        kind: "agent",
-        id: agentId,
-      });
-      const userId = personOf(caller);
-      const host = egressHostOf(body.host);
-      if (host === null) {
-        throw refused(
-          "BAD_REQUEST",
-          "host_invalid",
-          "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
-        );
-      }
-      // A manager is allowed whatever the id names.
-      const made = await store.create({
-        principal: caller,
-        actorUserId: userId,
-        workspaceId: caller.ownerId,
-        agentId,
-        presentTeamOnly: await readsPresentTeamOnly(
-          authorization,
-          caller,
-          "egress_denial.read",
-        ),
-        host,
-        port: body.port,
-        note: body.note ?? null,
-      });
-      const created = accepted(made);
-      return { outcome: created.outcome, request: created.request };
-    },
+    create: egressAllowAsk(deps),
 
     /** What one agent asked, every state: the agent's admins and managers. */
     async listOfAgent(

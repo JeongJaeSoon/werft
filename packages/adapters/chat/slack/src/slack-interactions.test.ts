@@ -35,6 +35,7 @@ import {
   type SurfaceProgressLink,
   type SurfacePromptCard,
 } from "@werft-ai/platform";
+import type { AddressAsker } from "./slack-address-ask.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
@@ -3789,6 +3790,81 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       ),
     ).toEqual({ kind: "bad_request" });
     expect(chosen).toEqual([]);
+  });
+
+  describe("[Ask to allow] on the card about a refused address", () => {
+    type Outcome = Awaited<ReturnType<AddressAsker["ask"]>>;
+    const action = SLACK_INTERACTION_ACTIONS.addressAsk;
+    const address = { h: "api.example.com", p: 443, w: "It reads the notes." };
+    let asks: unknown[];
+    const asker = (outcome: Outcome | Error) => ({
+      answerPress,
+      addresses: {
+        ask: async (input: unknown) => {
+          asks.push(input);
+          if (outcome instanceof Error) throw outcome;
+          return outcome;
+        },
+      },
+    });
+
+    beforeEach(() => {
+      asks = [];
+    });
+
+    test.each([
+      ["asked", "Asked to allow"],
+      ["asked_before", "was asked for already"],
+      ["allowed", "is allowed already"],
+      ["blocked", "a workspace admin has blocked it"],
+    ] as const)(
+      "answered %s, the outcome takes the card's place",
+      async (outcome, words) => {
+        const sent = await sendAlone(alone(action, address), asker(outcome));
+        expect(sent).toMatchObject({ result: `address_ask:${outcome}` });
+        expect(after).toMatchObject([
+          [expect.any(String), { replace_original: true }],
+        ]);
+        expect(JSON.stringify(after)).toContain(words);
+        expect(asks).toEqual([
+          {
+            agentId: AGENT,
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            slackUserId: LINKED,
+            host: address.h,
+            port: address.p,
+            why: address.w,
+          },
+        ]);
+      },
+    );
+
+    test.each([
+      ["refused", SLACK_NOTICE_MESSAGES.en.addressAskNoRight],
+      ["unavailable", SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
+      [new Error("store down"), SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
+    ] as const)(
+      "answered %s, the card stays and the presser alone is told",
+      async (outcome, words) => {
+        await sendAlone(alone(action, address), asker(outcome));
+        expect(after).toEqual([]);
+        const told = called("ephemeral");
+        expect(told).toHaveLength(1);
+        expect(JSON.stringify(told[0]?.args)).toContain(words);
+        expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+      },
+    );
+
+    test.each([
+      ["no address", { p: 443, w: "why" }],
+      ["a port out of range", { ...address, p: 70_000 }],
+      ["a field beside the three", { ...address, s: SESSION }],
+    ])("a value with %s asks nothing", async (_name, value) => {
+      const sent = await sendAlone(alone(action, value), asker("asked"));
+      expect(sent).toMatchObject({ result: "ignored" });
+      expect(asks).toEqual([]);
+    });
   });
 });
 

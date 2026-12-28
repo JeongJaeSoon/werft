@@ -354,6 +354,35 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     actor: "werft",
   }),
 
+  // The card that offers to ask for a refused address.
+  ADDRESS_ASK_HANDED: final(
+    "No card was shown: another agent handed over this work, and an address is not asked for from here. The answer to that agent can say which address was refused.",
+  ),
+  ADDRESS_ASK_NEEDS_ADMIN: told("forbidden", {
+    message:
+      "No card was shown: only an admin of this agent or of the workspace can ask for an address, and this turn is not of one.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    actor: "werft",
+  }),
+  ADDRESS_ASK_OUTSIDERS: final(
+    "No card was shown: someone from outside the company may read this place, or that could not be checked.",
+  ),
+  ADDRESS_NOT_REFUSED_HERE: fixable(
+    "No card was shown: {host} was not refused in this session.",
+  ),
+  ADDRESS_OPEN_NOW: fixable(
+    "No card was shown: {host} is allowed for this agent now, so the request to it can be made again.",
+  ),
+  ADDRESS_SHUT: told("forbidden", {
+    message:
+      "No card was shown: a workspace admin blocked {host}, and a block wins over every allowed address.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "workspace_network",
+    actor: "werft",
+  }),
+
   // Moving the work, and handing it to another agent.
   ASKER_MAY_NOT_START: told("forbidden", {
     message:

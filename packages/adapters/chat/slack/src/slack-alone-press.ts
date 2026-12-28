@@ -30,6 +30,8 @@ export function createAlonePress(
     ownerCard: AlonePress;
     /** The question about their own account. */
     accountAsk: AlonePress;
+    /** The card about an address the session was refused. */
+    addressAsk: AlonePress;
   },
 ): AlonePress {
   const hide = createHidePress(host, deps);
@@ -44,6 +46,9 @@ export function createAlonePress(
       return withdraw(agentId, app, payload);
     }
     if (isEmojiPick(action)) return emoji(agentId, app, payload);
+    if (action === SLACK_INTERACTION_ACTIONS.addressAsk) {
+      return deps.addressAsk(agentId, app, payload);
+    }
     const press = isOwnerCardAction(action) ? deps.ownerCard : deps.accountAsk;
     return press(
       agentId,

@@ -121,6 +121,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
+import { slackAddressAsker } from "./slack-address-ask.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackHome } from "./slack-home.ts";
@@ -829,6 +830,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links, resumed }),
     docker: slackDockerBlocker({ ...deps, links }),
+    addresses: slackAddressAsker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
