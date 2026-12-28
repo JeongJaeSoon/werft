@@ -199,7 +199,7 @@ function PlaceList({
         id={`${id}-list`}
         role="listbox"
         aria-label={t("agent.memory.files.place.list")}
-        className="mt-1.5 max-h-[min(21.5rem,calc(var(--radix-popover-content-available-height)-4rem))] overflow-y-auto overscroll-contain"
+        className="mt-1.5 max-h-[min(--spacing(86),calc(var(--radix-popover-content-available-height)_-_--spacing(16)))] overflow-y-auto overscroll-contain"
       >
         {rows.map((one, index) => {
           const Icon = one === null ? BookOpen : ICON[one.kind];

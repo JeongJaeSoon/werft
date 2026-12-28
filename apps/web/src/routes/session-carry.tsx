@@ -214,7 +214,7 @@ function CarryFoot({ session }: { readonly session: SessionDetail }) {
         as="p"
         variant="sub"
         id={whyId}
-        className="m-0 min-w-0 flex-[1_1_12.5rem] wrap-anywhere"
+        className="m-0 min-w-0 grow basis-50 wrap-anywhere"
       >
         {words}
       </Text>
