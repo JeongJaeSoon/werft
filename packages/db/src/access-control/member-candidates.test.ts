@@ -15,6 +15,7 @@ import {
   agentAdmins,
   agents,
   memberships,
+  memberTeamMembers,
   memberTeams,
   users,
 } from "../schema.ts";
@@ -108,6 +109,12 @@ test("a manager who is no owner picks from the active members not already there,
     .update(users)
     .set({ disabledAt: new Date() })
     .where(eq(users.id, suspended));
+  const left = await person(db, w.workspaceId, "member");
+  await joinTeam(db, w.owner, w.team, left);
+  await db
+    .update(memberTeamMembers)
+    .set({ removedAt: new Date() })
+    .where(eq(memberTeamMembers.userId, idOf(left)));
   // Of another workspace.
   await newWorkspaceAdmin(db);
   for (const [ask, others] of [
@@ -127,7 +134,7 @@ test("a manager who is no owner picks from the active members not already there,
   ] as const) {
     const all = await ask();
     expect(all.items.map((one) => one.user_id).sort()).toEqual(
-      [...others, ada, nameless].sort(),
+      [...others, ada, nameless, idOf(left)].sort(),
     );
     expect(all.items.find((one) => one.user_id === nameless)).toEqual({
       user_id: nameless,
@@ -173,6 +180,17 @@ test("a team or an agent that is gone, or another workspace's, has none", async 
   ]) {
     await expect(ask()).rejects.toMatchObject({ code: "NOT_FOUND" });
   }
+  await db
+    .update(agents)
+    .set({
+      status: "archived",
+      deletedAt: new Date(),
+      deletedBy: idOf(w.owner),
+    })
+    .where(eq(agents.id, w.agentId));
+  await expect(
+    w.managers.listAgentManagerCandidates(w.owner, w.agentId, PAGE),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("pages name everyone once, and a cursor not of this list is refused", async () => {

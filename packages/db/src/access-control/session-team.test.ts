@@ -284,6 +284,12 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     expect(await named(before.id)).toEqual(["Zeta"]);
     expect(await ofAgent()).toEqual(["Beta", "Added"]);
+    // Deleted, it lets no team in.
+    await db
+      .update(memberTeams)
+      .set({ archivedAt: new Date() })
+      .where(eq(memberTeams.id, w.teams.a));
+    expect(await named(before.id)).toBeUndefined();
   });
 
   test("coming back to the first team opens none of the other's", async () => {

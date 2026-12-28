@@ -171,6 +171,43 @@ test("a save is refused once the people of a team the reviewer was shown are oth
   ).toEqual({ ...draft, revision: 1 });
 });
 
+test("the people shown of a team are its active ones, and a team that is gone or another workspace's matches none", async () => {
+  const far = id(),
+    gone = id();
+  await db.insert(memberTeams).values([
+    { workspaceId, id: gone, name: "Gone", archivedAt: new Date() },
+    { workspaceId: otherId, id: far, name: "Far" },
+  ]);
+  for (const team_id of [gone, far]) {
+    await expect(
+      service.replace(manager, {
+        ...draft,
+        shown_teams: [{ team_id, member_ids: [] }],
+      }),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  }
+  const people = async () => (await service.get(manager)).teams[0]?.member_ids;
+  const off = { disabledAt: new Date() },
+    on = { disabledAt: null };
+  const [membership, person, place] = [
+    eq(memberships.userId, userId),
+    eq(users.id, userId),
+    eq(memberTeamMembers.userId, userId),
+  ];
+  expect(await people()).toEqual([userId]);
+  await db.update(memberships).set(off).where(membership);
+  expect(await people()).toEqual([]);
+  await db.update(memberships).set(on).where(membership);
+  await db.update(users).set(off).where(person);
+  expect(await people()).toEqual([]);
+  await db.update(users).set(on).where(person);
+  await db
+    .update(memberTeamMembers)
+    .set({ removedAt: new Date() })
+    .where(place);
+  expect(await people()).toEqual([]);
+});
+
 test("only the current primary owner can reach the audit justification check", async () => {
   const admin = id();
   await insertInstallationManager(db, workspaceId, admin);
