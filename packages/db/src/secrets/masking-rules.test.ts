@@ -510,16 +510,22 @@ describe("deleting the rules of a repository that can't be seen", () => {
 });
 
 test("a rule that passes from the screen to the file is read in one of them", async () => {
-  await service().add(callerOf(admin), CUSTOMER);
   const store = createPostgresMaskingRuleStore(db);
-  const [set] = await Promise.all([
-    store.read(ws),
-    db.transaction(async (tx) => {
+  const seen: number[] = [];
+  // The change lands a little later each time, so between the two reads too.
+  for (let ticks = 0; ticks < 40; ticks += 1) {
+    await db.delete(maskingRuleSets);
+    await service().add(callerOf(admin), CUSTOMER);
+    const reading = store.read(ws);
+    for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+    await db.transaction(async (tx) => {
       await tx.update(maskingRuleSets).set(COMPANY);
       await tx.delete(maskingRules);
-    }),
-  ]);
-  expect(set.rules.length + (set.repository === null ? 0 : 1)).toBe(1);
+    });
+    const { rules, repository } = await reading;
+    seen.push(rules.length + (repository === null ? 0 : 1));
+  }
+  expect(new Set(seen)).toEqual(new Set([1]));
 });
 
 test("a rule the company file names too is shown as set aside, by id or description", async () => {
