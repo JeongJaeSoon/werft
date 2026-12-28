@@ -484,6 +484,12 @@ export const sessionsKo = {
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  "session.event.unattendedRefusal":
+    "루틴 회차에는 답할 사람이 없어, 에이전트의 질문을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.tool":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.toolWhy":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다. 자동 검사가 적은 까닭: {reason}",
   ...turnOutputKo,
 } as const;
 
@@ -947,6 +953,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+  "session.event.unattendedRefusal":
+    "No one is there to answer in a routine's run, so the agent's question was refused without asking.",
+  "session.event.unattendedRefusal.tool":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking.",
+  "session.event.unattendedRefusal.toolWhy":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking. The automatic check's reason: {reason}",
   ...turnOutputEn,
 };
 
@@ -1398,6 +1410,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+  "session.event.unattendedRefusal":
+    "ルーティンの実行中は答える人がいないため、エージェントの質問は確認せずに拒否しました。",
+  "session.event.unattendedRefusal.tool":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。",
+  "session.event.unattendedRefusal.toolWhy":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。自動チェックの理由: {reason}",
   ...turnOutputJa,
   "session.events.more": "もっと見る",
   "session.events.less": "閉じる",

@@ -345,8 +345,9 @@ export type RegisterPendingInput = {
   checkpointFailure?: RegisterPendingRequest["checkpoint_failure"];
   // Nobody may answer it where it was asked: a new row is refused with
   // `no_approver`, and only the people's notice of the refusal is written,
-  // once per request; a replay of a row already written stands.
-  noApprover?: { place: ApprovalPlace };
+  // once per request; a replay of a row already written stands. `unattended`:
+  // no one was there to ask at all, which the session's record alone says.
+  noApprover?: { place: ApprovalPlace; unattended?: true };
   // The tool's switch is off, so an allow would run nothing: a new row is
   // refused with `switched_off`; a replay of a row already written stands.
   switchedOff?: true;

@@ -233,12 +233,17 @@ export const routineSchema = z
       ])
       .nullable(),
     held_reason: z
-      .enum(["guest_instructions", "writer_unconfirmed"])
+      .enum([
+        "guest_instructions",
+        "writer_unconfirmed",
+        "budget_refused",
+        "budget_zero",
+      ])
       .nullable()
       .optional()
       .meta({
         description:
-          "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+          "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
       }),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),
@@ -335,6 +340,10 @@ export const routineRunSchema = z
     paused_for_input: z.boolean().optional().meta({
       description:
         "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
+    }),
+    refused_unanswered: z.int().min(0).optional().meta({
+      description:
+        "How many calls and questions of the run needed an answer and were refused at once, as no one is there to give it. The run goes on without them and ends as any other. The session's events say which they were. Absent from a server older than the field.",
     }),
     ended_at: timestampSchema.nullable(),
     proposals: routineRunProposalsSchema.nullable().optional().meta({

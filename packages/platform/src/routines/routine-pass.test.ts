@@ -577,6 +577,7 @@ function stage(
     pausedLines: [] as string[],
     /** The reason of each run handed to the pause line, in order. */
     pausedReasons: [] as (RoutineSkipReason | null)[],
+    budgetLines: [] as string[],
     /** The cause each pause line was told, in order. */
     pausedCauses: [] as (string | undefined)[],
     // How many proposals each pass asked to post; a pass where posting fails.
@@ -848,6 +849,9 @@ function stage(
       const line = `${paused.id} paused after ${paused.consecutiveMisses} at ${run.id}`;
       if (!world.pausedLines.includes(line)) world.pausedLines.push(line);
       world.pausedReasons.push(run.reason);
+    },
+    budgetShort: async (_routine, run) => {
+      world.budgetLines.push(run.id);
     },
     threadFinder: {
       find: async (input) => {
@@ -1262,6 +1266,17 @@ describe("runRoutinePass", () => {
       { state: "failed", reason: "budget_refused" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(1);
+    // Its turn's thread says so already; a look-around has no thread.
+    expect(world.budgetLines).toEqual([]);
+    const looking = lookAround();
+    looking.world.watched = marked("abc");
+    await looking.pass();
+    looking.world.turns = ["failed"];
+    looking.world.budgetRefused = true;
+    await looking.pass();
+    expect(looking.world.budgetLines).toEqual([
+      looking.world.runs[0]?.id ?? "",
+    ]);
   });
 
   test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
@@ -1286,6 +1301,7 @@ describe("runRoutinePass", () => {
     expect(world.pausedLines).toEqual([
       `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
     ]);
+    expect(world.budgetLines).toEqual(world.runs.map(({ id }) => id));
 
     world.nowMs = DUE + 3 * DAY;
     expect(await pass()).toEqual(NOTHING);
@@ -1382,6 +1398,7 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
+    expect(world.budgetLines).toEqual([world.runs[0]?.id ?? ""]);
   });
 
   test("a refusal that waiting may clear leaves the run open for the next pass", async () => {
@@ -3308,6 +3325,7 @@ describe("runRoutinePass, a look-around routine", () => {
     expect(refused.world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
+    expect(refused.world.budgetLines).toHaveLength(1);
 
     let down = true;
     const { world, pass } = lookAround(() => {

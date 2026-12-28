@@ -174,7 +174,10 @@ import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
-import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
+import {
+  returnsBudgetNotices,
+  returnsUnconfirmedNotices,
+} from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { withUnreadFiles } from "./surface/session-files.ts";
@@ -1023,6 +1026,7 @@ export const createPostgresHandoffStore = (
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
+    tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,
     onError,
     onUnread,
@@ -1033,6 +1037,7 @@ export const createPostgresTopicHandoffWakes = (db: Database) =>
   createTopicHandoffWakesWith(db, {
     ...slackAskerKind,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
+    tellBudget: returnsBudgetNotices.tellTopic,
   });
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */

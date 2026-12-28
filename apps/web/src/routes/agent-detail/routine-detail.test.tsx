@@ -316,6 +316,34 @@ describe("루틴 한 줄의 쪽", () => {
     ]);
   });
 
+  test("a run says how many calls it did not make as no one was there to answer, and is over like any other; one with none, or from a server without the field, says nothing", async () => {
+    const line = routine();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ refused_unanswered: 2 }),
+        run({ refused_unanswered: 0 }),
+        run(),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const text = rows.map((row) => row.textContent ?? "");
+    expect(text[0]).toContain("승인이나 답이 필요해 실행하지 않은 호출 2건");
+    expect(text.map((row) => row.includes("승인이나 답이 필요해"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(text.map((row) => row.includes("실패"))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
   test("a paused routine says it is paused beside its name, has no next run, and gives why in the facts; the state is not a row of them", async () => {
     const line = routine({
       state: "paused",
@@ -374,6 +402,31 @@ describe("루틴 한 줄의 쪽", () => {
       await waitFor(() => expect(screen.queryByText(why)).toBeNull());
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(sent).toEqual([{ instructions: line.instructions, revision: 3 }]);
+    },
+  );
+
+  test.each([
+    [
+      "budget_refused",
+      "예산이 모자라 회차가 돌지 않습니다. 예산이 풀리면 다시 돕니다.",
+    ],
+    ["budget_zero", "월 예산이 없어 회차가 돌지 않습니다."],
+  ] as const)(
+    "a routine that is on with %s reads as stopped by the budget, and saving its task is no way out",
+    async (held_reason, why) => {
+      const line = routine({
+        held_reason,
+        allowed: { ...EVERYTHING, save_instructions: true },
+      });
+      renderAt(detailAt(line.id), page(line));
+      expect(await screen.findByText(why)).toBeDefined();
+      const head = document.querySelector(
+        "[data-slot=page-header]",
+      ) as HTMLElement;
+      expect(stateOf(head)).toEqual({ text: "예산으로 멈춤", dot: "wait" });
+      expect(
+        screen.queryByRole("button", { name: "할 일 확인하기" }),
+      ).toBeNull();
     },
   );
 

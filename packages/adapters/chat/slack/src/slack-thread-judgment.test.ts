@@ -73,6 +73,8 @@ async function receive(options: {
   type?: "app_mention";
   /** What the post answers of the agent's, a judgment having read it so. */
   answered?: object;
+  /** What of the thread `!mute` muted: its conversation, or its work's link. */
+  muted?: "conversation" | "work";
 }) {
   const engagedAsked: unknown[] = [];
   const workAsked: string[] = [];
@@ -110,14 +112,17 @@ async function receive(options: {
               revokedAt: null,
             }
           : null,
-      statusOf: async () => ({ muted: false }),
+      statusOf: async () => ({ muted: options.muted === "work" }),
       // A turn already taken: the retry path hands its input back.
       closedSessions: async () => [],
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
     },
     threadConversations: {
-      conversationOf: async () => ({ turn: null, muted: false }),
+      conversationOf: async () => ({
+        turn: null,
+        muted: options.muted === "conversation",
+      }),
       stopHandedOn: async () => options.handedOn ?? false,
     },
     inbox: { followers: async () => [] },
@@ -425,6 +430,50 @@ describe("an unbound thread the agent took part in lately", () => {
       unheard: "guest",
     });
     expect(receipt).toBeUndefined();
+  });
+});
+
+describe("an unmentioned reply in a muted thread", () => {
+  test.each([
+    ["with no work, engaged", "conversation", false, true, "mention"],
+    ["with no work, heard freely", "conversation", false, false, "free"],
+    ["whose work is done", "work", true, false, "mention"],
+  ] as const)(
+    "%s: held for no judgment, no turn",
+    async (_, muted, linked, engaged, listen) => {
+      const { receipt } = await receive({
+        rollout: "on",
+        linked,
+        taken: false,
+        engaged,
+        listen,
+        muted,
+      });
+      expect(receipt).toBeUndefined();
+    },
+  );
+
+  test("in shadow: the work takes it, with no judgment beside it", async () => {
+    const { receipt } = await receive({
+      rollout: "shadow",
+      linked: true,
+      muted: "work",
+    });
+    expect(receipt).toMatchObject({ engagement: "bound" });
+    expect(receipt).not.toHaveProperty("judgment");
+  });
+
+  test("whose work goes on: the work is still asked about it", async () => {
+    const { receipt, taskReplies } = await receive({
+      rollout: "on",
+      linked: true,
+      taken: false,
+      work: "open",
+      muted: "work",
+      taskRoute: "quiet",
+    });
+    expect(receipt).toBeUndefined();
+    expect(taskReplies).toHaveLength(1);
   });
 });
 

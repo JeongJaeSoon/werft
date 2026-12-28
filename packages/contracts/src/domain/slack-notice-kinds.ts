@@ -219,6 +219,7 @@ export const SLACK_NOTICE_KINDS = {
   taskChannelShared: own("note"),
   replyUndelivered: turn("not_done"),
   returnsUnconfirmed: log("not_done"),
+  returnsBudget: log("not_done"),
 
   // Work and its thread.
   taskClosingWait: going("waiting"),
@@ -359,6 +360,8 @@ export const SLACK_NOTICE_KINDS = {
   routineRunInterrupted: turn("stopped"),
   routineRunTokenMax: turn("stopped"),
   routineServerDown: log("not_done"),
+  routineBudgetShort: log("not_done"),
+  routineBudgetShortOnce: log("not_done"),
   routinePaused: own("done"),
   routineAlreadyPaused: own("note"),
   routineDeleted: own("note"),

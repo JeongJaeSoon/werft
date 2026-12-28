@@ -39,8 +39,10 @@ import {
   unlessUnseen,
   wouldAllow,
 } from "../access-control/index.ts";
+import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
+import { agentWorkBudget } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
@@ -248,6 +250,7 @@ export function createRoutineService(deps: {
   github: Pick<AgentGitHubStore, "enabled" | "settings">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
   threads: RoutineThreadFinder;
+  budgets: Pick<AgentBudgetStore, "get">;
   members: Pick<
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
@@ -747,9 +750,21 @@ export function createRoutineService(deps: {
     };
   };
 
-  // An ended routine runs no more, whoever saves it.
-  const heldReason = async (routine: RoutineRecord) =>
-    routine.state === "ended" ? null : store.holdOf(routine.id);
+  // An ended routine runs no more, whoever saves it; a paused one waits for a
+  // person before it waits for a budget.
+  const heldReasonIn = async (workspaceId: string, agentId: string) => {
+    const budget = await deps.budgets.get(workspaceId, agentId);
+    const short =
+      agentWorkBudget(budget) === "short" ||
+      (budget?.usage.shortOfPercent ?? null) !== null;
+    return async (routine: RoutineRecord) => {
+      if (routine.state === "ended") return null;
+      const hold = await store.holdOf(routine.id);
+      if (hold !== null || routine.state !== "on") return hold;
+      if (budget?.limit.costUsd === 0) return "budget_zero";
+      return short ? "budget_refused" : null;
+    };
+  };
 
   const audit = (caller: Caller) => ({
     principal: caller,
@@ -796,7 +811,9 @@ export function createRoutineService(deps: {
     return {
       routine: {
         ...view(saved.routine),
-        held_reason: await heldReason(saved.routine),
+        held_reason: await (
+          await heldReasonIn(routine.workspaceId, routine.agentId)
+        )(saved.routine),
       },
       receipt_id: saved.receiptId,
     };
@@ -843,6 +860,7 @@ export function createRoutineService(deps: {
       const routines = await store.list(caller.ownerId, agentId);
       const view = await viewFor(caller, agentId, routines);
       const allowed = await allowedFor(caller, agentId);
+      const heldReason = await heldReasonIn(caller.ownerId, agentId);
       return {
         items: await Promise.all(
           routines.map(async (routine) => ({
@@ -995,7 +1013,9 @@ export function createRoutineService(deps: {
       return {
         routine: {
           ...view(routine),
-          held_reason: await heldReason(routine),
+          held_reason: await (
+            await heldReasonIn(routine.workspaceId, routine.agentId)
+          )(routine),
           allowed: await allowed(routine),
         },
         people: await view.maker(routine),
@@ -1016,6 +1036,7 @@ export function createRoutineService(deps: {
           cost_usd: run.costUsd,
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
+          refused_unanswered: run.unansweredCalls,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, toldName) }),

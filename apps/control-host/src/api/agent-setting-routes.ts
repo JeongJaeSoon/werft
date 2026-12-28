@@ -132,6 +132,7 @@ export function agentSettingRoutes(deps: {
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.threads,
+    budgets: createPostgresAgentBudgetStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     resumed: deps.routineResumed,

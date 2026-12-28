@@ -45,6 +45,7 @@ import {
   lookAroundStartable,
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
+import { itemProposedIn, threadProposalWords } from "./open-proposals-here.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 import { offeredByTurn, proposalReads } from "./turn-words.ts";
 
@@ -335,6 +336,21 @@ export function createPostgresTaskProposalStore(
           openWork,
         });
         if (reason !== null) return { outcome: "skipped", reason };
+        const words = await threadProposalWords(tx, input);
+        if (
+          words !== null &&
+          (await itemProposedIn(
+            tx,
+            {
+              agentId: input.agentId,
+              teamId: thread.team_id,
+              channelId: thread.channel_id,
+            },
+            { thread: words },
+          ))
+        ) {
+          return { outcome: "skipped", reason: "open_proposal" };
+        }
 
         const [opened] = rowsOf<{
           opened_at: Date | string;

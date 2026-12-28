@@ -18,6 +18,7 @@ import {
   type Caller,
   callerFor,
 } from "../access-control/policy.ts";
+import type { AgentBudgetRead } from "../agents/ports/agent-budget-store.ts";
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
@@ -218,6 +219,11 @@ function world(
     watched: Awaited<ReturnType<RoutinePassDeps["watched"]>>;
   } = { block: null, watched: [] };
   const holds = new Map<string, RoutineHold>();
+  const budget = {
+    limit: 20,
+    agentStopped: false,
+    shortOf: null as 80 | 100 | null,
+  };
   // What a routine, or an agent's next one, is judged under, and the change the
   // store finds as it writes.
   const teams = new Map<string, RoutineTeam>();
@@ -380,6 +386,18 @@ function world(
             )
           : null,
     },
+    budgets: {
+      get: async (workspaceId, agentId) =>
+        workspaceId === WORKSPACE && agentId === AGENT
+          ? ({
+              limit: { costUsd: budget.limit },
+              usage: {
+                costUsd: { agentStopped: budget.agentStopped },
+                shortOfPercent: budget.shortOf,
+              },
+            } as AgentBudgetRead)
+          : null,
+    },
     threads: {
       find: async ({ workspaceId, agentId, channelId, threadTs }) => {
         threadAsks.push(`${workspaceId} ${agentId} ${channelId}/${threadTs}`);
@@ -429,6 +447,7 @@ function world(
     ways,
     judged,
     holds,
+    budget,
     teams,
     stored,
     runs,
@@ -2211,6 +2230,40 @@ describe("what the list and the detail say the caller may do", () => {
     ]);
   });
 
+  test("a routine that is on says while the agent's budget takes none of its runs, after what a member has to save", async () => {
+    const made = [
+      routine(),
+      routine({ state: "paused" }),
+      routine({ state: "ended" }),
+      routine(),
+    ];
+    const { service, holds, budget } = world(rules, made);
+    holds.set(made[3]?.id ?? "", "writer_unconfirmed");
+    const caller = person(MANAGER);
+    const said = async () =>
+      (await service.list(caller, AGENT)).items.map((r) => r.held_reason);
+    const held = (
+      reason: "budget_refused" | "budget_zero" | null,
+    ): Awaited<ReturnType<typeof said>> => [
+      reason,
+      null,
+      null,
+      "writer_unconfirmed",
+    ];
+    expect(await said()).toEqual(held(null));
+    budget.agentStopped = true;
+    expect(await said()).toEqual(held("budget_refused"));
+    // Under the line, with too little left of it for one call.
+    Object.assign(budget, { agentStopped: false, shortOf: 80 });
+    expect(await said()).toEqual(held("budget_refused"));
+    expect(
+      (await service.get(caller, made[0]?.id ?? "", { limit: 50 })).routine
+        .held_reason,
+    ).toBe("budget_refused");
+    Object.assign(budget, { limit: 0, shortOf: null, agentStopped: true });
+    expect(await said()).toEqual(held("budget_zero"));
+  });
+
   test("a held routine says why in the list and the detail until its instructions are saved; an ended one says nothing", async () => {
     const made = routine();
     const ended = routine({ state: "ended" });
@@ -2393,6 +2446,7 @@ describe("a routine's runs", () => {
     costUsd: null,
     pausedForTokens: false,
     pausedForInput: false,
+    unansweredCalls: 0,
     proposals: {
       open: 0,
       started: 0,

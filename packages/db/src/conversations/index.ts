@@ -165,13 +165,15 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
-  deleteProposalRows,
   liveHome,
+  lookedAtChannels,
+  watchedOtherChannels,
+} from "./look-around-channels.ts";
+export {
+  deleteProposalRows,
   lookAroundProposalsIn,
   lookAroundSources,
-  lookedAtChannels,
   offered,
-  watchedOtherChannels,
   withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";

@@ -65,6 +65,15 @@ const STATE_UNKNOWN: StateView = {
   dot: "idle",
 };
 
+const STATE_BUDGET: StateView = {
+  label: "agent.routines.state.budget",
+  dot: "wait",
+};
+
+/** On, and no run goes through for the agent's budget. */
+export const heldByBudget = ({ held_reason }: Routine) =>
+  held_reason === "budget_refused" || held_reason === "budget_zero";
+
 const KIND = {
   task: "agent.routines.kind.task",
   look_around: "agent.routines.kind.look_around",
@@ -353,9 +362,11 @@ export function makerName(
 
 export function StateText({ row }: { readonly row: Routine }) {
   const { t } = useI18n();
-  const state = Object.hasOwn(STATE, row.state)
-    ? STATE[row.state]
-    : STATE_UNKNOWN;
+  const state = heldByBudget(row)
+    ? STATE_BUDGET
+    : Object.hasOwn(STATE, row.state)
+      ? STATE[row.state]
+      : STATE_UNKNOWN;
   return (
     <StatusText status={state.dot} data-state={row.state}>
       {t(state.label)}

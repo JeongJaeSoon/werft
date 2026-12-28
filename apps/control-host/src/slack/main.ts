@@ -36,6 +36,7 @@ import {
   createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresRoutineBudgetLines,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
@@ -814,6 +815,7 @@ export function slackRoutineRuns(deps: {
     codeChannels: codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    budgetShort: createPostgresRoutineBudgetLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
     closeNotice: slackRoutineRunCloser({
       db,

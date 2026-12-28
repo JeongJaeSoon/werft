@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
+import {
+  AGENT_BUDGET_ALERT_LINE_VALUES,
+  AGENT_BUDGET_COST_USD_MAX,
+} from "../domain/budget.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -81,6 +84,14 @@ export const agentBudgetUsageSchema = z
       description:
         "Where the agent's own work stops, in percent of the budget.",
     }),
+    short_of_percent: z
+      .literal(AGENT_BUDGET_ALERT_LINE_VALUES)
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field.",
+      }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",
     }),

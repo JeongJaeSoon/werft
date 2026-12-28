@@ -1339,6 +1339,13 @@ function RunTable({
                           : t("agent.routines.run.skippedBehindInput")}
                       </Text>
                     ) : null}
+                    {run.refused_unanswered ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.routines.run.refusedUnanswered", {
+                          count: run.refused_unanswered,
+                        })}
+                      </Text>
+                    ) : null}
                     {run.paused_for_tokens === true ? (
                       <Text variant="meta" className="whitespace-normal">
                         {t("agent.routines.run.pausedForTokens")}

@@ -7,6 +7,7 @@ import {
 import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
+  askedUnattended,
   requesterOfPlace,
   requesterRootOf,
   sessionAllowCovers,
@@ -282,6 +283,33 @@ describe("approvalPlaceOf", () => {
       "dm",
       "console",
     ]);
+  });
+
+  test("a routine's work is asked of no one: its run, a turn that carries one on, not a person's turn nor one that carries a person's word on", () => {
+    const wait = (kind: string) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root: { requester_kind: kind, requester_id: ROUTINE },
+    });
+    const asked = (
+      turnKind: string | null,
+      turnAuth: unknown = null,
+      carriesRoutine = false,
+    ) => askedUnattended({ turnKind, turnAuth, carriesRoutine });
+    expect([
+      asked("routine"),
+      asked("agent", wait("routine")),
+      asked("agent", null, true),
+    ]).toEqual([true, true, true]);
+    expect([
+      asked("user"),
+      asked("user", null, true),
+      asked("api_key"),
+      asked("agent", wait("user"), true),
+      asked("agent"),
+      asked("slack_bot"),
+      asked(null),
+    ]).toEqual([false, false, false, false, false, false, false]);
   });
 
   test("a person's turn is not a routine's even in a routine's run", () => {

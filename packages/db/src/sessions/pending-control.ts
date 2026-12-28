@@ -93,6 +93,7 @@ import {
   openInterruptQuery,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { noteUnattendedRefusal } from "./unattended-refusals.ts";
 import { allowFolder } from "./unspent-grants.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
@@ -369,6 +370,18 @@ export function createPostgresWorkerPendingStore(
           noteSessionSignals(tx, { notices, logger }, fence.sessionId, {
             refused: blocked ? 1 : 0,
           });
+        if (input.noApprover?.unattended === true) {
+          // Not counted as a signal: that would tell the agent's admins.
+          await noteUnattendedRefusal(tx, {
+            sessionId: fence.sessionId,
+            attemptId: fence.attemptId,
+            turnRowId: turn.id,
+            requestId: input.requestId,
+            request: input.request,
+            now: at,
+          });
+          return { outcome: "no_approver" };
+        }
         if (input.noApprover !== undefined) {
           const noted = await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,

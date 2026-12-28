@@ -50,7 +50,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,
-    [`${db}/routine-run-notices.ts`]: 3,
+    [`${db}/routine-run-notices.ts`]: 4,
     // What a person asked for in the thread itself, or pressed there.
     [`${db}/scheduled-work.ts`]: 1,
     // The one line that says the thread's part has ended.

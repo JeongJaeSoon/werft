@@ -108,6 +108,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "model_migrated",
   "catalog_mcp_skipped",
   "no_approver",
+  "unattended_refusal",
   // A push or a pull request the platform makes after a turn did not happen.
   "github_action_failed",
   // Written by a worker, not the control plane: background work it stopped
@@ -260,6 +261,18 @@ export const noApproverEventDataSchema = z
     subtype: z.literal("no_approver"),
     request_id: requestIdSchema,
     place: approvalPlaceSchema,
+  })
+  .strict();
+// A request of a routine's run, refused without asking anyone as no one is
+// there to answer. Written once per request. `tool` is absent for a question;
+// `reason` is auto mode's own words, when it refused the call.
+export const unattendedRefusalEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("unattended_refusal"),
+    request_id: requestIdSchema,
+    tool: z.string().min(1).optional(),
+    reason: z.string().min(1).optional(),
   })
   .strict();
 export const GITHUB_ACTION_FAILURE_VALUES = [

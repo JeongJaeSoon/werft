@@ -242,7 +242,7 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
-  requesterOfPlace,
+  placeRead,
   requesterRootOf,
   rootOf,
 } from "./request-places.ts";
@@ -505,6 +505,7 @@ export {
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
 export { turnStopsWait } from "./turn-stops.ts";
+export { unansweredInRun } from "./unattended-refusals.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,

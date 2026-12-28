@@ -69,6 +69,7 @@ import {
   sessionParts,
   sessionProviderTokens,
   turnAwaitsInput,
+  unansweredInRun,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -775,6 +776,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
+          unanswered_calls: number;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
           place_reads: RoutineRunRead["placeReads"];
@@ -816,6 +818,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
                 )})
                 AS paused_for_input,
+              ${unansweredInRun({
+                sessionId: sql`u.session_id`,
+                from: sql`u.turn_sequence`,
+                until: sql`(SELECT min(later.turn_sequence)
+                  FROM routine_runs later
+                  WHERE later.session_id = u.session_id
+                    AND later.turn_sequence > u.turn_sequence)`,
+                agentId: sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
+              })} AS unanswered_calls,
               (SELECT json_build_object(
                   'open', count(*) FILTER (WHERE p.state = 'open'
                     AND p.expires_at > now()),
@@ -873,6 +884,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
+            unansweredCalls: row.unanswered_calls,
             proposals: row.proposals,
             channels: row.channels,
             placeReads: row.place_reads,

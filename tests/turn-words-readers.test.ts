@@ -71,6 +71,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/look-around-proposals.ts#lookAroundStartable":
     "work",
   "packages/db/src/conversations/look-around-proposals.ts#propose": "nobody",
+  "packages/db/src/conversations/open-proposals-here.ts#itemProposedIn":
+    "nobody",
   "packages/db/src/conversations/task-proposals.ts#expireDue": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openAtomic": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openIntroductionProposals":

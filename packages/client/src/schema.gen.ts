@@ -26626,6 +26626,8 @@ export interface components {
                 time_zone: string;
                 /** @description Where the agent's own work stops, in percent of the budget. */
                 agent_stop_percent: number;
+                /** @description Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field. */
+                short_of_percent?: (80 | 100) | null;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
@@ -26682,6 +26684,8 @@ export interface components {
                     time_zone: string;
                     /** @description Where the agent's own work stops, in percent of the budget. */
                     agent_stop_percent: number;
+                    /** @description Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field. */
+                    short_of_percent?: (80 | 100) | null;
                     /** @description Calls in `spent` charged from an estimate. */
                     estimated_call_count: number;
                     cost_usd: {
@@ -26862,8 +26866,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;
@@ -27114,8 +27118,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;
@@ -27247,8 +27251,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;
@@ -27384,8 +27388,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;
@@ -27576,8 +27580,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;
@@ -27628,6 +27632,8 @@ export interface components {
                 paused_for_tokens?: boolean;
                 /** @description On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field. */
                 paused_for_input?: boolean;
+                /** @description How many calls and questions of the run needed an answer and were refused at once, as no one is there to give it. The run goes on without them and ends as any other. The session's events say which they were. Absent from a server older than the field. */
+                refused_unanswered?: number;
                 ended_at: string | null;
                 /** @description How the proposals the run made stand now, counted; one open past its time counts as `expired`. Null on a `task` routine's run. Absent from a server older than the field. */
                 proposals?: {

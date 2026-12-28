@@ -143,6 +143,10 @@ export const agentRoutinesKo = {
     "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
   "agent.routines.run.reason.writer_unconfirmed":
     "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+  "agent.routines.state.budget": "예산으로 멈춤",
+  "agent.routines.held.budget_refused":
+    "예산이 모자라 회차가 돌지 않습니다. 예산이 풀리면 다시 돕니다.",
+  "agent.routines.held.budget_zero": "월 예산이 없어 회차가 돌지 않습니다.",
   "agent.routines.held.read": "할 일 확인하기",
   "agent.routines.held.title": "할 일을 확인하고 저장하세요",
   "agent.routines.held.hint":
@@ -159,6 +163,8 @@ export const agentRoutinesKo = {
     "회차가 승인이나 답을 기다려 닫았습니다",
   "agent.routines.run.reason.source_deleted":
     "근거가 된 글이 지워져 닫았습니다",
+  "agent.routines.run.refusedUnanswered":
+    "승인이나 답이 필요해 실행하지 않은 호출 {count}건",
   "agent.routines.run.pausedForInput":
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
@@ -450,6 +456,11 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Stopped because a guest made this routine. It runs again once a member checks and saves it.",
   "agent.routines.run.reason.writer_unconfirmed":
     "Stopped because it can't be confirmed that a member made this routine. It runs again once a member checks and saves it.",
+  "agent.routines.state.budget": "Stopped by the budget",
+  "agent.routines.held.budget_refused":
+    "The budget is short, so no run goes through. Runs go again once the budget has room.",
+  "agent.routines.held.budget_zero":
+    "The agent has no monthly budget, so no run goes through.",
   "agent.routines.held.read": "Check the task",
   "agent.routines.held.title": "Check the task and save it",
   "agent.routines.held.hint":
@@ -466,6 +477,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Closed: the run waited for an approval or an answer",
   "agent.routines.run.reason.source_deleted":
     "Closed: a message the run was based on was deleted",
+  "agent.routines.run.refusedUnanswered":
+    "Calls not run because they needed approval or an answer: {count}",
   "agent.routines.run.pausedForInput":
     "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
   "agent.routines.run.skippedBehindInput":
@@ -762,6 +775,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "ゲストが作ったルーティンのため停止しました。メンバーが確認して保存すると、再び動きます。",
   "agent.routines.run.reason.writer_unconfirmed":
     "作った人がメンバーか確認できないため停止しました。メンバーが確認して保存すると、再び動きます。",
+  "agent.routines.state.budget": "予算により停止",
+  "agent.routines.held.budget_refused":
+    "予算が足りないため、実行されません。予算が使えるようになると再び実行します。",
+  "agent.routines.held.budget_zero": "月間予算がないため、実行されません。",
   "agent.routines.held.read": "タスクを確認",
   "agent.routines.held.title": "タスクを確認して保存してください",
   "agent.routines.held.hint":
@@ -777,6 +794,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
   "agent.routines.run.reason.source_deleted":
     "根拠になったメッセージが削除されたため閉じました",
+  "agent.routines.run.refusedUnanswered":
+    "承認または回答が必要なため実行しなかった呼び出し: {count}件",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":

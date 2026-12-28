@@ -84043,6 +84043,21 @@
                 "maximum": 100,
                 "description": "Where the agent's own work stops, in percent of the budget."
               },
+              "short_of_percent": {
+                "description": "Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "enum": [
+                      80,
+                      100
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "estimated_call_count": {
                 "type": "integer",
                 "minimum": 0,
@@ -84256,6 +84271,21 @@
                       "minimum": 1,
                       "maximum": 100,
                       "description": "Where the agent's own work stops, in percent of the budget."
+                    },
+                    "short_of_percent": {
+                      "description": "Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field.",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "enum": [
+                            80,
+                            100
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "estimated_call_count": {
                       "type": "integer",
@@ -84976,13 +85006,15 @@
                   ]
                 },
                 "held_reason": {
-                  "description": "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+                  "description": "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
                   "anyOf": [
                     {
                       "type": "string",
                       "enum": [
                         "guest_instructions",
-                        "writer_unconfirmed"
+                        "writer_unconfirmed",
+                        "budget_refused",
+                        "budget_zero"
                       ]
                     },
                     {
@@ -86119,13 +86151,15 @@
                 ]
               },
               "held_reason": {
-                "description": "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+                "description": "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "string",
                     "enum": [
                       "guest_instructions",
-                      "writer_unconfirmed"
+                      "writer_unconfirmed",
+                      "budget_refused",
+                      "budget_zero"
                     ]
                   },
                   {
@@ -86736,13 +86770,15 @@
                 ]
               },
               "held_reason": {
-                "description": "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+                "description": "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "string",
                     "enum": [
                       "guest_instructions",
-                      "writer_unconfirmed"
+                      "writer_unconfirmed",
+                      "budget_refused",
+                      "budget_zero"
                     ]
                   },
                   {
@@ -87364,13 +87400,15 @@
                 ]
               },
               "held_reason": {
-                "description": "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+                "description": "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "string",
                     "enum": [
                       "guest_instructions",
-                      "writer_unconfirmed"
+                      "writer_unconfirmed",
+                      "budget_refused",
+                      "budget_zero"
                     ]
                   },
                   {
@@ -88231,13 +88269,15 @@
                 ]
               },
               "held_reason": {
-                "description": "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+                "description": "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "string",
                     "enum": [
                       "guest_instructions",
-                      "writer_unconfirmed"
+                      "writer_unconfirmed",
+                      "budget_refused",
+                      "budget_zero"
                     ]
                   },
                   {
@@ -88492,6 +88532,12 @@
                 "paused_for_input": {
                   "description": "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
                   "type": "boolean"
+                },
+                "refused_unanswered": {
+                  "description": "How many calls and questions of the run needed an answer and were refused at once, as no one is there to give it. The run goes on without them and ends as any other. The session's events say which they were. Absent from a server older than the field.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 },
                 "ended_at": {
                   "anyOf": [

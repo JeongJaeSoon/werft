@@ -130,6 +130,9 @@ export type HandoffBack = HandoffReturnRef & {
 export type HandoffReturns = {
   workspaceId: string;
   sessionId: SessionId;
+  giverAgentId: string;
+  /** The giver's turn that handed the work on. */
+  turnSequence: number;
   asker: HandoffAsker;
   /** At least one. */
   back: HandoffBack[];
@@ -234,6 +237,10 @@ export interface HandoffStore {
     back: readonly HandoffReturnRef[],
     reason: HandoffEndReason,
     unconfirmed?: SessionId,
+  ): Promise<void>;
+  /** The giver's thread hears, once for its turn, that they wait for its budget. */
+  tellReturnsWaitForBudget(
+    returns: Pick<HandoffReturns, "sessionId" | "turnSequence">,
   ): Promise<void>;
   /** The receiver asks the giver something, from the turn it runs. */
   ask(sessionId: SessionId, writing: HandoffWriting): Promise<HandoffWritten>;

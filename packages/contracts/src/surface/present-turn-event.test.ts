@@ -736,6 +736,40 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a request a routine's work was refused says what it was, with the check's reason where it gave one, and is no error", () => {
+    const refused = (more: Record<string, unknown>) =>
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "unattended_refusal", ...more },
+      });
+    const asked = { request_id: "toolu_1" };
+    const shown = [
+      refused(asked),
+      refused({ ...asked, tool: "Bash" }),
+      refused({ ...asked, tool: "Bash", reason: "writes outside" }),
+    ];
+    expect(shown.map((event) => event?.summary)).toEqual([
+      [{ key: "session.event.unattendedRefusal" }],
+      [
+        {
+          key: "session.event.unattendedRefusal.tool",
+          params: { tool: "Bash" },
+        },
+      ],
+      [
+        {
+          key: "session.event.unattendedRefusal.toolWhy",
+          params: { tool: "Bash", reason: "writes outside" },
+        },
+      ],
+    ]);
+    expect(shown.some((event) => event?.error === true)).toBe(false);
+    // An engine's own system event of that name is not the refusal.
+    expect(refused({})).toMatchObject({
+      summary: [{ text: "unattended_refusal" }],
+    });
+  });
+
   test("a request that came into a look-around session says the session no longer only reads", () => {
     expect(
       presentTurnEvent({

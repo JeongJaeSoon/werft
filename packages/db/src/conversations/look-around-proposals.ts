@@ -27,6 +27,7 @@ import {
   sourceSetOf,
   storedSourceSet,
   type TaskProposalStore,
+  targetItemOf,
   type WerftMcpCall,
   withDirectSources,
 } from "@werft-ai/platform";
@@ -51,6 +52,14 @@ import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
+import {
+  homeOf,
+  liveHome,
+  lookAroundChannel,
+  lookedAtChannels,
+  watchedOtherChannels,
+} from "./look-around-channels.ts";
+import { itemProposedIn } from "./open-proposals-here.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 // The places an item of each kind is found in.
@@ -391,6 +400,29 @@ export function createPostgresLookAroundProposals(
           await noteUnreadTarget(tx, run.runId, target);
         }
         if (reason !== null) return { outcome: "skipped", reason };
+        const item = targetItemOf(target, [source]);
+        const [place] = rowsOf<{ channel_id: string }>(
+          await tx.execute(sql`
+            SELECT CASE WHEN ${watchedOtherChannels}
+              THEN ${homeOf()} ELSE r.channel_id END AS channel_id
+            FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
+            WHERE rr.id = ${run.runId}::uuid`),
+        );
+        if (
+          item !== null &&
+          place?.channel_id != null &&
+          (await itemProposedIn(
+            tx,
+            {
+              agentId: run.agentId,
+              teamId: run.teamId,
+              channelId: place.channel_id,
+            },
+            { item },
+          ))
+        ) {
+          return { outcome: "skipped", reason: "open_proposal" };
+        }
         const [opened] = rowsOf<{ expires_at: Date | string }>(
           await tx.execute(sql`
             INSERT INTO task_proposals (
@@ -421,32 +453,6 @@ export function createPostgresLookAroundProposals(
     },
   };
 }
-
-/**
- * Whether the run `rr` of the routine `r` watched a channel other than the
- * routine's own: what it says is kept from guests, and goes up in the agent's
- * home channel alone.
- */
-export const watchedOtherChannels = sql`EXISTS (
-  SELECT 1 FROM look_around_channels lc
-  WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)`;
-
-/** The channels the run `rr` read, by id and name, in id order. */
-export const lookedAtChannels = sql`(
-  SELECT coalesce(json_agg(json_build_object(
-      'id', lc.channel_id, 'name', lc.channel_name)
-    ORDER BY lc.channel_id), '[]'::json)
-  FROM look_around_channels lc
-  WHERE lc.run_id = rr.id AND lc.state = 'read')`;
-
-// The agent's home channel in the routine `r`'s install.
-const homeOf = (more: SQL = sql``) => sql`(
-  SELECT h.external_surface_id FROM surface_bindings h
-  WHERE h.agent_id = r.agent_id AND h.installation_id = r.installation_id
-    AND h.surface = 'slack' AND h.home AND h.status = 'ready'
-    AND h.revoked_at IS NULL ${more})`;
-/** That home channel, while the agent is not turned off there. */
-export const liveHome = homeOf(sql`AND h.mode <> 'off'`);
 
 /**
  * Withdraws the open proposals whose card, or the post it was to go under,
@@ -493,8 +499,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
 
 /**
  * The ids, as a subquery, of the look-around proposals opened by `upTo` that
- * went up in the channel or are to: a proposal is of its card's channel, else
- * of its run's post's, else of the one it would go to.
+ * went up in the channel or are to.
  */
 export const lookAroundProposalsIn = (
   place: { agentId: string; teamId: string; channelId: string },
@@ -506,13 +511,7 @@ export const lookAroundProposalsIn = (
   JOIN slack_installations i ON i.id = r.installation_id
   WHERE p.source_kind = 'look_around' AND p.agent_id = ${place.agentId}::uuid
     AND i.team_id = ${place.teamId}
-    AND ${place.channelId}::text = coalesce(
-      (SELECT o.channel_id FROM slack_outbox o
-        WHERE o.dedupe_key = 'look_around_proposal:' || p.id::text),
-      (SELECT o.channel_id FROM slack_outbox o
-        WHERE o.dedupe_key = 'look_around_post:' || rr.id::text),
-      CASE WHEN ${watchedOtherChannels} THEN ${homeOf()} END,
-      r.channel_id)
+    AND ${place.channelId}::text = ${lookAroundChannel}
     ${madeBy("p.opened_at", upTo)})`;
 
 /** Deletes the look-around proposals among `ids`, a subquery, alone. */

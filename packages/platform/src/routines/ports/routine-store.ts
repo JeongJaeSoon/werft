@@ -152,6 +152,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
    * joined was paused so.
    */
   pausedForInput: boolean;
+  /** How many of its requests were refused, as no one could answer them. */
+  unansweredCalls: number;
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares

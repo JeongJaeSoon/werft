@@ -311,18 +311,21 @@ type TurnApproverDeps = {
  * Where a request the turn is about to register was asked, when no one may
  * answer it there; null when someone may. A session from before workspaces
  * has its operator, and a turn the store cannot place is left to the
- * registration, which refuses it.
+ * registration, which refuses it. A routine's work asks no one, whoever could
+ * answer for it.
  */
 export async function turnNoApprover(
   deps: TurnApproverDeps,
   turn: { sessionId: string; attemptId: string; turnId: string },
-): Promise<{ place: ApprovalPlace } | null> {
+): Promise<{ place: ApprovalPlace; unattended?: true } | null> {
   const at = await deps.sessions.turnPlace(
     turn.sessionId,
     turn.attemptId,
     turn.turnId,
   );
-  if (at === null || at.workspaceId === null) return null;
+  if (at === null) return null;
+  if (at.unattended === true) return { place: at.place, unattended: true };
+  if (at.workspaceId === null) return null;
   for await (const page of deps.sessions.approverCandidatePages(
     at.workspaceId,
     at.agentId,

@@ -1,4 +1,7 @@
-import type { PaginationQuery } from "@werft-ai/contracts";
+import type {
+  AgentBudgetAlertLine,
+  PaginationQuery,
+} from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** An agent's monthly budget in dollars; 0 takes no call from anyone. */
@@ -25,6 +28,11 @@ export type AgentBudgetUsage = {
     /** Every call is refused now. */
     stopped: boolean;
   };
+  /**
+   * The line, in percent of the budget, a call was refused this month for
+   * costing more than is left below it; null for none, and once raised.
+   */
+  shortOfPercent: AgentBudgetAlertLine | null;
   tokens: { spent: number; reserved: number };
 };
 

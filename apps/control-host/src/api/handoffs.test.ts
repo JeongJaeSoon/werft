@@ -856,6 +856,47 @@ describe("telling the giver what came back", () => {
     expect(await giverTurns()).toHaveLength(2);
   });
 
+  test("what comes back once the giver's budget is used waits for room, however late, and its thread hears so once", async () => {
+    const { sales, costs } = await handedTwo();
+    const { linkId } = await fixtureSessionThread(db, world.giverSessionId);
+    await db.execute(
+      sql`UPDATE surface_bindings SET external_shared = false, external_shared_at = now()`,
+    );
+    const said = () =>
+      db
+        .select({
+          text: sql<string>`${slackOutbox.body} ->> 'text'`,
+          linkId: slackOutbox.sessionLinkId,
+        })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, world.giverSessionId));
+    const budgetOf = (costUsd: number) =>
+      saveBudgetLimit(
+        db,
+        world.workspaceId,
+        { kind: "agent", agentId: world.giver.agentId as AgentId },
+        { costUsd },
+      );
+    await budgetOf(0);
+    for (const id of [sales, costs]) await finish(id, "Sales are 1,204.");
+    for (const late of [false, true]) {
+      if (late) {
+        await db
+          .update(agentHandoffs)
+          .set({ endedAt: new Date(Date.now() - RETURNS_LATE_MS - 1) })
+          .where(inArray(agentHandoffs.id, [sales, costs]));
+      }
+      await pass();
+      expect(await said()).toEqual([
+        { text: SLACK_NOTICE_MESSAGES.en.returnsBudget, linkId },
+      ]);
+      expect(await giverTurns()).toHaveLength(1);
+    }
+    await budgetOf(10);
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
+  });
+
   test("[보안] in a channel Slack never tells of, nothing is brought back, and its thread hears so once", async () => {
     const { sales, costs } = await handedTwo();
     // Its channel was never heard to be shared, or not to be.

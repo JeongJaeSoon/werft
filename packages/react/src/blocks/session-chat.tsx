@@ -8,6 +8,7 @@ import {
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
+  isUnattendedRefusal,
   presentTurnEvent,
   replacedBaseOf,
   type SessionDetail,
@@ -493,7 +494,8 @@ export function chatItems(
         });
       } else if (
         inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null
+        githubActionFailureOf(payload.data) !== null ||
+        isUnattendedRefusal(payload.data)
       ) {
         // The open request says it itself, with the time to answer by.
         if (inputWaitNoticeStage(payload.data) === "parked") continue;

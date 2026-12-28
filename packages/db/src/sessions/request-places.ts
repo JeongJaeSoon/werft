@@ -72,6 +72,21 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
 }
 
 /**
+ * Whether the turn is a routine's run, or the agent's own that carries one
+ * on (`carriesRoutine`): no person waits on it.
+ */
+export function askedUnattended(row: {
+  turnKind: string | null;
+  turnAuth: unknown;
+  carriesRoutine?: boolean;
+}): boolean {
+  const asking = askingKind(row);
+  return (
+    asking === "routine" || (asking === "agent" && row.carriesRoutine === true)
+  );
+}
+
+/**
  * The place a session's requests are asked in. A routine's run is asked
  * where no one waits on it, wherever it runs, and so is the agent's own turn
  * that carries a routine's run on (`carriesRoutine`). The agent's own turn
@@ -98,10 +113,7 @@ export function approvalPlaceOf(row: {
   carriesRoutine?: boolean;
 }): ApprovalPlace {
   if (row.handed || row.shareScope === "private") return "private_session";
-  const asking = askingKind(row);
-  if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
-    return "scheduled";
-  }
+  if (askedUnattended(row)) return "scheduled";
   if (row.conversationKind === "dm") return "dm";
   if (row.behind) return "private_channel";
   if (row.conversationKind === "channel") return "public_channel";
@@ -151,6 +163,23 @@ export function requesterOfPlace(row: {
   }
   if (kind !== null && kind !== undefined) return null;
   return row.turnActor ?? row.creatorUserId ?? row.creatorKeyCreator;
+}
+
+/** The place and its people as the approver table reads them, channels aside. */
+export function placeRead(
+  row: Parameters<typeof approvalPlaceOf>[0] &
+    Parameters<typeof requesterOfPlace>[0] &
+    Pick<RequestPlace, "workspaceId" | "agentId">,
+): Omit<RequestPlace, "channels"> {
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
+    ...(askedUnattended(row) && { unattended: true as const }),
+  };
 }
 
 /**

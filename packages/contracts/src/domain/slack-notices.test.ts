@@ -673,6 +673,8 @@ describe("routineNoticeText", () => {
     run_interrupted: { kind: "run_interrupted", name },
     run_token_max: { kind: "run_token_max", tokens: 2_000_000 },
     server_down: { kind: "server_down", name, count: 4 },
+    budget_short: { kind: "budget_short", name, once: false },
+    budget_short_once: { kind: "budget_short", name, once: true },
   };
 
   test.each([
@@ -699,6 +701,10 @@ describe("routineNoticeText", () => {
           "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
         server_down:
           "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+        budget_short:
+          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 어드민이 예산을 올리면 풀려요.",
+        budget_short_once:
+          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
       },
     ],
     [
@@ -724,6 +730,10 @@ describe("routineNoticeText", () => {
           "この実行は1回あたりの最大トークン（2,000,000）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
         server_down:
           "サーバーが止まっていた間に、ルーティン「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
+        budget_short:
+          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。予算が使えるようになった後の回から再び実行します。ワークスペースの管理者が予算を上げると使えるようになります。",
+        budget_short_once:
+          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。1回だけの実行なので、もう実行されません。",
       },
     ],
     [
@@ -749,6 +759,10 @@ describe("routineNoticeText", () => {
           "This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
         server_down:
           "4 runs of the routine '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
+        budget_short:
+          "The budget ran short, so a run of the routine '월요일 PR 정리' did not go through. It runs again once the budget has room, which it does when a workspace admin raises it.",
+        budget_short_once:
+          "The budget ran short, so the routine '월요일 PR 정리' did not run. It was a one-time run, so it will not run again.",
       },
     ],
   ] as const)("%s: each line reads as written", (locale, expected) => {

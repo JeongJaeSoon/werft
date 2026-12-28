@@ -176,7 +176,10 @@ const cameAt = ({ handoff, word }: Made): Date | null =>
   handoff.endedAt ?? word?.createdAt ?? null;
 
 /** What the handoffs of one turn wake its giver with. */
-export type ReturnsOfTurn = Omit<HandoffReturns, "sessionId"> & {
+export type ReturnsOfTurn = Omit<
+  HandoffReturns,
+  "sessionId" | "turnSequence"
+> & {
   /** One of those in `back`: they share their giver, turn and asker. */
   handoff: HandoffRow;
 };
@@ -212,6 +215,7 @@ export async function returnsOfTurns(
       {
         handoff: first.handoff,
         workspaceId: first.handoff.workspaceId,
+        giverAgentId: first.handoff.giverAgentId,
         asker: askerOf(first.handoff),
         back: back.map(backOf),
         goingOn: ofTurn.filter(
@@ -242,8 +246,13 @@ export async function returnsToTell(
       AND (u.giver_session_id, u.giver_turn_sequence) IN ${theirTurns}`;
     await takeUp(db, { which: rest }, null);
     const told = due.flatMap(
-      ({ handoff: { giverSessionId: sessionId }, ...returns }) =>
-        sessionId === null ? [] : [{ ...returns, sessionId }],
+      ({
+        handoff: { giverSessionId: sessionId, giverTurnSequence: turnSequence },
+        ...returns
+      }) =>
+        sessionId === null || turnSequence === null
+          ? []
+          : [{ ...returns, sessionId, turnSequence }],
     );
     // An empty list says that none is left: a result that waits for the
     // others of its turn is not that.

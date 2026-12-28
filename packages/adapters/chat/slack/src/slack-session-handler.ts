@@ -369,6 +369,13 @@ export function createSlackSessionHandler(
         return null;
       }
       if (beforeApproval(event.ts, live.approvedAt)) return null;
+      if (
+        event.thread_ts !== undefined &&
+        (await threadMuted(deps, here, { link: null, sessionId: null }))
+      ) {
+        deps.logger.info("Slack reply in a muted thread not judged", ids);
+        return null;
+      }
       const bufferedBody = heldSlackBody(event);
       if (!messageTextSchema.safeParse(bufferedBody).success) return null;
       // Files alone, put to no one, say nothing to judge.
@@ -760,6 +767,15 @@ export function createSlackSessionHandler(
           : "closed";
       // A mention of work done waits out its close as it always did.
       if (mentioned && work !== "open") return "current_path";
+      // Muted, nothing would be said there: whether to speak is not asked.
+      // Work going on still takes what is said to it.
+      if (
+        work === "closed" &&
+        (await threadMuted(deps, here, { link: { id: linkId }, sessionId }))
+      ) {
+        deps.logger.info("Slack reply in a muted thread not judged", ids);
+        return null;
+      }
       const waitMs = slackTaskReplyWaitMs(deps, work === "open", ids);
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
@@ -1769,6 +1785,11 @@ export function createSlackSessionHandler(
     if (addressed !== undefined && !fromBot && (dm || mentioned)) {
       addressed.tell = tellGaveUp;
     }
+    const route = await deps.threadSessions.route(
+      agent.installationId,
+      surfaceRef,
+    );
+    if (route === "revoked") return;
     /**
      * A person's unmentioned reply in a bound thread, in `shadow` and when the
      * poster may be heard: its rule's call, for M1 to judge beside it. The turn
@@ -1784,6 +1805,7 @@ export function createSlackSessionHandler(
       }
       const place = await channelPlace();
       if (place.rollout !== "shadow") return {};
+      if (await threadMuted(deps, here, route)) return {};
       const unheard = await deps.audience.unheardReason({
         agentId: agent.agentId,
         teamId: claim.teamId,
@@ -1796,11 +1818,6 @@ export function createSlackSessionHandler(
         judgment: { rule: judgeThreadReply(event.text, agent.botUserId) },
       };
     };
-    const route = await deps.threadSessions.route(
-      agent.installationId,
-      surfaceRef,
-    );
-    if (route === "revoked") return;
     const found = route.link;
     if (addressed !== undefined && !fromBot && found !== null) {
       addressed.tell = tellGaveUp;

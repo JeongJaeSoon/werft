@@ -17,6 +17,7 @@ import {
   RoutineTransitionRefusedError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -1154,6 +1155,52 @@ describe("routine store", () => {
     };
     expect(await waiting("routine", "user")).toBe(false);
     expect(await waiting("user", "routine")).toBe(true);
+  });
+
+  test("a run page counts the calls refused with no one to ask in the run's own turns, not in a person's nor in another run's", async () => {
+    const open = await openRun(1_000);
+    const minutesAgo = (minutes: number) =>
+      new Date(Date.now() - minutes * 60_000);
+    const asker = {
+      routine: { requesterKind: "routine", requesterId: open.routineId },
+      person: { requesterKind: "user", requesterId: crypto.randomUUID() },
+      agent: { requesterKind: "agent", requesterId: world.agentId },
+    } as const;
+    const turn = (sequence: number, who: keyof typeof asker) => ({
+      sessionId: world.sessionId,
+      sequence,
+      message: "work",
+      status: "completed" as const,
+      ...asker[who],
+      startedAt: minutesAgo(100 - sequence * 10),
+      endedAt: minutesAgo(95 - sequence * 10),
+    });
+    await db
+      .update(schema.turns)
+      .set(turn(1, "routine"))
+      .where(eq(schema.turns.sessionId, world.sessionId));
+    await db
+      .insert(schema.turns)
+      .values([turn(2, "agent"), turn(3, "person"), turn(4, "agent")]);
+    await db.insert(schema.noApproverNotices).values(
+      // Two in the run, one in its own later turn, then a person's.
+      [89, 88, 78, 68, 58].map((minutes) => ({
+        sessionId: world.sessionId,
+        requestId: crypto.randomUUID(),
+        notedAt: minutesAgo(minutes),
+      })),
+    );
+    const counted = async (routineId: string) =>
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map((run) => run.unansweredCalls);
+    expect(await counted(open.routineId)).toEqual([3]);
+    const later = await openRun(1_000);
+    await client.query(
+      "UPDATE routine_runs SET turn_sequence = 2 WHERE id = $1",
+      [later.id],
+    );
+    expect(await counted(open.routineId)).toEqual([2]);
   });
 
   test("a run skipped behind a run whose session waits for input keeps saying so after the answer; a skip behind a running session, or for another reason, does not", async () => {

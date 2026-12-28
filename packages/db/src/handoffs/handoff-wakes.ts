@@ -27,8 +27,10 @@ import { stopHandoffs } from "./handoff-stops.ts";
 export type WakeTry = { inputId: string; attempt: number; failures: number };
 
 /** What came back to one turn of a conversation, for the turn it wakes. */
-export type TopicReturns = Omit<HandoffReturns, "sessionId"> & {
-  giverAgentId: string;
+export type TopicReturns = Omit<
+  HandoffReturns,
+  "sessionId" | "turnSequence"
+> & {
   conversationId: string;
   topicId: string;
   giverTurnId: string;
@@ -105,7 +107,6 @@ export async function topicReturnsDue(
     return [
       {
         ...returns,
-        giverAgentId: handoff.giverAgentId,
         conversationId,
         topicId: giverTopicId,
         giverTurnId,

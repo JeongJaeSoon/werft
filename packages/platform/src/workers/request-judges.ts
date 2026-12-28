@@ -19,7 +19,7 @@ export type RequestJudges = {
     sessionId: string;
     attemptId: string;
     turnId: string;
-  }) => Promise<{ place: ApprovalPlace } | null>;
+  }) => Promise<{ place: ApprovalPlace; unattended?: true } | null>;
   // Why a call of the tool would be refused though a person allowed it: its
   // switch is off. Absent, every request is put to a person.
   switchedOff?: (call: {

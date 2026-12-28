@@ -88,6 +88,11 @@ export type RequestPlace = {
    * elsewhere.
    */
   holderUserId?: string | null;
+  /**
+   * A routine's run asked, or the agent's own turn that carries one on, in
+   * whatever place: no one waits on it, so a new request there is refused.
+   */
+  unattended?: true;
   /** The channels a private_channel request's session is in. */
   channels: readonly PrivateChannelPlace[];
 };

@@ -146,6 +146,7 @@ import {
   coAuthorOfLink,
   type NeutralizeEvent,
   neutralFieldsOf,
+  UNATTENDED_REFUSAL,
 } from "../sessions/index.ts";
 import type {
   ApprovalCheckpointCommit,
@@ -2729,7 +2730,9 @@ export function createWorkerGateway(
         throw new WorkerGatewayError(
           409,
           "NO_APPROVER",
-          "No one may answer this request where its session was asked, so it is refused without waiting",
+          judged.noApprover?.unattended === true
+            ? UNATTENDED_REFUSAL
+            : "No one may answer this request where its session was asked, so it is refused without waiting",
         );
       }
       if (result.outcome === "turn_not_found") {
