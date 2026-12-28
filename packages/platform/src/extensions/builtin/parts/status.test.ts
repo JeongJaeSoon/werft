@@ -385,6 +385,7 @@ describe("[보안] who is told what of an agent's standing", () => {
       }
     }
     const summary = await get();
+    expect(Object.keys(summary)[0]).toBe("attention");
     expect(summary.attention).toEqual([
       expect.objectContaining({ mcp_server: "notion" }),
     ]);

@@ -648,12 +648,14 @@ export function statusTool<Call extends { requestId: string }>(
         ? []
         : (await lately()).filter(({ still }) => still !== false);
       return answered({
-        werft_version: version,
-        ...Object.fromEntries(told.map(([each, { line }]) => [each, line])),
+        // Before the line of `secrets`: behind that name, the ids are hidden as
+        // values of it in what a person reads of the session.
         attention: [
           ...standing.slice(0, 5).map(stoppedView),
           ...told.flatMap(([, { attention }]) => attention ?? []),
         ],
+        werft_version: version,
+        ...Object.fromEntries(told.map(([each, { line }]) => [each, line])),
         more: "Give `about` for one of these in full.",
       });
     },
