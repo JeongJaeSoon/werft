@@ -12,6 +12,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { keepAnsweredAddresses } from "../conversations/assistant-words.ts";
 import { deleteTopicContents } from "../conversations/topic-contents.ts";
+import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
 import {
   createPostgresSessionPurge,
   createPostgresWorkerUnitOfWork,
@@ -136,6 +137,35 @@ test("an address the person wrote is met, wherever they wrote it", async () => {
   const { turnId } = await dm.writeOnWeb("go on with https://c.example/");
   await dm.askedForWork(turnId, one.sessionId);
   expect(await one.met("https://c.example/")).toBe(true);
+});
+
+test("one in a drafted task is met once its person starts the text they were shown", async () => {
+  const B = "https://b.example/list";
+  const one = await session();
+  const { turnId } = await dm.writeOnWeb("then do that");
+  await dm.askedForWork(turnId);
+  await db.insert(schema.webTaskDrafts).values({
+    turnId,
+    body: `read ${A} and ${B}`,
+    sources: { direct: [], inherited: [] },
+  });
+  expect(await one.met(A)).toBe(false);
+  const start = {
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    conversationId: dm.conversationId,
+    requesterUserId: dm.userId,
+    turnId,
+    draft: `read ${A} and ${B}`,
+    text: `read ${A}`,
+  };
+  const { start: started } = createPostgresWebTaskDrafts(db);
+  expect(await started({ ...start, draft: B })).toBe("conflict");
+  expect(await one.met(A)).toBe(false);
+  expect(await started(start)).toBe("started");
+  expect(await one.met(A)).toBe(true);
+  // Taken out before they started it.
+  expect(await one.met(B)).toBe(false);
 });
 
 test("only the very address is met, and only by its own person's session", async () => {

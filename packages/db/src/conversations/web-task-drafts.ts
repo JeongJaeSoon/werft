@@ -30,6 +30,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { textAuthorsFor } from "../surface/index.ts";
+import { keepStartedAddresses } from "./assistant-words.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
@@ -344,6 +345,7 @@ export function createPostgresWebTaskDrafts(db: Database): {
           UPDATE web_task_drafts
           SET accepted_body = ${request.text}, accepted_at = now()
           WHERE turn_id = ${request.turnId}::uuid`);
+        await keepStartedAddresses(tx, request.turnId, request.text);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
           UPDATE conversation_turns SET slack_status_reset_at = NULL

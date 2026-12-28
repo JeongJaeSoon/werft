@@ -42,6 +42,20 @@ export async function keepAskedAddresses(
   await keepPersonsAddresses(tx, turn.place, words);
 }
 
+/**
+ * Keeps the web addresses in the text the person started the turn's draft
+ * with: they were shown all of it, so it is theirs whoever wrote it first.
+ */
+export async function keepStartedAddresses(
+  tx: Database,
+  turnId: ConversationTurnId,
+  text: string,
+): Promise<void> {
+  const turn = await assistantsTurn(tx, turnId);
+  if (turn === null || !turn.by_person) return;
+  await keepPersonsAddresses(tx, turn.place, text);
+}
+
 /** Keeps the web addresses the assistant wrote in the turn's answer. */
 export async function keepAnsweredAddresses(
   tx: Database,
