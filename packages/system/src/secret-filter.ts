@@ -66,7 +66,9 @@ const MOST_LENGTH = 16 * 1024 * 1024;
 
 const USES: Record<SecretUse, (item: Found) => boolean> = {
   shapes: (item) => item.class === "key",
-  answer: (item) => item.class !== "guess",
+  // No class says "for people and logs": in a file it would refuse plain code.
+  answer: (item) =>
+    item.class !== "guess" || item.rule === "generic-described-value",
   log: (item) => item.class !== "guess" || item.origin === "config",
   file: (item) => item.origin === "gitleaks" || item.class !== "guess",
   // `bearer-value` takes any characters, those of a pattern that reads the

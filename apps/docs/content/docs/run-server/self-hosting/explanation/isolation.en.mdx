@@ -216,7 +216,7 @@ Once a request acquires a slot, its body is accounted in one of three buckets—
 
 - **What people read**: In answers, progress notes, tool calls and results, and approval cards, only keys and secret values are hidden, and the rest of the text stays as it is.
   - The kind of key stands in its place, such as `[Hidden key: AWS]`, or `[Hidden value]` when the kind is not known. It is written in Korean or Japanese when the text is.
-  - A value named for a secret, such as `password`, `access_token` or `api-key`, is hidden too. Values whose names stand for no secret, such as `max_tokens` and `token_count`, and file paths are shown.
+  - A value named for a secret, such as `password`, `access_token` or `api-key`, is hidden too. So is one behind a name of several (`API keys`), a name with a description (`Password (staging)`) or a list mark, and every UUID behind such a name. Values whose names stand for no secret, such as `max_tokens` and `token_count`, and file paths are shown.
   - A value of a form the rules do not know is not found, and stays visible.
   - The worker's own secrets (launch nonce, session credential, egress token) are found by their value, also when written in base64 or URL encoding.
   - A text that could not be checked for secrets does not go out. In a session, a sentence saying so takes its place. A Slack message is not sent and is tried again. A call that needs approval is neither run nor shown to anyone.
