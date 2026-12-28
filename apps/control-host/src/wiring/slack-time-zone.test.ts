@@ -179,6 +179,7 @@ describe("turnClockNotes", () => {
       catalog: { connections: {}, repositories: {} },
       store: { previousTurn: async () => null },
       sharing: { sharingOf: async () => "internal" },
+      status: { version: "test" },
     } as unknown as Parameters<typeof wireConversationReads>[0]);
     const text = "what day is tomorrow";
     const out = await topicSessionChecks.handOut(

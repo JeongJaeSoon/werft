@@ -9,6 +9,7 @@ import type { ClientState } from "./proxy-state.ts";
 import { reportable } from "./proxy-words.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import type { ProxyAuthorization } from "./request.ts";
+import { unawaited } from "./unawaited.ts";
 import type { UnlistedReply } from "./unlisted.ts";
 
 /**
@@ -102,11 +103,13 @@ export type Asker = { host: string; proxyAuthorization: ProxyAuthorization };
 
 /** The forward proxy's answer to `asked`, written once it is kept. */
 export function tellThen(
+  logger: ProxyLogger,
   tell: TellAgent | undefined,
   state: ClientState,
   asked: Asker | undefined,
   { error }: UnlistedReply,
   write: () => void,
+  failed: () => void,
 ): void {
   const token =
     asked !== undefined && reportable(asked.host)
@@ -118,20 +121,25 @@ export function tellThen(
       : tell?.(token, [{ error, names: [asked.host] }]);
   if (kept === undefined) write();
   else {
-    void kept.then(() => {
+    const told = async () => {
+      await kept;
       if (state.phase !== "closed") write();
-    });
+    };
+    unawaited(logger, "told error", told, failed);
   }
 }
 
 /** A client that did not take this proxy's certificate shows only that. */
 export function tellCertificateRefused(
+  logger: ProxyLogger,
   tell: TellAgent | undefined,
   { host, token }: { host: string; token: string | undefined },
 ): void {
   if (token === undefined) return;
   const error = agentError("LOCAL_CERTIFICATE_REFUSED", { fill: { host } });
-  void tell?.(token, [{ error, names: [host] }]);
+  unawaited(logger, "told error", () =>
+    tell?.(token, [{ error, names: [host] }]),
+  );
 }
 
 /** What a client's output calls what a credential route was asked for. */

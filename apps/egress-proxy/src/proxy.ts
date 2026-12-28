@@ -1124,9 +1124,8 @@ export async function startEgressProxy(
       );
       const cut = cutReply(asked, reason === ECHOED_KEY);
       if (answer?.started) {
-        tellThen(options.tellAgent, client.data, asked, cut, () =>
-          drop(client),
-        );
+        const end = () => drop(client);
+        tellThen(logger, options.tellAgent, client.data, asked, cut, end, end);
       } else told(client, cut, asked);
     };
     /** false once the client's queue is past its cap. */
@@ -1452,8 +1451,11 @@ export async function startEgressProxy(
     answer: UnlistedReply,
     asked?: Asker,
   ): void {
-    tellThen(options.tellAgent, socket.data, asked, answer, () =>
-      reply(socket, answer.status, answer.message, answer.head),
+    const write = () =>
+      reply(socket, answer.status, answer.message, answer.head);
+    const { tellAgent } = options;
+    tellThen(logger, tellAgent, socket.data, asked, answer, write, () =>
+      drop(socket),
     );
   }
 

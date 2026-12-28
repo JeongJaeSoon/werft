@@ -362,7 +362,7 @@ export function createInterceptor(deps: InterceptDeps) {
       reason: why,
     });
     reportRead(deps, inspect, { reason: "tls_handshake_failed" });
-    tellCertificateRefused(deps.tell, inspect);
+    tellCertificateRefused(deps.logger, deps.tell, inspect);
   }
 
   /**

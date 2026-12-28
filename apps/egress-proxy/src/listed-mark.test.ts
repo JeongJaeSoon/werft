@@ -72,6 +72,7 @@ const UNREAD: UnlistedReply = {
   status: 503,
   message: expect.stringContaining('"code":"address_not_checked"'),
   head: expect.stringMatching(/^retry-after: 1\r\n/),
+  error: expect.objectContaining({ code: "address_not_checked" }),
 };
 
 describe("the question about a destination on the proxy's own lists", () => {
