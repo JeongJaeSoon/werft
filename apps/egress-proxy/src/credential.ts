@@ -1553,7 +1553,7 @@ export function startCredentialProxy(
           server.timeout(request, 0);
           const next = await inNewSession(request, ends, {
             ask: (rpc, its) => {
-              const asked = { ...question, rpc, confirm: undefined };
+              const asked = { ...question, rpc };
               return authorize(token, "mcp", asked, exchangeId, undefined, its);
             },
             send: (message, rpc, grant, body, signal) =>

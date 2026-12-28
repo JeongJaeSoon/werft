@@ -28,6 +28,7 @@ async function read(
     bytes: PNG,
   },
   allowed = true,
+  url = SERVER,
 ) {
   const requests: OutboundRequest[] = [];
   const icon = await serverIcon(
@@ -39,7 +40,7 @@ async function read(
         return { ...answer, headers: new Headers(), text: "" };
       },
     },
-    { url: SERVER, icons },
+    { url, icons },
   );
   return { icon, requests };
 }
@@ -67,6 +68,7 @@ describe("the icon an MCP server names for itself", () => {
       "https://mcp.example.com:8443/icon.png",
       "http://mcp.example.com/icon.png",
       "https://someone@mcp.example.com/icon.png",
+      `https://:${crypto.randomUUID()}@mcp.example.com/icon.png`,
       "file:///etc/hostname",
       "not an address",
     ]) {
@@ -77,6 +79,15 @@ describe("the icon an MCP server names for itself", () => {
     }
     expect(
       await read([named("https://mcp.example.com/icon.png")], undefined, false),
+    ).toEqual({ icon: null, requests: [] });
+    // A server on the private network may itself be at plain http.
+    expect(
+      await read(
+        [named("http://mcp.internal/icon.png")],
+        undefined,
+        true,
+        "http://mcp.internal/mcp",
+      ),
     ).toEqual({ icon: null, requests: [] });
   });
 

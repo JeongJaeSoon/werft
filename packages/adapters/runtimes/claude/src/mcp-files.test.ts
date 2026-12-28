@@ -96,12 +96,16 @@ test("a call without a file is left as it is", async () => {
   });
 });
 
-for (const [what, path] of [
-  ["a path above the workspace", "../outside.txt"],
-  ["an absolute path elsewhere", "/etc/hosts"],
-  ["a path that leaves and comes back", "a/../../workspace/a.txt"],
-  ["the repository's own state", ".git/config"],
-  ["a file whose name holds secrets", ".env"],
+for (const [what, path, why] of [
+  ["a path above the workspace", "../outside.txt", 'has a ".." segment'],
+  ["an absolute path elsewhere", "/etc/hosts", "is absolute"],
+  [
+    "a path that leaves and comes back",
+    "a/../../workspace/a.txt",
+    'has a ".." segment',
+  ],
+  ["the repository's own state", ".git/config", "this session may not read"],
+  ["a file whose name holds secrets", ".env", "this session may not read"],
 ] as const) {
   test(`${what} is refused`, async () => {
     writeFileSync(join(root, "outside.txt"), "outside");
@@ -112,7 +116,7 @@ for (const [what, path] of [
         { base64Content: `workspace-file:${path}` },
         { workspaceRoot },
       ),
-    ).rejects.toThrow("Not sent");
+    ).rejects.toThrow(why);
   });
 }
 

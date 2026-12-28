@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
 import {
+  callerFor,
   createAuthorizationPolicy,
   createWorkspaceMcpService,
   SecretKey,
@@ -18,7 +20,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { workspaceMcpServerIcons, workspaces } from "../../schema.ts";
-import { person } from "../../testing/people.ts";
+import { idOf, person } from "../../testing/people.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
 const ICON = { src: new URL("/icon.png", FAKE_MCP_URL).href };
@@ -99,6 +101,19 @@ describe("the icon kept of a registered server", () => {
     );
     const outsider = (await world({})).admin;
     expect(await refusalOf(service.readIcon(outsider, id))).toBe("NOT_FOUND");
+    const apiKey = callerFor(
+      {
+        kind: "api_key",
+        id: randomUUID(),
+        owner_id: member.ownerId,
+        workspace_id: member.ownerId,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      randomUUID(),
+      { creatorId: idOf(member) },
+    );
+    expect(await refusalOf(service.readIcon(apiKey, id))).toBe("FORBIDDEN");
 
     bytes = png(2);
     const second = (await service.refreshTools(admin, id)).icon;

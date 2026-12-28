@@ -8,6 +8,7 @@ import type {
   WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { openTools } from "@werft-ai/platform/testing/session-tools";
+import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import { mcpCallSha256, sha256Hex } from "@werft-ai/system/mcp-confirm";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -299,6 +300,27 @@ describe("an answer to a server's confirmation", () => {
     expect(await sent(run, { choice: "DENY_ONCE" })).toBe(NOT_GIVEN);
   });
 
+  test("goes with no call once its turn is over", async () => {
+    const run = await started();
+    expect(await answer(run, await ask(run), "ALLOW_ONCE")).toBe("ok");
+    await db
+      .update(turns)
+      .set({ status: "interrupted" })
+      .where(eq(turns.id, run.turnId));
+    expect(await sent(run)).toBe(NOT_GIVEN);
+  });
+
+  test("one the run never took goes out with nothing", async () => {
+    const run = await started();
+    const asked = await ask(run);
+    expect(await answer(run, asked, "ALLOW_ONCE")).toBe("ok");
+    await db
+      .update(pendingRequests)
+      .set({ settledAt: new Date(), settledOutcome: "lost" })
+      .where(eq(pendingRequests.requestId, asked));
+    expect(await sent(run)).toBe(NOT_GIVEN);
+  });
+
   test("covers a file's content by its digest, not by the path the card shows", async () => {
     const run = await started();
     const content = Buffer.from("a report").toString("base64");
@@ -407,6 +429,14 @@ describe("a confirmation nobody is asked about", () => {
     [
       "of a server the session does not have",
       { tool: "mcp__docs__trash_file", confirm: { server: "docs" } },
+    ],
+    [
+      "of a call whose card would hide a secret in it",
+      { input: { ...ARGS, note: REDACTED } },
+    ],
+    [
+      "of a call whose card could not show all of its text",
+      { input: { ...ARGS, note: REPLACEMENT } },
     ],
   ])("%s", async (_name, over) => {
     const run = await started();
