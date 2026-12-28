@@ -14,15 +14,14 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
-  callerReachesRepository,
-  turnSubmitter,
-} from "../access-control/index.ts";
-import { armingPlaceGone, heldNow } from "../conversations/index.ts";
+  armingPlaceGone,
+  askerReaches,
+  heldNow,
+} from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { usageOf } from "../usage/index.ts";
 import {
   armWait,
   cancelWait,
@@ -56,23 +55,6 @@ async function wokenByWait(
       WHERE e.conversation_turn_id = ${turnId}::uuid`),
   );
   return row === undefined ? null : recordOf(row);
-}
-
-/** `ConversationWaitStore.askerReaches`, asked again as each wait wakes. */
-export async function askerReaches(
-  db: Database,
-  asked: Parameters<ConversationWaitStore["askerReaches"]>[0],
-): Promise<boolean> {
-  const { workspaceId, agentId, userId } = asked;
-  const who = await turnSubmitter(db, workspaceId, userId, null, null);
-  if (who === null) return false;
-  const usage = await usageOf(db, { workspaceId, agentId, who, lock: false });
-  if (!usage.allowed) return false;
-  const { repositoryId } = asked;
-  return (
-    repositoryId === null ||
-    callerReachesRepository(db, { ...asked, repositoryId })
-  );
 }
 
 const notHeld = new TxSignal<ConversationWaitArm>("wait_turn_not_held");

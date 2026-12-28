@@ -49,7 +49,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "아직 시작하지 않은 턴은 중단할 수 없습니다 — 실행이 시작된 뒤 다시 시도하세요.",
   BACKEND_UNAVAILABLE: "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
   LAUNCH_FAILED:
-    "작업 환경을 여러 번 띄우지 못해 입력이 처리되지 않았습니다. 까닭은 여기서 알 수 없고 서버 로그에 남아 있습니다 — 어드민에게 확인을 부탁한 뒤 다시 보내세요.",
+    "작업 환경을 여러 번 띄우지 못해 입력이 처리되지 않았습니다. 이유는 서버 로그에 있습니다 — 어드민에게 확인을 요청한 뒤 다시 보내세요.",
   NO_CAPACITY:
     "지금 자리가 없어 시작하지 못했습니다 — 잠시 뒤 다시 요청해 주세요.",
   WORKER_OWNERSHIP_LOST:
@@ -89,7 +89,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장한 뒤 그 설정을 쓰세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
-    "이 세션의 모델 연결, 모델, 저장소나 엔진 버전을 이제 쓸 수 없어 입력이 처리되지 않았습니다 — 어드민이 설정에서 다시 쓸 수 있게 한 뒤 다시 보내세요.",
+    "이 세션이 쓰던 모델 연결, 모델, 저장소 등에 이제 쓸 수 없는 것이 있어 입력이 처리되지 않았습니다 — 어드민에게 설정을 확인해 달라고 요청한 뒤 다시 보내세요.",
   SLACK_NOT_INSTALLED:
     "Slack이 아직 설치되지 않았습니다 — 어드민에게 Slack 설치를 요청하세요.",
   LINK_TEAM_MISMATCH:
@@ -117,7 +117,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "이 세션이 연 PR 중에 그 번호가 없습니다 — PR을 먼저 여세요.",
   PULL_REQUEST_MERGED: "병합된 PR은 닫거나 다시 열 수 없습니다.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub가 지금은 병합하지 않습니다 — 필수 check, 리뷰, 대화 해결을 확인하세요.",
+    "이 PR은 지금 병합할 수 없습니다 — 필요한 검사와 리뷰, 해결되지 않은 대화가 남아 있는지 GitHub에서 확인하세요.",
   PULL_REQUEST_CLOSED: "닫힌 PR은 병합할 수 없습니다 — 먼저 다시 여세요.",
   GITHUB_REFUSED:
     "플랫폼이 이 GitHub 작업을 막았습니다 — 에이전트의 GitHub 설정을 확인하세요.",
@@ -207,7 +207,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "A turn that hasn't started can't be interrupted — try again once it's running.",
   BACKEND_UNAVAILABLE: "The server is unavailable — try again shortly.",
   LAUNCH_FAILED:
-    "The work environment failed to start several times, so the input wasn't processed. Why isn't known here; the server log has it — ask an admin to look, then send it again.",
+    "The work environment failed to start several times, so the input wasn't processed. The server log has the reason — ask an admin to check it, then send it again.",
   NO_CAPACITY:
     "There was no room to start this right now — please ask again in a little while.",
   WORKER_OWNERSHIP_LOST:
@@ -248,7 +248,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The current settings' model connection was disabled or its model left the connection. Save a usable connection and model in Settings, then use those settings.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
-    "This session's model connection, model, repository or engine version is no longer available, so the input wasn't processed — send it again once an admin makes it available in the settings.",
+    "Something this session uses, such as its model connection, model or repository, is no longer available, so the input wasn't processed — ask an admin to check the settings, then send it again.",
   SLACK_NOT_INSTALLED:
     "Slack isn't installed yet — ask an admin to install it.",
   LINK_TEAM_MISMATCH:
@@ -280,7 +280,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This session opened no PR with that number — open the PR first.",
   PULL_REQUEST_MERGED: "A merged PR can't be closed or reopened.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub won't merge it now — check required checks, reviews and open conversations.",
+    "This PR can't be merged now — check on GitHub whether required checks, reviews or open conversations remain.",
   PULL_REQUEST_CLOSED: "A closed PR can't be merged — reopen it first.",
   GITHUB_REFUSED:
     "The platform blocked this GitHub action — check the agent's GitHub settings.",
@@ -384,7 +384,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BACKEND_UNAVAILABLE:
     "サーバーを利用できません — しばらくしてからもう一度お試しください。",
   LAUNCH_FAILED:
-    "作業環境を何度か起動できず、入力は処理されませんでした。原因はここでは分からず、サーバーログに残っています — 管理者に確認を依頼してから、もう一度送ってください。",
+    "作業環境を何度か起動できず、入力は処理されませんでした。理由はサーバーログにあります — 管理者に確認を依頼してから、もう一度送ってください。",
   NO_CAPACITY:
     "今は空きがなく開始できませんでした — しばらくしてから、もう一度リクエストしてください。",
   WORKER_OWNERSHIP_LOST:
@@ -424,7 +424,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "現在の設定のモデル接続が無効になったか、そのモデルが接続から外れました。「詳細設定」で使える接続とモデルを選んで保存し、その設定を使ってください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
-    "このセッションのモデル接続、モデル、リポジトリ、またはエンジンのバージョンが使えなくなったため、入力は処理されませんでした — 管理者が設定で使えるようにしてから、もう一度送ってください。",
+    "このセッションが使うモデル接続、モデル、リポジトリなどに使えなくなったものがあり、入力は処理されませんでした — 管理者に設定の確認を依頼してから、もう一度送ってください。",
   SLACK_NOT_INSTALLED:
     "Slack はまだインストールされていません — 管理者に Slack のインストールを依頼してください。",
   LINK_TEAM_MISMATCH:
@@ -457,7 +457,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "このセッションが開いた PR にその番号はありません — 先に PR を開いてください。",
   PULL_REQUEST_MERGED: "マージ済みの PR は閉じることも再オープンもできません。",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub は今はマージしません — 必須チェック、レビュー、未解決の会話を確認してください。",
+    "この PR は今はマージできません — 必須チェック、レビュー、未解決の会話が残っていないか、GitHub で確認してください。",
   PULL_REQUEST_CLOSED:
     "クローズ済みの PR はマージできません — 先に再オープンしてください。",
   GITHUB_REFUSED:

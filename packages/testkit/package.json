@@ -30,6 +30,7 @@
     "./git-bundle": "./src/git-bundle.ts",
     "./git-http": "./src/git-http.ts",
     "./localstack": "./src/localstack.ts",
+    "./fakes/telemetry-relay": "./src/fakes/telemetry-relay.ts",
     "./fakes/slack-oidc": "./src/fakes/slack-oidc.ts",
     "./fakes/oidc": "./src/fakes/oidc.ts",
     "./pglite": "./src/pglite.ts",

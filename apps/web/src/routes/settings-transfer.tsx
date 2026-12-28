@@ -8,6 +8,7 @@ import { type ApiClient, ApiError, unwrap } from "@werft-ai/client";
 import type {
   ExportSettingsResponse,
   ImportSettingsResponse,
+  SettingsExportCounts,
   SettingsPlan,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -194,10 +195,11 @@ function Transfer() {
 
 /* ---- Export ---- */
 
-const exportQuery = (client: ApiClient) =>
+const exportCountsQuery = (client: ApiClient) =>
   queryOptions({
-    queryKey: scopedKey(client, "settings-export"),
-    queryFn: () => unwrap(client.GET("/v1/installation/settings/export")),
+    queryKey: scopedKey(client, "settings-export-counts"),
+    queryFn: () =>
+      unwrap(client.GET("/v1/installation/settings/export/counts")),
     retry: false,
     staleTime: 0,
   });
@@ -267,17 +269,11 @@ const BAD = {
   other: { title: "settingsTransfer.bad.other" },
 } as const satisfies Record<Problem["why"], Partial<Words>>;
 
-/** How many entries of each kind the file holds; none for what it leaves out. */
-function countsOf(document: SettingsDocument) {
-  const lists = document as unknown as Record<string, object | undefined>;
+/** The page's lines; none for what the file leaves out. */
+function linesOf({ egress = 0, ...counts }: SettingsExportCounts) {
   return LISTS.flatMap((list) => {
-    const held = lists[list];
-    const own = held === undefined ? 0 : Object.keys(held).length;
-    const count =
-      own +
-      (list === "settings"
-        ? ((lists.egress as readonly unknown[] | undefined)?.length ?? 0)
-        : 0);
+    const held = counts[list];
+    const count = (held ?? 0) + (list === "settings" ? egress : 0);
     return held === undefined && count === 0 ? [] : [{ list, count }];
   });
 }
@@ -306,25 +302,29 @@ function ExportSection() {
   const { client } = useWerft();
   const role = useRole();
   const cache = useQueryClient();
-  const exported = useQuery(exportQuery(client));
-  // Read again at the press: the file is what is here now, and so are the counts.
+  const counts = useQuery(exportCountsQuery(client));
+  // The content is read only here: the server records each reading as an export.
   const download = useMutation<string, ApiError>({
     mutationFn: async () =>
-      save((await cache.fetchQuery(exportQuery(client))).document),
+      save(
+        (await unwrap(client.GET("/v1/installation/settings/export"))).document,
+      ),
+    // The file is what is here now, and so are the counts beside it.
+    onSuccess: () => void cache.invalidateQueries(exportCountsQuery(client)),
   });
   return (
     <SettingsSection title={t("settingsTransfer.export")} box>
-      {exported.isError && exported.data === undefined ? (
+      {counts.isError && counts.data === undefined ? (
         <LoadFailure
-          error={exported.error}
-          onRetry={() => void exported.refetch()}
+          error={counts.error}
+          onRetry={() => void counts.refetch()}
         />
       ) : null}
       <div className="grid gap-6 md:grid-cols-2">
         <Holds title={t("settingsTransfer.in")}>
-          {exported.data === undefined
+          {counts.data === undefined
             ? null
-            : countsOf(exported.data.document).map(({ list, count }) => (
+            : linesOf(counts.data).map(({ list, count }) => (
                 <Held
                   key={list}
                   icon="in"

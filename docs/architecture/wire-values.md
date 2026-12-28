@@ -50,7 +50,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 
 | 이름 | 코드 이름 | 모양 | 만드는 곳 → 쓰는 곳 | 실리는 자리 | 저장과 수명 | 로그, 보이는 사람 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 외부 접속 추적 번호 (egress trace ID) | `egressTraceId` | `egress-trace-<43자>`. 읽기만: `wed_<43자>` | api → worker → proxy | proxy 주소의 사용자 이름 자리. 비밀번호 자리는 늘 `none`. 옛 모양은 비밀번호 자리 | 해시만. 시도 동안 | 가림. 내부 |
+| 외부 접속 추적 번호 (egress trace ID) | `egressTraceId` | `egress-trace-<43자>` | api → worker → proxy | proxy 주소의 사용자 이름 자리. 비밀번호 자리는 늘 `none` | 해시만. 시도 동안 | 보임. 내부 |
 
 ## 이용 token: 사람이나 사용자의 프로그램이 가짐
 
@@ -83,6 +83,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 성과 판정 token | `judgmentToken` | `wej_<43자>` | api → proxy | `Bearer` | 해시만. 판정을 맡은 동안 | 가림. 내부 |
 | 관측 자료 token | `telemetrySenderToken` | `wts_<43자>` | Slack 서버, 실행 배정기, reconciler가 DB에서 직접 만듦 → api | 관측 자료를 받는 포트(4319)의 `Bearer`. 다른 요청에는 쓰지 못함 | 해시만. 한 시간이고 반이 지나면 새로 만듦 | 가림. 내부 |
 | 대화 서버 안의 중계 키 | `conversationRelayKey` | `<64자 16진수>` | 대화 서버 → 같은 컨테이너의 엔진 | 컨테이너 안의 요청 | 메모리에만. 엔진 세션마다 하나 | 가림. 내부 |
+| 엔진 관측 자료의 중계 키 | `telemetryRelayKey` | `<64자 16진수>` | worker, 대화 서버 → 같은 컨테이너의 엔진 | 컨테이너 안의 요청 주소 | 메모리에만. 엔진마다 하나 | 가림. 내부 |
 
 ## 비밀 키
 

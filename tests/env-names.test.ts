@@ -589,6 +589,7 @@ const NOT_NAMES_PASSED: Readonly<
   "packages/adapters/runtimes/claude/src/profile.ts": {
     assertGitEnvironment: 1,
     new: 1,
+    telemetryEnvironment: 1,
   },
   "packages/contracts/src/shared/settings.ts": { name: 2 },
 };

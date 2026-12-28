@@ -107,7 +107,7 @@ To set allowed domains and the verified email rule, choose **Change rules** unde
 | Rule | Values |
 | --- | --- |
 | **Allowed domains** | Permitted email domains (up to 50, separated by commas or spaces; blank allows all) |
-| **Join without an invite** | **Not allowed** (default) or **Join as member** |
+| **Join without an invite** | **Not accepted** (default) or **Join as a member** |
 | **Verified email** | **Required** (default) or **Not required** |
 
 A "proven address" means the IdP sent `email_verified: true`; for Google, the address must also be `gmail.com` or match the Workspace domain (`hd`). Accounts with `email_verified: false` can never sign in under any setting. When allowed domains are set, accounts without a proven address are refused; even when **Verified email** is not required, IdP accounts that omit `email_verified` can join only via an invite link. On Google providers, **Verified email** cannot be turned off and **Join without an invite** requires allowed domains.
@@ -118,7 +118,7 @@ Sign-in requests through a provider are evaluated top to bottom:
 2. If `(issuer, subject)` is already linked to a werft user, sign in as that user without checking email (refused if user or membership is disabled).
 3. If a werft account already exists for the proven address, automatically link this provider account and sign in (password stays intact, `link_login_method` audit recorded, same for the emergency admin). Refused if that user or membership is disabled (`401`), or if another account from the same provider is already linked (`409 LOGIN_LINK_REQUIRED`); if the address is not proven, skip lookup and go to step 6.
 4. If an active invite exists for the proven address, create an account with the invited role.
-5. If **Join without an invite** is **Join as member** and the address is proven, create a member account.
+5. If **Join without an invite** is **Join as a member** and the address is proven, create a member account.
 6. Otherwise refuse with `401` (the sign-in screen does not distinguish reasons).
 
 Accounts created via a provider have no password.
@@ -176,7 +176,7 @@ If the primary owner closing it is not yet linked to an enabled provider, connec
 | Non-emergency user password sign-in | `401` even with the right password |
 | Sign-in screen | Provider buttons first; password form opens via **Emergency admin sign-in** |
 | Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
-| Password reset link API for non-emergency users | Issuing returns `409` (`password_login_closed`); using an existing link returns `401` |
+| Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an admin issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
 
 ## Verify [#확인]

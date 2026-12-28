@@ -30,9 +30,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { NewConversation, startable } from "../components/new-conversation.tsx";
 import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { OwnMemory, useOwnMemory } from "./agent-detail/memory-own.tsx";
 import { dmOn, topicTitle } from "./dm-state.ts";
 
-export type DmPanelTab = "sessions" | "topics";
+export type DmPanelTab = "sessions" | "topics" | "memory";
 
 /** The newest sessions the panel lists; the rest are under My sessions. */
 const SESSION_ROWS = 50;
@@ -40,13 +41,15 @@ const SESSION_ROWS = 50;
 const sessionEnded = (session: SessionSummary) =>
   ENDED_ADMISSION_STATES.includes(session.admission_state);
 
-/** Beside a conversation: the sessions the person started with the agent, and the topics. */
+/** Beside a conversation: the sessions the person started with the agent, the topics, and what it remembers of them. */
 export function DmPanel({
   agent,
   topicId,
   tab,
   onTabChange,
   onPick,
+  onUnsaved,
+  leave,
 }: {
   readonly agent: AgentListItem;
   readonly topicId: string | null;
@@ -54,14 +57,23 @@ export function DmPanel({
   readonly onTabChange: (tab: DmPanelTab) => void;
   /** A topic was picked: the conversation shows it. */
   readonly onPick: () => void;
+  /** Whether a file of the memory holds words that are not saved. */
+  readonly onUnsaved: (unsaved: boolean) => void;
+  /** Runs what would lose them, once the person agrees. */
+  readonly leave: (go: () => void) => void;
 }) {
   const { t } = useI18n();
   const sessions = useStartedSessions(agent.id);
   const topics = useTopics(agent.id);
+  const memory = useOwnMemory(agent.id);
+  const { list, none, files, unplaced } = memory;
   return (
     <Tabs
-      value={tab}
-      onValueChange={(next) => onTabChange(next as DmPanelTab)}
+      value={memory.absent && tab === "memory" ? "sessions" : tab}
+      onValueChange={(next) => leave(() => onTabChange(next as DmPanelTab))}
+      // A tab that opens as it gets the keyboard would ask again when the
+      // question gives the keyboard back to it.
+      activationMode={tab === "memory" ? "manual" : "automatic"}
       className="min-w-0 gap-3"
     >
       <TabsList
@@ -90,6 +102,18 @@ export function DmPanel({
         >
           {t("dm.topics.title")}
         </TabsTrigger>
+        {memory.absent ? null : (
+          <TabsTrigger
+            value="memory"
+            count={
+              list.data && !none.isLoading && !none.error
+                ? files.length + unplaced.length
+                : undefined
+            }
+          >
+            {t("agent.tabs.memory")}
+          </TabsTrigger>
+        )}
       </TabsList>
       <TabsContent value="sessions" className="flex min-w-0 flex-col gap-4">
         <AgentSessions agent={agent} sessions={sessions} />
@@ -100,6 +124,14 @@ export function DmPanel({
           topics={topics}
           current={topicId}
           onPick={onPick}
+        />
+      </TabsContent>
+      <TabsContent value="memory" className="flex min-w-0 flex-col gap-4">
+        <OwnMemory
+          agent={agent}
+          memory={memory}
+          onUnsaved={onUnsaved}
+          leave={leave}
         />
       </TabsContent>
     </Tabs>

@@ -33,6 +33,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
+  createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -148,6 +149,7 @@ import {
   setMentionThreadStatus,
   settleUnsureAnswers,
   slackWerftNoticeEphemeral,
+  withEditedText,
 } from "../wiring/chat-slack.ts";
 import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
@@ -398,8 +400,12 @@ export async function slackRoutinesThenOutbox(
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  secretKey: SecretBox,
 ) {
-  return createPostgresSlackInboundEventStore(db, { logger });
+  return createPostgresSlackInboundEventStore(db, {
+    logger,
+    editedTexts: { secretKey, rewrite: withEditedText },
+  });
 }
 
 type OpenedBox = {
@@ -1154,7 +1160,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       neutralize: eventNeutralizer(logger),
     });
     const drain = await drainSlackInbox({
-      inbox: slackInbox(db, logger),
+      inbox: slackInbox(db, logger, secretKey),
       handler: tracedSlackInbound(
         tracer,
         slackSessionHandler({
@@ -1243,9 +1249,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     };
     await slackRequestMarksStep(marking);
     await slackFinishTellsStep({ ...marking, outbox });
-    // An approval wait's direct message the reconciler could not place in a
-    // private channel, and a follow-up set there, ask Slack here, where Slack
-    // may be asked.
+    // Here Slack may be asked: for an approval wait's direct message the
+    // reconciler could not place in a private channel, and a follow-up there.
     const reads = {
       db,
       ...calling,
@@ -1256,6 +1261,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const members = wireSlackChannelMembers({
       ...reads,
       store: createPostgresChannelMemberStore(db),
+      checks: createPostgresMemberCheckStore(db),
     });
     const drainOutbox = (
       by: Pick<

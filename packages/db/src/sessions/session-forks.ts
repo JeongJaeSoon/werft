@@ -18,7 +18,17 @@ import {
   type SessionForkStore,
   type SessionViewer,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  not,
+  sql,
+} from "drizzle-orm";
 import {
   lockSessionWriter,
   sessionVisibleTo,
@@ -38,6 +48,7 @@ import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { FORKED_COLUMNS, PARTS_NOT_FORKED } from "./session-state.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
@@ -101,6 +112,8 @@ export function createPostgresSessionForks(
   db: Database,
 ): SessionForkStore & SessionForkCopyStore & SessionForkCleanupStore {
   return {
+    leavesOut: PARTS_NOT_FORKED,
+
     request(input) {
       const { asker } = input;
       const id = forkSessionId(asker, input.requestKey);
@@ -390,8 +403,8 @@ export async function lockCopiedFork(
  * to it, where it came from, whether guests may see it, and the fork's end.
  *
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
- * with no parent below it. From the source session come only what the copied
- * files and transcript need: the repository they were made in, and the
+ * with no parent below it. From the source session come what a fork takes of
+ * one (`FORKED_COLUMNS`), and the
  * configs its checkpoints were made under with the MCP servers and extensions
  * they ran with, kept as earlier ones so the copied checkpoint still hashes to
  * a digest this session's worker can match. Its MCP servers, platform prompt
@@ -440,17 +453,11 @@ export async function openFork(
         })),
     );
   }
+  const columns = getTableColumns(sessions);
   const [source] = await tx
-    .select({
-      attachedRepositoryIds: sessions.attachedRepositoryIds,
-      branch: sessions.branch,
-      closedToGuests: sessions.closedToGuests,
-      toldChannelIds: sessions.toldChannelIds,
-      foundBySearch: sessions.foundBySearch,
-      repoUrl: sessions.repoUrl,
-      repositoryId: sessions.repositoryId,
-      repositoryMode: sessions.repositoryMode,
-    })
+    .select(
+      Object.fromEntries(FORKED_COLUMNS.map((name) => [name, columns[name]])),
+    )
     .from(sessions)
     .where(eq(sessions.id, fork.sourceSessionId))
     .limit(1);

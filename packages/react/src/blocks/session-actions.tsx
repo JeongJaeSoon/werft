@@ -1060,6 +1060,8 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
+  /** Drawn among the commands, ahead of the one that ends the session. */
+  readonly beforeEnd?: ReactNode;
   /**
    * `head`: the one of pause and resume it takes now, in the session's head.
    * `tab`: the others, at the details tab's foot. Absent, all of them.
@@ -1073,6 +1075,7 @@ const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 export function SessionControls({
   session,
   lead,
+  beforeEnd,
   at,
   unavailable,
   refusal,
@@ -1229,7 +1232,9 @@ export function SessionControls({
       data-slot="session-controls"
       className="flex flex-wrap gap-2"
     >
-      {buttons}
+      {buttons.filter((_, at) => actions[at] !== "terminate")}
+      {beforeEnd}
+      {buttons.filter((_, at) => actions[at] === "terminate")}
     </div>
   );
 
@@ -1238,7 +1243,7 @@ export function SessionControls({
       <div className="flex min-w-0 flex-col items-start gap-1">
         <div className="flex flex-wrap items-center gap-2 self-stretch">
           {lead}
-          {actions.length === 0 ? null : group}
+          {actions.length === 0 && !beforeEnd ? null : group}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a

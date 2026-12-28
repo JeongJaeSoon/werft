@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { runtimeKindSchema } from "../shared/runtime-kind.ts";
 import {
   MONITORING_DESTINATIONS,
   MONITORING_SIGNAL_VALUES,
   type MonitoringDestination,
+  type MonitoringSignal,
+  type MonitoringTarget,
   monitoringSignalSchema,
   monitoringTargetOf,
 } from "./monitoring.ts";
@@ -41,42 +44,71 @@ const idSchema = z
 
 const MONITORING_CREDENTIAL_MAX_LENGTH = 4096;
 
+const connectionFields = {
+  target: monitoringTargetOf(endpointSchema, idSchema),
+  signals: z
+    .array(monitoringSignalSchema)
+    .min(1)
+    .max(MONITORING_SIGNAL_VALUES.length)
+    .refine((all) => new Set(all).size === all.length, "must not repeat"),
+  /**
+   * The API token, API key, secret key or authorization header. Left out,
+   * the stored one is kept while the target it was stored for is; with
+   * another target it is asked for again, except that a `custom` one on
+   * the internal network then has none. null takes the stored one off.
+   */
+  credential: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MONITORING_CREDENTIAL_MAX_LENGTH)
+    .regex(/^[\x20-\x7e]+$/, "must be printable ASCII")
+    .nullable()
+    .optional(),
+};
+
+function takenSignals(
+  {
+    target,
+    signals,
+  }: { target: MonitoringTarget; signals: readonly MonitoringSignal[] },
+  context: z.RefinementCtx,
+) {
+  const taken: readonly string[] =
+    MONITORING_DESTINATIONS[target.destination].signals;
+  for (const signal of signals) {
+    if (taken.includes(signal)) continue;
+    context.addIssue({
+      code: "custom",
+      path: ["signals"],
+      message: `${target.destination} does not take ${signal}`,
+    });
+  }
+}
+
 export const connectMonitoringRequestSchema = z
-  .object({
-    target: monitoringTargetOf(endpointSchema, idSchema),
-    signals: z
-      .array(monitoringSignalSchema)
-      .min(1)
-      .max(MONITORING_SIGNAL_VALUES.length)
-      .refine((all) => new Set(all).size === all.length, "must not repeat"),
-    /**
-     * The API token, API key, secret key or authorization header. Left out,
-     * the stored one is kept while the target it was stored for is; with
-     * another target it is asked for again, except that a `custom` one on
-     * the internal network then has none. null takes the stored one off.
-     */
-    credential: z
-      .string()
-      .trim()
-      .min(1)
-      .max(MONITORING_CREDENTIAL_MAX_LENGTH)
-      .regex(/^[\x20-\x7e]+$/, "must be printable ASCII")
-      .nullable()
-      .optional(),
-  })
+  .object(connectionFields)
   .strict()
-  .superRefine(({ target, signals }, context) => {
-    const taken: readonly string[] =
-      MONITORING_DESTINATIONS[target.destination].signals;
-    for (const signal of signals) {
-      if (taken.includes(signal)) continue;
-      context.addIssue({
-        code: "custom",
-        path: ["signals"],
-        message: `${target.destination} does not take ${signal}`,
-      });
-    }
-  });
+  .superRefine(takenSignals);
 export type ConnectMonitoringRequest = z.infer<
   typeof connectMonitoringRequestSchema
 >;
+
+export const connectEngineMonitoringRequestSchema = z
+  .object({
+    ...connectionFields,
+    /**
+     * Send the text of prompts and answers, commands, code and tool results
+     * too. Registered secret values are masked. Off when left out.
+     */
+    include_content: z.boolean().default(false),
+  })
+  .strict()
+  .superRefine(takenSignals);
+export type ConnectEngineMonitoringRequest = z.infer<
+  typeof connectEngineMonitoringRequestSchema
+>;
+
+export const monitoringEngineParamsSchema = z.strictObject({
+  engine: runtimeKindSchema,
+});

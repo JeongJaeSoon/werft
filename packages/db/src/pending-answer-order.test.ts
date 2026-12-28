@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type Caller,
   createPendingRequestService,
-  type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -17,36 +16,16 @@ import {
 import * as schema from "./schema.ts";
 import { pendingRequests } from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
  * an answer that comes after the request expired is late, whatever
  * became of the attempt that asked since. Only an asker gone before the
  * expiry makes it stale.
  */
-
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

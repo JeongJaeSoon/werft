@@ -81,7 +81,6 @@ function row(
 ): AgentGitHubSettingsRow {
   return {
     repositories: ["app", "orphan", "ghes"],
-    pushApproval: false,
     features: { ...GITHUB_FEATURES_NONE, workflows: true },
     actionsAllow: [],
     startRepositoryId: null,
@@ -132,6 +131,7 @@ function fakeConnection(options: { githubCom?: boolean; appId?: number } = {}) {
       return { credential: made, fresh: true };
     },
     api: () => fakeApi(),
+    writeApi: () => fakeApi(),
   };
   return {
     connection,

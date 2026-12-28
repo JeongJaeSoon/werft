@@ -41,6 +41,10 @@ import {
 } from "../shared/runtime-kind.ts";
 import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
 import { receiptStatusSchema } from "./receipt.ts";
+import {
+  sessionCarriedFromSchema,
+  sessionCarryOnSchema,
+} from "./session-carry.ts";
 
 export {
   RUNTIME_KIND_OF_PROVIDER,
@@ -319,7 +323,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // recovery_required. A deterministic runtime mismatch stops after
   // the first launch with reason incompatible_checkpoint, and an engine
   // that lacks a feature the settings need after the first launch with
-  // the worker's reason. A checkpoint only a retracted worker image
+  // reason unsupported_features. What a worker said in its own words reads
+  // worker_failed: the server log has them. A checkpoint only a retracted worker image
   // restores stops before any launch with reason runtime_retired. After the
   // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
   // continues without it, close ends the session. A restore that succeeds
@@ -737,6 +742,10 @@ export const sessionSummarySchema = z.object({
     description:
       "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
+  asked_person: z.boolean().optional().meta({
+    description:
+      "Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it.",
+  }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -1020,6 +1029,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     .meta({
       description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
     }),
+  carried_from: sessionCarriedFromSchema.nullable().optional().meta({
+    description:
+      "The session whose conversation this one carries on (`GET /v1/sessions/{id}/carried-turns` lists what was said there). `readable` is false when the caller may not read that session now, cleaned up included: its `session_id` and `title` are then null, and the words stay. `title` is null also for a session with no title or one withheld for its deleted Slack message. Null for a session that carries none on. Absent from a server older than the field.",
+  }),
+  carry_on: sessionCarryOnSchema.optional().meta({
+    description:
+      "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field.",
+  }),
   renamable: z.boolean().optional().meta({
     description:
       "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
@@ -1094,10 +1111,10 @@ const sessionStatusCountsSchema = z.object({
 const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
-    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\`, \`finished_since\`, \`failed_since\`, \`long_wait\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
-    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Nor is it present with \`finished_since\`, \`failed_since\` or \`long_wait\`. Absent from a server older than the field.`,
   }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,

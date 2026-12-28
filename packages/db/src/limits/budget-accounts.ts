@@ -66,8 +66,6 @@ export async function saveBudgetLimit(
   limit: BudgetLimit,
 ): Promise<void> {
   assertBudgetAmount({ costUsd: limit.costUsd, tokens: 0 });
-  // Named columns, not a drizzle insert: that names every column of the
-  // table, `tokens` too, which the next release drops under this one.
   await db.execute(sql`
     INSERT INTO ${budgetLimits} (workspace_id, subject, subject_id, cost_usd, updated_at)
     VALUES (${workspaceId}, 'agent', ${target.agentId}, ${limit.costUsd}, ${DB_NOW})

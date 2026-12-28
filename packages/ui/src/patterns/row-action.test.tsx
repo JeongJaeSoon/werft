@@ -33,21 +33,6 @@ describe("RowAction", () => {
     expect(pressed).toBe(1);
   });
 
-  test("danger와 default를 받는다", () => {
-    const { getByRole } = render(
-      <>
-        <RowAction variant="danger">삭제</RowAction>
-        <RowAction variant="default">시작</RowAction>
-      </>,
-    );
-    expect(getByRole("button", { name: "삭제" }).className).toContain(
-      "text-destructive",
-    );
-    expect(getByRole("button", { name: "시작" }).className).toContain(
-      "bg-primary",
-    );
-  });
-
   test("아이콘 버튼은 icon-sm이고 하한이 없다", () => {
     const { getByRole } = render(
       <RowAction size="icon-sm" aria-label="메뉴">

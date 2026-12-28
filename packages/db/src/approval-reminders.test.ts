@@ -35,6 +35,7 @@ import {
   pendingRequests,
   sessionLinks,
   sessionShares,
+  sessionShareTargets,
   sessions,
   slackApps,
   slackChannelMemberCache,
@@ -799,6 +800,25 @@ describe("the agent's summary for the admin home", () => {
       workspaceId: w.workspaceId,
       scope: "private",
     });
+    expect(await count()).toBe(0);
+    // Shared with people by name: an agent's admin may answer there, but only
+    // one who is named sees it, from the next read on.
+    await db
+      .update(sessionShares)
+      .set({ scope: "people" })
+      .where(eq(sessionShares.sessionId, w.sessionId));
+    expect(await count()).toBe(0);
+    await db.insert(sessionShareTargets).values({
+      id: crypto.randomUUID(),
+      workspaceId: w.workspaceId,
+      sessionId: w.sessionId,
+      userId: w.admin,
+      addedBy: w.requester,
+    });
+    expect(await count()).toBe(1);
+    await db
+      .delete(sessionShareTargets)
+      .where(eq(sessionShareTargets.sessionId, w.sessionId));
     expect(await count()).toBe(0);
     await db
       .delete(sessionShares)

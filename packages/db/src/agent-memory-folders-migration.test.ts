@@ -56,7 +56,7 @@ describe("the upgrade that divides an agent's memory into folders", () => {
     ).rows,
     revisions: (
       await client.query(
-        "SELECT to_jsonb(r) AS revision FROM memory_revisions r ORDER BY document_id, revision",
+        "SELECT to_jsonb(r) - 'removed' AS revision FROM memory_revisions r ORDER BY document_id, revision",
       )
     ).rows,
   });

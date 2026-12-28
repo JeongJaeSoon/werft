@@ -1,5 +1,6 @@
 import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
+  AgentStore,
   ApiConnectionRequestStore,
   DeletionRecords,
   ReadBy,
@@ -31,6 +32,11 @@ import {
   firstInstallationRowNeitherOpensWith,
   rewrapInstallationMasterKeyWith,
 } from "./conversations/master-key-rewrap.ts";
+import {
+  lastReplyAt,
+  overviewReplies,
+  overviewReplyCounts,
+} from "./conversations/overview-replies.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import { sortMemory } from "./conversations/sort-memory.ts";
 import {
@@ -38,6 +44,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
   cutAgentOwnConnections,
@@ -64,11 +71,14 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
+import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
+import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
+import { stoppedRoutines } from "./routines/stopped-routines.ts";
 import {
   countRoutinesOn,
   countRoutinesStoppedByTeam,
@@ -114,6 +124,7 @@ import {
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -164,6 +175,7 @@ import {
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
+import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
@@ -373,10 +385,10 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export { purgeMemoryOfDeletedAgents } from "./memory/agent-purge.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
-export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
 export * from "./queries.ts";
@@ -610,7 +622,7 @@ export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, sessionHeld);
+  createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -811,9 +823,37 @@ const workerSources = {
     ),
 };
 
-/** The agents, a deletion ending what each would do later on its own. */
-export const createPostgresAgentStore = (db: Database) =>
-  createAgentStoreWith(db, agentLaterWork);
+/**
+ * The agents, a deletion ending what each would do later on its own and
+ * deleting its memory. `deletions` is left out only where no agent is deleted.
+ */
+export function createPostgresAgentStore(
+  db: Database,
+  deletions: DeletionRecords = "disabled",
+): AgentStore {
+  const store = createAgentStoreWith(db, {
+    async lock(tx, agent) {
+      // Before the sessions: whoever writes an agent's memory holds this first.
+      await lockFolder(tx, agent.agentId);
+      await agentLaterWork.lock(tx, agent);
+    },
+    end: async (tx, agent) => ({
+      routineIds: await agentLaterWork.end(tx, agent),
+      memoryFiles: await purgeAgentMemory(tx, deletions, agent),
+    }),
+  });
+  return {
+    ...store,
+    async archive(input) {
+      const result = await store.archive(input);
+      if (result.outcome === "archived" && deletions !== "disabled") {
+        // One the store does not take now is written by the reconciler.
+        await storePendingRecords(db, deletions).catch(() => {});
+      }
+      return result;
+    },
+  };
+}
 
 /**
  * The change of an agent's managing team, with what each domain cuts and
@@ -918,6 +958,18 @@ export const createPostgresMemoryStore = (
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
 
+/** The agents' memory files a person reads and changes, by the same channels. */
+export const createPostgresMemoryFileStore = (
+  db: Database,
+  deletions: DeletionRecords,
+) =>
+  createMemoryFileStoreWith(
+    db,
+    memoryChannels,
+    deletions,
+    sessionSources.servedTitle("sessions"),
+  );
+
 /** `sortMemory`, by the same Slack channels. */
 export const sortAgentMemory = (
   db: Database,
@@ -939,6 +991,16 @@ export const createPostgresSessionToolsStore = (db: Database) => ({
   attemptRestores: (attempt: Parameters<typeof attemptRestores>[1]) =>
     attemptRestores(db, attempt),
 });
+
+/** The overview: a day's results, and what stands now. */
+export const createPostgresOverviewStore = (db: Database) =>
+  createOverviewStoreWith(db, {
+    sources: sessionSources,
+    replyCounts: overviewReplyCounts,
+    lastReplyAt,
+    replies: overviewReplies,
+    stoppedRoutines,
+  });
 
 /** The home timeline: no event of a session asked for outside a public channel. */
 export const createPostgresTimelineStore = (db: Database) =>
@@ -1154,14 +1216,17 @@ export {
   githubPackagesSection,
   repositoriesSection,
 } from "./github/setting-section.ts";
+export { archiveModelCalls } from "./limits/model-call-archives.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
+export type {
+  ArchivedObjectSource,
+  ArchiveObjectStore,
+} from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
 export {
-  type ArchivedEventSource,
-  type ArchiveObjectStore,
   archiveSessionEvents,
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";
@@ -1219,13 +1284,17 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export {
+  EDITED_TEXT_RETENTION_MS,
+  type EditedTexts,
+  purgeLateEditedTexts,
+} from "./surface/edited-texts.ts";
+export {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
 } from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
-export { moveSummaryLinks } from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";
@@ -1265,6 +1334,7 @@ export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
+export { createPostgresMemberCheckStore } from "./surface/slack-member-checks.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";

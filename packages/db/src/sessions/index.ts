@@ -10,6 +10,14 @@ export type {
 } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
+  type ArchivedObject,
+  type ArchivedObjectSource,
+  type ArchiveObjectStore,
+  createArchiveCache,
+  readArchiveLines,
+  storeArchiveLines,
+} from "./archive-objects.ts";
+export {
   askedSlackScopes,
   lockAskedSlackScopes,
   saveAskedSlackScopes,
@@ -207,6 +215,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,
@@ -381,6 +390,7 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
+export { startFailure } from "./start-failures.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,
@@ -520,6 +530,7 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
+export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,

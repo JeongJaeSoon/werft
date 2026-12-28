@@ -105,6 +105,10 @@ describe("a repository's cheap signs of change", () => {
     );
     expect(await api.listOpenPullRequestHeads(11)).toEqual(["aaaa", "bbbb"]);
     expect(asked).toEqual(["GET /repos/acme/app/pulls?state=open&per_page=11"]);
+    await api.listOpenPullRequestHeads(100, { base: "release/x", page: 2 });
+    expect(asked[1]).toBe(
+      "GET /repos/acme/app/pulls?state=open&per_page=100&base=release%2Fx&page=2",
+    );
   });
 
   test("an answer that is not one is a failed read, asked once", async () => {

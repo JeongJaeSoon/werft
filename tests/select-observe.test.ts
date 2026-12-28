@@ -139,6 +139,7 @@ describe("newList", () => {
       "apps/worker/src/conversation/wording.test.ts",
       "apps/worker/src/main.test.ts",
       "packages/adapters/chat/slack/src/slack-agent-sender.test.ts",
+      "packages/adapters/forge/github/src/github-writes.test.ts",
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
@@ -887,6 +888,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
   "tests/prepare-xfs.test.ts": "walks the temporary root it prepares",
   "tests/regen-only-check.test.ts":
     "git ls-files in the temporary repositories it commits to",
+  "tests/release-pr.test.ts":
+    "git ls-files in a clone of the temporary repository it releases from",
 };
 
 /**

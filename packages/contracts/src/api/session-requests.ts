@@ -17,6 +17,10 @@ import {
   sessionRelationSchema,
   sessionTitleSchema,
 } from "./session.ts";
+import { windowEdgeSchema } from "./timeline.ts";
+
+/** How long an answer is waited for before the overview tells of it. */
+export const LONG_WAIT_MINUTES = 30;
 
 // What a client sends about sessions. Apart from session.ts so a browser that
 // only reads answers does not download these.
@@ -134,6 +138,14 @@ export const createSessionRequestSchema = createSessionFieldsSchema
       path: ["settings_id"],
     },
   );
+export const carrySessionRequestSchema = z.strictObject({
+  message: messageInputSchema,
+  share_scope: newSessionShareScopeSchema.optional().meta({
+    description:
+      "Who sees the new session: `private`, the caller alone, or `workspace`, the team that manages the agent. `workspace` is taken only of a session that is itself private, from someone in that team. Omitted, `private`. It is not remembered as the caller's choice for new sessions.",
+  }),
+});
+export type CarrySessionRequest = z.infer<typeof carrySessionRequestSchema>;
 export const updateSessionRequestSchema = z
   .object({ title: sessionTitleSchema })
   .strict();
@@ -169,6 +181,20 @@ const sessionFilterQuerySchema = z.object({
     description:
       "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
   }),
+  finished_since: windowEdgeSchema.optional().meta({
+    description:
+      "Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.",
+  }),
+  failed_since: windowEdgeSchema.optional().meta({
+    description:
+      "As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.",
+  }),
+  long_wait: z
+    .literal("true")
+    .optional()
+    .meta({
+      description: `Keeps the sessions in \`needs_input\` whose oldest open request was raised more than ${LONG_WAIT_MINUTES} minutes ago.`,
+    }),
 });
 export const listSessionsQuerySchema = paginationQuerySchema
   .extend({

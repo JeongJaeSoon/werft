@@ -120,10 +120,12 @@ const GITHUB_WAYS: Record<string, string> = {
   open_pull_request: REPOSITORY,
   update_pull_request: REPOSITORY,
   comment_pull_request: REPOSITORY,
+  close_other_pull_request: REPOSITORY,
   merge_pull_request: REPOSITORY,
   dispatch_workflow: REPOSITORY,
   rerun_workflow: REPOSITORY,
   submit_review: REPOSITORY,
+  check_github_switches: "reads",
   list_repositories: "reads",
   attach_repository: "reads",
 };
@@ -161,6 +163,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/session-endings.ts": SEEN,
   "sessions/session-events.ts": SEEN,
   "sessions/session-lookups.ts": SEEN,
+  // The names of the columns, and nothing in them.
+  "sessions/session-state.ts": FIGURES,
   "sessions/session-titles.ts": SEEN,
   "sessions/session-wakeups.ts": SEEN,
   "sessions/standing-refusals.ts": ITSELF,
@@ -177,8 +181,13 @@ const READER_WAYS: Record<string, string> = {
   "waits/held-cause.ts": FIGURES,
 };
 
-/** What carries a session's work on past the session, each held by a test here. */
+/**
+ * What carries a session's work on past the session, each held by a test here
+ * or, for carrying it on, by routes/sessions/session-carry.test.ts.
+ */
 const PAST_THE_SESSION = {
+  "carrying it on with the team":
+    "its person alone sees it to carry it on, and chooses the team themselves",
   "the agent's memory":
     "one attached to a thread writes none, and is not given its person's",
   "its artifacts": SEEN,

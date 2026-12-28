@@ -1035,7 +1035,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         agentId,
         workspaceId,
         repositories,
-        pushApproval: true,
         features: {
           workflows: false,
           actions: false,

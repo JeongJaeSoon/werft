@@ -11,11 +11,14 @@ import type {
  * What a session's deletion of a file does. Only the revision the session's
  * copy came from is taken out: a file another session wrote since stays,
  * and the session is handed it back, since what it deleted is not what the
- * folder has now.
+ * folder has now. Another file made since by the name is none of the
+ * session's: it stays, and is handed out with the folder's next mount.
  */
 export function memoryHarvestDeletion(input: {
   state: MemoryFileState;
   exists: boolean;
+  /** Whether what the session deleted was a copy of this very file. */
+  handed: boolean;
   baseRevision: number | null;
   currentRevision: number | null;
 }):
@@ -23,7 +26,9 @@ export function memoryHarvestDeletion(input: {
   | { kind: "hand_back"; revision: number }
   | { kind: "delete"; to: Exclude<MemoryFileState, "absent"> } {
   const move = memoryFileMove(input.state, "harvest_delete");
-  if (!input.exists || !("current" in move)) return { kind: "unchanged" };
+  if (!input.exists || !input.handed || !("current" in move)) {
+    return { kind: "unchanged" };
+  }
   if (
     input.currentRevision !== null &&
     input.baseRevision !== input.currentRevision

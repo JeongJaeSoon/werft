@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { GITHUB_CEILING_NONE } from "@werft-ai/contracts";
 import { turnNoApprover } from "../access-control/approvers.ts";
+import { switchedOff, switchOffDetails } from "../action/tools/dispatch.ts";
+import type { GitHubMcpSessionState } from "../github/ports/github-mcp.ts";
 import type {
   RegisterPendingInput,
   WorkerPendingStore,
@@ -100,6 +103,100 @@ describe("a request no one may answer", () => {
       expect(response).toMatchObject({ expires_in_ms: 3_600_000 });
       expect(registered.map((input) => input.noApprover)).toEqual([undefined]);
     }
+  });
+});
+
+describe("a request for a tool whose switch is off", () => {
+  const TOOLS = {
+    merge: "merge_pull_request",
+    actions: "dispatch_workflow",
+    review: "submit_review",
+  } as const;
+  /** The settings now, as the store reads them, behind the gateway. */
+  function switched(on: { agent: boolean; workspace: boolean }) {
+    const registered: RegisterPendingInput[] = [];
+    const every = (value: boolean) => ({
+      ...GITHUB_CEILING_NONE,
+      merge: value,
+      actions: value,
+      review: value,
+    });
+    const state = {
+      source: "agent",
+      github: {
+        repositories: ["app"],
+        features: every(on.agent),
+        actions_allow: [],
+      },
+      ceiling: every(on.workspace),
+    } as unknown as GitHubMcpSessionState;
+    const instance = createWorkerGateway({
+      work: {} as WorkerUnitOfWork,
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      pending: {
+        async registerAtomic(input: RegisterPendingInput) {
+          registered.push(input);
+          return input.switchedOff
+            ? { outcome: "switched_off" }
+            : {
+                outcome: "registered",
+                expiresAt: new Date("2026-12-01T01:00:00Z"),
+                expiresInMs: 3_600_000,
+              };
+        },
+      } as unknown as WorkerPendingStore,
+      switchedOff: (call) =>
+        switchedOff({ sessionState: async () => state }, call),
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+        pendingTtlMs: 3_600_000,
+      },
+    });
+    const ask = (tool: string) =>
+      instance
+        .registerPending(principal, {
+          ...request,
+          request: { kind: "permission", tool, input: {} },
+        })
+        .catch((error: unknown) => error);
+    return { ask, registered };
+  }
+
+  test.each(["merge", "actions", "review"] as const)(
+    "%s: is refused as its call would be, on whichever side it is off, and is put to nobody",
+    async (feature) => {
+      const tool = `mcp__github__${TOOLS[feature]}`;
+      for (const [on, offIn] of [
+        [{ agent: false, workspace: true }, "agent"],
+        [{ agent: true, workspace: false }, "ceiling"],
+        [{ agent: false, workspace: false }, "both"],
+      ] as const) {
+        const { ask, registered } = switched(on);
+        const refused = await ask(tool);
+        expect(refused).toBeInstanceOf(WorkerGatewayError);
+        expect(refused).toMatchObject({
+          status: 409,
+          code: "GITHUB_REFUSED",
+          message: switchOffDetails(feature, offIn).hint,
+        });
+        expect(registered.map((input) => input.switchedOff)).toEqual([true]);
+      }
+      const { ask } = switched({ agent: true, workspace: true });
+      expect(await ask(tool)).toMatchObject({ expires_in_ms: 3_600_000 });
+    },
+  );
+
+  test("another tool waits for its answer, whatever is off", async () => {
+    const { ask, registered } = switched({ agent: false, workspace: false });
+    for (const tool of ["Bash", "mcp__github__close_other_pull_request"]) {
+      expect(await ask(tool)).toMatchObject({ expires_in_ms: 3_600_000 });
+    }
+    expect(registered.map((input) => input.switchedOff)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });
 

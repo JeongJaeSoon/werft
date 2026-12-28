@@ -45,6 +45,14 @@ const memoryDeletion = z.strictObject({
 });
 export type MemoryDeletionRecord = z.infer<typeof memoryDeletion>;
 
+/** An agent was deleted, and at `at` all it had in its memory went with it. */
+const agentMemoryPurge = z.strictObject({
+  ...dated,
+  kind: z.literal("agent_memory_purged"),
+  agent_id: z.guid(),
+});
+export type AgentMemoryPurgeRecord = z.infer<typeof agentMemoryPurge>;
+
 /**
  * A session's purge has begun, from which there is no way back. It has no
  * time, and its id is the session's: every run that takes the purge up
@@ -150,6 +158,7 @@ export type ConversationReturnRecord = z.infer<typeof conversationReturn>;
  */
 const deletionRecordSchema = z.discriminatedUnion("kind", [
   memoryDeletion,
+  agentMemoryPurge,
   sessionPurge,
   messageDeletion,
   conversationRecordsDeletion,
@@ -169,6 +178,7 @@ const KEY_FOLDERS = {
   file_deleted: "memory",
   file_purged: "memory",
   revision_erased: "memory",
+  agent_memory_purged: "memory",
   session_purged: "session",
   slack_message_deleted: "slack",
   conversation_records_deleted: "conversation",

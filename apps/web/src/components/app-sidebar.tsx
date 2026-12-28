@@ -69,12 +69,7 @@ import {
   useState,
 } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
-import {
-  useHasPermission,
-  useMe,
-  useOwnRoleLabel,
-  useRole,
-} from "../auth/guard.tsx";
+import { useHasPermission, useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
   LOCALE_NAMES,
@@ -82,6 +77,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { useOverviewReader } from "../routes/home-overview.ts";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
@@ -229,11 +225,10 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   const workspaceManage = useHasPermission("workspace.manage");
   const memberManage = useHasPermission("member.manage");
   const auditRead = useHasPermission("audit_log.read");
-  // The overview is the workspace admins' page, so its row is theirs alone.
-  // The address itself still opens for anyone until the first-screen change
-  // sends everyone else on to the inbox; the two share this one condition.
+  // The overview sends anyone else on to the inbox.
+  const { reader } = useOverviewReader();
   const admin: NavItem[] =
-    useRole() === "admin"
+    reader === "admin" || reader === "agent_admin"
       ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
       : [];
   admin.push(

@@ -21,6 +21,10 @@ export const KEY_ROUTES = {
   downloadSessionOutput: PERSONAL_AND_AGENT,
   appendSessionMessage: PERSONAL_AND_AGENT,
   listSessionTurns: PERSONAL_AND_AGENT,
+  // The new session is a person's own: an agent's key stands for none.
+  carrySession: ["personal"],
+  previewSessionCarry: ["personal"],
+  listCarriedTurns: PERSONAL_AND_AGENT,
   getSessionTurn: PERSONAL_AND_AGENT,
   continueSessionTurn: PERSONAL_AND_AGENT,
   streamSessionEvents: PERSONAL_AND_AGENT,

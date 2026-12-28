@@ -41,7 +41,6 @@ import { githubDeliveriesJa } from "./github-deliveries.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
 import { homeJa } from "./home.ts";
-import { homeTimelineJa } from "./home-timeline.ts";
 import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
@@ -61,6 +60,7 @@ import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
+import { sessionCarryJa } from "./session-carry.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
@@ -487,7 +487,6 @@ export const ja: Record<MessageKey, string> = {
   ...shellJa,
   ...authJa,
   ...homeJa,
-  ...homeTimelineJa,
   ...inboxJa,
   ...managingTeamChangeJa,
   ...membersJa,
@@ -511,6 +510,7 @@ export const ja: Record<MessageKey, string> = {
   ...settingsJa,
   ...secretsJa,
   ...sessionsJa,
+  ...sessionCarryJa,
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,

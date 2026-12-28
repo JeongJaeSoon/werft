@@ -1,4 +1,8 @@
-import type { PermissionMode, RUNTIME_KIND_VALUES } from "@werft-ai/contracts";
+import type {
+  MonitoringSignal,
+  PermissionMode,
+  RUNTIME_KIND_VALUES,
+} from "@werft-ai/contracts";
 
 export type RuntimeKind = (typeof RUNTIME_KIND_VALUES)[number];
 
@@ -39,6 +43,39 @@ export interface SkillCalling {
   names: "bundle_qualified" | "skill_only";
 }
 
+/** The logs, metrics and traces an engine writes about itself over OTLP. */
+export interface EngineTelemetry {
+  /** The name its maker gives the engine. */
+  name: string;
+  /** The `service.name` the engine sends as. */
+  serviceName: string;
+  /** The signals its maker calls a beta. */
+  betaSignals: readonly MonitoringSignal[];
+  /** The names of its spans, span events, log records and metrics. */
+  records: readonly string[];
+  /** The units its metrics are counted in. */
+  units: readonly string[];
+  /**
+   * What each attribute that says nothing of a conversation, code or a tool
+   * holds. Unless an admin has the rest sent, no other name goes, nor another
+   * value under one of these.
+   */
+  attributes: Readonly<Record<string, KnownValue>>;
+}
+
+/**
+ * What an attribute's value is known to be before it is read: one of a list,
+ * a number, true or false, a time, an id the engine made up, or a model a
+ * connection has.
+ */
+export type KnownValue =
+  | readonly string[]
+  | "number"
+  | "flag"
+  | "time"
+  | "id"
+  | "model";
+
 /**
  * Plain data: the control plane reads it without importing an engine SDK.
  * `kind` is the session's wire identifier, `checkpointEngine` the one stored
@@ -67,6 +104,8 @@ export interface RuntimeDescriptor {
    * not part of any checkpoint fingerprint.
    */
   instructionFiles: readonly string[];
+  /** Absent for an engine that writes none. */
+  telemetry?: EngineTelemetry;
 }
 
 /** What a started run actually offers; at most what its descriptor declares. */

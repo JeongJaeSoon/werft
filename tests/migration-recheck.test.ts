@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +12,9 @@ import { join } from "node:path";
 // A pull request's migrations are tested with the ones main has now, in a job
 // GitHub runs again when main gets another. The job, what `check` asks after
 // it, and the script that has it run again.
+
+// Many scenes are a chain of git and shell processes.
+setDefaultTimeout(30_000);
 
 const root = join(import.meta.dir, "..");
 const scripts = join(root, ".github/scripts");
@@ -225,6 +228,7 @@ describe("migration-merged.sh", () => {
     };
     git(origin, "init", "-q", "-b", "main");
     commit(`${folder}/1_old.sql`);
+    writeFileSync(join(origin, "CHANGELOG.md"), "## v0.1.0\n");
     commit("release");
     git(origin, "tag", "-a", "v0.1.0", "-m", "v0.1.0");
     const release = git(origin, "rev-parse", "HEAD");
@@ -235,6 +239,8 @@ describe("migration-merged.sh", () => {
       git(origin, "switch", "-q", "main");
       return { pr, head, commit: commit(adds) };
     });
+    // No release, so the commits before it are still named.
+    git(origin, "tag", "v9.9.9");
     const work = directory();
     git(work, "clone", "-q", "--depth=2", "--no-tags", `file://${origin}`, ".");
     return { release, merged, work };

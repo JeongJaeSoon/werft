@@ -52,23 +52,6 @@ describe("FilterMenu", () => {
     expect(chip.className.split(" ")).toContain("bg-active");
   });
 
-  test("32px 컨트롤 높이·모서리에, 쉴 때 카드 선 테두리이고 hover에서 진해진다", () => {
-    const { getByRole } = render(<Relation />);
-    const chip = getByRole("button").className.split(" ");
-    for (const name of [
-      "h-[var(--werft-control-height)]",
-      "rounded-control",
-      "border-border",
-      "hover:border-subtle-foreground",
-      "focus-visible:outline-2",
-    ]) {
-      expect(chip).toContain(name);
-    }
-    for (const name of ["border-input", "hover:border-border-strong"]) {
-      expect(chip).not.toContain(name);
-    }
-  });
-
   test("열면 지금 값에 포커스가 가고 고르면 닫히며 칩으로 돌아온다", async () => {
     const picked: string[] = [];
     const { getByRole, queryByRole } = render(

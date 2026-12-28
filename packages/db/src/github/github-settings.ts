@@ -102,7 +102,6 @@ async function readSettings(db: Database, workspaceId: string) {
  */
 export const agentSettingsColumns = {
   settingsRepositories: agentGitHubSettings.repositories,
-  settingsPushApproval: agentGitHubSettings.pushApproval,
   settingsFeatures: agentGitHubSettings.features,
   settingsActionsAllow: agentGitHubSettings.actionsAllow,
   settingsStartRepositoryId: agentGitHubSettings.startRepositoryId,
@@ -125,7 +124,6 @@ export const githubPolicyColumns = {
 
 export function agentGitHubSettingsRowOf(row: {
   settingsRepositories: unknown;
-  settingsPushApproval: boolean | null;
   settingsFeatures: unknown;
   settingsActionsAllow: unknown;
   settingsStartRepositoryId: string | null;
@@ -133,12 +131,9 @@ export function agentGitHubSettingsRowOf(row: {
   settingsRevision: number | null;
   settingsUpdatedBy: string | null;
 }): AgentGitHubSettingsRow | null {
-  if (row.settingsRevision === null || row.settingsPushApproval === null) {
-    return null;
-  }
+  if (row.settingsRevision === null) return null;
   return {
     repositories: row.settingsRepositories,
-    pushApproval: row.settingsPushApproval,
     features: row.settingsFeatures,
     actionsAllow: row.settingsActionsAllow,
     startRepositoryId: row.settingsStartRepositoryId,
@@ -284,12 +279,10 @@ export async function captureGitHubPolicyStart(
   releaseId: string,
   lock = true,
 ): Promise<GitHubPolicyStart> {
-  // `push_approval: false` is for an image from before the switch was
-  // retired, whose snapshot schema requires it; this image drops it.
   const closed: GitHubPolicyStart = {
     enabled: false,
     revision: 0,
-    settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
+    settings: GITHUB_POLICY_CLOSED,
   };
   // The agent row first, then its settings: the order lockAgentUsage already
   // takes, so a switch change waits for the session to exist, as a save does.
@@ -325,7 +318,7 @@ export async function captureGitHubPolicyStart(
   return {
     enabled: row.enabled,
     revision: read.agentSettingsRevision,
-    settings: { ...read.settings, push_approval: false },
+    settings: read.settings,
     push_attached: read.pushAttached,
   };
 }
@@ -338,7 +331,6 @@ export async function agentGitHubSettingsOf(
   const [row] = await db
     .select({
       repositories: agentGitHubSettings.repositories,
-      pushApproval: agentGitHubSettings.pushApproval,
       features: agentGitHubSettings.features,
       actionsAllow: agentGitHubSettings.actionsAllow,
       startRepositoryId: agentGitHubSettings.startRepositoryId,
@@ -362,6 +354,7 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
+  emergencyStopHolds?: SessionHoldParticipation["sessionHeld"],
 ): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
     ...createPostgresAgentPushedBranches(db),
@@ -373,7 +366,9 @@ export function createPostgresGitHubGateStore(
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
           stopped: pushStopped,
+          revokedAt: sessions.executionRevokedAt,
           sourceDeletedAt: sessions.sourceDeletedAt,
+          adminStop: sessions.adminStop,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -412,6 +407,8 @@ export function createPostgresGitHubGateStore(
       const workspaceId = row.workspaceId ?? row.sessionWorkspaceId;
       const settings = workspaceId === null ? null : workspaceSettingsOf(row);
       const policy = githubPolicyOfRow(row);
+      const emergencyStopped =
+        (await emergencyStopHolds?.(db, sessionId)) === true;
       return {
         ownerId: row.ownerId,
         sessionId,
@@ -422,6 +419,9 @@ export function createPostgresGitHubGateStore(
           sessionHeld,
         ),
         sourceDeleted: row.sourceDeletedAt !== null,
+        writesStopped: row.revokedAt !== null || emergencyStopped,
+        emergencyStopped,
+        adminEnded: row.adminStop !== null,
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

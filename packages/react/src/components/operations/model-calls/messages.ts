@@ -19,6 +19,8 @@ export interface ModelCallsMessages {
   readonly everyone: string;
   readonly managed: string;
   readonly period: string;
+  readonly oneDay: string;
+  readonly oneDayOnly: string;
   readonly periods: Readonly<Record<ModelCallPeriodName, string>>;
   readonly asOf: (at: string) => string;
   readonly results: Readonly<Record<ModelCallResult, string>>;
@@ -121,11 +123,13 @@ export interface ModelCallsMessages {
   readonly csvOf: (count: string) => string;
   readonly noneWithNumber: string;
   readonly noneWithNumberNote: string;
+  readonly numberNeedsDay: (day: string) => string;
   readonly notByTrace: string;
   readonly clearNumber: string;
   readonly idle: (period: string) => string;
   readonly seePeriod: (period: string) => string;
   readonly foundBy: (what: string) => string;
+  readonly foundOn: (day: string, what: string) => string;
   readonly ofAll: (count: string) => string;
   readonly since: (at: string) => string;
   readonly toFirst: string;
@@ -171,6 +175,7 @@ export interface ModelCallsMessages {
   readonly nearInSession: string;
   readonly nearInConversation: string;
   readonly nth: (all: string, nth: string) => string;
+  readonly nthOn: (day: string, all: string, nth: string) => string;
   readonly onlySession: string;
   readonly onlyConversation: string;
   readonly tokensAndCost: string;
@@ -201,6 +206,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "워크스페이스 전체",
     managed: "관리하는 에이전트",
     period: "기간",
+    oneDay: "하루 고르기 (UTC)",
+    oneDayOnly:
+      "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
     periods: {
       "1h": "1시간",
       "6h": "6시간",
@@ -352,7 +360,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "번호 지우기",
     idle: (period) => `지난 ${period} 동안 모델을 부른 일이 없습니다.`,
     seePeriod: (period) => `${period} 보기`,
+    numberNeedsDay: (day) =>
+      `${day}까지의 호출이라면 맨 위 날짜 칸에서 호출한 날(UTC)을 고르세요.`,
     foundBy: (what) => `기간과 필터에 상관없이 찾았습니다. 찾은 것: ${what}`,
+    foundOn: (day, what) => `${day}의 호출에서 찾았습니다. 찾은 것: ${what}`,
     ofAll: (count) => `전체 ${count}개 가운데`,
     since: (at) =>
       `${at}부터 기록했습니다. 그 전의 호출은 숫자와 목록에 없습니다.`,
@@ -407,6 +418,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "같은 세션의 앞뒤 호출",
     nearInConversation: "같은 대화의 앞뒤 호출",
     nth: (all, nth) => `${all}개 가운데 ${nth}번째`,
+    nthOn: (day, all, nth) => `${day} ${all}개 가운데 ${nth}번째`,
     onlySession: "이 세션의 호출만 보기",
     onlyConversation: "이 대화의 호출만 보기",
     tokensAndCost: "토큰과 비용",
@@ -440,6 +452,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "Whole workspace",
     managed: "Agents I manage",
     period: "Period",
+    oneDay: "Pick a day (UTC)",
+    oneDayOnly:
+      "Older calls are shown one day at a time. Pick a day in the date field at the top.",
     periods: {
       "1h": "1 hour",
       "6h": "6 hours",
@@ -590,7 +605,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "Clear the number",
     idle: (period) => `No model was called in the last ${period}.`,
     seePeriod: (period) => `See ${period}`,
+    numberNeedsDay: (day) =>
+      `If the call was made on ${day} or earlier, pick its day (UTC) in the date field at the top.`,
     foundBy: (what) => `Found whatever the period and filters are, by: ${what}`,
+    foundOn: (day, what) => `Found among the calls of ${day}, by: ${what}`,
     ofAll: (count) => `of ${count}`,
     since: (at) =>
       `Recorded since ${at}. Earlier calls are in neither the figures nor the list.`,
@@ -646,6 +664,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "Calls before and after in this session",
     nearInConversation: "Calls before and after in this conversation",
     nth: (all, nth) => `${nth} of ${all}`,
+    nthOn: (day, all, nth) => `${nth} of ${all} on ${day}`,
     onlySession: "Only this session's calls",
     onlyConversation: "Only this conversation's calls",
     tokensAndCost: "Tokens and cost",
@@ -680,6 +699,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "ワークスペース全体",
     managed: "管理するエージェント",
     period: "期間",
+    oneDay: "1日を選ぶ (UTC)",
+    oneDayOnly:
+      "古い呼び出しは1日ずつ表示します。いちばん上の日付欄で日付を選んでください。",
     periods: {
       "1h": "1時間",
       "6h": "6時間",
@@ -828,8 +850,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "番号をクリア",
     idle: (period) => `過去${period}にモデルの呼び出しはありません。`,
     seePeriod: (period) => `${period}を見る`,
+    numberNeedsDay: (day) =>
+      `${day}以前の呼び出しなら、いちばん上の日付欄で呼び出した日（UTC）を選んでください。`,
     foundBy: (what) =>
       `期間とフィルターに関係なく見つけました。検索対象: ${what}`,
+    foundOn: (day, what) =>
+      `${day}の呼び出しから見つけました。検索対象: ${what}`,
     ofAll: (count) => `全${count}件のうち`,
     since: (at) =>
       `${at}から記録しています。それより前の呼び出しは数字にも一覧にもありません。`,
@@ -886,6 +912,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "同じセッションの前後の呼び出し",
     nearInConversation: "同じ会話の前後の呼び出し",
     nth: (all, nth) => `${all}件中${nth}番目`,
+    nthOn: (day, all, nth) => `${day}の${all}件中${nth}番目`,
     onlySession: "このセッションの呼び出しだけを見る",
     onlyConversation: "この会話の呼び出しだけを見る",
     tokensAndCost: "トークンと費用",

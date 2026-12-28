@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CLOSE_OTHER_PULL_REQUEST_TOOL,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  MERGE_PULL_REQUEST_TOOL,
+  presentPendingRequest,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
@@ -37,6 +40,8 @@ const MESSAGES: ApprovalCardMessages = {
     tool: "Tool",
     change: "Change",
     reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
@@ -369,6 +374,45 @@ describe("ApprovalCard", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
+
+  test.each([
+    [CLOSE_OTHER_PULL_REQUEST_TOOL, "closePullRequest"],
+    [MERGE_PULL_REQUEST_TOOL, "mergePullRequest"],
+  ])(
+    "%s shows the pull request's title and who opened it from the start",
+    (tool, action) => {
+      const input = { number: 7, title: "Try it", opened_by: "octocat" };
+      const view = render(
+        <ApprovalCard
+          request={{
+            ...REQUEST,
+            tool,
+            input,
+            summary: presentPendingRequest(tool, input, {
+              repository: "acme/app",
+            }),
+          }}
+          messages={{ ...MESSAGES, summary: ({ key }) => key }}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(
+        view
+          .getByRole("button", { name: MESSAGES.input })
+          .getAttribute("aria-expanded"),
+      ).toBe("true");
+      const shown = view.container.textContent ?? "";
+      for (const said of [
+        `action.tool.${action} acme/app #7`,
+        "TitleTry it",
+        "Opened byoctocat",
+      ]) {
+        expect(shown).toContain(said);
+      }
+    },
+  );
 
   test("the input view lists named values", () => {
     const view = render(

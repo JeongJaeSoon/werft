@@ -16,6 +16,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../../access-control/index.ts";
 import { lockAgent } from "../../agents/index.ts";
+import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { apiConnectionHosts, apiConnections } from "../../schema.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
@@ -244,7 +245,11 @@ export function createPostgresApiConnectionStore(
         }
         await tx
           .update(apiConnections)
-          .set(rules)
+          .set({
+            ...rules,
+            rulesSetAt: DB_NOW,
+            rulesSetByUserId: actor.userId,
+          })
           .where(eq(apiConnections.id, connectionId));
         await writeSucceededReceipt(tx, caller, {
           operation: "update_api_connection",

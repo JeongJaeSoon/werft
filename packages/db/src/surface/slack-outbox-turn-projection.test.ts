@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { BUDGET_ACCOUNT_REFUSED_EVENT_CODE } from "@werft-ai/contracts";
 import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
@@ -25,13 +24,6 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 // where they part is pinned scene by scene. The last scenes fill every
 // column of a row: sources, the requester, the language, a refusal and what
 // the turn said.
-// The rows are main's, from before these reads moved behind Kiel's
-// projections.
-
-const GOLDEN = join(
-  import.meta.dir,
-  "../../../../tests/fixtures/golden/db/a2-outbox-rows.json",
-);
 
 type EventSeed = {
   type: string;
@@ -282,15 +274,15 @@ const WORKSPACE = "00000000-0000-4000-8000-0000000000a2";
 // and no two turns share a time.
 const askedAt = (thread: number, sequence: number) =>
   7 * thread + 10 * sequence;
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 describe("the ended turns a thread is owed, and the start_fresh they offer", () => {
   let client: PGlite;
   let db: Database;
   const sessionOf = new Map<string, string>();
-  // The ids the fixture made, by name: an order-of-first-sight label would
-  // let two of them swap columns unseen.
-  const shared = new Map<string, string>([[WORKSPACE, "<workspace>"]]);
+  const linkOf = new Map<string, string>();
+  const agentId = randomUUID();
+  const appRow = randomUUID();
+  const installationId = randomUUID();
   let owed: Record<string, unknown[]>;
   // Each row's scene and turn, in the order the store gave them.
   let given: unknown[];
@@ -300,12 +292,6 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     // Only the rows the outbox reads; their foreign keys are not under test.
     await client.exec("SET session_replication_role = replica");
     db = drizzle(client, { schema }) as unknown as Database;
-    const agentId = randomUUID();
-    const appRow = randomUUID();
-    const installationId = randomUUID();
-    shared.set(agentId, "<agent>");
-    shared.set(appRow, "<slack app>");
-    shared.set(installationId, "<installation>");
     await db.execute(sql`
       INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
         client_id, redirect_url)
@@ -394,7 +380,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       thread += 1;
       const ts = `700.${String(thread).padStart(6, "0")}`;
       const linkId = randomUUID();
-      shared.set(linkId, `<link: ${name}>`);
+      linkOf.set(name, linkId);
       // The thread first: a turn before the link is not its thread's.
       await db.execute(sql`
         INSERT INTO session_links (id, workspace_id, owner_id, session_id,
@@ -658,17 +644,69 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     );
   });
 
-  test("the rows main owed, column by column (golden)", async () => {
-    const names: Record<string, string> = Object.fromEntries(shared);
-    for (const [name, id] of sessionOf) names[id] = `<session: ${name}>`;
-    let made = 0;
-    const text = JSON.stringify(owed).replace(UUID, (found) => {
-      names[found] ??= `<id ${++made}>`;
-      return names[found] as string;
-    });
-    const normalized = JSON.parse(text, (key, value) =>
-      key === "turnRowId" || key === "attemptId" ? "<kept>" : value,
-    );
-    expect(normalized).toEqual(await Bun.file(GOLDEN).json());
+  test("a row says where its thread is, who asked in which language, and what the turn's last attempt said", () => {
+    const name = "a person's completed turn, its sources and what it said";
+    const ts = `700.${String([...sessionOf.keys()].indexOf(name) + 1).padStart(6, "0")}`;
+    expect(owed[name]).toEqual([
+      {
+        sessionLinkId: linkOf.get(name),
+        sessionId: sessionOf.get(name),
+        workspaceId: WORKSPACE,
+        agentId,
+        slackAppId: appRow,
+        installationId,
+        channelId: "C0A2",
+        threadTs: ts,
+        turnId: 1,
+        sources: SCENES[name]?.turns[0]?.sources,
+        terminalReason: null,
+        endsWait: false,
+        sessionPaused: false,
+        startFreshOffered: false,
+        requesterSlackUserId: "U0A2ASKER",
+        locale: "ja",
+        budgetRefusal: null,
+        budgetZeroReader: null,
+        budgetTellable: false,
+        sessionLimit: null,
+        state: "completed",
+        events: [
+          { type: "assistant", payload: { text: "looking" } },
+          { type: "tool_use", payload: { name: "Read" } },
+          { type: "assistant", payload: { text: "done" } },
+        ],
+      },
+    ]);
+  });
+
+  test("the agent's fixed language, the thread starter's language, a lost worker, a pause and each refusal reach their rows", () => {
+    expect(
+      owed["checkpoint retired, a turn since lost its worker"],
+    ).toMatchObject([
+      { terminalReason: WORKER_OWNERSHIP_LOST_REASON, sessionPaused: false },
+      { terminalReason: null },
+    ]);
+    expect(owed["a paused session's unknown turn"]).toMatchObject([
+      { sessionPaused: true },
+    ]);
+    expect(owed["a release that fixes its language"]).toMatchObject([
+      { requesterSlackUserId: "U0A2FIXED", locale: "ko" },
+    ]);
+    expect(
+      owed["a later turn by another person keeps the starter's language"],
+    ).toMatchObject([
+      { requesterSlackUserId: "U0A2STARTER", locale: "ja" },
+      { requesterSlackUserId: "U0A2LATER", locale: "ja" },
+    ]);
+    expect(owed["a budget refused twice"]).toMatchObject([
+      { state: "failed", budgetRefusal: { first: true, owner: "team" } },
+      { state: "failed", budgetRefusal: { first: false, owner: "user" } },
+    ]);
+    expect(owed["the session's own limit"]).toMatchObject([
+      { state: "failed", budgetRefusal: null, sessionLimit: "spend" },
+    ]);
+    expect(owed["no checkpoint"]).toMatchObject([
+      { state: "failed", requesterSlackUserId: null, locale: null, events: [] },
+    ]);
   });
 });

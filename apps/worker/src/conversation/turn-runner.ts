@@ -1,7 +1,6 @@
 import {
   CHANNEL_READ_TOOL_VALUES,
   type ChannelReadTool,
-  CONVERSATION_READ_TOOL_NAMES,
   CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -26,6 +25,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import { MemoryFolder } from "../memory-folder.ts";
 import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import type { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
   type ConversationTools,
@@ -60,6 +60,14 @@ export function turnDecisionTools(
   turn: ConversationRuntimeTurn,
 ): readonly ConversationTurnDecision[] {
   return turn.decision_tools ?? ["reply", "no_reply"];
+}
+
+/** The read tools a turn's engine is given: all but those it is given without. */
+export function turnReadTools(
+  turn: ConversationRuntimeTurn,
+): readonly ConversationReadTool[] {
+  const without = new Set(turn.left_out_tools ?? []);
+  return CONVERSATION_READ_TOOL_VALUES.filter((tool) => !without.has(tool));
 }
 
 /**
@@ -107,8 +115,8 @@ const turnHandoffTools = (turn: ConversationRuntimeTurn) =>
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
-    ...CONVERSATION_READ_TOOL_NAMES,
     ...[
+      ...turnReadTools(turn),
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...turnActingTools(turn),
@@ -164,8 +172,9 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, acting, handoff, repository and channel read tools: a turn on
-// others starts its own, so no turn is given a tool its requester is not.
+// decision, acting, handoff and read tools, of the conversation, repositories
+// and channels: a turn on others starts its own, so no turn is given a tool
+// its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -178,6 +187,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnActingTools(turn),
     turn.tasks_read_files === true,
     turnHandoffTools(turn),
+    turnReadTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
   ]);
@@ -306,8 +316,6 @@ function memoryOf(
   }
 }
 
-const READ_TOOLS: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
-
 /**
  * What the reads an earlier try of the turn's input made give now, each an
  * attachment to a new session's first input, in the order the turn names
@@ -324,8 +332,9 @@ async function readAgain(input: {
   room: number;
   at: Date;
 }): Promise<AgentInputAttachment[]> {
+  const given: readonly string[] = turnReadTools(input.turn);
   const names = [...new Set(input.turn.reads_first ?? [])].filter(
-    (name): name is ConversationReadTool => READ_TOOLS.includes(name),
+    (name): name is ConversationReadTool => given.includes(name),
   );
   const texts = await Promise.all(
     names.map((tool) => input.tools.readNow(input.turn, tool, input.signal)),
@@ -365,7 +374,12 @@ export function createConversationTurnRunner(deps: {
     "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
   /** Left out, no turn has spans. */
-  telemetry?: Pick<ConversationTelemetry, "beginTurn">;
+  telemetry?: Pick<ConversationTelemetry, "beginTurn" | "engineSender">;
+  /** What an engine's own data goes through; left out, none is sent. */
+  engineTelemetry?: Pick<
+    EngineTelemetryRelay,
+    "open" | "hold" | "release" | "close"
+  >;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -396,6 +410,10 @@ export function createConversationTurnRunner(deps: {
       const live = await sessions.get(topicId);
       const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
       const continued = goesOn(live, turn, maxBytes);
+      const exported =
+        continued || turn.engine_telemetry === undefined
+          ? undefined
+          : deps.engineTelemetry?.open(turn.engine_telemetry);
       const start = (
         directory: TopicSession["directory"],
         permitKey: string,
@@ -442,6 +460,7 @@ export function createConversationTurnRunner(deps: {
               maxOutputTokens: turn.call.max_tokens,
               // A session that grows past its size starts anew instead.
               compactionOff: true,
+              ...(exported === undefined ? {} : { telemetry: exported }),
             },
             bindings: {
               principal: { ownerScope: turn.scope.workspace_id },
@@ -468,6 +487,7 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
+                  turnReadTools(turn),
                 ),
               ],
             },
@@ -477,8 +497,9 @@ export function createConversationTurnRunner(deps: {
       try {
         session = continued
           ? live
-          : await sessions.open(topicId, start, startedFor(turn));
+          : await sessions.open(topicId, start, startedFor(turn), exported);
       } catch {
+        if (exported) deps.engineTelemetry?.close(exported);
         return { outcome: "failed", reason: "runtime_failed" };
       }
       const { run } = session;
@@ -489,6 +510,11 @@ export function createConversationTurnRunner(deps: {
       session.said.push(sent.text, turn.input.text);
       deps.tools.hold(session.permitKey, turn, session.said);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
+      if (session.telemetry && deps.telemetry)
+        deps.engineTelemetry?.hold(
+          session.telemetry,
+          deps.telemetry.engineSender(turn),
+        );
       // The first cut is the turn's reason; the abort that follows it ends
       // the engine's events with a turn.ended of its own.
       let cut: ConversationTurnLimit | "interrupted" | null = null;
@@ -642,6 +668,7 @@ export function createConversationTurnRunner(deps: {
         stop.removeEventListener("abort", onStop);
         decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
+        if (session.telemetry) deps.engineTelemetry?.release(session.telemetry);
         readChannel = deps.tools.askedOfChannel(session.permitKey);
         deps.tools.release(session.permitKey);
       }

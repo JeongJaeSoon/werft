@@ -460,6 +460,7 @@ export function createPostgresConversationCalls(
               : await tx
                   .select({
                     sources: conversationTurns.sources,
+                    inputPosts: conversationTurns.inputPosts,
                     traceContext: conversationTurns.traceContext,
                   })
                   .from(conversationTurns)
@@ -554,6 +555,10 @@ export function createPostgresConversationCalls(
             requesterKind: "user",
             requesterId: input.requesterUserId,
             sources,
+            inputPosts:
+              input.retryOf === undefined
+                ? input.carried && [...input.carried.posts]
+                : followed?.inputPosts,
             releaseId: input.releaseId,
             slackInstallationId: input.installationId,
             slackSubject: input.surfaceSubject ?? null,
@@ -868,10 +873,14 @@ export function createPostgresConversationCalls(
           // only one its topic's place was refused to whose end its queue
           // still knows, not one a stop ended: else another pass moved on.
           let sources = first;
+          let inputPosts: string[] | null = [...input.sources];
           if (retryOf !== undefined) {
-            const [followed] = rowsOf<{ sources: StoredSourceSet | null }>(
+            const [followed] = rowsOf<{
+              sources: StoredSourceSet | null;
+              input_posts: string[] | null;
+            }>(
               await tx.execute(sql`
-                SELECT t.sources FROM conversation_turns t
+                SELECT t.sources, t.input_posts FROM conversation_turns t
                 JOIN conversation_turn_queue q ON q.turn_id = t.id
                 JOIN conversation_turn_permits p ON p.turn_id = t.id
                 WHERE t.id = ${retryOf}::uuid AND t.state = 'no_decision'
@@ -881,6 +890,7 @@ export function createPostgresConversationCalls(
             );
             if (followed?.sources == null) return { outcome: "duplicate" };
             sources = followed.sources;
+            inputPosts = followed.input_posts;
           }
           // The posts' mark locks first, as a mention's turn takes its own: a
           // delete under way refuses the turn, one after it finds it.
@@ -950,6 +960,7 @@ export function createPostgresConversationCalls(
             requesterKind: "agent",
             requesterId: input.agentId,
             sources,
+            inputPosts,
             releaseId: input.releaseId,
             slackInstallationId: binding.installation_id,
             // Its writer's until queued: no pass ends it in between.

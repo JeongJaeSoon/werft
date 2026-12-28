@@ -83,9 +83,24 @@ export const SLACK_SUMMARY_MESSAGES: Readonly<
 const SLACK_DETAIL_LABELS: Readonly<
   Record<UserLocale, Record<ToolDetailName, string>>
 > = {
-  ko: { change: "바뀌는 것", reason: "이유" },
-  ja: { change: "変わるもの", reason: "理由" },
-  en: { change: "Change", reason: "Why" },
+  ko: {
+    change: "바뀌는 것",
+    reason: "이유",
+    title: "제목",
+    openedBy: "연 사람",
+  },
+  ja: {
+    change: "変わるもの",
+    reason: "理由",
+    title: "タイトル",
+    openedBy: "作成者",
+  },
+  en: {
+    change: "Change",
+    reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
+  },
 };
 
 const SLACK_FOLDER_COPY: Readonly<
