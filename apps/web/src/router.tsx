@@ -14,6 +14,10 @@ import { AccountScreen } from "./routes/account.tsx";
 import { AchievementRulesScreen } from "./routes/achievement-rules.tsx";
 import { AchievementsScreen } from "./routes/achievements.tsx";
 import {
+  type AchievementsSearch,
+  achievementsSearch,
+} from "./routes/achievements-data.ts";
+import {
   type AgentSearch,
   agentSearch,
   movedTab,
@@ -125,11 +129,11 @@ import {
 import {
   SessionDetailScreen,
   type SessionSearch,
-  SessionsScreen,
   type SessionsSearch,
   sessionSearch,
   sessionsSearch,
 } from "./routes/sessions.tsx";
+import { SessionListScreen } from "./routes/sessions-picked.tsx";
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
 import { McpServerScreen } from "./routes/settings-mcp-server.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
@@ -318,7 +322,7 @@ const sessions = createRoute({
   path: "/sessions",
   validateSearch: (search: Record<string, unknown>): SessionsSearch =>
     sessionsSearch(search),
-  component: SessionsScreen,
+  component: SessionListScreen,
 });
 
 const session = createRoute({
@@ -756,6 +760,8 @@ const operationsLimits = createRoute({
 const achievements = createRoute({
   getParentRoute: () => authed,
   path: "/achievements",
+  validateSearch: (search: Record<string, unknown>): AchievementsSearch =>
+    achievementsSearch(search),
   component: AchievementsScreen,
 });
 

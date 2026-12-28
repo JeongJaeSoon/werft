@@ -45,8 +45,6 @@ export const skillLibraryKo = {
   "skills.alreadyRegistered": "{name}에 같은 내용의 버전이 이미 있습니다.",
   "skills.home.title": "스킬 승인 대기 {count}개",
   "skills.home.note": "내용을 보고 승인해야 에이전트에 지정할 수 있습니다.",
-  "skills.home.cta": "검토",
-  "skills.home.ctaName": "스킬 승인 대기 검토",
 } as const;
 
 export const skillLibraryEn = {
@@ -97,8 +95,6 @@ export const skillLibraryEn = {
   "skills.home.title": "{count} skill versions awaiting review",
   "skills.home.note":
     "A version can be attached once its content is read and approved.",
-  "skills.home.cta": "Review",
-  "skills.home.ctaName": "Review skills awaiting review",
 } as const satisfies Record<keyof typeof skillLibraryKo, string>;
 
 export const skillLibraryJa = {
@@ -150,6 +146,4 @@ export const skillLibraryJa = {
     "{name} には同じ内容のバージョンがすでにあります。",
   "skills.home.title": "スキルの承認待ち {count} 件",
   "skills.home.note": "内容を確認して承認すると、エージェントに指定できます。",
-  "skills.home.cta": "確認",
-  "skills.home.ctaName": "スキルの承認待ちを確認",
 } as const satisfies Record<keyof typeof skillLibraryKo, string>;

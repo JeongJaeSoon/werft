@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Agent } from "@werft-ai/contracts";
+import { type ApiClient, unwrap } from "@werft-ai/client";
+import type { Agent, ListOwnerlessAgentsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -15,10 +16,20 @@ import {
 import {
   agentCountsQuery,
   departedRequesterSessionsQuery,
+  scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { Attention } from "./skill-pending-marker.tsx";
+
+export const ownerlessAgentsQuery = (client: ApiClient) => ({
+  queryKey: scopedKey(client, "ownerless-agents"),
+  queryFn: () =>
+    unwrap(
+      client.GET("/v1/ownerless-agents"),
+    ) as Promise<ListOwnerlessAgentsResponse>,
+  retry: false as const,
+});
 
 /** For those who may name an admin only: the agents without one. */
 export function useOwnerlessAttention(): Attention {

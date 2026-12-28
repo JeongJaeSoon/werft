@@ -78,7 +78,6 @@ export const workspaceKo = {
   "workspace.slackOverdue.team": "Slack 워크스페이스 {team}",
   "workspace.slackOverdue.note":
     "{install} · 기한 {date}. Werft가 자동으로 다시 시도합니다. 계속 남아 있으면 서버 운영자에게 알려 주세요.",
-  "workspace.slackOverdue.open": "Slack 연결 보기",
   "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
   "workspace.slackEmptyHint":
     "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 탭에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
@@ -314,7 +313,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.team": "Slack workspace {team}",
   "workspace.slackOverdue.note":
     "{install} · due {date}. Werft retries on its own. If this stays, tell whoever runs the server.",
-  "workspace.slackOverdue.open": "Open the Slack connection",
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack tab can make and install that agent's app.",
@@ -550,7 +548,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.team": "Slack ワークスペース {team}",
   "workspace.slackOverdue.note":
     "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用担当者に知らせてください。",
-  "workspace.slackOverdue.open": "Slack の接続を開く",
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack タブでそのエージェントのアプリを作成してインストールできます。",

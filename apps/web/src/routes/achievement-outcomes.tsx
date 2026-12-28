@@ -3,8 +3,9 @@ import { unwrap } from "@werft-ai/client";
 import type { UsageOutcomesResponse } from "@werft-ai/contracts";
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { UsageOutcomes } from "@werft-ai/react/components";
+import { OPERATIONS_MESSAGES, UsageOutcomes } from "@werft-ai/react/components";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 
 /** The period's cost against the pull requests its sessions merged. */
 export function OutcomeCosts({
@@ -18,6 +19,7 @@ export function OutcomeCosts({
   readonly until: string;
   readonly agentId?: string | undefined;
 }) {
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const query = {
     scope,
@@ -44,6 +46,15 @@ export function OutcomeCosts({
             onRetry={() => void outcomes.refetch()}
           />
         ) : undefined
+      }
+      messages={
+        scope === "me"
+          ? {
+              description: t("achievements.ownSessions", {
+                how: OPERATIONS_MESSAGES[locale].usageOutcomes.description,
+              }),
+            }
+          : undefined
       }
     />
   );

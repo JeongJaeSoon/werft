@@ -495,10 +495,14 @@ export function sessionReads(
       });
       const { viewer } = await viewerFor(authorization, actor);
       // Not with `q`: a count of unreadable sessions matching it would tell
-      // whether their titles hold it.
+      // whether their titles hold it. Nor of a day's results: the overview
+      // says nothing of work the reader may not see.
       const outOfView =
         deps.fleet !== undefined &&
         query.q === undefined &&
+        query.finished_since === undefined &&
+        query.failed_since === undefined &&
+        query.long_wait === undefined &&
         (await wouldAllow(authorization, actor, "session.admin_list", {
           kind: "workspace",
           id: actor.ownerId,

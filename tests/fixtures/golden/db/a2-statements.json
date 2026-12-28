@@ -23137,6 +23137,7 @@
       "$4)",
       "and \"turns\".\"attempt_id\" = \"pending_requests\".\"attempt_id\"))))",
       "order by \"pending_requests\".\"kind\")),",
+      "NULL,",
       "coalesce((",
       "SELECT e.created_at",
       "FROM \"events\" e",

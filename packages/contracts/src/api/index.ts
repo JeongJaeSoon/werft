@@ -35,6 +35,7 @@ export * from "./monitoring.ts";
 export * from "./monitoring-request.ts";
 export * from "./neutral-event.ts";
 export * from "./output.ts";
+export * from "./overview.ts";
 export * from "./pending.ts";
 export * from "./permission-rules.ts";
 export * from "./pull-request.ts";
