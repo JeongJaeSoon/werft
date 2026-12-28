@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
-import type { SessionCatalog } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
@@ -13,8 +12,8 @@ import { createPostgresWorkerPendingStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import { turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 
 /**
@@ -24,25 +23,6 @@ import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-0000000000b6");
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

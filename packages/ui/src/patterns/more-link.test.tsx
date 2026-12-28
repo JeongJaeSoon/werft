@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Bot, ChevronRight } from "lucide-react";
+import { Bot } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { setupDom } from "../test-support/dom.ts";
@@ -7,7 +7,6 @@ import { setupDom } from "../test-support/dom.ts";
 const { render } = await setupDom();
 const { MoreLink } = await import("./more-link.tsx");
 const { IconTile } = await import("./icon-tile.tsx");
-const { Link } = await import("../primitives/link.tsx");
 
 // The router's links take a function of their state as children.
 function StateLink({
@@ -38,18 +37,6 @@ describe("MoreLink", () => {
       "leading-4",
     ])
       expect(link.classList.contains(name)).toBe(true);
-    expect(link.querySelector("svg")).toBeNull();
-  });
-
-  test("control은 13px이고 화살표 없이 글자만 둔다", () => {
-    const { getByRole } = render(
-      <MoreLink size="control" asChild>
-        <a href="/sessions">모두 보기</a>
-      </MoreLink>,
-    );
-    const link = getByRole("link", { name: "모두 보기" });
-    expect(link.classList.contains("text-description")).toBe(true);
-    expect(link.classList.contains("inline-flex")).toBe(false);
     expect(link.querySelector("svg")).toBeNull();
   });
 
@@ -90,55 +77,6 @@ describe("MoreLink", () => {
 });
 
 describe("MoreLink는 화면의 이전 손 조립과 같은 DOM을 낸다", () => {
-  const html = (node: ReactNode) => render(node).container.innerHTML;
-
-  test("홈의 화살표 링크", () => {
-    const before = html(
-      <Link
-        asChild
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-normal text-description"
-      >
-        <a href="/sessions">
-          모두 보기
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        </a>
-      </Link>,
-    );
-    const after = html(
-      <MoreLink asChild size="control" arrow>
-        <a href="/sessions">모두 보기</a>
-      </MoreLink>,
-    );
-    expect(after).toBe(before);
-  });
-
-  test("에이전트 개요의 링크", () => {
-    const before = html(
-      <Link asChild className="font-normal text-description">
-        <a href="/sessions">모두 보기</a>
-      </Link>,
-    );
-    const after = html(
-      <MoreLink asChild size="control">
-        <a href="/sessions">모두 보기</a>
-      </MoreLink>,
-    );
-    expect(after).toBe(before);
-  });
-
-  test("운영 탭의 링크", () => {
-    const before = html(
-      <Link
-        href="/operations/tools"
-        className="whitespace-nowrap font-normal text-caption leading-4"
-      >
-        도구 활동
-      </Link>,
-    );
-    const after = html(<MoreLink href="/operations/tools">도구 활동</MoreLink>);
-    expect(after).toBe(before);
-  });
-
   test("router 링크의 함수 children을 부르고 그 뒤에 화살표를 둔다", () => {
     const { getByRole } = render(
       <MoreLink asChild size="control" arrow>

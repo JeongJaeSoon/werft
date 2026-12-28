@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AdmissionState, SseEvent } from "@werft-ai/contracts";
-import {
-  type SessionCatalog,
-  type WorkerGateway,
-  WorkerGatewayError,
-} from "@werft-ai/platform";
+import { type WorkerGateway, WorkerGatewayError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -28,32 +24,12 @@ import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import type { TestWorker } from "./testing/gateway.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { claimedSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 // The session admission machine's recovery_required → closed by a person's
 // terminate (the session admission machine), and the stops a
 // terminate still makes from every other state.
-
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: Database;

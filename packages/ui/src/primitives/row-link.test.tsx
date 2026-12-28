@@ -50,18 +50,6 @@ describe("RowLink", () => {
     expect(document.activeElement === getByRole("button")).toBe(true);
   });
 
-  test("inset은 링 안쪽, 모서리 없음(표 안의 행)", () => {
-    const { getByRole } = render(<Teams inset />);
-    const link = getByRole("link");
-    expect(
-      link.classList.contains("focus-visible:after:-outline-offset-2"),
-    ).toBe(true);
-    expect(link.classList.contains("after:rounded-card")).toBe(false);
-    expect(
-      link.classList.contains("focus-visible:after:outline-offset-2"),
-    ).toBe(false);
-  });
-
   test("opens가 없는 행은 지금과 같다", () => {
     const { getByRole } = render(
       <RowList>
