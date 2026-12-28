@@ -22,7 +22,7 @@ export const sessionStoppedKo = {
   "session.event.startedOver":
     "새 문맥으로 시작함. 앞의 시도는 답하기 전에 끊겼습니다.",
   "session.fromSave.goesOn":
-    "마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
+    "마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.fromSave.push":
     "{branch} 브랜치를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
   "session.fromSave.tool":
@@ -68,7 +68,7 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
   "session.event.startedOver":
     "Started in a new context. The earlier attempt was cut off before it answered.",
   "session.fromSave.goesOn":
-    "It goes on from the last save at {savedAt}. The files changed after that are gone. What was already pushed to GitHub is still there.",
+    "It goes on from the last save at {savedAt}. The files changed after that are gone. Anything already pushed to GitHub is still there.",
   "session.fromSave.push":
     "It was cut off while pushing the branch {branch} to GitHub, and we could not confirm whether the push went through.",
   "session.fromSave.tool":
@@ -115,7 +115,7 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
   "session.event.startedOver":
     "新しいコンテキストで開始しました。前回の試みは返答する前に中断されました。",
   "session.fromSave.goesOn":
-    "最後に保存した {savedAt} から続けます。その後に変更したファイルは残っていません。すでに GitHub にプッシュしたものはそのまま残っています。",
+    "最後に保存した {savedAt} から続けます。その後に変更したファイルは残っていません。GitHub にプッシュ済みのものがあれば、そのまま残っています。",
   "session.fromSave.push":
     "ブランチ {branch} を GitHub にプッシュしている途中で途切れ、プッシュできたかどうか確認できませんでした。",
   "session.fromSave.tool":

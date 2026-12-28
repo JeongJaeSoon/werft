@@ -117,9 +117,9 @@ const DROPPED_COPY: Record<
 };
 
 const DROPPED_LOSS: Record<UserLocale, string> = {
-  ko: " 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. 이미 GitHub에 올린 것은 그대로 있어요.",
-  ja: "その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
-  en: " The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
+  ko: " 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. GitHub에 올려 둔 것이 있으면 그대로 있어요.",
+  ja: "その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。GitHub に push 済みのものがあれば、そのまま残っています。",
+  en: " The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
 };
 
 const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
@@ -151,9 +151,9 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
 
 /** The files "may": the next worker takes a folder that is still there as is. */
 const NEVER_SAVED_LOSS: Record<UserLocale, string> = {
-  ko: " 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. 이미 GitHub에 올린 것은 그대로 있어요.",
-  ja: "これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
-  en: " The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
+  ko: " 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. GitHub에 올려 둔 것이 있으면 그대로 있어요.",
+  ja: "これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。GitHub に push 済みのものがあれば、そのまま残っています。",
+  en: " The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
 };
 
 /** What the thread hears once a worker went without what it could not save. */
