@@ -26,7 +26,6 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
-import { migrate } from "@werft-ai/db/migrate";
 import {
   createLogger,
   type LogRecord,
@@ -38,7 +37,10 @@ import {
   createConsoleChanges,
   createSessionService,
 } from "@werft-ai/platform";
-import { DEFAULT_AGENT_BUDGETS_SQL } from "@werft-ai/testkit/postgres";
+import {
+  createTempDatabase,
+  type TempDatabase,
+} from "@werft-ai/testkit/postgres";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -68,7 +70,7 @@ import {
   withTestPeople,
 } from "./test-support/bearer.ts";
 
-const databaseUrl = process.env.QUEUE_DATABASE_URL;
+let databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
 
 type Frame = { id?: string; event?: string; data?: string; comment?: string };
@@ -173,6 +175,7 @@ class WatchedLogSink extends MemoryLogSink {
 }
 
 integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
+  let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let notifier: PostgresSessionNotifier;
@@ -189,17 +192,12 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   const agentOf = new Map<string, string>();
 
   beforeAll(async () => {
+    // Its own: suites run beside each other, and one that finds the shared
+    // database half migrated fails.
+    database = await createTempDatabase();
+    databaseUrl = database.url;
     pool = new Pool({ connectionString: databaseUrl, max: 8 });
     db = drizzle(pool, { schema });
-    const state = await pool.query<{ sessions: string | null }>(
-      "SELECT to_regclass('public.sessions') AS sessions",
-    );
-    if (state.rows[0]?.sessions === null) {
-      await migrate(db, {
-        migrationsFolder: `${import.meta.dir}/../../../../packages/db/migrations`,
-      });
-    }
-    await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
     const catalog = testCatalog({
       repositories: {
         "sample-app": {
@@ -324,6 +322,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       await db.delete(apiKeys).where(eq(apiKeys.ownerId, ownerId));
     }
     await pool.end();
+    await database.drop();
   }, 60_000);
 
   async function createdSession(ownerId = owner): Promise<string> {
