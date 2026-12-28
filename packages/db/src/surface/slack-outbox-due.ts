@@ -8,7 +8,9 @@ import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackOutbox } from "./schema.ts";
+import { slackOutboxRateBlocks } from "./schema-slack-rate-blocks.ts";
 import { channelNotWaiting } from "./slack-channel-left.ts";
+import { ms } from "./slack-shared.ts";
 
 /** Whether the outbox row `row` waits for a send that may start now, no claim on it. */
 export const outboxRowDue = (row: SQL) =>
@@ -32,6 +34,29 @@ export const rateBlocks = (row: SQL) => sql`
         ELSE 'channel:' || ${row}.channel_id END,
       CASE WHEN ${row}.progress_key IS NOT NULL THEN 'chat.update' END)
     AND b.blocked_until > now()`;
+
+/** Holds the install's sends of `scope` for as long as a 429 said. */
+export async function blockRate(
+  tx: Database,
+  installationId: string,
+  scope: string,
+  limitedMs: number,
+): Promise<void> {
+  const blocks = slackOutboxRateBlocks;
+  await tx
+    .insert(blocks)
+    .values({
+      installationId,
+      scope,
+      blockedUntil: sql`now() + ${ms(limitedMs)}`,
+    })
+    .onConflictDoUpdate({
+      target: [blocks.installationId, blocks.scope],
+      set: {
+        blockedUntil: sql`greatest(${blocks.blockedUntil}, excluded.blocked_until)`,
+      },
+    });
+}
 
 /**
  * The rows that wait, or are being sent, behind one of their thread that is no

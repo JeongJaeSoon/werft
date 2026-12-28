@@ -39,6 +39,7 @@ import { ToastProvider } from "../components/toast.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
+import { useUnsaved } from "./agent-detail/memory-actions.tsx";
 import { DmPanel, type DmPanelTab } from "./dm-panel.tsx";
 import { DmConversation } from "./dm-topic.tsx";
 import { aboutOf } from "./roster.tsx";
@@ -115,6 +116,7 @@ function AgentConversation({
   const phone = useMediaQuery(PHONE_QUERY, false);
   // Kept here: the panel is mounted again between column and sheet.
   const [tab, setTab] = useState<DmPanelTab>("sessions");
+  const { onUnsaved, leave, window: dropWindow } = useUnsaved("panel");
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agentTeamText(t, agent)].filter(Boolean);
   const open = t("dm.panel.open");
@@ -162,7 +164,12 @@ function AgentConversation({
   );
   return (
     <PageFrame className={CHAT_FRAME}>
-      <DetailPanelRoot open={panel.open} onOpenChange={panel.setOpen}>
+      <DetailPanelRoot
+        open={panel.open}
+        onOpenChange={(open) =>
+          open ? panel.setOpen(true) : leave(() => panel.setOpen(false))
+        }
+      >
         {phone ? null : head}
         {phoneHeaderSlot
           ? createPortal(
@@ -216,10 +223,13 @@ function AgentConversation({
               onPick={() => {
                 if (!phone) panel.setOpen(false);
               }}
+              onUnsaved={onUnsaved}
+              leave={leave}
             />
           </DetailPanel>
         </DetailLayout>
       </DetailPanelRoot>
+      {dropWindow}
     </PageFrame>
   );
 }

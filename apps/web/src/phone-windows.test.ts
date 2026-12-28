@@ -30,7 +30,7 @@ const PAGES: Readonly<Record<string, number>> = {
   "apps/web/src/routes/slack-app-approvals.tsx": 1,
   "apps/web/src/routes/workspace-github-repositories.tsx": 1,
   "packages/react/src/components/operations/model-calls/call-detail.tsx": 1,
-  // The panel beside a list, drawn by the eight below.
+  // The panel beside a list, drawn by the nine below.
   "packages/ui/src/patterns/detail-panel.tsx": 1,
 };
 
@@ -41,6 +41,7 @@ const PANELS = [
   "apps/web/src/routes/my-sessions.tsx",
   "apps/web/src/routes/permissions/entry.tsx",
   "apps/web/src/routes/roster.tsx",
+  "apps/web/src/routes/session-carry.tsx",
   "apps/web/src/routes/team-directory.tsx",
   "packages/react/src/blocks/session-detail.tsx",
 ];
@@ -56,7 +57,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/achievement-rules.tsx": 2,
   "apps/web/src/routes/agent-detail/basics.tsx": 1,
   "apps/web/src/routes/agent-detail/github.tsx": 1,
-  "apps/web/src/routes/agent-detail/memory-unplaced-dialogs.tsx": 2,
+  "apps/web/src/routes/agent-detail/memory-dialogs.tsx": 2,
   "apps/web/src/routes/agent-detail/new-session.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-channels.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-form.tsx": 1,
@@ -116,13 +117,13 @@ describe("the console's windows on a phone", () => {
     expect(own).toEqual([]);
   });
 
-  test("eighteen show one thing and cover the screen", () => {
+  test("nineteen show one thing and cover the screen", () => {
     expect(windows(pages)).toEqual(PAGES);
     const panels = [...files].flatMap(([path, text]) =>
       count(text, /<DetailPanel\b/g) > 0 ? [path] : [],
     );
     expect(panels.sort()).toEqual(PANELS);
-    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(18);
+    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(19);
   });
 
   test("every other rises from the bottom, and a new one is written down", () => {

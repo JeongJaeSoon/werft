@@ -56,22 +56,18 @@ export function reportedMethodOf(method: string | undefined) {
 
 const BASIC = /^basic +([A-Za-z0-9+/]+={0,2})$/i;
 // What the worker writes (runtime-core/src/egress-trace.ts).
-const TRACE_AS_USER = WIRE_VALUES.egressTraceId.prefix;
 const TRACE_PASSWORD = "none";
-// A prefix still read and 32 random bytes in base64url, as `mint` writes them.
+// The prefix and 32 random bytes in base64url, as `mint` writes them.
 const TRACE_ID = new RegExp(
-  `^(?:${[TRACE_AS_USER, ...WIRE_VALUES.egressTraceId.reads].join("|")})[A-Za-z0-9_-]{43}$`,
+  `^${WIRE_VALUES.egressTraceId.prefix}[A-Za-z0-9_-]{43}$`,
 );
-// Whose password a trace id of the former shape is.
-const FORMER_USER = "werft";
 
 /**
  * The egress trace ID in a request's `Proxy-Authorization`, whose Basic
  * credentials an HTTP client builds from the userinfo the worker put on its
  * proxy variable (runtime-core/src/egress-trace.ts): the user name beside the
- * word `none`, or the password of the user `werft`. Anything else, an
- * operator's own proxy credentials among them, is no trace id and is not
- * sent on.
+ * word `none`. Anything else, an operator's own proxy credentials among them,
+ * is no trace id and is not sent on.
  */
 export function egressTraceIdOf(field: string | undefined): string | undefined {
   if (field === undefined) return undefined;
@@ -87,13 +83,9 @@ export function egressTraceIdOf(field: string | undefined): string | undefined {
   if (colon < 0) return undefined;
   const user = decodeURIComponentOrNull(decoded.slice(0, colon));
   const password = decodeURIComponentOrNull(decoded.slice(colon + 1));
-  const token =
-    user === FORMER_USER
-      ? password
-      : user?.startsWith(TRACE_AS_USER) && password === TRACE_PASSWORD
-        ? user
-        : null;
-  return token !== null && TRACE_ID.test(token) ? token : undefined;
+  return user !== null && TRACE_ID.test(user) && password === TRACE_PASSWORD
+    ? user
+    : undefined;
 }
 
 function decodeURIComponentOrNull(value: string): string | null {

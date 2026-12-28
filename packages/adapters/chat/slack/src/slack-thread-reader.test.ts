@@ -890,8 +890,18 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       note: READ_TOOL_DATA_NOTE,
       read: "thread",
       messages: [
-        { ts: "1765083600.000100", author: "U0ME", text: "mine" },
-        { ts: "1765083600.000200", author: "bot", text: "answer" },
+        {
+          ts: "1765083600.000100",
+          at: "2025-12-07 05:00 (UTC)",
+          author: "U0ME",
+          text: "mine",
+        },
+        {
+          ts: "1765083600.000200",
+          at: "2025-12-07 05:00 (UTC)",
+          author: "bot",
+          text: "answer",
+        },
       ],
     });
     expect(dm.warned).toEqual([]);

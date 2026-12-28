@@ -64,9 +64,9 @@ import {
 } from "../../components/stacked-cells.ts";
 import { dialogOf, useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { MemoryCount, MemoryFiles } from "./memory-files.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 import { shownBody, shownPath } from "./memory-text.ts";
-import { UnplacedMemory } from "./memory-unplaced.tsx";
 
 /** Rows one read of a list asks for. */
 const PAGE_SIZE = 50;
@@ -182,13 +182,16 @@ function memoryIndexQuery(
   });
 }
 
-/** How the agent uses its memory, and what was not written to it. */
+/** How the agent uses its memory, what is in it and what was not written. */
 export function MemoryTab({
   agentId,
+  teamId,
   manages,
   mounted,
 }: {
   readonly agentId: string;
+  /** The team that manages the agent now. */
+  readonly teamId: string | null;
   /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
@@ -199,11 +202,17 @@ export function MemoryTab({
     return <Text variant="sub">{t("agent.memory.forbidden")}</Text>;
   }
   return (
-    <div className="flex min-w-0 flex-col gap-8">
-      <UnplacedMemory agentId={agentId} enabled={mounted} />
-      <MemorySettings agentId={agentId} enabled={mounted} />
+    <div className="flex min-w-0 flex-col gap-5">
+      <MemorySettings agentId={agentId} enabled={mounted}>
+        <MemoryCount agentId={agentId} enabled={mounted} />
+      </MemorySettings>
       <IndexNotice agentId={agentId} enabled={mounted} />
-      <NotWritten agentId={agentId} enabled={mounted} />
+      <MemoryFiles
+        agentId={agentId}
+        teamId={teamId}
+        enabled={mounted}
+        unwritten={<NotWritten agentId={agentId} enabled={mounted} />}
+      />
     </div>
   );
 }

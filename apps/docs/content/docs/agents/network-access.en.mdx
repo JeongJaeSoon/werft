@@ -373,7 +373,7 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 
 ## Secrets and API connections [#api-connections]
 
-A secret registers the address and key of an external API that needs a key. The API calls it an API connection. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
+A secret registers the address and key of an external API that needs a key. The API calls it an API connection. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. The agent is told each connection's name, addresses, and environment variable, where the value goes, and that the value is a stand-in. Runs started by a look-around get none and are told of none.
 
 A connection belongs to the workspace or to one agent.
 

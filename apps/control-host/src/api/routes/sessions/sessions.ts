@@ -21,7 +21,6 @@ import {
   turnIdParamsSchema,
   updateSessionRequestSchema,
 } from "@werft-ai/contracts";
-import { currentSpanContext, formatTraceparent } from "@werft-ai/observability";
 import type { SessionService, SessionStartRequest } from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
@@ -39,13 +38,8 @@ import {
   requireQuery,
   sessionControlRoute,
 } from "../errors.ts";
-
-// The request span is active while a route runs; a turn it queues keeps that
-// span's traceparent as text so the worker can link back to the request.
-function requestTraceContext(): { traceContext?: string } {
-  const span = currentSpanContext();
-  return span === undefined ? {} : { traceContext: formatTraceparent(span) };
-}
+import { registerSessionCarryRoutes } from "./session-carry.ts";
+import { requestTraceContext } from "./trace-context.ts";
 
 async function startOf(
   context: Context<ApiEnvironment>,
@@ -63,6 +57,7 @@ export function registerSessionRoutes(
   router: ApiRouter,
   service: SessionService,
 ) {
+  registerSessionCarryRoutes(router, service);
   apiRoute(router, "createSession", async (context) => {
     const key = requireIdempotencyKey(context);
     const body = await startOf(context);

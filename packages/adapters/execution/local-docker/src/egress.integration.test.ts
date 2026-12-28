@@ -289,8 +289,8 @@ integration("worker egress is confined to the proxy allowlist", () => {
       signal: AbortSignal.timeout(30_000),
     });
     expect(opened.status).toBe(200);
-    const { reportToken: held } = (await opened.json()) as Record<
-      "reportToken",
+    const { egressTraceId: held } = (await opened.json()) as Record<
+      "egressTraceId",
       string
     >;
     for (const [host, port] of destinations) {
@@ -303,9 +303,9 @@ integration("worker egress is confined to the proxy allowlist", () => {
     return {
       proxy: proxyUrl.replace(
         "http://",
-        `http://werft:${encodeURIComponent(held)}@`,
+        `http://${encodeURIComponent(held)}:none@`,
       ),
-      header: `proxy-authorization: Basic ${btoa(`werft:${held}`)}`,
+      header: `proxy-authorization: Basic ${btoa(`${held}:none`)}`,
     };
   }
 
@@ -1823,10 +1823,10 @@ Bun.serve({
     if (url.pathname === "/session") {
       const session = await fixture.openSession();
       sessions.set(session.sessionId, session);
-      return Response.json({ sessionId: session.sessionId, token: await session.claim(), reportToken: session.reportToken() });
+      return Response.json({ sessionId: session.sessionId, token: await session.claim(), egressTraceId: session.egressTraceId() });
     }
     if (url.pathname === "/allow") {
-      const session = [...sessions.values()].find((s) => s.reportToken() === url.searchParams.get("report"));
+      const session = [...sessions.values()].find((s) => s.egressTraceId() === url.searchParams.get("report"));
       if (session === undefined) return new Response(null, { status: 404 });
       await session.allowDestination(url.searchParams.get("host"), Number(url.searchParams.get("port")));
       return new Response(null, { status: 204 });
@@ -2011,7 +2011,7 @@ const BIND_FIRST = `
 const { sendBind } = await import("/app/apps/worker/src/egress-bind.ts");
 const bindFirst = async (proxy) => {
   const url = new URL(proxy);
-  const status = await sendBind(url, decodeURIComponent(url.password), 10_000);
+  const status = await sendBind(url, decodeURIComponent(url.username), 10_000);
   if (status !== 200) throw new Error("the bind was answered " + status);
 };
 `;

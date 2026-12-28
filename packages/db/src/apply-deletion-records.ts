@@ -4,7 +4,7 @@ import {
   type DeletionRecordStore,
   parseDeletionRecord,
 } from "@werft-ai/platform";
-import { deleteMemoryAgain } from "./memory/index.ts";
+import { deleteMemoryAgain, purgeAgentMemoryAgain } from "./memory/index.ts";
 import type { Database } from "./queries.ts";
 import { appliedDeletionRecords } from "./schema.ts";
 import { purgeSessionAgain } from "./sessions/index.ts";
@@ -76,6 +76,8 @@ function deleteAgain(
     case "file_purged":
     case "revision_erased":
       return deleteMemoryAgain(db, record);
+    case "agent_memory_purged":
+      return purgeAgentMemoryAgain(db, record);
     case "session_purged":
       return purgeSessionAgain(db, record);
     case "slack_message_deleted":

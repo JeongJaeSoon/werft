@@ -561,16 +561,24 @@ describe("the documentation of this checkout", () => {
   });
 
   test("no answer over the real docs is larger than ANSWER_BYTES", async () => {
+    const faults: unknown[] = [];
     const handle = createWerftMcpServer({
       parts: [docsPart({ version: "v0.6.0" }, files)],
       version: "v0.6.0",
+      onInternalError: (error) => faults.push(error),
     });
     const answer = async (method: string, params: Record<string, unknown>) => {
       const answered = (await handle(
         { sessionId: "s", attemptId: "a" },
         { jsonrpc: "2.0", id: 1, method, params },
         "r",
-      )) as { result?: unknown };
+      )) as { result?: unknown; error?: unknown };
+      // Says which read failed, and why.
+      expect({ params, error: answered.error, faults }).toEqual({
+        params,
+        error: undefined,
+        faults: [],
+      });
       expect(answered.result).toBeDefined();
       return new TextEncoder().encode(JSON.stringify(answered)).length;
     };

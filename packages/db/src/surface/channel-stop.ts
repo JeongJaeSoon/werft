@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  type ConversationInputId,
   DEFAULT_USER_LOCALE,
   slackNoticeSaid,
   TURN_AGENT_DELETED_REASON,
@@ -60,7 +59,7 @@ import { noticeLocale } from "./notice-locale.ts";
 import { stopSentFiles } from "./sent-files-hold.ts";
 import { markUnpostedTold } from "./silent-attached-turns.ts";
 import { forgetEndedFinishTells } from "./slack-finish-tells.ts";
-import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { receiptsOfRow, settleUnsent } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -549,7 +548,11 @@ export async function cancelPostsOf(
   covered: SQL,
   why: string,
 ): Promise<number> {
-  const cancelled = rowsOf<{ input_id: string | null; status: string }>(
+  const cancelled = rowsOf<{
+    inputId: string | null;
+    receiptIds: string[] | null;
+    status: string;
+  }>(
     await tx.execute(sql`
       UPDATE slack_outbox
       SET error_code = ${why},
@@ -558,17 +561,9 @@ export async function cancelPostsOf(
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
-      RETURNING input_id::text AS input_id, status`),
+      RETURNING input_id::text AS "inputId", ${receiptsOfRow} AS "receiptIds", status`),
   ).filter((row) => row.status === "failed");
-  // A mirror cancelled here never reached Slack: what it held closes too,
-  // in id order, as every path that takes several inputs does.
-  for (const inputId of [
-    ...new Set(
-      cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
-    ),
-  ].sort()) {
-    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-  }
+  await settleUnsent(tx, cancelled);
   return cancelled.length;
 }
 

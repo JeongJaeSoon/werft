@@ -94,15 +94,13 @@ describe("pull request text", () => {
     expect(cleanTitle(`Fix ${begin}`, keep)).toBe("[REDACTED]");
   });
 
-  test("hides an API key and a trace id in either shape, in a body and a title", () => {
-    const { apiKey, egressTraceId } = WIRE_VALUES;
-    const shown = [apiKey, egressTraceId]
-      .flatMap(({ prefix, reads }) => [prefix, ...reads])
-      .flatMap((start) => {
-        const said = `with ${start}${randomBytes(32).toString("base64url")} now`;
-        return [cleanBody(said, 200, keep), cleanTitle(said, keep)];
-      });
-    expect(shown).toEqual(Array(8).fill("with [REDACTED] now"));
+  test("hides an API key in either shape, in a body and a title", () => {
+    const { apiKey } = WIRE_VALUES;
+    const shown = [apiKey.prefix, ...apiKey.reads].flatMap((start) => {
+      const said = `with ${start}${randomBytes(32).toString("base64url")} now`;
+      return [cleanBody(said, 200, keep), cleanTitle(said, keep)];
+    });
+    expect(shown).toEqual(Array(4).fill("with [REDACTED] now"));
   });
 
   test("a short word that only starts like a classic token stays in a log line, a body and a title", () => {

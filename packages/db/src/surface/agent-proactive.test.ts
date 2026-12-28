@@ -266,9 +266,9 @@ async function openThread(): Promise<string> {
     await client.query(
       `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
          surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
-         agent_id, release_id, visibility)
+         agent_id, release_id)
        VALUES ($1, $2, 'owner', $3, $4, $5, 'C1', '1.000001', '1.000001', $6,
-         'r1', 'full')`,
+         'r1')`,
       [id, workspaceId, installationId, bindingId, `ref-${id}`, agentId],
     );
   } finally {

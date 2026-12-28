@@ -18,6 +18,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -289,6 +290,10 @@ export function createSettingsConsoleService(deps: {
       kind: "workspace",
       id: caller.ownerId,
     });
+    return personOf(caller);
+  }
+
+  function personOf(caller: Caller): TeamActor {
     const userId = caller.actor?.userId;
     const workspaceId = caller.actor?.workspaceId;
     if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
@@ -442,11 +447,19 @@ export function createSettingsConsoleService(deps: {
       { network: ConnectionNetwork; acknowledgedPrivate: boolean } | undefined
     >,
   ): Promise<SettingsChangeResponse> {
-    const actor = await writer(caller, kind);
-    const entry = add();
-    const checked = headerValue(kind, entry.id, value);
-    if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
-    const as = await registered?.(entry);
+    const { actor, entry, checked, as } = await requirePermittedOnceConfirmed(
+      deps.authorization,
+      caller,
+      ACTION[kind],
+      { kind: "workspace", id: caller.ownerId },
+      async () => {
+        const actor = personOf(caller);
+        const entry = add();
+        const checked = headerValue(kind, entry.id, value);
+        if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
+        return { actor, entry, checked, as: await registered?.(entry) };
+      },
+    );
     return settled(
       as === undefined
         ? await store.create(entry, checked, actor)

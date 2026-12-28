@@ -2176,12 +2176,10 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: await repo.withRepositoryInstructions(
-              tx,
-              fence,
-              turn,
-              delivered,
-            ),
+            message: await repo.withRepositoryInstructions(tx, fence, turn, {
+              ...delivered,
+              secretKey: options.secretKey,
+            }),
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,

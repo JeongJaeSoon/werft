@@ -8,7 +8,9 @@ import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, surfaceBindings } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { closedAs } from "./attached-outbox-rows.ts";
+import { receiptsOfRow, settleUnsent } from "./slack-input-holds.ts";
 import {
   bindingColumns,
   recordOf,
@@ -19,18 +21,23 @@ import {
  * Closes every row waiting for a channel an admin gave up, those of `still`
  * aside.
  */
-export const closeWaitingOf = (
+export async function closeWaitingOf(
   tx: Database,
   channel: { installationId: string | null; channelId: string | null },
   still: SQL = sql`FALSE`,
-) =>
-  tx.execute(sql`
-    UPDATE slack_outbox
-    SET status = 'failed', error_code = ${closedAs(sql.raw("slack_outbox"))},
-      claim_token = NULL, lease_expires_at = NULL
-    WHERE installation_id = ${channel.installationId}
-      AND channel_id = ${channel.channelId}
-      AND status = 'pending' AND NOT ${still}`);
+): Promise<void> {
+  const closed = rowsOf<{ receiptIds: string[] | null }>(
+    await tx.execute(sql`
+      UPDATE slack_outbox
+      SET status = 'failed', error_code = ${closedAs(sql.raw("slack_outbox"))},
+        claim_token = NULL, lease_expires_at = NULL
+      WHERE installation_id = ${channel.installationId}
+        AND channel_id = ${channel.channelId}
+        AND status = 'pending' AND NOT ${still}
+      RETURNING ${receiptsOfRow} AS "receiptIds"`),
+  );
+  await settleUnsent(tx, closed);
+}
 
 export async function removeGoneBinding(
   db: Database,

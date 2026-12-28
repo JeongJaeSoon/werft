@@ -7,28 +7,24 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { moveSummaryLinks, reportsTurns } from "./link-posting.ts";
+import { reportsTurns } from "./link-posting.ts";
 
 let client: PGlite;
 let db: Database;
 const bindingId = randomUUID();
 
-/** Links that name no way to report, as before a link could. */
-async function links(
-  visibility: "full" | "summary",
-  count = 1,
-  binding = bindingId,
-): Promise<string> {
-  const { rows } = await client.query<{ id: string }>(
+/** A link that names no way to report. */
+async function link(binding = bindingId): Promise<string> {
+  const id = randomUUID();
+  await client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
        surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
-       agent_id, release_id, visibility)
-     SELECT gen_random_uuid(), gen_random_uuid(), 'owner', gen_random_uuid(),
-       $1, 'T1:C1:' || n, 'C1', n::text, n::text, gen_random_uuid(), 'r1', $2
-     FROM generate_series(1, $3::int) n RETURNING id`,
-    [binding, visibility, count],
+       agent_id, release_id)
+     VALUES ($1, gen_random_uuid(), 'owner', gen_random_uuid(),
+       $2, 'T1:C1:1', 'C1', '1', '1', gen_random_uuid(), 'r1')`,
+    [id, binding],
   );
-  return rows[0]?.id ?? "";
+  return id;
 }
 
 const posting = async (id: string) =>
@@ -66,37 +62,8 @@ beforeEach(async () => {
 
 afterAll(() => client.close());
 
-test("the start pass moves a summary link to none, off, off, and a full one stays", async () => {
-  const full = await links("full");
-  const summary = await links("summary");
-  await bindingReports("per_step");
-  const unmoved = {
-    report_mode: null,
-    mirror_instructions: true,
-    post_prompts: true,
-  };
-  // Before the pass an unmoved summary link already reads as silent: the
-  // outbox's gates hold that, since the pass may run late or fail.
-  expect(await posting(summary)).toEqual({ ...unmoved, reports_turns: false });
-  expect(await moveSummaryLinks(db)).toBe(1);
-  expect(await moveSummaryLinks(db)).toBe(0);
-  expect(await posting(full)).toEqual({ ...unmoved, reports_turns: true });
-  expect(await posting(summary)).toEqual({
-    report_mode: "none",
-    mirror_instructions: false,
-    post_prompts: false,
-    reports_turns: false,
-  });
-});
-
-test("the pass moves links past one batch, and none is left", async () => {
-  await links("summary", 501);
-  expect(await moveSummaryLinks(db)).toBe(501);
-  expect(await moveSummaryLinks(db)).toBe(0);
-});
-
 test("a link without a report mode takes its binding's; one with a mode keeps its own", async () => {
-  const id = await links("full");
+  const id = await link();
   await bindingReports("progress");
   expect(await posting(id)).toMatchObject({ reports_turns: true });
   await client.query("UPDATE session_links SET report_mode = 'none'");
@@ -104,12 +71,12 @@ test("a link without a report mode takes its binding's; one with a mode keeps it
 });
 
 test("a link whose binding is not found still reports: only none silences", async () => {
-  const id = await links("full", 1, randomUUID());
+  const id = await link(randomUUID());
   expect(await posting(id)).toMatchObject({ reports_turns: true });
 });
 
 test("none stays readable on links but no binding or writer may pick it", async () => {
-  await links("full");
+  await link();
   await expect(bindingReports("none")).rejects.toThrow(
     /surface_bindings_report_mode_check/,
   );

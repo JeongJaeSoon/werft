@@ -7,7 +7,9 @@ const { render } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists.
 const { Markdown } = await import("./markdown.tsx");
-const { markdownPlainText, FOLD_AT } = await import("./markdown-text.ts");
+const { markdownPieces, markdownPlainText, FOLD_AT } = await import(
+  "./markdown-text.ts"
+);
 const { StageIndicator } = await import("./stage-indicator.tsx");
 const { Timeline } = await import("./timeline.tsx");
 
@@ -204,6 +206,48 @@ describe("markdownPlainText", () => {
       `${"가".repeat(200)}…`,
     );
     expect(markdownPlainText("**끝나지 않은 굵게")).toBe("**끝나지 않은 굵게");
+  });
+});
+
+describe("markdownPieces", () => {
+  const SOURCE = [
+    "# 배포",
+    "",
+    "첫 문단은",
+    "두 줄입니다.",
+    "",
+    "- 첫째",
+    "- 둘째",
+    "",
+    "| 이름 | 값 |",
+    "| --- | --- |",
+    "| a | 1 |",
+    "| b | 2 |",
+  ].join("\n");
+
+  test("조각마다 원문의 줄 번호가 있고 표의 머리는 조각이 아니다", () => {
+    expect(
+      markdownPieces(SOURCE).map(({ kind, from, to }) => [kind, from, to]),
+    ).toEqual([
+      ["heading", 1, 1],
+      ["text", 3, 4],
+      ["item", 6, 6],
+      ["item", 7, 7],
+      ["row", 11, 11],
+      ["row", 12, 12],
+    ]);
+  });
+
+  test("beside는 제목, 문단, 항목, 표의 행 옆에 그 줄로 그린다", () => {
+    const { container } = render(
+      <Markdown text={SOURCE} beside={(line) => <i data-line={line} />} />,
+    );
+    const lines = [...container.querySelectorAll("[data-line]")].map((node) =>
+      Number(node.getAttribute("data-line")),
+    );
+    for (const piece of markdownPieces(SOURCE)) {
+      expect(lines).toContain(piece.from);
+    }
   });
 });
 

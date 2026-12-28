@@ -2,7 +2,6 @@ import {
   type ConversationKind,
   type ConversationTopicId,
   type ListAuditTargetsResponse,
-  type NewSessionShareScope,
   type PendingRequestKind,
   type SessionRelation,
   type SessionShareScope,
@@ -71,13 +70,13 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
-  sessionCleanupHid,
   sessionFrozen,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, agentUsable, workspaceManager } from "./administers.ts";
+import { sessionCleanupHid } from "./cleaned-sessions.ts";
 import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
@@ -87,7 +86,10 @@ import {
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
-import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
+import {
+  sessionAccessOf,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
@@ -109,9 +111,12 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
   return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
-/** Its share went with its content: `readScope` then reads the default. */
-export const shareGone = (session: SQL): SQL =>
-  sessionCleanupHid(sql`${session}.id`);
+/**
+ * `readScope` of a session that may be purged, its share gone with its content:
+ * as the purge wrote it down, null for one from before it did.
+ */
+export const scopeOnceRead = (session: SQL): SQL =>
+  sql`(SELECT CASE WHEN pu.state IN ('purging', 'purged') THEN pu.share_scope ELSE ${readScope(session)} END FROM (SELECT 1) one LEFT JOIN session_cleanups pu ON pu.session_id = ${session}.id)`;
 
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
@@ -122,7 +127,16 @@ export const shareScope = readScope(sql`${sessions}`);
  * binding calls public. A kind not known counts as private, so it hides rather
  * than leaks. The one test of it, for every read and act.
  */
-export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+export const behindPrivateChannel = behindDoor(shareScope);
+
+/** The same of a session that may be purged; null when nothing says. */
+export const onceBehindPrivateChannel = behindDoor(
+  scopeOnceRead(sql`${sessions}`),
+);
+
+function behindDoor(scope: SQL): SQL {
+  return sql`(${scope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+}
 
 /** Its parent conversation is a channel a binding calls public. */
 export const inPublicChannel = sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${sessions}.parent_conversation_id AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
@@ -841,48 +855,6 @@ export async function ownerPrivateChannels(
   });
 }
 
-/**
- * The share a new session starts with, and its creator's choice for the
- * next one, in the transaction that makes the session. No row is the
- * workspace default.
- */
-export async function writeStartShare(
-  tx: Database,
-  start: {
-    sessionId: string;
-    ownerId: string;
-    actor: { workspaceId: string | null; userId: string | null } | undefined;
-    scope: "private" | "private_channel" | undefined;
-    remember: NewSessionShareScope | undefined;
-  },
-): Promise<void> {
-  const { actor } = start;
-  if (start.scope !== undefined) {
-    if (!actor?.workspaceId) {
-      throw new Error("a share scope needs the session's workspace");
-    }
-    await tx.insert(sessionShares).values({
-      sessionId: start.sessionId,
-      ownerId: start.ownerId,
-      workspaceId: actor.workspaceId,
-      scope: start.scope,
-    });
-  }
-  if (start.remember === undefined) return;
-  if (!actor?.workspaceId || !actor.userId) {
-    throw new Error("a remembered share scope needs the person's membership");
-  }
-  await tx
-    .update(memberships)
-    .set({ newSessionShareScope: start.remember })
-    .where(
-      and(
-        eq(memberships.workspaceId, actor.workspaceId),
-        eq(memberships.userId, actor.userId),
-      ),
-    );
-}
-
 async function sessionChannels(
   db: Database,
   ownerId: string,
@@ -1055,6 +1027,7 @@ export function createPostgresSessionShareStore(
       );
     },
 
+    accessOf: (...asked) => sessionAccessOf(db, ...asked),
     set: (input) => setShare(db, input),
 
     async listForAdmin(ownerId, limit) {
