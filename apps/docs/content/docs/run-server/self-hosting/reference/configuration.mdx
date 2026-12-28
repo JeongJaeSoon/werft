@@ -13,11 +13,11 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 
 ## 설치 상한
 
-API와 scheduler는 같은 parser로 아래 값을 검사하며, 누락되거나 형식이 틀리면 오류를 로그에 남기고 기동하지 않는다(`/readyz`의 `config` 체크도 동일). 코드 기본값은 없으며 Compose `x-installation-limits`와 chart `config.limits`가 기본값을 채운다.
+API와 scheduler는 같은 parser로 아래 값을 검사하며, 형식이 틀리면 오류를 로그에 남기고 기동하지 않는다(`/readyz`의 `config` 체크도 동일). 두지 않으면 코드 기본값을 쓰며, Compose `x-installation-limits`와 chart `config.limits`도 같은 값을 넣는다.
 
 | 변수 | 기본값 | 단위·범위 | 초과 시 동작 |
 | --- | --- | --- | --- |
-| `EXECUTION_SLOT_LIMIT` | 없음(필수) | `0` 이상 정수(동시 worker 수) | 입력을 거부하지 않고 `queued`로 대기(`0`이면 띄우지 않음) |
+| `EXECUTION_SLOT_LIMIT` | `10` | `0` 이상 정수(동시 worker 수) | 입력을 거부하지 않고 `queued`로 대기(`0`이면 띄우지 않음) |
 
 ## API 설정
 
@@ -236,7 +236,6 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON` · `EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 기본 `false`. 켜면 chart가 만든 PriorityClass 두 이름. 둘을 함께 두거나 둘 다 비운다 |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 기본 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`, Node 읽기 ClusterRole 생성 |
-| `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` 우선) | api·slack 공통 카탈로그 설정 |
 | 읽는 곳이 없는 옛 env: `PACKAGES_MIN_RELEASE_AGE_DAYS`, `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` | `config.limits`, `api.extraEnv`, `slack.extraEnv`, `slack.inputHoldSec` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 세션 규칙에 둔다 |
 | 읽는 곳이 없는 옛 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`·`dryRun` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 세션 규칙에 둔다 |
 | 읽는 곳이 없는 옛 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 세션 규칙에 둔다 |

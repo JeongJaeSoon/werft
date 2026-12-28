@@ -13,11 +13,11 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 ## 設置上限 [#설치-상한]
 
-API と scheduler は同一のパーサーで下の値を検証し、欠落や形式誤りがあればログを出して起動しません（`/readyz` の `config` 検査も同一）。コード既定値はなく Compose `x-installation-limits` と chart `config.limits` がローカル既定値を与えます。
+API と scheduler は同一のパーサーで下の値を検証し、形式誤りがあればログを出して起動しません（`/readyz` の `config` 検査も同一）。未設定ならコード既定値を使い、Compose `x-installation-limits` と chart `config.limits` も同じ値を設定します。
 
 | 変数 | 既定値 | 単位・範囲 | 超過時の動作 |
 | --- | --- | --- | --- |
-| `EXECUTION_SLOT_LIMIT` | なし（必須） | `0` 以上の整数（同時 worker 数） | 入力を拒否せず `queued` で待機（`0` は起動しない） |
+| `EXECUTION_SLOT_LIMIT` | `10` | `0` 以上の整数（同時 worker 数） | 入力を拒否せず `queued` で待機（`0` は起動しない） |
 
 ## API 設定 [#api-설정]
 
@@ -236,7 +236,6 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON`・`EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 既定 `false`。オンなら chart が作る PriorityClass 二つの名前。両方設定するか両方空にする |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
-| `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
 | 読む箇所のない旧 env: `PACKAGES_MIN_RELEASE_AGE_DAYS`, `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` | `config.limits`, `api.extraEnv`, `slack.extraEnv`, `slack.inputHoldSec` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`・`dryRun` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
