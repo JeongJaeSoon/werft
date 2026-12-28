@@ -1561,6 +1561,15 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     if (options.home === true) {
       await client.query("UPDATE surface_bindings SET home = true");
       await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+           installation_id, external_surface_id, surface_kind, mode, home,
+           ceiling_actions, ceiling_disclosure)
+         SELECT gen_random_uuid(), $1, $2, 'slack', $3, channel,
+           'public_channel', 'on', false, '{}', 'summary'
+         FROM unnest(ARRAY['C0ROUTINE', 'C0READ']) channel`,
+        [workspaceId, agentId, installationId],
+      );
+      await client.query(
         "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, 'C0READ')",
         [runId, randomUUID()],
       );

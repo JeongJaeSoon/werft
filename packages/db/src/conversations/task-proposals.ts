@@ -227,7 +227,7 @@ export const proposalStateOfTurn = (turnId: SQL) =>
 const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-  LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+  LEFT JOIN LATERAL ${lookAroundPlace()} l ON true
   LEFT JOIN conversations c
     ON c.id = coalesce(p.conversation_id, l.conversation_id)`;
 

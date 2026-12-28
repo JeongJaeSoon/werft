@@ -10,6 +10,7 @@ import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import { hastenLinesOfSession } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
+import { lookAroundRowKept } from "../routines/index.ts";
 import {
   sessionLinks,
   slackApps,
@@ -104,11 +105,13 @@ export const cardStanding = (db: Database, name: OutboxRowName) => {
 /**
  * The last word on outbox row `row` as its send begins: `stillShared`, and
  * for a session told of other channels, a channel known to be read by members
- * alone. Slack was asked just before; who came in since is caught here.
+ * alone; and nothing of a look-around run kept from the channel. Slack was asked
+ * just before; who came in since is caught here.
  */
 export const maySendNow = (db: Database, name: OutboxRowName) => {
   const row = sql.raw(name);
   return sql`(${stillShared(db, row)} AND ${codeChannelMayTake(row)}
+  AND NOT ${lookAroundRowKept(row)}
   AND (${toDm(row)} OR NOT EXISTS (
     SELECT 1 ${fromToldSession(name)}
       AND NOT ${channelReadByMembersNow(sql`${row}.installation_id`, sql`${row}.channel_id`)})))`;

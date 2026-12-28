@@ -856,6 +856,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_refused', count(*) FILTER (WHERE
                     p.withdrawn_reason = 'unposted'
                     -- Closed by Werft, never offered to Slack.
+                    AND coalesce(card.status, post.status) = 'failed'
                     AND coalesce(card.error_code, post.error_code, '')
                       NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')),
                   'unread', jsonb_array_length(u.unread_targets))

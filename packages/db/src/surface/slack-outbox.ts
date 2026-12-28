@@ -74,6 +74,7 @@ import {
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { lookAroundRowKept } from "../routines/index.ts";
 import {
   agents,
   linkedAccounts,
@@ -293,8 +294,7 @@ const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();
 const joinedRequests = pendingRequestsJoined();
 const joinedAttempts = attemptsJoined();
-// A turn that ended with something to post: its reply, its failure, or an
-// outcome an operator may yet confirm.
+// A turn that ended with a reply, a failure or an outcome yet to confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
 const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
 
@@ -344,7 +344,7 @@ export const addressed = (
   AND NOT ${silenced(row)}
   AND NOT ${unaskedOfHanded(row)}
   AND NOT ${lateOfGone(row)}
-  AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
+  AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL AND NOT ${lookAroundRowKept(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- Its row has no session: an older image closes one with no link to go with.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
