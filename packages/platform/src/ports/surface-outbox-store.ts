@@ -26,6 +26,7 @@ import type {
   SurfacePendingPrompt,
 } from "../surface/ports/surface-pending-prompt.ts";
 import type {
+  SurfaceFootLine,
   SurfacePostFoot,
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
@@ -468,16 +469,8 @@ export type SurfaceOutboxBody = {
   in_talk?: true;
   /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
   by_dm?: true;
-  /**
-   * What the one grey Werft line under the post says of the work, as escaped
-   * mrkdwn; `for_members` as above, for the line alone.
-   */
-  foot?: {
-    text: string;
-    for_members?: string;
-    /** After the words, a way to another post of this channel's. */
-    link?: { url: string; label: string };
-  };
+  /** The one grey Werft line under the post; `for_members` as above. */
+  foot?: SurfaceFootLine;
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session

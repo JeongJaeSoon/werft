@@ -53,6 +53,19 @@ export function readProgressState(state: string): {
   };
 }
 
+type LineLink = { url: string; label: string };
+
+/** What the one Werft line under a post says of the work, as escaped mrkdwn. */
+export type SurfaceFootLine = {
+  text: string;
+  /** In place of `text` where only members read the channel. */
+  for_members?: string;
+  /** After the words, a way to another post of this channel's. */
+  link?: LineLink;
+  /** Last, the same work on the web. */
+  web?: LineLink;
+};
+
 /** What the line under an agent's post says of the work, read as it is drawn. */
 export type SurfacePostFoot = {
   /** The mark of this reading, as `SurfaceCardClaim.rendered` keeps it. */
@@ -70,4 +83,6 @@ export type SurfacePostFoot = {
   progressTs: string | null;
   /** How many files of the work its agent could not read, though its app may read files. */
   unreadFiles: number;
+  /** The post is the thread's first answer: the session it links to on the web. */
+  opensSession: string | null;
 };

@@ -16,6 +16,7 @@ const NONE: SurfacePostFoot = {
   progressTs: null,
   unreadFiles: 0,
   asked: null,
+  opensSession: null,
 };
 const PROGRESS = "100.000200";
 const QUESTION = "100.000500";
@@ -26,6 +27,7 @@ const WAITS: SurfacePostFoot = {
   progressTs: PROGRESS,
   unreadFiles: 0,
   asked: null,
+  opensSession: null,
 };
 const logger = { info: () => {}, warn: () => {} };
 const link = (ts: string) =>
@@ -35,6 +37,7 @@ const footOf = (said: SurfacePostFoot | null, permalink?: () => never) =>
   createSlackPostFoot({
     posts: { postFoot: async () => said },
     slack: { permalink: permalink ?? (async (_token, at) => link(at.ts)) },
+    consoleOrigin: "https://console.example",
     logger,
   });
 const read = (said: SurfacePostFoot | null, permalink?: () => never) =>
@@ -105,6 +108,18 @@ describe("the line under a post", () => {
     );
   });
 
+  test("opens the work on the web under the thread's first answer, after what it says otherwise", async () => {
+    const web = {
+      url: "https://console.example/sessions/session-1",
+      label: "웹에서 열기",
+    };
+    const first = { ...NONE, opensSession: "session-1" };
+    expect((await read(first))?.foot).toEqual({ text: "", web });
+    expect(
+      (await read({ ...first, progressTs: PROGRESS }))?.foot,
+    ).toMatchObject({ link: { label: "진행 글 보기" }, web });
+  });
+
   test("goes on with a link of its own when Slack gives none", async () => {
     const refused = () => {
       throw new Error("unreachable");
@@ -146,7 +161,7 @@ test("a reply carries the line as it is sent, and is drawn the same with the lin
     } as never,
     botToken: async () => crypto.randomUUID(),
     consoleOrigin: null,
-    foot: footOf(WAITS),
+    foot: footOf({ ...WAITS, opensSession: "session-1" }),
   });
   const aiLabel = { requestedBy: "Kim", askedAbove: true } as const;
   await delivery.direct({
@@ -158,7 +173,9 @@ test("a reply carries the line as it is sent, and is drawn the same with the lin
   expect(posts[0]?.blocks).toMatchObject([said, { type: "context" }]);
   const under = JSON.stringify(posts[0]?.blocks[1]);
   expect(under).toContain("님 답 기다림 · <");
-  expect(under).toContain("|질문 보기>");
+  expect(under).toContain(
+    "|질문 보기> · <https://console.example/sessions/session-1|웹에서 열기>",
+  );
 
   const edits = await redrawn({ said: { ...NONE, progressTs: PROGRESS } });
   expect(edits.edits).toHaveLength(1);

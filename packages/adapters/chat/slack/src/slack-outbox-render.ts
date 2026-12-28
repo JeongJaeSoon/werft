@@ -290,17 +290,17 @@ export function slackWerftNoticeEphemeral(
 
 /**
  * What Werft says of the work under the post, its words guarded as the text
- * is. The link is Werft's own, to a post of the same channel.
+ * is. The links are Werft's own, to a post of the same channel and to the web.
  */
 export function slackOutboxFoot(
   body: SurfaceOutboxBody,
   guard: SlackTextGuard = (text) => text,
 ): string | undefined {
   if (body.foot === undefined) return undefined;
-  const { text, link } = body.foot;
+  const { text, link, web } = body.foot;
   return [
     ...(text === "" ? [] : [guard(text)]),
-    ...(link === undefined ? [] : [`<${link.url}|${link.label}>`]),
+    ...[link, web].flatMap((to) => (to ? [`<${to.url}|${to.label}>`] : [])),
   ].join(" · ");
 }
 

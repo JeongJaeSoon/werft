@@ -7,20 +7,20 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
-  SurfaceOutboxBody,
+  SurfaceFootLine,
   SurfaceOutboxDelivery,
   SurfacePostFoot,
 } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
 import { slackUnreadFilesNote } from "./slack-progress-message.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 
 // Werft's line under an agent's reply or question: whom the work waits for,
-// and one way back to the post that tells the rest.
-
-type FootLine = NonNullable<SurfaceOutboxBody["foot"]>;
+// one way back to the post that tells the rest, and under a thread's first
+// answer the way to the same work on the web.
 
 const WAIT_WORDS: Readonly<
   Record<"question" | "review", readonly [SlackWerftWord, SlackWerftWord]>
@@ -45,12 +45,13 @@ export type SlackPostFootReader = (
 ) => Promise<{
   rendered: SurfacePostFoot["rendered"];
   /** Null when there is nothing to say under it. */
-  foot: FootLine | null;
+  foot: SurfaceFootLine | null;
 } | null>;
 
 export function createSlackPostFoot(deps: {
   posts: Pick<SurfaceOutboxDelivery, "postFoot">;
   slack: Pick<SlackBotApi, "permalink">;
+  consoleOrigin: string | null;
   logger: Pick<SlackInboxLogger, "warn">;
 }): SlackPostFootReader {
   return async ({ id, channelId, locale = DEFAULT_USER_LOCALE }, botToken) => {
@@ -75,8 +76,19 @@ export function createSlackPostFoot(deps: {
       wait === "" || progressTs !== null
         ? wait
         : `${wait}${slackUnreadFilesNote(said.unreadFiles, locale)}`;
+    const web =
+      said.opensSession === null
+        ? undefined
+        : sessionUrl(deps.consoleOrigin, said.opensSession);
+    const line = {
+      text,
+      ...(web && {
+        web: { url: web, label: slackWerftWord(locale, "openWeb") },
+      }),
+    };
     if (ts === null) {
-      return { rendered: said.rendered, foot: text === "" ? null : { text } };
+      const empty = text === "" && web === undefined;
+      return { rendered: said.rendered, foot: empty ? null : line };
     }
     // Slack's own link opens the post inside its thread, on a phone too.
     const url =
@@ -84,7 +96,7 @@ export function createSlackPostFoot(deps: {
       slackMessageUrl(channelId, ts);
     return {
       rendered: said.rendered,
-      foot: { text, link: { url, label: slackWerftWord(locale, word) } },
+      foot: { ...line, link: { url, label: slackWerftWord(locale, word) } },
     };
   };
 }
