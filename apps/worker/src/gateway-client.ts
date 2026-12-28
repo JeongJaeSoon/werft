@@ -589,9 +589,8 @@ function failure(
 ): WorkerGatewayRequestError {
   const error = readApiError(status, payload);
   if (error === null) {
-    // Not the gateway's answer. A proxy on the way says why in plain text
-    // (`egress denied: destination is not allowlisted`), and this message is
-    // the only place that reason shows.
+    // Not the gateway's answer. A proxy of an earlier version says why in
+    // plain text, and this message is the only place that reason shows.
     const said = (body.split("\n", 1)[0] ?? "")
       .replace(/\p{Cc}+/gu, " ")
       .trim()
