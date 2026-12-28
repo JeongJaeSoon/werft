@@ -50,7 +50,6 @@ import {
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
   transcriptLimitAttention,
-  withFoundBefore,
 } from "@werft-ai/platform";
 import {
   and,
@@ -150,6 +149,7 @@ import {
 } from "./handed-participation.ts";
 import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
+import { markInput } from "./input-mark.ts";
 import {
   type InputFrom,
   originOf,
@@ -201,7 +201,6 @@ import {
   LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
-import { recordStatus } from "./session-events.ts";
 import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
@@ -225,6 +224,7 @@ import {
   callerRecord,
   startLimitRefusal,
 } from "./start-caller-limit.ts";
+import { settleSetAsideReceipt } from "./taken-along.ts";
 import { readSessionTask } from "./task-close.ts";
 import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -979,31 +979,11 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           from: from.origin,
         });
-        // Queueing it settled a session that takes input (enqueueWithin). Any
-        // other that failed waits on this input now, so it reads as queued.
-        const revived =
-          takesOn === null &&
-          session.status === "failed" &&
-          session.admissionState !== "active";
-        await tx
-          .update(sessions)
-          .set({
-            ...(revived ? { status: "queued" as const } : {}),
-            foundBySearch: withFoundBefore(
-              input.foundBySearch ?? null,
-              session.foundBySearch,
-            ),
-            updatedAt: new Date(),
-          })
-          .where(eq(sessions.id, sessionId));
-        if (revived) {
-          await recordStatus(tx, {
-            sessionId,
-            phase: "queued",
-            turnRowId: null,
-            now: new Date(),
-          });
-        }
+        const inLine = await markInput(tx, session, {
+          sequence,
+          takenOn: takesOn !== null,
+          foundBySearch: input.foundBySearch ?? null,
+        });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
         const woken = await wakeForInput(tx, woke, continued, input.limits);
@@ -1024,6 +1004,7 @@ export function createPostgresSessionUnitOfWork(
           },
           result: response,
         });
+        if (!inLine) await settleSetAsideReceipt(tx, { sessionId, sequence });
         return { outcome: "accepted", response };
       });
     },

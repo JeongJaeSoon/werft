@@ -97,7 +97,7 @@ describe(`tool approval on ${engine.runtimeKind}`, () => {
   );
 
   test(
-    "deny keeps the command from running and reports the call as an error",
+    "deny keeps the command from running and stops the turn",
     async () => {
       const { sessionId, requestId, toolUseId } = await askForApproval("deny");
       const answer = await api.deny(sessionId, requestId);
@@ -109,8 +109,9 @@ describe(`tool approval on ${engine.runtimeKind}`, () => {
           )
         ).status,
       ).toBe("succeeded");
-      const turn = await api.settledTurn(sessionId, "1");
-      expect(["completed", "failed", "interrupted"]).toContain(turn.status);
+      expect((await api.settledTurn(sessionId, "1")).status).toBe(
+        "interrupted",
+      );
       expect(await api.pending(sessionId)).toEqual([]);
       expect((await resultOf(sessionId, toolUseId))?.is_error).toBe(true);
     },

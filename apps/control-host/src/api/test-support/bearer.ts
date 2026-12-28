@@ -138,6 +138,12 @@ export function asPerson(
     "http://localhost",
   ).pathname;
   if (keyMayCall("personal", method, path)) return [input, init];
+  return [input, { ...init, headers: signedIn(ownerId, headers) }];
+}
+
+/** `headers` as the browser of the person `asPerson` signs in sends them. */
+export function signedIn(ownerId: string, init?: HeadersInit): Headers {
+  const headers = new Headers(init);
   headers.delete("Authorization");
   // Beside any cookie the test sends, such as a sign-in flow's.
   headers.set(
@@ -145,7 +151,7 @@ export function asPerson(
     [headers.get("Cookie"), cookieOf(ownerId)].filter(Boolean).join("; "),
   );
   headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
-  return [input, { ...init, headers }];
+  return headers;
 }
 
 export const testKeyStore: ApiKeyStore = {

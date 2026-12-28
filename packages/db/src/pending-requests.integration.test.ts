@@ -435,12 +435,6 @@ integration("pending requests and answers on PostgreSQL", () => {
         },
       ],
     });
-    await answer(owner, sessionId, {
-      request_id: tool.requestId,
-      kind: "permission",
-      decision: "deny",
-    });
-
     const question = await store.displayOf(
       owner.ownerId,
       sessionId,
@@ -455,6 +449,11 @@ integration("pending requests and answers on PostgreSQL", () => {
       decidedByUserId: idOf(owner.admin),
     });
     expect(JSON.stringify(question)).not.toContain(typed);
+    await answer(owner, sessionId, {
+      request_id: tool.requestId,
+      kind: "permission",
+      decision: "deny",
+    });
     expect(
       await store.displayOf(owner.ownerId, sessionId, tool.requestId),
     ).toMatchObject({ state: "answered", decision: "deny" });
@@ -783,7 +782,7 @@ integration("pending requests and answers on PostgreSQL", () => {
         decision: "deny",
         reason: "Not on production",
       });
-      expect(denied.receipt_status).toBe("accepted");
+      expect(denied.receipt_status).toBe("succeeded");
     });
   });
 
@@ -811,7 +810,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       expect(plain.receipt_status).toBe("accepted");
     });
 
-    test("a request that offered rules takes the answer, hands it to the worker as stored, and never lists the offer", async () => {
+    test("a request that offered rules takes the answer, hands it to the worker as stored, and lists the rules as what one may allow", async () => {
       const { owner, sessionId, worker } = await runningSession();
       const { requestId } = await register(worker, {
         ...permission("git status"),
@@ -820,7 +819,9 @@ integration("pending requests and answers on PostgreSQL", () => {
 
       const listed = await service.listPendingRequests(owner.admin, sessionId);
       expect(JSON.stringify(listed)).not.toContain("remember_offer");
-      expect(JSON.stringify(listed)).not.toContain("git status:*");
+      expect(listed.items).toMatchObject([
+        { request_id: requestId, session_allow: offer },
+      ]);
 
       await answer(owner, sessionId, remembering(requestId));
       const capable = await gateway.pendingControl(worker.principal, {
@@ -1123,24 +1124,22 @@ integration("pending requests and answers on PostgreSQL", () => {
     const { owner, sessionId, worker } = await runningSession();
     const first = await register(worker, permission("ls"), HASH_A);
     const second = await register(worker, permission("rm -rf /"), HASH_B);
-    const deny: PostSessionAnswerRequest = {
-      request_id: second.requestId,
-      kind: "permission",
-      decision: "deny",
-      reason: "Not here",
-    };
-    const allow: PostSessionAnswerRequest = {
-      request_id: first.requestId,
+    const allow = (requestId: string): PostSessionAnswerRequest => ({
+      request_id: requestId,
       kind: "permission",
       decision: "allow",
-    };
-    await answer(owner, sessionId, deny);
-    await answer(owner, sessionId, allow);
+    });
+    await answer(owner, sessionId, allow(second.requestId));
+    await answer(owner, sessionId, allow(first.requestId));
 
     const delivered = await poll(worker);
     expect(delivered.answers).toEqual([
-      { sequence: 1, answer: deny, input_hash: bashHash("rm -rf /") },
-      { sequence: 2, answer: allow, input_hash: HASH_A },
+      {
+        sequence: 1,
+        answer: allow(second.requestId),
+        input_hash: bashHash("rm -rf /"),
+      },
+      { sequence: 2, answer: allow(first.requestId), input_hash: HASH_A },
     ]);
   });
 
@@ -1257,6 +1256,15 @@ integration("pending requests and answers on PostgreSQL", () => {
       answer_decision_id: winner.approval?.decision_id,
       allow_subject: subject,
       session_allow_subject: subject,
+      // A denial is over once recorded: it stops the turn, and no worker is
+      // handed it.
+      ...(allowed
+        ? {}
+        : {
+            settled_at: stamped.rows[0]?.at,
+            settled_outcome: "answered",
+            settled_reason: "request_denied",
+          }),
     });
 
     // One more, with nothing left to race: refused, and nothing is written.
@@ -1269,6 +1277,23 @@ integration("pending requests and answers on PostgreSQL", () => {
       }).catch(refused),
     ).toEqual(EXPIRED);
     expect(await written(sessionId, requestId)).toEqual(after);
+
+    const answerReceipts = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "answer"),
+          sql`${receipts.targetRef}->>'request_id' = ${requestId}`,
+        ),
+      );
+    expect(answerReceipts.map((receipt) => receipt.id)).toEqual([
+      winner.receipt_id,
+    ]);
+    if (!allowed) {
+      expect((await poll(worker)).answers).toEqual([]);
+      return;
+    }
 
     // The eight left the session what one answer leaves it: the other
     // request, answered alone, adds as many receipts, keys and events. (No
@@ -1287,18 +1312,6 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(added(before, after)).toEqual(added(after, last));
 
-    const answerReceipts = await db
-      .select({ id: receipts.id })
-      .from(receipts)
-      .where(
-        and(
-          eq(receipts.operation, "answer"),
-          sql`${receipts.targetRef}->>'request_id' = ${requestId}`,
-        ),
-      );
-    expect(answerReceipts.map((receipt) => receipt.id)).toEqual([
-      winner.receipt_id,
-    ]);
     const delivered = await gateway.pendingControl(worker.principal, {
       ...worker.scope,
       capabilities: { approval_remember: true, session_allow_check: true },
@@ -1543,20 +1556,14 @@ integration("pending requests and answers on PostgreSQL", () => {
     const { owner, sessionId, worker } = await runningSession();
     const cancelled = await register(worker, permission("make deploy"));
     const denied = await register(worker, permission("rm -rf"), HASH_B);
+    await poll(worker, 0, [
+      { request_id: cancelled.requestId, outcome: "cancelled", reason: "park" },
+    ]);
     await answer(owner, sessionId, {
       request_id: denied.requestId,
       kind: "permission",
       decision: "deny",
-      reason: "not that",
     });
-    await poll(worker, 0, [
-      { request_id: cancelled.requestId, outcome: "cancelled", reason: "park" },
-      {
-        request_id: denied.requestId,
-        outcome: "answered",
-        answer_result: "applied",
-      },
-    ]);
 
     const rows = await db
       .select()
@@ -1577,7 +1584,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(record(denied.requestId)).toEqual({
       outcome: "answered",
-      reason: null,
+      reason: "request_denied",
       decision: "deny",
     });
   });
@@ -1969,7 +1976,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     await answer(owner, sessionId, {
       request_id: requestId,
       kind: "permission",
-      decision: "deny",
+      decision: "allow",
     });
     expect(await stream(sessionId)).toEqual([
       "status:running",

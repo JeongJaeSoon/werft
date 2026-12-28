@@ -101,6 +101,9 @@ export type HandoffAnswer = {
   late: boolean;
 };
 
+/** A call refused in another agent's session: its tool, never what it was for. */
+export type DeniedCall = { tool: string; by: string | null };
+
 /** What came back of one handoff, as the giver is told of it once. */
 export type HandoffReturnRef = {
   id: HandoffId;
@@ -121,6 +124,8 @@ export type HandoffBack = HandoffReturnRef & {
    * cut off midway; null for any other end.
    */
   cutOff: readonly EndingWork[] | null;
+  /** The call a person refused, which ended its work; unset: none did. */
+  denied?: DeniedCall | undefined;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;

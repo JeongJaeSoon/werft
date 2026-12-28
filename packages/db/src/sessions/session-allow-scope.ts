@@ -1,4 +1,5 @@
 import { TOOLS_ALLOWED_ONE_CALL_AT_A_TIME } from "@werft-ai/contracts";
+import { REQUEST_CANCELLED_BY_DENIAL } from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -77,11 +78,13 @@ export function sessionAllowLasts(
 /**
  * Whether an allow, given once or kept for the session, may run the very call
  * it was given on: not once the same call was asked again and denied. A denial
- * of a twin asked beside it is the twin's. One kept for the session also ends
- * when the session is started over.
+ * of a twin asked beside it is the twin's, but one no worker had taken goes
+ * with the turn that denial stopped. One kept for the session also ends when
+ * the session is started over.
  */
 export function allowRunsOwnCall(db: Database): SQL | undefined {
   return and(
+    sql`${pendingRequests.settledReason} IS DISTINCT FROM ${REQUEST_CANCELLED_BY_DENIAL}`,
     or(isNull(pendingRequests.sessionAllowSubject), notStartedOver(db)),
     notDeniedSince(
       db,

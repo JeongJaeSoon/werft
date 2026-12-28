@@ -6,6 +6,7 @@ import {
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
+import { REQUEST_DENIED } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { and, eq, sql } from "drizzle-orm";
@@ -1817,6 +1818,32 @@ describe("a task's time rules", () => {
         sql`UPDATE turns SET created_at = now() - interval '20 days' WHERE session_id = ${sessionId}::uuid`,
       );
       expect(await timeRules()).toBe(0);
+
+      // After a person's denial what comes is no work: it moves no day.
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+      if (turn === undefined) throw new Error("no turn");
+      const at = new Date(Date.now() - 20 * DAY);
+      await db.insert(pendingRequests).values({
+        requestId: `req_${randomUUID()}`,
+        createdAt: at,
+        sessionId,
+        turnId: turn.id,
+        attemptId: "attempt-1",
+        kind: "permission",
+        payload: { kind: "permission", tool: "Bash", input: {} },
+        inputHash: "a".repeat(64),
+        expiresAt: at,
+        answeredAt: at,
+        settledReason: REQUEST_DENIED,
+      });
+      await queueTurn(sessionId, 3);
+      expect(await timeRules()).toBe(1);
+      expect(await dormantOf(sessionId)).toBe(true);
+      await queueTurn(sessionId, 4);
+      expect(await dormantOf(sessionId)).toBe(true);
     });
 
     test("a paused task set aside and then resumed is back: its mark cleared", async () => {

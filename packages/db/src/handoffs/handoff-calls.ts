@@ -38,6 +38,7 @@ import {
 } from "../sessions/index.ts";
 import {
   cutOffOfEach,
+  deniedOfEach,
   lastWordOfEach,
   receiverName,
 } from "./handoff-returns.ts";
@@ -237,6 +238,7 @@ export const createHandoffCallStore = (
       rows.map((row) => row.id),
     );
     const cutOffOf = await cutOffOfEach(db, rows);
+    const deniedOf = await deniedOfEach(db, rows);
     return rows.map(({ endToldAt, endedAt: _, receiverSessionId, ...row }) => {
       const word = words.get(row.id);
       // What a stop left untold wakes no turn: it is there to be read.
@@ -244,6 +246,7 @@ export const createHandoffCallStore = (
       return {
         ...row,
         cutOff: cutOffOf({ receiverSessionId }),
+        denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
         word:
           word === undefined
             ? null

@@ -5303,7 +5303,6 @@ describe("session runtime", () => {
   });
 
   test("an approval refused for whose it is says so, and the card stays", async () => {
-    const user = await setupUser();
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -5316,7 +5315,7 @@ describe("session runtime", () => {
           reason_code: "member_approval_only",
         }),
     });
-    await user.click(await screen.findByRole("button", { name: /^허용: / }));
+    fireEvent.click(await screen.findByRole("button", { name: /^허용: / }));
     expect(
       await screen.findByText(
         "이 승인은 멤버만 할 수 있습니다. 멤버에게 부탁하세요.",
@@ -5329,7 +5328,6 @@ describe("session runtime", () => {
   });
 
   test("an answer taken whose parked turn a caller limit held back says both, after the card leaves", async () => {
-    const user = await setupUser();
     let open = [{ ...pending.items[0], expires_at: LATER }];
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
@@ -5346,13 +5344,13 @@ describe("session runtime", () => {
         });
       },
     });
-    await user.click(await screen.findByRole("button", { name: /^허용: / }));
+    fireEvent.click(await screen.findByRole("button", { name: /^허용: / }));
     const said =
       "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다";
     await waitFor(() =>
       expect(
-        screen.queryByRole("article", { name: "Bash 도구 사용" }),
-      ).toBeNull(),
+        screen.queryByRole("article", { name: "Bash 도구 사용" }) === null,
+      ).toBe(true),
     );
     expect((await screen.findByText(said)).tagName).toBe("OUTPUT");
     expect(screen.queryByText("답을 보냈습니다.")).toBeNull();
@@ -5585,8 +5583,7 @@ describe("session runtime", () => {
     ).toBeTruthy();
   });
 
-  test("a denial carries its reason, and an expired request says why it was refused", async () => {
-    const user = await setupUser();
+  test("a denial goes at one press, and an expired request says why it was refused", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -5597,16 +5594,7 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
         apiError(409, "REQUEST_EXPIRED", "request expired"),
     });
-    // The reason is optional and typed in the row's own field, unfolded by
-    // its text button; the row's deny sends at once without one.
-    await user.click(
-      await screen.findByRole("button", { name: "이유 적고 거절" }),
-    );
-    await user.type(
-      screen.getByRole("textbox", { name: "거절하는 이유 (선택)" }),
-      "not now",
-    );
-    await user.click(screen.getByRole("button", { name: "거절" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^거절: / }));
     expect(
       await screen.findByText("이미 답했거나 만료되었거나 닫힌 요청입니다."),
     ).toBeTruthy();
@@ -5614,12 +5602,10 @@ describe("session runtime", () => {
       request_id: "req_1",
       kind: "permission",
       action: "deny",
-      reason: "not now",
     });
   });
 
   test("answers a question with the picked option", async () => {
-    const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -5650,7 +5636,7 @@ describe("session runtime", () => {
         }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: receiptAccepted,
     });
-    await user.click(await screen.findByRole("button", { name: "dev" }));
+    fireEvent.click(await screen.findByRole("button", { name: "dev" }));
     await waitFor(() =>
       expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
         request_id: "req_q",
@@ -5788,6 +5774,36 @@ describe("session runtime", () => {
     ).toBeTruthy();
     expect(pageHead().textContent).toContain(
       "작업 상태: 쉬는 중세션 상태: 일시 정지됨",
+    );
+  });
+
+  test.each([
+    ["given up", [], "작업 상태: 쉬는 중"],
+    [
+      "held on a lapsed request",
+      [{ ...pending.items[0], expired: true }],
+      "작업 상태: 쉬는 중세션 상태: 일시 정지됨",
+    ],
+  ])("a wait %s reads as it stands", async (_, items, standing) => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          admission_state: "paused",
+          pause_reason: "awaiting_input",
+          status: "idle",
+          current_turn_id: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { ...pending, items }),
+    });
+    await waitFor(() =>
+      expect(
+        pageHead().textContent?.match(
+          /작업 상태: 쉬는 중(세션 상태: 일시 정지됨)?/,
+        )?.[0],
+      ).toBe(standing),
     );
   });
 
@@ -6457,19 +6473,18 @@ describe("session runtime", () => {
           ],
         }),
     });
-    const rows = await screen.findAllByRole("article", {
-      name: "Bash 도구 사용",
-    });
-    expect(rows.map((row) => answers(row))).toEqual([
-      ["거절: Bash 도구 사용", "허용: Bash 도구 사용"],
-      [],
+    const why =
+      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
+    const row = () => screen.findByRole("article", { name: "Bash 도구 사용" });
+    expect(answers(await row())).toEqual([
+      "거절: Bash 도구 사용",
+      "허용: Bash 도구 사용",
     ]);
+    expect(screen.queryByText(why)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "다음 요청" }));
+    expect(answers(await row())).toEqual([]);
     // Said at the request it holds for, not over the list.
-    expect(
-      screen.getAllByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-      ),
-    ).toHaveLength(1);
+    expect(screen.getAllByText(why)).toHaveLength(1);
   });
 });
 
@@ -9044,19 +9059,13 @@ describe("session steps", () => {
   });
 
   test.each([
-    [
-      "en",
-      "Step 2/2",
-      ["Activity", "Steps"],
-      "Awaiting approval",
-      "Deny with a reason",
-    ],
+    ["en", "Step 2/2", ["Activity", "Steps"], "Awaiting approval", /^Deny: /],
     [
       "ja",
       "ステップ 2/2",
       ["アクティビティ", "ステップ"],
       "承認待ち",
-      "理由を書いて拒否",
+      /^拒否: /,
     ],
   ] as const)(
     "in %s the steps and the requests speak it",

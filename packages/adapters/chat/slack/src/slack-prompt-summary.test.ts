@@ -35,7 +35,7 @@ describe("summarizeToolRequest", () => {
       ),
     ).toEqual({
       verb: "명령 실행",
-      target: "Run the tests",
+      target: "npm test",
       excerpt: null,
       details: [{ label: "이유", value: "Run the tests" }],
     });

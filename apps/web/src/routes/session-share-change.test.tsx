@@ -731,9 +731,14 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
         });
       },
     });
-    await user.click(await screen.findByRole("button", { name: /^허용: / }));
+    // By key: a pointer's press is dropped in a request's first half second.
+    (await screen.findByRole("button", { name: /^허용: / })).focus();
+    await user.keyboard("{Enter}");
+    // Printing the button found would take all of the wait.
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /^허용: / })).toBeNull(),
+      expect(screen.queryAllByRole("button", { name: /^허용: / }).length).toBe(
+        0,
+      ),
     );
     expect(
       api.calls.find((call) => call.path.endsWith("/answers"))?.body,

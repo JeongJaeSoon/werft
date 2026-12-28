@@ -697,6 +697,8 @@ export interface SlackBotDirectory {
   listBots(token: string, cursor: string | null): Promise<SlackBotPage>;
   /** `users.info` for one id the list did not reach; null if no bot. */
   findBot(token: string, userId: string): Promise<SlackWorkspaceBot | null>;
+  /** `users.info` of a person or a bot, for its name; null if no account. */
+  accountName?(token: string, userId: string): Promise<string | null>;
 }
 
 /** What the outbox sends with a bot token. */
@@ -816,6 +818,22 @@ export function createSlackBotApi(
   SlackSearchApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
+
+  /** A person or bot by its id with its names; null for one Slack lacks. */
+  async function memberNamed(token: string, userId: string) {
+    try {
+      const { user } = await call(
+        "users.info",
+        { token, body: new URLSearchParams({ user: userId }) },
+        z.object({ user: slackMember }),
+      );
+      return user;
+    } catch (error) {
+      if (error instanceof SlackApiError && error.code === "user_not_found")
+        return null;
+      throw error;
+    }
+  }
   const send = slackSender(options);
   return {
     async channelHistory(token, input) {
@@ -999,18 +1017,13 @@ export function createSlackBotApi(
     },
 
     async findBot(token, userId) {
-      try {
-        const { user } = await call(
-          "users.info",
-          { token, body: new URLSearchParams({ user: userId }) },
-          z.object({ user: slackMember }),
-        );
-        return user.is_bot ? botOf(user) : null;
-      } catch (error) {
-        if (error instanceof SlackApiError && error.code === "user_not_found")
-          return null;
-        throw error;
-      }
+      const user = await memberNamed(token, userId);
+      return user?.is_bot ? botOf(user) : null;
+    },
+
+    async accountName(token, userId) {
+      const user = await memberNamed(token, userId);
+      return user && botOf(user).name;
     },
 
     async userInfo(botToken, userId) {

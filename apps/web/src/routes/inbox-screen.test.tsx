@@ -287,23 +287,15 @@ describe("inbox screen", () => {
     ).toContain("timeout_ms30000");
   });
 
-  test("a command's row opens its detail and has no allow of its own", async () => {
-    const user = await setupUser();
+  test("a command's row is denied or allowed where it stands", async () => {
     renderAt("/inbox", routes());
     await findList();
-    expect(within(list()).queryAllByRole("button", { name: /허용/ })).toEqual(
-      [],
-    );
-    await user.click(
-      within(list()).getByRole("button", {
-        name: "열어 보기: 온보딩 문서 정리",
-      }),
-    );
+    const [command] = rows();
     expect(
-      within(await detail()).getByRole("heading", {
-        name: "온보딩 문서 정리",
-      }),
-    ).toBeTruthy();
+      within(command as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["거절", "허용"]);
   });
 
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {
@@ -561,11 +553,11 @@ describe("inbox screen", () => {
       ]);
       const late = within(panel).getByText("1시간 5분 기다림");
       expect(late.className).toBe("text-(color:--werft-tone-attention-fg)");
-      expectTokens(allow(panel), ["border", "border-primary", "px-2.5"]);
+      expectTokens(allow(panel), ["h-9", "px-3", "bg-primary"]);
       expectTokens(within(panel).getByRole("button", { name: "거절" }), [
+        "h-9",
+        "px-3",
         "border",
-        "bg-card",
-        "px-2.5",
       ]);
     });
   });
@@ -1049,25 +1041,6 @@ function multiChoice(): AnswerablePendingRequest {
 }
 
 describe("answering", () => {
-  test("a denial from a folded reason field carries no reason", async () => {
-    const user = await setupUser();
-    const [only] = lineup(1) as [AnswerablePendingRequest];
-    const { api } = renderAt("/inbox", holding([only]).routes);
-    const panel = await detail();
-    expect(within(panel).queryByRole("textbox")).toBeNull();
-    await user.click(within(panel).getByRole("button", { name: "거절" }));
-    await waitFor(() =>
-      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
-        1,
-      ),
-    );
-    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
-      request_id: "req_1",
-      kind: "permission",
-      action: "deny",
-    });
-  });
-
   test("while a denial is on its way the spinner is on the deny button only", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];
@@ -1112,18 +1085,12 @@ describe("answering", () => {
     await screen.findByText("답했습니다.");
   });
 
-  test("a denial goes as a denial with the reason typed", async () => {
+  test("a denial goes at one press, with nowhere to write why", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(
-      within(panel).getByRole("button", { name: "이유 적고 거절" }),
-    );
-    await user.type(
-      within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
-      "범위 밖입니다",
-    );
+    expect(within(panel).queryByRole("textbox")).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "거절" }));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
@@ -1134,7 +1101,6 @@ describe("answering", () => {
       request_id: "req_1",
       kind: "permission",
       action: "deny",
-      reason: "범위 밖입니다",
     });
   });
 

@@ -561,7 +561,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 6;
+export const M1_PROMPT_VERSION = 7;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added
