@@ -57,7 +57,7 @@ export function ChoiceWindow({
     >
       <DialogContent
         className={cn(
-          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
+          "max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto",
           wide && "sm:max-w-160",
         )}
         onCloseAutoFocus={focusBack(opener)}

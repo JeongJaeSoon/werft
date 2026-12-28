@@ -75,7 +75,7 @@ export function StepRow({
       >
         {number}
       </span>
-      <RowLines className="max-sm:basis-[calc(100%-3rem)]">
+      <RowLines className="max-sm:basis-[calc(100%-(--spacing(12)))]">
         <Text as="span" weight="medium">
           <span className="sr-only">{t("drive.step", { number })}. </span>
           {title}

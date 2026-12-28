@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   createFakeGoogleMcp,
   type FakeGoogleService,
+  serveFakeMcp,
 } from "@werft-ai/testkit/fakes/google-mcp";
 import type { McpAsk } from "./mcp-ask.ts";
 import { askThrough, remoteMcpRelay } from "./remote-mcp.ts";
@@ -23,17 +24,14 @@ async function googleDrive(tools: string[], down?: FakeGoogleService) {
     "/mcp/google-drive/docs": "docs",
     "/mcp/google-drive/sheets": "sheets",
   };
-  const proxy = Bun.serve({
-    port: 0,
-    fetch(request) {
-      const service = services[new URL(request.url).pathname];
-      return service === undefined || service === down
-        ? new Response("no such credential route\n", { status: 404 })
-        : google.handle(service, request);
-    },
+  const proxy = serveFakeMcp((request) => {
+    const service = services[new URL(request.url).pathname];
+    return service === undefined || service === down
+      ? new Response("no such credential route\n", { status: 404 })
+      : google.handle(service, request);
   });
-  cleanups.push(() => proxy.stop(true));
-  const url = `http://127.0.0.1:${proxy.port}/mcp/google-drive`;
+  cleanups.push(proxy.stop);
+  const url = `${proxy.url}/mcp/google-drive`;
   const relay = remoteMcpRelay({
     name: "google-drive",
     url,

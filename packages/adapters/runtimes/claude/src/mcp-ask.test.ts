@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mcpConfirmReplyOf, sha256Hex } from "@werft-ai/system/mcp-confirm";
-import { createFakeGoogleMcp } from "@werft-ai/testkit/fakes/google-mcp";
+import {
+  createFakeGoogleMcp,
+  serveFakeMcp,
+} from "@werft-ai/testkit/fakes/google-mcp";
 import type { McpAsk, McpAskAnswer } from "./mcp-ask.ts";
 import { askThrough, remoteMcpRelay } from "./remote-mcp.ts";
 
@@ -22,22 +25,19 @@ async function relayTo(
   answer?: (ask: McpAsk) => Promise<McpAskAnswer> | McpAskAnswer,
 ) {
   const sent: Sent[] = [];
-  const server = Bun.serve({
-    port: 0,
-    async fetch(request) {
-      if (request.method !== "POST") return new Response(null, { status: 405 });
-      const body = await request.text();
-      const { method, params } = JSON.parse(body);
-      if (method === "tools/call") {
-        sent.push({ headers: request.headers, params });
-      }
-      return handle(new Request(request, { body }));
-    },
+  const server = serveFakeMcp(async (request) => {
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const body = await request.text();
+    const { method, params } = JSON.parse(body);
+    if (method === "tools/call") {
+      sent.push({ headers: request.headers, params });
+    }
+    return handle(new Request(request, { body }));
   });
-  stop = () => server.stop(true);
+  stop = server.stop;
   const relay = remoteMcpRelay({
     name: "drive",
-    url: `http://127.0.0.1:${server.port}/mcp`,
+    url: `${server.url}/mcp`,
     token: randomUUID(),
     tools: tools.map((tool) => `mcp__drive__${tool}`),
   });

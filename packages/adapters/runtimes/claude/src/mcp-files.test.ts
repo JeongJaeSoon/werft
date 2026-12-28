@@ -16,7 +16,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
-import { createFakeGoogleMcp } from "@werft-ai/testkit/fakes/google-mcp";
+import {
+  createFakeGoogleMcp,
+  serveFakeMcp,
+} from "@werft-ai/testkit/fakes/google-mcp";
 import type { McpAsk } from "./mcp-ask.ts";
 import {
   fillFileArguments,
@@ -276,14 +279,11 @@ describe.skipIf(process.platform !== "linux")("files of the workspace", () => {
 
   test("a spreadsheet goes up and comes back byte for byte, and the model sees neither", async () => {
     const google = createFakeGoogleMcp({ accepts: () => true });
-    const server = Bun.serve({
-      port: 0,
-      fetch: (request) => google.handle("drive", request),
-    });
+    const server = serveFakeMcp((request) => google.handle("drive", request));
     try {
       const relay = remoteMcpRelay({
         name: "drive",
-        url: `http://127.0.0.1:${server.port}/mcp`,
+        url: `${server.url}/mcp`,
         token: randomUUID(),
         tools: ["create_file", "download_file_content"].map(
           (name) => `mcp__drive__${name}`,
@@ -337,7 +337,7 @@ describe.skipIf(process.platform !== "linux")("files of the workspace", () => {
       );
       expect(JSON.stringify(result).length).toBeLessThan(2_000);
     } finally {
-      await server.stop(true);
+      await server.stop();
     }
   });
 });

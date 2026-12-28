@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startCredentialProxy } from "../apps/egress-proxy/src/credential.ts";
 import {
   MCP_PATH,
@@ -42,18 +43,12 @@ describe("the other servers a registered MCP server stands for", () => {
   });
 
   test("the authorizer is asked about the part, with and without a call", async () => {
-    const asked: Record<string, unknown>[] = [];
-    const authorizer = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      async fetch(request) {
-        asked.push((await request.json()) as Record<string, unknown>);
-        return new Response(null, { status: 403 });
-      },
-    });
+    const authorizer = startFakeEgressAuthorizer(
+      () => new Response(null, { status: 403 }),
+    );
     const proxy = startCredentialProxy({
       authorizer: {
-        url: `http://127.0.0.1:${authorizer.port}/authorize`,
+        url: `${authorizer.url}/authorize`,
         token: randomBytes(24).toString("hex"),
       },
       hostname: "127.0.0.1",
@@ -74,6 +69,7 @@ describe("the other servers a registered MCP server stands for", () => {
     await fetch(`${origin}/docs`, { method: "POST", headers, body });
     await fetch(`${origin}/sheets`, { headers });
     await fetch(origin, { method: "POST", headers, body });
+    const asked = authorizer.bodies.map((body) => JSON.parse(body));
     expect(asked.map(({ server, part }) => [server, part])).toEqual([
       ["google-drive", "docs"],
       ["google-drive", "sheets"],

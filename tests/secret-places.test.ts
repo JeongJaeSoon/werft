@@ -78,8 +78,8 @@ const PLACES: Readonly<Record<string, Place>> = {
     "hands the box to API connections' secrets",
   ),
   "packages/db/src/extensions/mcp/workspace-mcp.ts": at(
-    33,
-    "MCP servers' tokens and OAuth client secrets",
+    32,
+    "MCP servers' tokens, OAuth client secrets and service account keys",
   ),
   "packages/db/src/github/github-apps.ts": at(
     8,

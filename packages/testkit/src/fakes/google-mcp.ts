@@ -142,6 +142,17 @@ const LABELS: Record<string, string> = {
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+/** `handle`, such as a fake's own, on a port. */
+export function serveFakeMcp(
+  handle: (request: Request) => Response | Promise<Response>,
+): { url: string; stop: () => Promise<void> } {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handle });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    stop: () => server.stop(true),
+  };
+}
+
 export function createFakeGoogleMcp(options: {
   /** Whether a bearer may call, on this service. */
   accepts(bearer: string, service: FakeGoogleService): boolean;

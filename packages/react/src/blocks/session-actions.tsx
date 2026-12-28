@@ -49,6 +49,7 @@ import {
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
+import { focusLost } from "./focus-lost.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import {
@@ -90,19 +91,6 @@ export interface SessionActionProps {
  * the session's message box.
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
-
-/**
- * Whether focus fell back to the page, as when its element was removed, or
- * sits where nobody sees it, as in a card hidden while its answer goes.
- */
-export function focusLost(node: Element | null): boolean {
-  const page = node?.ownerDocument;
-  return (
-    page !== undefined &&
-    (page.activeElement === page.body ||
-      page.activeElement?.closest("[hidden]") != null)
-  );
-}
 
 // While another answer is on its way the buttons are off; the next card's
 // folded input still takes focus.
