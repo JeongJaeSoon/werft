@@ -35,6 +35,10 @@ import { sessions } from "./schema.ts";
  * line that said so (unsaved-leave.ts): the same, with `work` empty and
  * `turn_id` the last turn that ran.
  *
+ * Also work another agent handed on whose worker is silent (tellSilentHanded):
+ * written told, once a session, with `work` and `gone_at` null and
+ * `created_at` the end of the worker's lease.
+ *
  * Also each time a session goes on from its last save (saved-point.ts), under
  * an id of its own: `saved_at` is that save, `turn_id` the last turn it does
  * not hold. Until `continued_at` the session waits: first for what `work` says

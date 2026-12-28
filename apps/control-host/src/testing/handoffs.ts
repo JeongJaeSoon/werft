@@ -13,6 +13,7 @@ import {
   agentReleases,
   agents,
   agentUsage,
+  attempts,
   createPostgresAgentStore,
   createPostgresConversationHiding,
   createPostgresHandoffStore,
@@ -25,6 +26,7 @@ import {
   hiddenSessions,
   memberTeamMembers,
   memberTeams,
+  reconcileExpiredLeases,
   sessionEndings,
   threadPersonalSessions,
   turns,
@@ -41,7 +43,7 @@ import {
   type SessionPlaceObserver,
   type SessionService,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { TEST_RUNTIMES, testCatalog } from "./catalog.ts";
 import { sessionReleases, workspaceRelease } from "./releases.ts";
@@ -494,6 +496,24 @@ export async function endLastTurn(
     })),
   );
   return last.id;
+}
+
+/** Its worker, once claimed, lost its lease `minutes` ago and is not seen gone. */
+export async function silentFor(
+  db: Database,
+  sessionId: SessionId,
+  minutes: number,
+): Promise<void> {
+  const own = eq(attempts.sessionId, sessionId);
+  await db
+    .update(attempts)
+    .set({ leaseExpiresAt: sql`now() - interval '1 second'` })
+    .where(own);
+  await reconcileExpiredLeases(db, {});
+  await db
+    .update(attempts)
+    .set({ endedAt: sql`now() - ${minutes} * interval '1 minute'` })
+    .where(own);
 }
 
 /** Its worker went midway, in a call of `tool` that nobody could confirm. */

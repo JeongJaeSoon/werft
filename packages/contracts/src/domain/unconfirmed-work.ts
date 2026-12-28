@@ -47,7 +47,9 @@ export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
  * `handed_cut_off` for work another agent handed the session, which no person
  * writes to. All but the first leave the session open. `saves_failing` cut
  * nothing off yet: the open session cannot be saved, and its unsaved work is
- * given up if that goes on.
+ * given up if that goes on. `handed_unconfirmed` says no end either: the
+ * worker on work another agent handed on is silent, and nobody has seen it
+ * gone.
  */
 export const ENDING_CAUSE_VALUES = [
   "closed",
@@ -55,6 +57,7 @@ export const ENDING_CAUSE_VALUES = [
   "cut_off",
   "handed_cut_off",
   "saves_failing",
+  "handed_unconfirmed",
 ] as const;
 export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
 
@@ -65,6 +68,7 @@ export const ENDING_TELLS = {
   cut_off: "ending.cut_off",
   handed_cut_off: "ending.cut_off",
   saves_failing: "ending.failing",
+  handed_unconfirmed: "ending.unconfirmed",
 } as const satisfies Record<EndingCause, SlackNoticeName>;
 
 type EndingNotice = {
@@ -105,6 +109,10 @@ const COPY: Record<
     expiredUnnamed: Record<"requester" | "admin", string>;
     cutOff: Record<"requester" | "admin", string>;
     cutOffUnnamed: Record<"requester" | "admin", string>;
+    handedOpen: Record<"requester" | "admin", string>;
+    handedOpenUnnamed: Record<"requester" | "admin", string>;
+    stillAsked: string;
+    waitOrEnd: string;
     goesOn: string;
     keepChanges: string;
     unconfirmed: string;
@@ -152,6 +160,19 @@ const COPY: Record<
       requester: "맡기신 세션에서 하던 일이 중간에 끊겼어요.",
       admin: "{agent}의 세션에서 하던 일이 중간에 끊겼어요.",
     },
+    handedOpen: {
+      requester:
+        "{agent}에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: {title}",
+      admin: "{agent}에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: {title}",
+    },
+    handedOpenUnnamed: {
+      requester: "{agent}에게 맡긴 일이 끝났는지 아직 확인하지 못했어요.",
+      admin: "{agent}에게 맡긴 일이 끝났는지 아직 확인하지 못했어요.",
+    },
+    stillAsked:
+      "일하던 실행에서 15분 넘게 소식이 없어 계속 확인하고 있어요. 실패했다는 뜻은 아니에요.",
+    waitOrEnd:
+      "기다리셔도 돼요. 그만 기다리려면 그 세션에서 [세션 끝내기]를 눌러 주세요.",
     goesOn:
       "세션에 이어서 말하면 마지막으로 저장한 때부터 이어 가요. 그 뒤에 바꾼 파일은 남아 있지 않아요.",
     keepChanges:
@@ -208,6 +229,22 @@ const COPY: Record<
       requester: "The work in a session you asked for was cut off midway.",
       admin: "The work in a session of {agent} was cut off midway.",
     },
+    handedOpen: {
+      requester:
+        "I could not confirm yet whether the work handed to {agent} finished: {title}",
+      admin:
+        "I could not confirm yet whether the work handed to {agent} finished: {title}",
+    },
+    handedOpenUnnamed: {
+      requester:
+        "I could not confirm yet whether the work handed to {agent} finished.",
+      admin:
+        "I could not confirm yet whether the work handed to {agent} finished.",
+    },
+    stillAsked:
+      "Nothing has been heard from its run for more than 15 minutes, and I keep checking. This does not mean that it failed.",
+    waitOrEnd:
+      "You can wait. To stop waiting, press [End session] in that session.",
     goesOn:
       "Send a message in the session and it goes on from the last save. The files changed after that are gone.",
     keepChanges:
@@ -263,6 +300,22 @@ const COPY: Record<
       requester: "依頼されたセッションの作業が途中で途切れました。",
       admin: "{agent} のセッションの作業が途中で途切れました。",
     },
+    handedOpen: {
+      requester:
+        "{agent} に依頼した作業が終わったかどうか、まだ確認できていません: {title}",
+      admin:
+        "{agent} に依頼した作業が終わったかどうか、まだ確認できていません: {title}",
+    },
+    handedOpenUnnamed: {
+      requester:
+        "{agent} に依頼した作業が終わったかどうか、まだ確認できていません。",
+      admin:
+        "{agent} に依頼した作業が終わったかどうか、まだ確認できていません。",
+    },
+    stillAsked:
+      "作業していた実行から15分以上応答がないため、確認を続けています。失敗したという意味ではありません。",
+    waitOrEnd:
+      "このまま待つこともできます。待つのをやめる場合は、そのセッションで[セッションを終了]を押してください。",
     goesOn:
       "セッションに続けてメッセージを送ると、最後に保存した時点から続けます。その後に変更したファイルは残っていません。",
     keepChanges:
@@ -301,11 +354,14 @@ export function endingNoticeText(
     cut_off: [copy.cutOff, copy.cutOffUnnamed] as const,
     handed_cut_off: [copy.cutOff, copy.cutOffUnnamed] as const,
     saves_failing: [copy.failing, copy.failingUnnamed] as const,
+    handed_unconfirmed: [copy.handedOpen, copy.handedOpenUnnamed] as const,
   }[cause];
   const then =
     cause === "saves_failing"
       ? SAVES_FAILING_OUTCOME[locale]
-      : copy.unconfirmed;
+      : cause === "handed_unconfirmed"
+        ? copy.stillAsked
+        : copy.unconfirmed;
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
@@ -332,6 +388,8 @@ export function endingNoticeText(
       ? `\n${copy.goesOn}`
       : cause === "saves_failing"
         ? ` ${copy.keepChanges}`
-        : "";
+        : cause === "handed_unconfirmed"
+          ? `\n${copy.waitOrEnd}`
+          : "";
   return `${said(opening[to])}\n${then}${next}`;
 }

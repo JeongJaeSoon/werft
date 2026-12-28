@@ -557,6 +557,7 @@ export const SLACK_NOTICE_KINDS = {
   "ending.closed": dm("log", "note"),
   "ending.expired": dm("log", "stopped"),
   "ending.cut_off": dm("log", "stopped"),
+  "ending.unconfirmed": dm("log", "waiting"),
   "isolation.lowered": dm("log", "note"),
   "session.signals": dm("log", "note"),
   "addresses.cancelled": dm("log", "note"),

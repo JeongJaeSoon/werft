@@ -20,7 +20,17 @@ import {
   WORKER_OWNERSHIP_LOST_REASON,
   WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, lte, min, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  lte,
+  min,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   approverCandidatePages,
   createPostgresSessionShareStore,
@@ -75,6 +85,8 @@ import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
 import { recordStatus } from "./session-events.ts";
+import { sessionAlias } from "./session-fragments.ts";
+import { silentSince, toldSilent } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
@@ -852,6 +864,55 @@ export async function tellWaitEnded(
 }
 
 /**
+ * Tells whoever the work another agent handed the session was for, once, that
+ * nobody can say yet whether it finished: its worker is silent and was not
+ * seen gone (`silentSince`). Nothing is ended by it. True when it told anyone.
+ */
+export async function tellSilentHanded(
+  db: Database,
+  parts: SessionEndingParts,
+  sessionId: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
+    if (!session) return false;
+    const [silent] = await tx
+      .select({ since: silentSince(sessionAlias("sessions")) })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          sql`NOT ${toldSilent(sessionAlias("sessions"))}`,
+        ),
+      );
+    const [turn] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    if (!silent?.since || !turn || (await hidden(tx, sessionId))) return false;
+    const [ending] = await tx
+      .insert(sessionEndings)
+      .values({
+        receiptId: randomUUID(),
+        sessionId,
+        turnId: turn.id,
+        openPushIds: [],
+        toldAt: DB_NOW,
+        nextLookAt: null,
+        createdAt: silent.since,
+      })
+      .returning();
+    return ending !== undefined && tell(tx, parts, session, ending, [], []);
+  });
+}
+
+/**
  * Tells whoever the work that is left was for (`askersOf`): one notice each,
  * however much of it was theirs. One who reads an expired request's line has
  * that for their message; while nobody can say whether they do, the inbox
@@ -875,6 +936,10 @@ async function tell(
       return turnId === null ? [] : [turnId];
     }),
   );
+  const cause = causeOf({ ...session, ...ending });
+  if (cause === "handed_unconfirmed" && ending.turnId !== null) {
+    turnIds.add(ending.turnId);
+  }
   const people = new Map<UserId, EndingAskedAs>();
   for (const turnId of turnIds) {
     for (const { as, userId } of await askersOf(tx, turnId)) {
@@ -901,7 +966,6 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
-  const cause = causeOf({ ...session, ...ending });
   const note = async (
     userId: UserId,
     askedAs: EndingAskedAs,

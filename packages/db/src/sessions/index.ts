@@ -281,10 +281,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type {
-  AtSaveNotice,
-  EndingNotice,
-  SessionEndingParts,
+export {
+  type AtSaveNotice,
+  type EndingNotice,
+  type SessionEndingParts,
+  tellSilentHanded,
 } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
@@ -366,6 +367,7 @@ export {
   workspaceOfSession,
 } from "./session-projections.ts";
 export { resultTextOf } from "./session-titles.ts";
+export { silentSince, toldSilent } from "./silent-worker.ts";
 export {
   idleSince,
   idleWorkerCondition,

@@ -41,6 +41,7 @@ import {
   lastWordOfEach,
   receiverName,
 } from "./handoff-returns.ts";
+import { handoffUnconfirmed } from "./silent-handoffs.ts";
 
 // What the tools of a session read of the turn that calls them.
 
@@ -221,6 +222,7 @@ export const createHandoffCallStore = (
         endToldAt: agentHandoffs.endToldAt,
         endedAt: agentHandoffs.endedAt,
         receiverSessionId: agentHandoffs.receiverSessionId,
+        unconfirmed: handoffUnconfirmed(sql`agent_handoffs`),
       })
       .from(agentHandoffs)
       .where(

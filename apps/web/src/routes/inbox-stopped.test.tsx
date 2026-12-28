@@ -285,6 +285,17 @@ test("a session that cannot be saved says what comes of it, and not that anythin
   expect(text).not.toContain("확인하지 못했어요");
 });
 
+test("work handed on that nobody can say the end of says how to wait or end it, and not that it failed or was cut off", async () => {
+  endingAt({ cause: "handed_unconfirmed" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "배포 지기에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("실패했다는 뜻은 아니에요.");
+  expect(text).toContain("[세션 끝내기]");
+  expect(text).not.toContain("끊겼어요");
+});
+
 test.each(["requester", "agent_admin", "workspace_admin"])(
   "told as %s, one who cannot see a session that cannot be saved is asked nothing of it",
   async (asked_as) => {

@@ -59,6 +59,7 @@ import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stopsHandedOn,
+  tellSilentHandoffs,
   withoutUnseenCalls,
   withoutUnseenWords,
 } from "./handoffs/index.ts";
@@ -547,11 +548,16 @@ const sessionEndingParts = {
   ...slackEndingNotices,
 };
 
-/** The reconciler's pass over the sessions people ended while they worked. */
-export const settleSessionEndings = (
+/**
+ * The reconciler's pass over the sessions people ended while they worked, and
+ * over the work handed on whose worker is silent.
+ */
+export const settleSessionEndings = async (
   db: Database,
   options: Parameters<typeof settleSessionEndingsWith>[2],
-) => settleSessionEndingsWith(db, sessionEndingParts, options);
+) =>
+  (await settleSessionEndingsWith(db, sessionEndingParts, options)) +
+  (await tellSilentHandoffs(db, sessionEndingParts, options));
 
 /** What the inbox lists of the ended sessions no message told a person of. */
 export const createPostgresEndingNoticeStore = (db: Database) =>

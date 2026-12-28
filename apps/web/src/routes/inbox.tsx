@@ -242,7 +242,9 @@ function Inbox() {
                 ? "inbox.ending.unseen"
                 : ending.cause === "saves_failing"
                   ? "inbox.ending.unseenUnsaved"
-                  : "inbox.ending.unseenCut",
+                  : ending.cause === "handed_unconfirmed"
+                    ? "inbox.ending.unseenUnconfirmed"
+                    : "inbox.ending.unseenCut",
             )
           : (ending.session?.title ?? shortSessionId(ending.session_id)),
       agent: ending.agent_name ?? t("session.agent.hidden"),

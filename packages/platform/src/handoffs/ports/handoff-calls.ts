@@ -45,6 +45,8 @@ export type GivenHandoff = {
   endReason: HandoffEndReason | null;
   /** As `HandoffBack.cutOff`. */
   cutOff: readonly EndingWork[] | null;
+  /** Its worker is silent, and long since nobody has seen it gone. */
+  unconfirmed: boolean;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */
