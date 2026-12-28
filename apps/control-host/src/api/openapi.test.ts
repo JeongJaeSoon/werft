@@ -89,12 +89,17 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
+  "delete /v1/workspace/masking-rules/{id}",
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
+  "get /v1/workspace/masking-rules",
   "post /v1/admin/sessions/{id}/execution-restore",
   "post /v1/admin/sessions/{id}/execution-revocation",
   "post /v1/admin/sessions/{id}/recovery-decisions",
+  "post /v1/workspace/masking-rules",
+  "post /v1/workspace/masking-rules/preview",
   "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/masking-rules/{id}",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
@@ -781,6 +786,9 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/channel-search",
         "/v1/agents/{id}/public-web-read",
         "/v1/agents/{id}/caller-limits",
+        "/v1/workspace/masking-rules",
+        "/v1/workspace/masking-rules/preview",
+        "/v1/workspace/masking-rules/{id}",
         "/v1/workspace/egress-destinations",
         "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/egress-ca",

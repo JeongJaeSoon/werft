@@ -103,7 +103,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
 | `package-security` | Kiel | platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 기본 브랜치의 잠금 파일 읽기. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
 | `scheduler` | Kiel | platform · db |  |
-| `secrets` | Kiel | platform · db |  |
+| `secrets` | Kiel | platform · db · route |  |
 | `sessions` | Kiel | platform · db · route |  |
 | `settings` | Kiel | platform · db | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾸고, 워크스페이스 설정을 파일로 내보내고 가져온다. 설정 목록은 [settings.md](settings.md), 연결·저장소를 쓰는 db 몫과 route 몫은 아직 `sessions`에 있음 |
 | `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |

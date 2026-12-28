@@ -407,6 +407,7 @@ export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
 export * from "./secrets/key-custody.ts";
+export { createPostgresMaskingPreviewTexts } from "./secrets/masking-preview.ts";
 export {
   createPostgresMaskingRuleStore,
   maskingRulesSection,

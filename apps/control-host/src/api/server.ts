@@ -407,6 +407,7 @@ import { registerInstallationConfigRoutes } from "./routes/limits/installation-c
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
+import { registerMaskingRuleRoutes } from "./routes/secrets/masking-rules.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -2234,6 +2235,7 @@ const app = createApiApp({
       objectStoreUrl,
       secretKey,
     })(router);
+    registerMaskingRuleRoutes(router, maskingRules.service);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
       registerSkillRepositoryRoutes(router, skillRepositories);

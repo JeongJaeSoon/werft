@@ -141,6 +141,7 @@ import {
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
+  deleteMaskingRuleResponseSchema,
   deleteMemoryFileLinesRequestSchema,
   deleteMemoryFileLinesResponseSchema,
   deleteMemoryFilesRequestSchema,
@@ -346,6 +347,11 @@ import {
   lostCheckpointNoticesSchema,
   managingTeamChangePreviewSchema,
   markViewSeenRequestSchema,
+  maskingRuleInputSchema,
+  maskingRuleListSchema,
+  maskingRuleParamsSchema,
+  maskingRulePreviewSchema,
+  maskingRuleResponseSchema,
   memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
@@ -401,6 +407,7 @@ import {
   previewConversationHidingQuerySchema,
   previewConversationHidingResponseSchema,
   previewManagingTeamChangeQuerySchema,
+  previewMaskingRuleRequestSchema,
   previewMemoryFilesRequestSchema,
   previewMemoryFilesResponseSchema,
   previewRoutineRequestSchema,
@@ -1259,6 +1266,12 @@ const responseComponents = {
   AgentMcpConnectionResponse: agentMcpConnectionResponseSchema,
   DisconnectAgentMcpConnectionResponse:
     disconnectAgentMcpConnectionResponseSchema,
+  MaskingRuleList: maskingRuleListSchema,
+  MaskingRuleInput: maskingRuleInputSchema,
+  MaskingRuleResponse: maskingRuleResponseSchema,
+  DeleteMaskingRuleResponse: deleteMaskingRuleResponseSchema,
+  PreviewMaskingRuleRequest: previewMaskingRuleRequestSchema,
+  MaskingRulePreview: maskingRulePreviewSchema,
   EgressDestination: egressDestinationSchema,
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
@@ -1945,6 +1958,27 @@ const EXAMPLE_EGRESS_DESTINATION = {
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   created_at: "2026-12-08T01:00:00.000Z",
 };
+const MASKING_RULE_MANAGERS =
+  "Admins (`workspace.manage`) signed in to the console as a person; anyone else, and any API key, is 403.";
+const EXAMPLE_MASKING_RULE_INPUT = {
+  name: "Customer number",
+  regex: "CUST-[0-9]{6}",
+  blocks_push: false,
+};
+const EXAMPLE_MASKING_RULE = {
+  id: "7c1d0a52-6b3e-4f19-8a74-2e5f9b0c1d63",
+  ...EXAMPLE_MASKING_RULE_INPUT,
+  revision: 1,
+  overridden: false,
+  updated_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+  updated_at: "2026-12-28T01:00:00.000Z",
+};
+const MASKING_RULE_CONFLICTS = {
+  ALREADY_EXISTS:
+    "Another rule added in the console has this name (`details.reason_code: masking_rule_name_taken`).",
+  REVISION_CONFLICT:
+    "The workspace's rules kept changing while this one was judged (`details.reason_code: rules_changing`). Send the change again.",
+};
 const EGRESS_CA_KEY_NOTE =
   "Only public certificates are ever answered: no response, receipt or log line holds a private key.";
 const EXAMPLE_EGRESS_CA_STATUS = {
@@ -2418,6 +2452,9 @@ const SETTINGS_DOCUMENT_EXAMPLE = {
       path_patterns: [],
     },
   ],
+  masking_rules: {
+    "Customer number": { regex: "CUST-[0-9]{6}", blocks_push: false },
+  },
   settings: { web_search: true },
 };
 
@@ -9791,6 +9828,156 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/workspace/masking-rules",
+    operationId: "listMaskingRules",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: the workspace's own",
+    description: `${MASKING_RULE_MANAGERS} What the workspace has masked beside the keys and tokens Werft always masks. \`repository\` is the company's \`werft\` repository on GitHub with the rules of its \`.werft/masking.toml\` in use, null while there is none; its \`state\` is \`ok\`, \`invalid\` (the file at the branch's tip cannot be used, for \`issues\`, and the rules read before it stay in use), \`absent\` (no such file) or \`unreachable\` (it could not be read, and what was read before stays in use). \`items\` are the rules added in the console; one whose name the repository's file has too is \`overridden\`, and the file's is used.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MaskingRuleList",
+      description: "The rules of both sources.",
+      example: {
+        repository: {
+          full_name: "acme/werft",
+          branch: "main",
+          state: "ok",
+          commit: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+          applied_at: "2026-12-28T01:00:00.000Z",
+          checked_at: "2026-12-28T01:00:00.000Z",
+          issues: [],
+          rules: [
+            { name: "Order number", regex: "ORD-[0-9]{8}", blocks_push: false },
+          ],
+        },
+        items: [EXAMPLE_MASKING_RULE],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/masking-rules",
+    operationId: "createMaskingRule",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: add one",
+    description: `${MASKING_RULE_MANAGERS} The rule applies from the next text. \`regex\` is read as the masking reads it: one it cannot use, or that would hold texts up, is 400 with \`details.reason_code\` \`regex_invalid\` and \`details.issues\`, and one that cannot be used together with the workspace's other rules is 400 \`rules_unusable\`. With \`blocks_push\` a push, an uploaded file or a skill holding such a value is refused; without it the value is masked only where people read. Writes a \`create_masking_rule\` receipt, which names the rule and not its \`regex\`.`,
+    auth: "session",
+    body: "MaskingRuleInput",
+    requestExample: EXAMPLE_MASKING_RULE_INPUT,
+    success: {
+      status: 201,
+      schema: "MaskingRuleResponse",
+      description: "The rule added.",
+      example: { rule: EXAMPLE_MASKING_RULE, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS", "REVISION_CONFLICT"] },
+    errorNotes: MASKING_RULE_CONFLICTS,
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/masking-rules/preview",
+    operationId: "previewMaskingRule",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: what a rule would mask",
+    description: `${MASKING_RULE_MANAGERS} Tries a rule on the answers and progress notes of the last seven days, of the sessions the caller may see and as they are stored, with what was masked then still masked. \`texts\` were looked at and \`matched\` of them match; other sessions are neither counted nor mentioned. \`complete\` is false when there was no time for all seven days: then every text after \`since\` was looked at. \`hits\` are the newest texts that match, cut around the first place; with \`blocks_push\` only how a value begins is shown. Nothing is stored or logged, the \`example\` and the answer included.`,
+    auth: "session",
+    body: "PreviewMaskingRuleRequest",
+    requestExample: {
+      regex: EXAMPLE_MASKING_RULE_INPUT.regex,
+      blocks_push: false,
+      example: "CUST-104233",
+    },
+    success: {
+      status: 200,
+      schema: "MaskingRulePreview",
+      description: "How many texts match, and where.",
+      example: {
+        covers_example: true,
+        texts: 412,
+        matched: 1,
+        too_wide: false,
+        since: "2026-12-21T01:00:00.000Z",
+        complete: true,
+        hits: [
+          {
+            parts: [
+              { text: "Refunded ", masked: false },
+              { text: "CUST-104233", masked: true },
+              { text: " today.", masked: false },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/masking-rules/{id}",
+    operationId: "updateMaskingRule",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: change one",
+    description: `${MASKING_RULE_MANAGERS} Replaces the whole rule, judged as a new one is, and applies from the next text. Writes an \`update_masking_rule\` receipt; the same rule again writes none and answers \`receipt_id\` null.`,
+    auth: "session",
+    body: "MaskingRuleInput",
+    requestExample: EXAMPLE_MASKING_RULE_INPUT,
+    ifMatch: "revision",
+    success: {
+      status: 200,
+      schema: "MaskingRuleResponse",
+      description: "The rule as it is now, with its new `revision`.",
+      example: {
+        rule: { ...EXAMPLE_MASKING_RULE, revision: 2 },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 412, 413, 428, 503],
+    errorCodes: {
+      409: ["ALREADY_EXISTS", "REVISION_CONFLICT"],
+      412: ["VERSION_MISMATCH"],
+      428: ["PRECONDITION_REQUIRED"],
+    },
+    errorNotes: MASKING_RULE_CONFLICTS,
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/workspace/masking-rules/{id}",
+    operationId: "deleteMaskingRule",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: delete one",
+    description: `${MASKING_RULE_MANAGERS} From the next text the values are shown again. Writes a \`delete_masking_rule\` receipt.`,
+    auth: "session",
+    ifMatch: "revision",
+    success: {
+      status: 200,
+      schema: "DeleteMaskingRuleResponse",
+      description: "The id of the rule that is gone.",
+      example: {
+        id: EXAMPLE_MASKING_RULE.id,
+        deleted: true,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 412, 428, 503],
+    errorCodes: {
+      412: ["VERSION_MISMATCH"],
+      428: ["PRECONDITION_REQUIRED"],
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/workspace/egress-destinations",
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
@@ -15701,7 +15888,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The settings as one file, without a secret value",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing. Each call hands out a copy, so each leaves a row of its own in the audit log. To see how much the file holds without one, read `/v1/installation/settings/export/counts`.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, the masking rules added in the console, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing. Each call hands out a copy, so each leaves a row of its own in the audit log. To see how much the file holds without one, read `/v1/installation/settings/export/counts`.",
     auth: "session",
     success: {
       status: 200,
@@ -15733,6 +15920,7 @@ export const API_ROUTE_DECLARATIONS = [
         mcp_servers: 1,
         api_connections: 0,
         egress: 3,
+        masking_rules: 1,
         settings: 4,
       },
     },
@@ -16982,6 +17170,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The repository's id in the workspace's repository catalog.",
   "held/{document_id}":
     "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
+  "masking-rules/{id}": "The masking rule's id.",
   "revisions/{document_id}":
     "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
   "identities/{identity_id}": "The agent identity's id.",
@@ -17127,6 +17316,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     path.startsWith("/v1/linked-accounts/mcp-servers/{id}")
   )
     return workspaceMcpServerParamsSchema;
+  if (path.startsWith("/v1/workspace/masking-rules/{id}"))
+    return maskingRuleParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
     return egressDestinationParamsSchema;
   if (path.startsWith("/v1/workspace/egress-allow-requests/{id}"))

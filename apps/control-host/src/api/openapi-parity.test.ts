@@ -171,6 +171,10 @@ import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
+  type MaskingRuleRoutes,
+  registerMaskingRuleRoutes,
+} from "./routes/secrets/masking-rules.ts";
+import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
@@ -375,6 +379,7 @@ function apiApp() {
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerPersonalMcpConnectionRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
+      registerMaskingRuleRoutes(router, {} as MaskingRuleRoutes);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerEgressCaRoutes(router, {} as EgressCaService);
