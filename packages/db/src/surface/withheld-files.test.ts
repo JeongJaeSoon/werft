@@ -16,15 +16,19 @@ import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createCheckpointHistorySource,
+  createPostgresAchievementJudgments,
   createPostgresHandedFiles,
   createPostgresMessageFiles,
+  createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  createPostgresUsageReader,
   createWithheldFilesReader,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { filesOfInputs, untakenFilesOf } from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -47,7 +51,6 @@ import {
   revisionsOfTurns,
   turnsOfDeleted,
   withoutWithheldFiles,
-  withoutWithheldNames,
 } from "./withheld-files.ts";
 
 let client: PGlite;
@@ -261,6 +264,38 @@ describe("[보안] a deleted request's files are withheld in", () => {
     }
   });
 
+  test("work handed on by an answer that opened no session", async () => {
+    const [receiver, asked] = [randomUUID(), "1792800000.000900"];
+    await copyRow(receiver);
+    await lay(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, conversation_id, giver_topic_id, giver_turn_id,
+        giver_source_ts, send_key, asked_by_user_id, person_wrote_at, state,
+        receiver_session_id, opened_at)
+      VALUES (${randomUUID()}::uuid, ${stage.workspaceId}::uuid,
+        ${randomUUID()}::uuid, ${randomUUID()}::uuid,
+        ${stage.conversationId}::uuid, ${stage.topicId}::uuid,
+        ${randomUUID()}::uuid, ${asked}, 'k', ${stage.userId}::uuid, now(), 'working',
+        ${receiver}::uuid, now())`);
+    expect((await withheld(receiver)).turn(1)).toBe(false);
+    await deleted(asked);
+    expect((await withheld(receiver)).turn(1)).toBe(true);
+  });
+
+  test("a copy of a session emptied since, whose requests nobody knows", async () => {
+    const copy = randomUUID();
+    await copyRow(copy, { from: sessionId, revision: 2 });
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId: stage.workspaceId,
+      state: "purged",
+    });
+    expect((await withheld(copy)).output("out/a.md")).toBeNull();
+    await lay(sql`UPDATE sessions SET source_deleted_at = now()
+      WHERE id = ${sessionId}::uuid`);
+    expect((await withheld(copy)).output("out/a.md")).toBe("copied_request");
+  });
+
   test("a copy of the session, and a copy of that", async () => {
     const [copy, again] = [randomUUID(), randomUUID()];
     await copyRow(copy, { from: sessionId, revision: 2 });
@@ -320,6 +355,21 @@ describe("[보안] every read of a session's files leaves them out", () => {
     });
     expect(third?.sent_files).toHaveLength(1);
     expect(third && "unsent_files" in third).toBe(false);
+  });
+
+  test("the turns as they are read", async () => {
+    await uploaded({ turn: 3 });
+    await uploaded({ turn: 2 });
+    const read = async () => {
+      const reader = createPostgresSessionReader(db);
+      const page = await reader.listTurns(stage.workspaceId, sessionId, {
+        limit: 10,
+      });
+      return page?.items.flatMap(({ files }) => files ?? []);
+    };
+    expect(await read()).toHaveLength(2);
+    await deleted(FIRST_TS);
+    expect(await read()).toEqual([]);
   });
 
   test("the files its worker is told of, and reads", async () => {
@@ -413,19 +463,100 @@ describe("[보안] every read of a session's files leaves them out", () => {
   });
 
   test("the names of achievements", async () => {
-    const items = [
-      ["out_file", "out/b.md"],
-      ["out_file", "out/c.md"],
-      ["github_pull_request", "out/b.md"],
-    ].map(([evidence_kind = "", title = null]) => ({
-      session_id: sessionId,
-      evidence_kind,
-      title,
-    }));
+    const { workspaceId, userId, agentId } = stage;
+    const of = { id: randomUUID(), workspaceId };
+    const [ruleId, typeId, judgmentId] = [of.id, of.id, of.id];
+    await db
+      .insert(schema.achievementCategories)
+      .values({ ...of, name: "Dev", position: 1, createdBy: userId });
+    await db.insert(schema.achievementTypes).values({
+      ...of,
+      key: "file",
+      name: "File",
+      evidenceKind: "out_file",
+      builtin: false,
+      createdBy: userId,
+    });
+    await db.insert(schema.achievementRules).values({
+      ...of,
+      familyId: ruleId,
+      version: 1,
+      categoryId: of.id,
+      title: "A file",
+      typeId,
+      definition: "A file.",
+      judge: "always",
+      createdBy: userId,
+    });
+    await db.insert(schema.achievementJudgments).values({
+      ...of,
+      ownerId: workspaceId,
+      sessionId,
+      trigger: "evidence",
+      status: "succeeded",
+      nextAttemptAt: new Date(),
+      finishedAt: new Date(),
+    });
+    await db.insert(schema.sessionAchievements).values(
+      (
+        [
+          ["out_file", "out/b.md"],
+          ["out_file", "out/c.md"],
+          ["github_pull_request", "out/both.md"],
+        ] as const
+      ).map(([evidenceKind, title]) => ({
+        id: randomUUID(),
+        workspaceId,
+        ownerId: workspaceId,
+        sessionId,
+        agentId,
+        ruleId,
+        ruleFamilyId: ruleId,
+        typeId,
+        title,
+        link: "x",
+        evidenceKind,
+        evidenceId: title,
+        payload: { path: title },
+        judge: "always" as const,
+        judgmentId,
+        reviewState: "needs_review" as const,
+      })),
+    );
+    const viewer = { userId, apiKeyId: null, agentIds: [agentId] };
+    const listed = async () =>
+      (
+        await createPostgresAchievementJudgments(db).list(
+          workspaceId,
+          sessionId,
+          viewer,
+        )
+      )?.items;
+    const names = async () => [
+      (await listed())?.map(({ title }) => title).sort(),
+      (
+        await createPostgresUsageReader(db).usageAchievements(
+          { kind: "agent", ownerId: workspaceId, agentId },
+          {
+            period: {
+              since: new Date(Date.now() - 60 * 60_000),
+              until: new Date(Date.now() + 60 * 60_000),
+            },
+            recentLimit: 10,
+            ownerId: workspaceId,
+            viewer,
+          },
+        )
+      ).recent
+        .map(({ title }) => title)
+        .sort(),
+    ];
+    const all = ["out/b.md", "out/both.md", "out/c.md"];
+    expect(await names()).toEqual([all, all]);
     await deleted(SECOND_TS);
-    expect(
-      (await withoutWithheldNames(db, items)).map(({ title }) => title),
-    ).toEqual([null, "out/c.md", "out/b.md"]);
+    const left = [null, "out/both.md", "out/c.md"] as string[];
+    expect(await names()).toEqual([left, left]);
+    expect(JSON.stringify(await listed())).not.toContain("out/b.md");
   });
 
   test("a direct message, and a task opened from it", async () => {

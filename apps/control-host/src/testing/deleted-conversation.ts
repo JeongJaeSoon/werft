@@ -135,8 +135,11 @@ export async function markedConversations(
     .update(schema.messageFiles)
     .set({ inputId, position: 1 })
     .where(eq(schema.messageFiles.id, sent));
-  // Uploaded, and not sent yet.
-  await upload(kept);
+  // Uploaded and never sent, which the checkpoint collection lets go of.
+  await db
+    .update(schema.messageFiles)
+    .set({ createdAt: new Date(0) })
+    .where(eq(schema.messageFiles.id, await upload(kept)));
 
   await movedModelCall(db, world, { ...objects, hold }, thread.sessionId);
   return { word, kept, delete: [thread.sessionId, dm.topicId] };
