@@ -173,7 +173,7 @@ import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
-import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
+import { recordAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -259,31 +259,6 @@ export function lockConversationTurnInput(
   });
 }
 export const SESSIONS_RESOURCE = "sessions";
-
-async function recordAcceptance(
-  tx: Database,
-  scope: IdempotencyScope,
-  payloadHash: string,
-  receipt: {
-    id: string;
-    targetRef: { session_id: string; turn_id: string; request_id: null };
-    result: unknown;
-  },
-) {
-  const { principal, operation, resource, key } = scope;
-  await insertAcceptance(
-    tx,
-    principalReceipt(scope, {
-      id: receipt.id,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      operation: scope.operation,
-      targetRef: receipt.targetRef,
-      result: receipt.result,
-    }),
-    { principal, operation, resource, key, payloadHash },
-  );
-}
 
 /**
  * The acceptance of a session's input. `participation` is the part the

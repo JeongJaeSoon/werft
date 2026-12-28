@@ -60,6 +60,7 @@ import {
 } from "./slack-decision.ts";
 import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
+import { tellFailedInput } from "./slack-failed-input.ts";
 import { tellHiddenThread } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -79,7 +80,7 @@ import {
   heldSlackPost,
   slackBodyOf,
   slackMessageSchema,
-  unreadablePlace,
+  warnUnreadablePlace,
 } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -206,17 +207,7 @@ export function createSlackSessionHandler(
     // channel join.
     if (!parsed.success) {
       // Slack never sends one: a retry would only fail it again.
-      const unreadable = unreadablePlace(raw);
-      if (unreadable.length > 0) {
-        const { channel } = raw as { channel: string };
-        deps.logger.warn("Slack message's place is unreadable; dropped", {
-          id: claim.id,
-          event_id: claim.eventId,
-          ...(unreadable.includes("channel") ? {} : { channel }),
-          fields: unreadable,
-        });
-      }
-      return;
+      return warnUnreadablePlace(deps, claim, raw);
     }
     const ids = { id: claim.id, event_id: claim.eventId };
     const event = await slackAskNow(deps.boundReplies, claim, parsed.data);
@@ -2918,22 +2909,8 @@ export function createSlackSessionHandler(
         });
         return;
       }
-      // The error ends the row `failed` on its last try: the writer is told.
-      if (
-        addressed.tell !== undefined &&
-        addressed.told !== true &&
-        slackInboundLastTry(claim.attempts) &&
-        !(error instanceof SlackLeaseLost) &&
-        !(error instanceof SlackInboundDeferred) &&
-        !(error instanceof SlackInboundDropped)
-      ) {
-        await addressed.tell().catch((told: unknown) =>
-          deps.logger.warn("Slack failed input not told", {
-            id: claim.id,
-            event_id: claim.eventId,
-            error: told,
-          }),
-        );
+      if (!(error instanceof SlackLeaseLost)) {
+        await tellFailedInput(deps, claim, addressed, error);
       }
       throw error;
     }

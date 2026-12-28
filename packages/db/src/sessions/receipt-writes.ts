@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { IdempotencyScope } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -204,6 +205,32 @@ export async function insertAcceptance(
 ): Promise<void> {
   await insertReceipt(tx, receipt);
   await insertIdempotencyKey(tx, { ...key, receiptId: receipt.id });
+}
+
+/** The acceptance of a turn of a session, under the key it was asked with. */
+export async function recordAcceptance(
+  tx: Database,
+  scope: IdempotencyScope,
+  payloadHash: string,
+  receipt: {
+    id: string;
+    targetRef: { session_id: string; turn_id: string; request_id: null };
+    result: unknown;
+  },
+): Promise<void> {
+  const { principal, operation, resource, key } = scope;
+  await insertAcceptance(
+    tx,
+    principalReceipt(scope, {
+      id: receipt.id,
+      ownerId: scope.principal,
+      actor: scope.actor,
+      operation: scope.operation,
+      targetRef: receipt.targetRef,
+      result: receipt.result,
+    }),
+    { principal, operation, resource, key, payloadHash },
+  );
 }
 
 /** The error text of a receipt whose conversation was deleted. */

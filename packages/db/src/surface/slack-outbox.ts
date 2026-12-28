@@ -119,7 +119,6 @@ import {
   retryRunAgain,
   sessionAlias,
   sessionAwaitsRecovery,
-  sessionHidden,
   sessionLimitOfTurn,
   sessionNeedsInput,
   sessionOpen,
@@ -168,7 +167,12 @@ import {
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
 import { unaskedOfHanded } from "./handed-posts.ts";
-import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
+import {
+  ANSWER_LATE_CODE,
+  lateAnswer,
+  lateOfGone,
+  lateTried,
+} from "./late-answers.ts";
 import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
@@ -314,17 +318,6 @@ const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
-
-// Row `row` is what an engine said after a turn ended, of an agent turned off
-// since or a session deleted since. It is closed, so neither turning the agent
-// on nor restoring the session posts it late.
-const lateOfGone = (row: SQL) => sql`(
-  ${row}.dedupe_key LIKE 'after_turn:%' AND (NOT EXISTS (
-    SELECT 1 FROM agents la
-    WHERE la.id = ${row}.agent_id AND la.status = 'active'
-  ) OR EXISTS (
-    SELECT 1 ${fromSessions("s")}
-    WHERE s.id = ${row}.session_id AND ${sessionHidden("s")})))`;
 
 // Where a row may still go: an installation not revoked, for a session's row
 // the link it names (a row from before the column: its session's link in its

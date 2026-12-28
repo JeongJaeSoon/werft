@@ -94,13 +94,10 @@ import {
   storedRuntimeRuns,
 } from "../catalog/index.ts";
 import {
-  type CheckpointRequestDecision,
   checkpointPendingReason,
   own,
-  type RestorePlanResult,
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
-import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
   absentMcpServers,
@@ -170,6 +167,7 @@ import {
   withdrawAllow,
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import type { CheckpointProtocol } from "./checkpoint-protocol.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -266,11 +264,7 @@ import {
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
 import { judgedRequest, type RequestJudges } from "./request-judges.ts";
-import {
-  type RestorePlanInput,
-  restorableOnWire,
-  restorablePlan,
-} from "./restorable-runtimes.ts";
+import { restorableOnWire, restorablePlan } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import {
@@ -310,6 +304,7 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export type { CheckpointProtocol } from "./checkpoint-protocol.ts";
 export { launchNonceFingerprint } from "./launch-nonce-fingerprint.ts";
 export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
@@ -321,31 +316,6 @@ export {
 
 // The caller as the route layer established it from the bearer token.
 export type WorkerPrincipal = Exclude<ResolvedCredential, null>;
-
-/**
- * The server side of the checkpoint protocol, which `CheckpointService`
- * satisfies. Separate from the verifier so a composition without an object
- * store can still bind the gateway: it then answers every checkpoint request
- * and restore plan with CHECKPOINT_UNAVAILABLE instead of guessing.
- */
-export type CheckpointProtocol = {
-  /**
-   * The workspace commits of the session's recent confirmed checkpoints.
-   * Optional so a protocol that cannot answer says so: the route then
-   * answers CHECKPOINT_UNAVAILABLE, never an empty (nothing protected) list.
-   */
-  protectedCommits?(input: {
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<string[]>;
-  requestCheckpoint(input: {
-    attemptId: string;
-    preparation: CheckpointRequest["preparation"];
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<CheckpointRequestDecision>;
-  getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
-};
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &

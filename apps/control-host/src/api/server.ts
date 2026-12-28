@@ -61,7 +61,6 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTurnInterrupts,
-  createPostgresWaitArmStore,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -105,7 +104,6 @@ import {
   createCatalogRegistry,
   createConversationRuntimeTurns,
   createExtensionBundleService,
-  createFollowReviews,
   createGitHubAppService,
   createGitHubMcpServer,
   createGitHubPackagesService,
@@ -120,7 +118,6 @@ import {
   createMemberService,
   createOutcomeRefresher,
   createPullRequestService,
-  createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
@@ -150,7 +147,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
-import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
+import { wireRepositoryAttachments } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
 import {
@@ -160,6 +157,7 @@ import {
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
+import { wireFollowReviews } from "../wiring/follow-reviews.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
   githubMcpLogs,
@@ -1460,17 +1458,12 @@ const pullRequests = pullRequestsFor(authorization);
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
-const repositoryAttachments = createRepositoryAttachmentService({
-  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
+const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
-  catalog,
 });
-const followReviews = createFollowReviews({
-  store: createPostgresWaitArmStore(db),
-  logger,
-});
+const followReviews = wireFollowReviews(db, logger);
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   tools,
