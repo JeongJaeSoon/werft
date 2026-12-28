@@ -23,7 +23,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { INSTALLATION_READ, useInstallationLimits } from "./execution-now.tsx";
-import { NowFigures, useNowCounts } from "./home-figures.tsx";
+import { NowFigures, useNowCounts } from "./now-figures.tsx";
 import { SEATS_ID } from "./operations-search.ts";
 
 export function OperationsNowScreen() {
@@ -32,7 +32,7 @@ export function OperationsNowScreen() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <UnansweredAgentsNotice />
-      <NowFigures now={now} line={true} />
+      <NowFigures now={now} />
       {reader ? <InstallationNow /> : <ViewerAgentsNow />}
     </div>
   );

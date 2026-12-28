@@ -39,10 +39,10 @@ import { type FormEvent, useId, useState } from "react";
 import {
   memberPagesQuery,
   queryKeysOf,
-  scopedKey,
   teamPagesQuery,
 } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { ownerlessAgentsQuery } from "../components/agent-ownerless.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -51,9 +51,6 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { AgentTabs } from "./agents.tsx";
 
 type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
-
-const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
-  scopedKey(client, "ownerless-agents");
 
 /** The agents page's second tab: the agents no one administers, and naming an admin. */
 export function OwnerlessAgentsScreen() {
@@ -78,14 +75,7 @@ function OwnerlessAgents() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const [assigning, setAssigning] = useState<Agent | null>(null);
-  const listed = useQuery({
-    queryKey: ownerlessKey(client),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/ownerless-agents"),
-      ) as Promise<ListOwnerlessAgentsResponse>,
-    retry: false,
-  });
+  const listed = useQuery(ownerlessAgentsQuery(client));
 
   if (listed.isPending) return <StatusScreen kind="loading" />;
   if (listed.error) {
@@ -207,7 +197,9 @@ function AssignDialog({
   };
   const refresh = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ownerlessKey(client) }),
+      queryClient.invalidateQueries({
+        queryKey: ownerlessAgentsQuery(client).queryKey,
+      }),
       queryClient.invalidateQueries({ queryKey: queryKeysOf(client).agents }),
     ]);
 
