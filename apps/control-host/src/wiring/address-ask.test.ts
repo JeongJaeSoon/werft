@@ -237,12 +237,14 @@ const requests = async () =>
     )
   ).rows;
 
-const press = (who: Who | "stranger", host = HOST) =>
-  slackAddressAsker({
-    db,
-    authorization,
-    links: createPostgresLinkedAccountStore(db),
-  }).ask({
+const press = (
+  who: Who | "stranger",
+  host = HOST,
+  links: Parameters<
+    typeof slackAddressAsker
+  >[0]["links"] = createPostgresLinkedAccountStore(db),
+) =>
+  slackAddressAsker({ db, authorization, links }).ask({
     agentId,
     workspaceId: ws,
     teamId: TEAM,
@@ -330,6 +332,12 @@ describe("offering the card", () => {
       call.sessionId,
     ]);
     expect((await offer(call)).code).toBe("turn_over");
+    const lost = await asked("admin");
+    await refuse(lost);
+    await run("UPDATE attempts SET lease_epoch = 7 WHERE id = $1", [
+      lost.attemptId,
+    ]);
+    expect((await offer(lost)).code).toBe("turn_over");
     expect(await cards()).toEqual([]);
   });
 
@@ -391,6 +399,21 @@ describe("offering the card", () => {
 });
 
 describe("[Ask to allow] in Slack", () => {
+  test("[보안] a person linked in another workspace is refused", async () => {
+    await refuse(await asked("admin"));
+    const real = createPostgresLinkedAccountStore(db);
+    const elsewhere: typeof real = {
+      ...real,
+      async resolveLinkedSubject(account) {
+        const linked = await real.resolveLinkedSubject(account);
+        if (linked.status !== "linked") throw new Error("not linked");
+        return { ...linked, workspaceId: crypto.randomUUID() };
+      },
+    };
+    expect(await press("admin", HOST, elsewhere)).toBe("refused");
+    expect(await requests()).toEqual([]);
+  });
+
   test.each([
     ["member", "refused"],
     ["agentAdmin", "asked"],

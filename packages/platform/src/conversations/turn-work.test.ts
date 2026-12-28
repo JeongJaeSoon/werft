@@ -71,7 +71,7 @@ function world(
   turn: ConversationToolTurn,
   over: {
     audiences?: MemoryAudience[];
-    askers?: ConversationTurnAskers;
+    askers?: ConversationTurnAskers | Error;
     member?: ChannelMembership;
     threadTask?: ConversationThreadTask;
     ended?: "mark" | "keep" | "sources";
@@ -93,7 +93,12 @@ function world(
       },
     },
     people: createTurnPeople({
-      store: { askersOf: async () => over.askers ?? { kind: "none" } },
+      store: {
+        async askersOf() {
+          if (over.askers instanceof Error) throw over.askers;
+          return over.askers ?? { kind: "none" };
+        },
+      },
       door: {
         membership: async () => over.member ?? "member",
         slackMembership: async () => over.member ?? "member",
@@ -204,6 +209,7 @@ describe("conversationWorkTool", () => {
       [inPrivate(), { member: "not_member" }],
       [inPrivate(), { member: "unconfirmed" }],
       [turnOf(), { askers: { kind: "others" } }],
+      [turnOf(), { askers: new Error("not told now") }],
       [
         turnOf(),
         {

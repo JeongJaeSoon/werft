@@ -201,6 +201,17 @@ describe("what an agent was told of its other work", () => {
     expect((await store().callingTurn(routine))?.askers).toEqual([]);
   });
 
+  test("[보안] a turn someone not known to be of the company asked is read by no one known", async () => {
+    const call = await running({}, {
+      requesterKind: "slack_user",
+      requesterId: "U0NOBODY",
+      requesterAuth: { method: "slack_link" },
+    } as never);
+    expect((await store().callingTurn(call))?.audiences).toContainEqual({
+      kind: "unknown",
+    });
+  });
+
   test("[보안] a session doing work it was handed is read by those of the one that handed it too", async () => {
     const giver = await running({}, {}, "people");
     const receiver = await running({

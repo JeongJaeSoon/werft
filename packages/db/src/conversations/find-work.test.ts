@@ -123,6 +123,15 @@ describe("an agent finds its own work", () => {
     return id;
   }
 
+  const deleted = (ts: string) =>
+    db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: PUBLIC,
+      ts,
+      deletedAt: new Date(),
+    } as never);
+
   const finder = () =>
     createWorkFinder({
       store: createPostgresWorkStore(db),
@@ -322,18 +331,53 @@ describe("an agent finds its own work", () => {
       sources: { direct: [{ team_id: TEAM, channel_id: PUBLIC, ts }] },
     });
     expect(await search({ words: [mark] })).toHaveLength(1);
-    await db.insert(schema.deletedSources).values({
-      workspaceId: ws,
-      teamId: TEAM,
-      channelId: PUBLIC,
-      ts,
-      deletedAt: new Date(),
-    } as never);
+    await deleted(ts);
     expect(await search({ words: [mark] })).toEqual([]);
     expect((await search({})).find((one) => one.id === id)).toMatchObject({
       request: null,
       answer: null,
     });
+  });
+
+  test("nor by an answer whose post was deleted", async () => {
+    const mark = `unsaid${randomUUID().slice(0, 8)}`;
+    const id = await work({ answer: mark });
+    const ts = "1700000000.000700";
+    await db.insert(schema.slackOutbox).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      slackAppId: randomUUID(),
+      installationId,
+      kind: "reply",
+      channelId: PUBLIC,
+      threadTs: ts,
+      sessionId: id,
+      sessionLinkId: randomUUID(),
+      body: { text: mark },
+      dedupeKey: `reply:${id}`,
+      sourcesTurn: 1,
+      status: "sent",
+      slackTs: ts,
+    } as never);
+    expect(await search({ words: [mark] })).toHaveLength(1);
+    await deleted(ts);
+    expect(await search({ words: [mark] })).toEqual([]);
+    expect(await finder().read(inPublic(), id)).toMatchObject({ answer: null });
+  });
+
+  test("[보안] none an admin hid, by its words or its id", async () => {
+    const mark = `shut${randomUUID().slice(0, 8)}`;
+    const id = await work({ title: mark });
+    expect(await search({ words: [mark] })).toHaveLength(1);
+    await client.query(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+      [id],
+    );
+    for (const place of [inPublic(), inDm()]) {
+      expect(await search({ words: [mark] }, place)).toEqual([]);
+      expect(await finder().read(place, id)).toBeNull();
+    }
   });
 
   test("never another agent's, nor the session that asks", async () => {
@@ -345,6 +389,7 @@ describe("an agent finds its own work", () => {
       agentId: (await releaseAgent(db, other)).agentId,
     };
     expect(await search({ words: [mark] }, place)).toEqual([]);
+    expect(await finder().read(place, id)).toBeNull();
     expect(
       await search({ words: [mark] }, { ...inPublic(), except: id }),
     ).toEqual([]);
@@ -523,6 +568,95 @@ describe("an agent finds its own work", () => {
       });
       expect(await search({ words: [mark] })).toEqual([]);
       expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+    });
+
+    /** One a look-around made, its card in the public channel. */
+    async function lookedAround(goal: string, watched: string) {
+      const [routine, run, id] = [randomUUID(), randomUUID(), randomUUID()];
+      await client.query(
+        `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+           schedule, time_zone, installation_id, channel_id, state)
+         VALUES ($1, $2, $3, 'r', 'i', '{"kind":"daily","time":"09:00"}',
+           'Asia/Seoul', $4, $5, 'on')`,
+        [routine, ws, agentId, installationId, PUBLIC],
+      );
+      await client.query(
+        "INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at, place_reads) VALUES ($1, $2, now(), 'ended', now(), '[]')",
+        [run, routine],
+      );
+      await client.query(
+        "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, gen_random_uuid(), $2)",
+        [run, watched],
+      );
+      await client.query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+           routine_run_id, target_key, draft, state, opened_at, expires_at)
+         VALUES ($1, $2, $3, 'look_around', $4, $5, $6::jsonb, 'open', now(),
+           now() + interval '1 day')`,
+        [
+          id,
+          ws,
+          agentId,
+          run,
+          JSON.stringify([randomUUID(), "number", 1]),
+          JSON.stringify({ goal, doneWhen: "d", repository: null }),
+        ],
+      );
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           status, slack_ts)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3,
+           'look_around_proposal', $4, '', '{"text":"x"}', $5, 'sent',
+           '1700000000.000800')`,
+        [ws, agentId, installationId, PUBLIC, `look_around_proposal:${id}`],
+      );
+      return id;
+    }
+
+    test("[보안] made from what another channel said, is told where its card is and to a person alone", async () => {
+      const [mine, others] = [`mine${randomUUID()}`, `others${randomUUID()}`];
+      await lookedAround(mine, PUBLIC);
+      await lookedAround(others, "C0OTHER");
+      const elsewhere: WorkPlace = {
+        ...inPublic(),
+        audiences: [
+          { kind: "workspace", slackTeamId: TEAM, channelId: "C0ELSE" },
+        ],
+      };
+      expect(await search({ words: [mine] }, elsewhere)).toHaveLength(1);
+      expect(await search({ words: [others] }, elsewhere)).toEqual([]);
+      expect(await search({ words: [others] })).toHaveLength(1);
+      expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] of a thread an admin hid, or made from one, is told nowhere", async () => {
+      const mark = `shut${randomUUID().slice(0, 8)}`;
+      const hide = (thread: string, topicId: string) =>
+        client.query(
+          "INSERT INTO hidden_conversations (id, workspace_id, topic_id, slack_team_id, slack_channel_id, slack_thread_ts, state, reason, hider_saw, hidden_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'hidden', 'other', true, now())",
+          [ws, topicId, TEAM, PUBLIC, thread],
+        );
+      const topicId = randomUUID();
+      const said = await proposal(mark, PUBLIC, { topicId } as never);
+      await client.query(
+        "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, '1700000000.000910')",
+        [topicId, ws, agentId, channels.get(PUBLIC), TEAM, PUBLIC],
+      );
+      const found = await lookedAround(mark, PUBLIC);
+      await client.query(
+        "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, '1700000000.000920')",
+        [found, ws, TEAM, PUBLIC],
+      );
+      expect(await search({ words: [mark] })).toHaveLength(2);
+      await hide("1700000000.000910", topicId);
+      expect((await search({ words: [mark] })).map(({ id }) => id)).toEqual([
+        found,
+      ]);
+      expect(await finder().read(inDm(), said)).toBeNull();
+      await hide("1700000000.000920", randomUUID());
+      expect(await search({ words: [mark] })).toEqual([]);
+      expect(await finder().read(inDm(), found)).toBeNull();
     });
   });
 });
