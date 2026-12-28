@@ -60,7 +60,7 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
-保存済みのセッションは、サービスを止める前にすべて検査します。止めた後は、その間に新しく保存されたものか変わったものだけを読むため、セッションが多くても停止時間はほとんど延びません。テスト用サーバー（LocalStack）では、worker まで一度に上げる間、セッション 30 個で 135 秒、60 個で 111 秒止まりました。検査の進みは `verify: 30 of 60 checkpoints` のように出力されます。AWS S3 を使うインストールでは測っていません。
+保存済みのセッションは、サービスを止める前にすべて検査します。止めた後は、その間に新しく保存されたものか変わったものだけを読むため、セッションが多くても停止時間はほとんど延びません。テスト用サーバー（LocalStack）では、worker まで一度に上げる間、セッション 30 個で 132 秒、60 個で 115 秒止まりました。検査の進みは `verify: 30 of 60 checkpoints` のように出力されます。AWS S3 を使うインストールでは測っていません。
 
 api が予告して止まるとき（`compose stop`、upgrade）、進行中のターンは api がない間も約 65 秒まで続きます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
 
