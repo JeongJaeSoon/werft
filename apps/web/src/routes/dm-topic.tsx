@@ -335,7 +335,7 @@ function WholeConversation({ agentId }: { readonly agentId: string }) {
  * this moment, not from when the topic opened. Renders again when the
  * queued line falls due so it shows without a new answer.
  */
-function useNowFor(outcomes: readonly Outcome[]): number {
+export function useNowFor(outcomes: readonly Outcome[]): number {
   const [, rerender] = useState(0);
   const now = Date.now();
   const dueIns = outcomes
@@ -351,7 +351,7 @@ function useNowFor(outcomes: readonly Outcome[]): number {
 }
 
 /** When a message was written; the day is a line of its own. */
-function Time({ at }: { readonly at: string }) {
+export function Time({ at }: { readonly at: string }) {
   const { locale } = useI18n();
   return <time dateTime={at}>{formatClockTime(at, locale)}</time>;
 }
@@ -576,7 +576,11 @@ function Messages({
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
-function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
+export function ChannelsReadLine({
+  read,
+}: {
+  readonly read: AnswerChannelsRead;
+}) {
   const { t } = useI18n();
   const { list, found: foundIn } = useFoundChannels();
   const found = foundIn(read);
@@ -650,7 +654,7 @@ function StartedSession({
   );
 }
 
-function OutcomeNote({
+export function OutcomeNote({
   agentId,
   outcome,
   now,
@@ -724,7 +728,7 @@ function OutcomeNote({
   );
 }
 
-function MirrorLine({
+export function MirrorLine({
   agentId,
   message,
 }: {

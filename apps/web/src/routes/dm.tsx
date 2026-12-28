@@ -6,27 +6,16 @@ import {
 } from "@tanstack/react-router";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import {
-  AgentFigure,
-  CHAT_FRAME,
-  CHAT_LAYOUT,
-  CHAT_PANEL,
-} from "@werft-ai/react/components";
+import { AgentFigure, CHAT_FRAME } from "@werft-ai/react/components";
 import {
   Button,
   ChatHead,
-  DetailLayout,
-  DetailPanel,
-  DetailPanelRoot,
-  DetailPanelTrigger,
   PageFrame,
   PHONE_QUERY,
-  PhoneHeaderButton,
   Skeleton,
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { PanelRight } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { agentsQuery } from "../api/queries.ts";
@@ -36,18 +25,18 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
-import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
-import { useUnsaved } from "./agent-detail/memory-actions.tsx";
-import { DmPanel, type DmPanelTab } from "./dm-panel.tsx";
-import { DmConversation } from "./dm-topic.tsx";
+import { useDmPanel } from "./dm-panel.tsx";
+import { DmTalkScreen } from "./dm-talk-screen.tsx";
 import { aboutOf } from "./roster.tsx";
 
 export interface DmSearch {
-  /** One topic alone; without it, the whole conversation. */
+  /** The thread open beside the talk. */
   readonly topic?: string;
-  /** The next message starts a topic of its own. */
+  /** The threads' list is open, where it has no room beside the talk. */
+  readonly threads?: true;
+  /** No address has it any more: the composer still asks. */
   readonly new?: true;
 }
 
@@ -55,12 +44,12 @@ export function dmSearch(search: Record<string, unknown>): DmSearch {
   if (typeof search.topic === "string" && search.topic !== "") {
     return { topic: search.topic };
   }
-  return search.new === true || search.new === 1 || search.new === "1"
-    ? { new: true }
+  return search.threads === true || search.threads === "true"
+    ? { threads: true }
     : {};
 }
 
-/** The person's conversation with one agent, its sessions and topics beside it. */
+/** The person's own talk with one agent, its threads beside it. */
 export function DmAgentScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -90,36 +79,32 @@ export function DmAgentScreen() {
   }
   return (
     <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
-      <AgentConversation
+      <AgentTalk
         agent={agent}
-        topicId={search.topic ?? null}
-        fresh={search.new === true}
+        openThread={search.topic ?? null}
+        listOpen={search.threads === true}
       />
     </ToastProvider>
   );
 }
 
-function AgentConversation({
+function AgentTalk({
   agent,
-  topicId,
-  fresh,
+  openThread,
+  listOpen,
 }: {
   readonly agent: AgentListItem;
-  readonly topicId: string | null;
-  readonly fresh: boolean;
+  readonly openThread: string | null;
+  readonly listOpen: boolean;
 }) {
   const { t, locale } = useI18n();
   // The conversation has gone under the head.
   const [under, setUnder] = useState(false);
   const phoneHeaderSlot = usePhoneHeaderSlot();
-  const panel = useOpened("panel");
   const phone = useMediaQuery(PHONE_QUERY, false);
-  // Kept here: the panel is mounted again between column and sheet.
-  const [tab, setTab] = useState<DmPanelTab>("sessions");
-  const { onUnsaved, leave, window: dropWindow } = useUnsaved("panel");
+  const { opener, phoneOpener, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agentTeamText(t, agent)].filter(Boolean);
-  const open = t("dm.panel.open");
   const standing = <RosterStateText state={rosterState(agent)} />;
   // On a phone it goes up with the conversation: the header line keeps the
   // name and the state.
@@ -136,20 +121,7 @@ function AgentConversation({
       under={under && !phone}
       actions={
         <>
-          <DetailPanelTrigger
-            asChild={true}
-            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={open}
-              title={open}
-            >
-              <PanelRight strokeWidth={1.5} aria-hidden="true" />
-            </Button>
-          </DetailPanelTrigger>
+          {phoneHeaderSlot ? null : opener}
           {/* Only who may read the agent's page gets its summary. */}
           {agent.summary ? (
             <Button asChild={true} variant="outline">
@@ -164,72 +136,38 @@ function AgentConversation({
   );
   return (
     <PageFrame className={CHAT_FRAME}>
-      <DetailPanelRoot
-        open={panel.open}
-        onOpenChange={(open) =>
-          open ? panel.setOpen(true) : leave(() => panel.setOpen(false))
-        }
-      >
-        {phone ? null : head}
-        {phoneHeaderSlot
-          ? createPortal(
-              <>
-                <span className="me-1 md:hidden">{standing}</span>
-                <DetailPanelTrigger asChild={true}>
-                  <PhoneHeaderButton aria-label={open} title={open}>
-                    <PanelRight aria-hidden="true" />
-                  </PhoneHeaderButton>
-                </DetailPanelTrigger>
-              </>,
-              phoneHeaderSlot,
-            )
-          : null}
-        <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
-          {stop ? (
-            <Text
-              as="p"
-              role="status"
-              data-slot="stop-line"
-              className="m-0 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 [overflow-wrap:anywhere]"
-            >
-              {emergencyStopLine(t, locale, stop)}
-            </Text>
-          ) : (
-            <BudgetZeroBanner agent={agent} />
-          )}
-        </div>
-        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
-          <DmConversation
-            // The pane's own state starts afresh per topic; drafts live in
-            // dm-composer's store.
-            key={topicId}
-            agent={agent}
-            topicId={topicId}
-            fresh={fresh}
-            head={phone ? head : null}
-            onUnder={setUnder}
-          />
-          <DetailPanel
-            label={t("dm.panel.label")}
-            closeLabel={t("dm.panel.close")}
-            className={CHAT_PANEL}
+      {phone ? null : head}
+      {phoneHeaderSlot
+        ? createPortal(
+            <>
+              <span className="me-1 md:hidden">{standing}</span>
+              {phoneOpener}
+            </>,
+            phoneHeaderSlot,
+          )
+        : null}
+      <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
+        {stop ? (
+          <Text
+            as="p"
+            role="status"
+            data-slot="stop-line"
+            className="m-0 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 [overflow-wrap:anywhere]"
           >
-            <DmPanel
-              agent={agent}
-              topicId={topicId}
-              tab={tab}
-              onTabChange={setTab}
-              // On a phone the topic's own address has no panel in it.
-              onPick={() => {
-                if (!phone) panel.setOpen(false);
-              }}
-              onUnsaved={onUnsaved}
-              leave={leave}
-            />
-          </DetailPanel>
-        </DetailLayout>
-      </DetailPanelRoot>
-      {dropWindow}
+            {emergencyStopLine(t, locale, stop)}
+          </Text>
+        ) : (
+          <BudgetZeroBanner agent={agent} />
+        )}
+      </div>
+      <DmTalkScreen
+        agent={agent}
+        openThread={openThread}
+        listOpen={listOpen}
+        head={phone ? head : null}
+        onUnder={setUnder}
+      />
+      {panel}
     </PageFrame>
   );
 }

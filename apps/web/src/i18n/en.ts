@@ -34,6 +34,7 @@ import { characterEn } from "./character.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
+import { dmTalkEn } from "./dm-talk.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
@@ -521,6 +522,7 @@ export const en: Record<MessageKey, string> = {
   ...loginProvidersEn,
   ...loginSessionsEn,
   ...dmEn,
+  ...dmTalkEn,
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,

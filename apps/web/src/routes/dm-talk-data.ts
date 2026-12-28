@@ -8,11 +8,11 @@ import {
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   ListDmThreadsResponse,
-  MoveDmMessageRequest,
   MoveDmMessageResponse,
   ReadDmTalkResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import type { MoveTo } from "@werft-ai/react/blocks";
 import { scopedKey } from "../api/queries.ts";
 import { mirrorPending, refetchWhileOpen } from "./dm-state.ts";
 
@@ -29,7 +29,7 @@ const inWork = (pages: readonly ThreadPage[]) =>
 export function useDmTalk(agentId: string) {
   const { client } = useWerft();
   return useInfiniteQuery({
-    queryKey: scopedKey(client, "dm-talk", agentId),
+    queryKey: scopedKey(client, "dm-messages", agentId),
     queryFn: async ({ pageParam }) =>
       (await unwrap(
         client.GET("/v1/agents/{id}/dm/talk", {
@@ -73,7 +73,7 @@ const readThreads = async (
 export function useDmThreads(agentId: string) {
   const { client } = useWerft();
   return useInfiniteQuery({
-    queryKey: scopedKey(client, "dm-threads", agentId),
+    queryKey: scopedKey(client, "dm-topics", agentId),
     queryFn: ({ pageParam }) =>
       readThreads(client, agentId, pageParam ? { cursor: pageParam } : {}),
     initialPageParam: null as string | null,
@@ -99,7 +99,7 @@ export function useDmThread(
         ? { topic_id: of.topicId }
         : { session_id: of.sessionId };
   return useQuery({
-    queryKey: scopedKey(client, "dm-threads", agentId ?? "", query),
+    queryKey: scopedKey(client, "dm-topics", agentId ?? "", query),
     queryFn: async () => {
       const page = await readThreads(client, agentId ?? "", query);
       return page.items[0] ?? null;
@@ -122,7 +122,7 @@ export const talkChanged = (
   agentId: string,
 ) =>
   Promise.all(
-    ["dm-talk", "dm-threads"].map((read) =>
+    ["dm-messages", "dm-topics", "dm-topic"].map((read) =>
       queryClient.invalidateQueries({
         queryKey: scopedKey(client, read, agentId),
       }),
@@ -136,12 +136,24 @@ export function useMoveDmMessage(agentId: string) {
   return useMutation({
     mutationFn: async ({
       messageId,
-      ...move
-    }: MoveDmMessageRequest & { readonly messageId: string }) =>
+      from,
+      to,
+    }: {
+      readonly messageId: string;
+      /** The thread it is in; null while it is in none. */
+      readonly from: string | null;
+      readonly to: MoveTo;
+    }) =>
       (await unwrap(
         client.POST("/v1/agents/{id}/dm/messages/{message_id}/move", {
           params: { path: { id: agentId, message_id: messageId } },
-          body: move,
+          body: {
+            from_topic_id: from,
+            to:
+              to.kind === "thread"
+                ? { kind: to.kind, topic_id: to.topicId }
+                : to,
+          },
         }),
       )) as MoveDmMessageResponse,
     onSettled: () => talkChanged(queryClient, client, agentId),
