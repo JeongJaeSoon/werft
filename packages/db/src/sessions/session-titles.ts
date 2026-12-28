@@ -1,5 +1,6 @@
 import {
   deriveSessionTitle,
+  hasChatNotation,
   publicStatus,
   type SessionTitleStore,
 } from "@werft-ai/platform";
@@ -48,9 +49,11 @@ export function createPostgresSessionTitleStore(
           // A title that is not one cut at the start was renamed, by an API
           // from before title_source. A task's is cut from its request: its
           // first message says more. One a proposal opened keeps the title
-          // cut from its post.
+          // cut from its post. One whose Slack names were put in words is no
+          // longer the text it was cut from.
           ![row.message, row.taskRequest?.text ?? row.message].some(
-            (from) => deriveSessionTitle(from) === row.title,
+            (from) =>
+              hasChatNotation(from) || deriveSessionTitle(from) === row.title,
           ) ||
           row.status !== "completed" ||
           row.attemptId !== input.attemptId ||

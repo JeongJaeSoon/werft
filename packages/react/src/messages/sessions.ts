@@ -272,8 +272,6 @@ export const sessionsKo = {
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-  "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "이유 적고 거절",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -480,6 +478,10 @@ export const sessionsKo = {
   "session.event.codeChannelArchived": "코드 채널이 보관됨",
   "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
+  "session.event.takenAlong":
+    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다. 사람이 다음 메시지를 보내면 함께 에이전트에게 전합니다.",
+  "session.event.takenAlongUnwritten":
+    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   ...turnOutputKo,
@@ -728,8 +730,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
-  "session.answer.denyReason": "Why deny? (optional)",
-  "session.answer.denyReasonOpen": "Deny with a reason",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -940,6 +940,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "Code channel archived",
   "session.event.turnStopped": "This work was stopped before it finished.",
   "session.event.turnCancelled": "This work was cancelled.",
+  "session.event.takenAlong":
+    "This came in while the work was stopped, so it did not run on its own. It goes to the agent with a person's next message.",
+  "session.event.takenAlongUnwritten":
+    "This came in while the work was stopped, so it did not run on its own.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   ...turnOutputEn,
@@ -1181,8 +1185,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
-  "session.answer.denyReason": "拒否する理由(任意)",
-  "session.answer.denyReasonOpen": "理由を書いて拒否",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
@@ -1388,6 +1390,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "コードチャンネルがアーカイブされました",
   "session.event.turnStopped": "この作業は完了する前に停止しました。",
   "session.event.turnCancelled": "この作業はキャンセルされました。",
+  "session.event.takenAlong":
+    "作業が止まっている間に届いたため、単独では実行しませんでした。人が次のメッセージを送ると、一緒にエージェントに渡します。",
+  "session.event.takenAlongUnwritten":
+    "作業が止まっている間に届いたため、単独では実行しませんでした。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   ...turnOutputJa,

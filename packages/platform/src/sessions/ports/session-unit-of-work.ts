@@ -401,10 +401,12 @@ export type SessionRecord = Omit<
   slackPlace?: StartPlace | null;
 };
 // A turn as stored; `slackPlace` and `startingRoutine` as on SessionRecord,
-// `slackBot` for the service to name the bot that asked, `askedByUserId` the
+// `slackBot` for the service to name the bot that asked, `agentId` the
+// session's agent for it to read a Slack text's names as, `askedByUserId` the
 // person whose request it is, also of a turn the agent goes on with by itself.
 // Never exposed.
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
+  agentId?: string | null;
   startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
   slackBot?: AskingBot | null;

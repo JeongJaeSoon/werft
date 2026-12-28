@@ -6,8 +6,10 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
   TURN_RAN_LONG_REASON,
+  TURN_REQUEST_DENIED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_TAKEN_ALONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
@@ -15,19 +17,27 @@ import {
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import type { ChatItem } from "./session-chat.tsx";
 import type { SaveGoneOnFrom } from "./session-from-save.tsx";
-import { asks, type ChatLine } from "./session-handoff-lines.ts";
+import { asks, type ChatLine, isByAgent } from "./session-handoff-lines.ts";
 
-/** The words of a turn, started or not, that lost what it ran on. */
+/**
+ * The words of a turn, started or not, that lost what it ran on, or never ran
+ * as the work was stopped.
+ */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
   [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
+  [TURN_TAKEN_ALONG_REASON]: "session.event.takenAlong",
 };
 
-/** An interrupted turn that goes on by itself, or that an event line tells of. */
+/**
+ * An interrupted turn that goes on by itself, or that an event line or its
+ * denied card tells of.
+ */
 const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_REQUEST_DENIED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_SLOT_YIELDED_REASON,
@@ -35,10 +45,20 @@ const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
   TURN_WORKER_DRAINED_REASON,
 ]);
 
-/** The words of a turn that ended without a result and did not fail. */
+/**
+ * The words of one of `turns` that ended without a result and did not fail. No
+ * person writes to a session that has `ended`, or whose work another agent
+ * handed over, so there nothing is said of their next message.
+ */
 export function stoppedTurnKey(
   turn: TurnSummary,
+  turns: readonly TurnSummary[] = [],
+  ended = false,
 ): TurnEventMessageKey | undefined {
+  const [first] = turns;
+  const unwritten = ended || (first !== undefined && isByAgent(first));
+  if (turn.terminal_reason === TURN_TAKEN_ALONG_REASON && unwritten)
+    return "session.event.takenAlongUnwritten";
   const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
   if (taken) return taken;
   if (turn.status === "cancelled") return "session.event.turnCancelled";
