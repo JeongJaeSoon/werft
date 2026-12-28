@@ -11,7 +11,7 @@ import { pendingRequests, turns } from "../schema.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import { failInputReceipts, settleCancelledTurns } from "./cancelled-turns.ts";
 import { type InputSources, readCutOff } from "./cut-off-input.ts";
-import { endsRest, handedInVain, waitsOut } from "./denial-rest.ts";
+import { handedInVain, leavesNoRest, waitsOut } from "./denial-rest.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { cancelledFor } from "./turn-stops.ts";
@@ -40,7 +40,7 @@ export async function settleSetAsideReceipt(
  * Has `sessionId` rest as its denials say. A queued turn that waits the rest
  * out is closed and never runs: its input is kept for the turn that ends the
  * rest, which takes along all that was. So does the next one when that turn
- * was handed it in vain. Called under the session's lock wherever a turn is
+ * was handed it in vain, and whichever goes on from it when it was lost. Called under the session's lock wherever a turn is
  * queued, a call denied or an input handed out; again, it changes nothing.
  */
 export async function settleRest(
@@ -84,7 +84,7 @@ export async function settleRest(
   const [word] = await tx
     .select({ sequence: turns.sequence })
     .from(turns)
-    .where(and(queued, endsRest(TURNS)))
+    .where(and(queued, leavesNoRest(TURNS)))
     .orderBy(asc(turns.sequence))
     .limit(1);
   if (word === undefined) return;

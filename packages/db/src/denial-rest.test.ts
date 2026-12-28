@@ -33,6 +33,8 @@ import * as schema from "./schema.ts";
 import {
   attempts,
   checkpoints,
+  deletedSources,
+  editedSources,
   installationConfig,
   pendingRequests,
   queueMessages,
@@ -429,6 +431,53 @@ test("the turn of their words names the posts and the writers of what it takes a
   expect(before.textAuthors).not.toContainEqual(writer);
 });
 
+test.each(["deleted", "edited"] as const)(
+  "a post %s since it came does not go along, nor again once it did",
+  async (how) => {
+    const worker = await atRest();
+    const [session] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    const workspaceId = session?.workspaceId;
+    if (!workspaceId) throw new Error("no workspace");
+    const post = (ts: string) => ({ team_id: "T1", channel_id: "C1", ts });
+    const changes = async (ts: string) => {
+      const at = { workspaceId, teamId: "T1", channelId: "C1", ts };
+      const now = new Date();
+      if (how === "deleted") {
+        await db.insert(deletedSources).values({ ...at, deletedAt: now });
+      } else {
+        await db.insert(editedSources).values({ ...at, editedAt: now });
+      }
+    };
+    for (const [ts, text] of [
+      ["1.000100", "the first words"],
+      ["1.000200", "the later words"],
+      ["1.000300", "the words that stay"],
+    ] as const) {
+      await sends(worker.sessionId, text, {
+        requesterKind: "agent",
+        sources: { direct: [post(ts)], inherited: [] },
+        textAuthors: [],
+      });
+    }
+    await changes("1.000100");
+    await sendInput(db, owner, worker.sessionId, "do the docs instead");
+    const taken = await takesTurn(worker);
+    expectWords(taken.message, "do the docs instead", [
+      "the later words",
+      "the words that stay",
+    ]);
+    expect(taken.message).not.toContain("the first words");
+
+    await changes("1.000200");
+    const again = (await handed(worker))?.message;
+    expectWords(again, "do the docs instead", ["the words that stay"]);
+    expect(again).not.toContain("the later words");
+  },
+);
+
 test("a call denied again after their words rests it again, until the next", async () => {
   const worker = await atRest();
   await noOneSends(worker.sessionId, "the build is out");
@@ -564,6 +613,149 @@ describe("the worker goes after the denial", () => {
       expectWords(input?.message, "do the docs instead", ["checks finished"]);
     },
   );
+});
+
+describe("the platform loses the worker at work on the person's words, with an input of no person's behind", () => {
+  const noWait = (sessionId: string) =>
+    db
+      .update(sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(sessions.id, sessionId));
+  const lost = {
+    "with no word": (worker: Running) =>
+      confirmExecutionGone(db, worker.executionId),
+    "having lost its lease": async (worker: Running) => {
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: fromDbNow(-1_000) })
+        .where(eq(attempts.id, worker.scope.attempt_id));
+      await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId: worker.executionId,
+        now: new Date(),
+        endReason: WORKER_LEASE_LOST_END_REASON,
+      });
+    },
+    "having reached outside": async (worker: Running) => {
+      await db
+        .update(turns)
+        .set({ forwardAllowedAt: sql`clock_timestamp()` })
+        .where(
+          and(
+            eq(turns.sessionId, worker.sessionId),
+            eq(turns.sequence, Number(worker.turnId)),
+          ),
+        );
+      await confirmExecutionGone(db, worker.executionId);
+    },
+    "with no place to save": async (worker: Running) => {
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: worker.turnId,
+        finalize_key: `${worker.scope.attempt_id}:${worker.turnId}`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "failed",
+          reason: "storage_unavailable",
+          result: null,
+          usage: null,
+        },
+        checkpoint: null,
+      });
+      await gateway.release(worker.principal, {
+        ...worker.scope,
+        reason: "the object store is unreachable",
+      });
+      await confirmExecutionGone(db, worker.executionId);
+    },
+  };
+
+  test.each(Object.keys(lost) as (keyof typeof lost)[])(
+    "%s: their words go on, with it and with what came before",
+    async (how) => {
+      const worker = await atRest();
+      const id = worker.sessionId;
+      await noOneSends(id, "checks finished");
+      await sendInput(db, owner, id, "do the docs instead");
+      const words = await takesTurn(worker);
+      await noOneSends(id, "look at it again");
+      await lost[how](words);
+      await noWait(id);
+      const next = await nextWorker(id);
+      const taken = await takesTurn(next);
+      expectWords(taken.message, "look at it again", [
+        "checks finished",
+        "do the docs instead",
+      ]);
+      expect(taken.message.split("checks finished")).toHaveLength(2);
+      expect(await setAside(id)).toEqual(["checks finished"]);
+
+      // The rest is over with it.
+      await ends(taken);
+      await noOneSends(id, "checks finished again");
+      const after = await takesTurn(next);
+      expect(after.message).not.toContain(MATERIAL);
+      expect(after.message).not.toContain(REFUSED);
+    },
+  );
+
+  test("and once more, at work on what went on from them: it runs again, still with what came", async () => {
+    const worker = await atRest();
+    const id = worker.sessionId;
+    await noOneSends(id, "checks finished");
+    await sendInput(db, owner, id, "do the docs instead");
+    const words = await takesTurn(worker);
+    await noOneSends(id, "look at it again");
+    await lost["with no word"](words);
+    await noWait(id);
+    const second = await takesTurn(await nextWorker(id));
+    await lost["with no word"](second);
+    await noWait(id);
+    const third = await takesTurn(await nextWorker(id));
+    expectWords(third.message, "look at it again", ["checks finished"]);
+  });
+
+  test("a run of a denied call's turn is none of their words: it stays at rest", async () => {
+    const worker = await atRest();
+    const id = worker.sessionId;
+    await sendInput(db, owner, id, "do the docs instead");
+    const words = await takesTurn(worker);
+    await denies(worker, await asks(words));
+    await lost["with no word"](words);
+    await noOneSends(id, "look at it again");
+    expect(await queued(id)).toEqual([]);
+  });
+
+  test("the run of their words again is taken out of the line by a person: it rests again", async () => {
+    const worker = await atRest();
+    const id = worker.sessionId;
+    await sendInput(db, owner, id, "do the docs instead");
+    await lost["with no word"](await takesTurn(worker));
+    expect(await queued(id)).toEqual(["do the docs instead"]);
+    await createPostgresSessionStops(db).cancelQueued({
+      principal: owner,
+      sessionId: id,
+      idempotencyKey: randomUUID(),
+    });
+    await noOneSends(id, "look at it again");
+    expect(await queued(id)).toEqual([]);
+    expect(await setAside(id)).toEqual(["look at it again"]);
+  });
+
+  test("an emergency stop is no loss: what comes after it waits for a person's words", async () => {
+    const worker = await atRest();
+    const id = worker.sessionId;
+    await sendInput(db, owner, id, "do the docs instead");
+    const words = await takesTurn(worker);
+    await lost["having reached outside"](words);
+    await noOneSends(id, "checks finished");
+    expect(await queued(id)).toEqual(["checks finished"]);
+    await db
+      .update(turns)
+      .set({ terminalReason: "emergency_stopped" })
+      .where(and(eq(turns.sessionId, id), eq(turns.sequence, 2)));
+    await noOneSends(id, "look at it again");
+    expect(await queued(id)).toEqual([]);
+  });
 });
 
 describe("the turn of the person's words does not come to them", () => {
