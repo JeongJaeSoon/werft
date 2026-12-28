@@ -245,7 +245,11 @@ function harness(
           openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
         }),
       ),
-      tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
+      tasks: {
+        spawn: noSlack("spawn"),
+        spawnWeb: async () => "none",
+        route: noSlack("route"),
+      },
       calls,
       retries,
       answers: schema.createPostgresJudgmentAnswers(db),

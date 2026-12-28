@@ -115,6 +115,8 @@ export function sessionCarry(
         idempotencyKey: string;
         body: CarrySessionRequest;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
       },
     ): Promise<CreateSessionResponse> {
       const turns = await turnsOf(actor, sessionId);

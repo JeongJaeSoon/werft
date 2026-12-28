@@ -168,8 +168,12 @@ export const sessionSentFiles = pgTable(
       .references(() => sessions.id),
     turnSequence: integer("turn_sequence").notNull(),
     attemptId: text("attempt_id").notNull(),
-    /** The `session_links` row of the thread, as it was when picked. */
-    linkId: uuid("link_id").notNull(),
+    /**
+     * The `session_links` row of the thread, as it was when picked. Null for a
+     * session in no thread: its files show under the answer in the console
+     * alone, and `next_at` stays null.
+     */
+    linkId: uuid("link_id"),
     position: integer().notNull(),
     path: text().notNull(),
     state: text().$type<SentFileState>().notNull().default("picked"),

@@ -531,6 +531,7 @@ function service(
           ...figures,
           readAt,
           until: period.until ?? readAt,
+          pullRequestsEver: false,
           groups: [],
         };
       },

@@ -55,6 +55,7 @@ const EXPECTED = {
   getSessionUsage: ALL,
   listSessionOutputs: ALL,
   downloadSessionOutput: ALL,
+  downloadSessionFile: ALL,
   appendSessionMessage: ALL,
   listSessionTurns: ALL,
   carrySession: ["personal"],

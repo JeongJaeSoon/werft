@@ -30,7 +30,7 @@ scripts/test-ops.sh start
 
 `stop` removes the api, slack, scheduler, reconciler, maintenance, and worker containers and networks and keeps the DB and workspace volumes. `start` brings up the release recorded in `current.json` and waits for healthchecks.
 
-On an already deployed host, `deploy` is rejected. If `pending.json` remains, `start` is rejected too: run `upgrade` again with the same release file to clear it.
+On an already deployed host, `deploy` is rejected. If `pending.json` remains, `start` is rejected too: run `upgrade` again with the same release file to clear it. On a LocalStack test installation, `start` is also rejected in any folder other than the one the installation was started from, because it would recreate LocalStack and lose its objects. Run it in the folder the error names. To give up the saved sessions and move to another folder, run `stop` and then `start` in the new folder.
 
 After a host reboot, containers with `restart: unless-stopped` start automatically with Docker. If you stopped them first, bring them up with `start`. LocalStack test installations keep objects in memory and lose them on a restart. To keep session context, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳).
 
@@ -57,6 +57,7 @@ scripts/test-ops.sh reset --yes
 | --- | --- | --- |
 | `sessions/` and `session-archive/` in the S3 bucket | Conversation transcripts, checkpoints, outputs, and archived session events | Steps 1–3 below |
 | `workspaces/` in the S3 bucket | Uploaded skills and extension bundles | Steps 1–3 below |
+| `uploads/` in the S3 bucket | Files uploaded in the web console to attach to messages | Steps 1–3 below |
 | `deletions/` in the S3 bucket | Records of deletions. They hold only ids, version numbers, and times, no content | Delete them after you have deleted every backup. Without these records, restoring a backup can bring back content that was already deleted |
 | The secret settings file `/etc/werft/test-ops.env` | DB passwords, `PLATFORM_SECRET_KEY`, and the S3 key | Step 4 below. The S3 key stays valid after the file is gone, so revoke it in AWS as well |
 | The settings document `/etc/werft/settings.json` | The connection and repository settings first imported | Step 4 below |
@@ -81,7 +82,8 @@ docker exec -i "$POSTGRES_CONTAINER" sh -c \
   >"$REMOVE_DIR/prefixes" <<'SQL'
 SELECT 'sessions/' || id || '/' FROM sessions
 UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
-UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces
+UNION ALL SELECT 'uploads/' || id || '/' FROM workspaces;
 SQL
 wc -l "$REMOVE_DIR/prefixes"
 ```
@@ -95,7 +97,7 @@ set -o pipefail
 : >"$REMOVE_DIR/targets"
 while IFS= read -r prefix; do
   case "$prefix" in
-    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    sessions/* | session-archive/* | workspaces/* | uploads/* | deletions/*) ;;
     *) echo "skipped: $prefix" >&2; continue ;;
   esac
   aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
@@ -138,7 +140,7 @@ rm -rI /var/lib/werft/test-ops/backups
 ```bash
 REMOVE_DIR="$HOME/werft-remove"
 install -d -m 700 "$REMOVE_DIR"
-printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
+printf '%s\n' sessions/ session-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]

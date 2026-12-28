@@ -329,6 +329,28 @@ API では `GET /v1/agents/{id}/usage` と `PUT /v1/agents/{id}/usage` です（
 
 ワークスペースオーナーが **設定 › 連携・ツール › MCP サーバー** に登録したリモート MCP サーバーは、Web・API・Slack を含め全エージェントが既定で使う。エージェント管理者は **接続** タブでサーバーをオフにでき、オフにしたサーバーは実行中セッションでも次の呼び出しから拒否され、再オン・新規登録は新しいセッションにはすぐ、開始済みのセッションには次のターンから反映される (実行中のターンは開始時のサーバー一覧で終わる)。呼び出し元制限に MCP サーバー一覧がある場合、一覧外サーバーはセッション開始時と各ターンで外れる。
 
+### 業務ツールをつなぐ [#common-mcp-servers]
+
+よく使う業務ツールは、提供元の会社が MCP サーバーを運用している。下のアドレスは 2026 年 12 月に各社のドキュメントで確認したものである。接続できない場合は、そのドキュメントで現在のアドレスを確認する。
+
+| ツール | サーバー URL | client | 出典 |
+| --- | --- | --- | --- |
+| Notion | `https://mcp.notion.com/mcp` | 自動で作られる | [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
+| Linear | `https://mcp.linear.app/mcp` | 自動で作られる | [Linear](https://linear.app/docs/mcp) |
+| Jira、Confluence | `https://mcp.atlassian.com/v2/mcp` | 自動で作られる | [Atlassian](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) |
+| Intercom | `https://mcp.intercom.com/mcp`（ヨーロッパは `https://mcp.eu.intercom.com/mcp`） | 自動で作られる | [Intercom](https://developers.intercom.com/docs/guides/mcp) |
+| Asana | `https://mcp.asana.com/v2/mcp` | 自分で作る | [Asana](https://developers.asana.com/docs/using-asanas-mcp-server) |
+| HubSpot | `https://mcp.hubspot.com` | 自分で作る | [HubSpot](https://developers.hubspot.com/ai-tools/mcp) |
+
+管理者が次の順でつなぐ。
+
+1. **設定 › 連携・ツール › MCP サーバー** で **サーバーを登録** を押す。**サーバー URL** にアドレスを入れて **探索** を押すと、サーバーが求める認証が表示される。
+2. **名前** を `notion` のような英小文字で入力して **登録** を押す。一覧でその名前を押し、サーバー画面を開く。
+3. client を自分で作るツールは、その会社の画面で OAuth client を作り、サーバーの **client を設定** に client id と secret を入れる。そこに表示される redirect URI を、その会社の client に登録する。
+4. **接続** を押し、エージェントが使うアカウントでログインする。すべてのエージェントがこのアカウントで読み書きするため、メンバーの誰が見てもよいものだけを見られるアカウントを使う。
+5. サーバー画面の **ツールの権限** で、メールの送信や予定の作成のように**書き込むツールを許可**に変え、**ツールの権限を保存** を押す。新しく登録したサーバーは読み取るツールだけを使えるため、これをしないとエージェントは調べることしかできず、作成や送信はできない。
+6. エージェントに「新しい作業として始めて、…」と頼んでみる。
+
 ### 作業セッションでのみ読み込まれる
 
 ワークスペース MCP サーバー、組み込み `werft`・`github` サーバー、スキルは**作業セッション**でのみ読み込まれる。Slack で呼ばれたら答える短い会話ターンや Webコンソールの[1対1の会話](/agents/dm)には載らないため、MCP ツールやスキルを使うには「新しい作業として始めてください」のように頼んで作業セッションを開く。

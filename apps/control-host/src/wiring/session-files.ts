@@ -6,6 +6,7 @@ import {
   TURN_FILES_OBJECT_DIRECTORY,
 } from "@werft-ai/contracts";
 import {
+  createPostgresMessageFiles,
   createPostgresSessionFiles,
   createPostgresSurfaceBindingStore,
   createPostgresThreadFiles,
@@ -14,6 +15,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createGate,
+  keepMessageFile,
   openThreadFile,
   type SecretStore,
   type SurfaceAppStore,
@@ -53,7 +55,7 @@ export function wireSlackFiles(
   objects:
     | Pick<
         ReturnType<typeof createCheckpointObjectStore>,
-        "get" | "list" | "putImmutable"
+        "get" | "list" | "putImmutable" | "stream"
       >
     | undefined,
 ) {
@@ -105,6 +107,7 @@ function wireWorkerSessionFiles(
     gateway: {
       sessionFiles: wireSessionFiles({
         files,
+        sent: createPostgresMessageFiles(db),
         thread,
         objects,
         apps: deps.appStore,
@@ -117,15 +120,20 @@ function wireWorkerSessionFiles(
 }
 
 /**
- * The files of the Slack messages a session's turns take, read from Slack with
- * the agent's bot token when a worker first asks and kept with the session.
+ * The files of the messages a session's turns take, kept with the session when
+ * a worker first asks: those of Slack read there with the agent's bot token,
+ * those sent from the console from their upload.
  */
 export function wireSessionFiles(deps: {
   files: ReturnType<typeof createPostgresSessionFiles>;
+  sent: Pick<
+    ReturnType<typeof createPostgresMessageFiles>,
+    "markStored" | "ofSession"
+  >;
   thread: Parameters<typeof openThreadFile>[0];
   objects: Pick<
     ReturnType<typeof createCheckpointObjectStore>,
-    "list" | "putImmutable"
+    "list" | "putImmutable" | "stream"
   >;
   apps: Pick<SurfaceAppStore, "findForAgent">;
   secrets: () => Pick<SecretStore, "get">;
@@ -142,6 +150,11 @@ export function wireSessionFiles(deps: {
     if (owner === null) return { outcome: "unread", reason: "deleted" };
     if (owner.held !== null) {
       return { outcome: "unread", reason: "failed", held: owner.held };
+    }
+    const sent = await deps.sent.ofSession(sessionId, fileId);
+    if (sent !== null) {
+      const kept = { store: deps.sent, objects: deps.objects };
+      return storedAt(await keepMessageFile(kept, sessionId, sent));
     }
     const prefix = `${sessionFilesPrefix(sessionId)}${fileId}.`;
     const [stored] = await deps.objects.list(prefix);

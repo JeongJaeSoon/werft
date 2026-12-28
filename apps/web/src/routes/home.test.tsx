@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { assignedAgents } from "../test-support/agent-admins.ts";
@@ -196,9 +196,34 @@ describe("bootstrap checklist", () => {
   });
 
   describe("GitHub 단계 건너뛰기", () => {
-    const SKIP_KEY = `ap.home.skip-github.${WORKSPACE_ID}`;
+    const SKIP = `POST /v1/workspaces/${WORKSPACE_ID}/github-setup-skip`;
+    /** One workspace every admin of it reads and writes. */
+    const workspaceKeeping = (skipped = false) => {
+      const kept = { skipped };
+      return {
+        kept,
+        routes: {
+          "GET /v1/auth/me": () => {
+            const signedIn = me();
+            if (signedIn.workspace)
+              signedIn.workspace.settings.github_setup_skipped = kept.skipped;
+            return json(200, signedIn);
+          },
+          [SKIP]: async (request: Request) => {
+            const body = (await request.json()) as {
+              github_setup_skipped: boolean;
+            };
+            kept.skipped = body.github_setup_skipped;
+            return json(200, {
+              ...body,
+              receipt_id: "019a0000-0000-7000-8000-0000000000c7",
+            });
+          },
+        },
+      };
+    };
     const skipRoutes = () => ({
-      "GET /v1/auth/me": () => json(200, me()),
+      ...workspaceKeeping().routes,
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
       "GET /v1/invites": () => json(200, { items: [] }),
@@ -206,59 +231,19 @@ describe("bootstrap checklist", () => {
       ...noSessions,
     });
 
-    afterEach(() => {
-      globalThis.localStorage.clear();
-    });
-
-    // Storage that refuses one method for the skip key and works for the rest.
-    // happy-dom hands out bound methods once used, so a prototype spy misses.
-    function refuse(method: "getItem" | "setItem") {
-      const real = globalThis.localStorage;
-      let refused = 0;
-      const stub = new Proxy(real, {
-        get(target, prop) {
-          const value = Reflect.get(target, prop, target);
-          if (typeof value !== "function") return value;
-          if (prop !== method) return value.bind(target);
-          return (key: string, ...rest: string[]) => {
-            if (key.startsWith("ap.home.skip-github.")) {
-              refused += 1;
-              throw new Error("blocked");
-            }
-            return (value as (...a: string[]) => unknown).call(
-              target,
-              key,
-              ...rest,
-            );
-          };
-        },
-      });
-      Object.defineProperty(globalThis, "localStorage", {
-        value: stub,
-        configurable: true,
-        writable: true,
-      });
-      return {
-        refused: () => refused,
-        restore: () =>
-          Object.defineProperty(globalThis, "localStorage", {
-            value: real,
-            configurable: true,
-            writable: true,
-          }),
-      };
-    }
-
-    test('건너뛸 수 있고, 건너뛰면 단계가 빠지고 이 워크스페이스 키로 "1"이 남는다', async () => {
+    test("한 어드민이 건너뛰면 워크스페이스에 남아 다른 어드민에게도 단계가 없다", async () => {
       const user = await setupUser();
-      globalThis.localStorage.clear();
-      renderAt("/", skipRoutes());
+      const workspace = workspaceKeeping();
+      const routes = { ...skipRoutes(), ...workspace.routes };
+      const first = renderAt("/", routes);
       const skip = await screen.findByRole("button", { name: "건너뛰기" });
       expect(
         checklistSteps().filter((step) => within(step).queryByText("건너뛰기")),
       ).toHaveLength(1);
       const step = checklistSteps()[3] as HTMLElement;
-      expect(within(step).getByText(/건너뛸 수 있습니다/)).toBeTruthy();
+      expect(
+        within(step).getByText(/저장소를 쓰지 않으면 건너뛰세요/),
+      ).toBeTruthy();
       // Skip sits before the GitHub button on the same row.
       const connect = within(step).getByRole("link", { name: /GitHub 연동/ });
       expect(
@@ -270,24 +255,57 @@ describe("bootstrap checklist", () => {
         expect(screen.queryByText("GitHub App 연결하기")).toBeNull(),
       );
       expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
-      expect(globalThis.localStorage.getItem(SKIP_KEY)).toBe("1");
-    });
+      expect(workspace.kept.skipped).toBe(true);
+      expect(
+        first.api.calls.filter((call) => call.method === "POST"),
+      ).toMatchObject([{ body: { github_setup_skipped: true } }]);
+      harness.cleanup();
 
-    test("이 워크스페이스 키가 저장된 채 열면 GitHub 단계가 없다", async () => {
-      globalThis.localStorage.setItem(SKIP_KEY, "1");
-      renderAt("/", skipRoutes());
+      // Another admin, on another browser.
+      renderAt("/", {
+        ...routes,
+        "GET /v1/auth/me": async () => {
+          const other = await workspace.routes["GET /v1/auth/me"]().json();
+          other.principal.id = other.user.id =
+            "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d";
+          return json(200, other);
+        },
+      });
       await waitFor(() => expect(checklistSteps()).toHaveLength(7));
       expect(screen.queryByText("GitHub App 연결하기")).toBeNull();
     });
 
-    test("다른 워크스페이스 키만 저장돼 있으면 GitHub 단계가 있다", async () => {
-      globalThis.localStorage.setItem(
-        "ap.home.skip-github.other-workspace",
-        "1",
-      );
-      renderAt("/", skipRoutes());
-      await waitFor(() => expect(checklistSteps()).toHaveLength(8));
-      expect(screen.getByText("GitHub App 연결하기")).toBeTruthy();
+    test("건너뛴 뒤에 GitHub App을 연결하면 단계가 끝난 것으로 보인다", async () => {
+      renderAt("/", {
+        ...skipRoutes(),
+        ...workspaceKeeping(true).routes,
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, {
+            ...githubSettings(),
+            connections: [
+              githubConnection({ installations: [githubInstallation()] }),
+            ],
+          }),
+      });
+      const read = await states();
+      await waitFor(() => expect(read()[3]).toBe("done"));
+      expect(checklistSteps()[3]?.textContent).toContain("GitHub App 연결하기");
+      expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
+    });
+
+    test("저장하지 못하면 단계를 남기고 까닭을 보인다", async () => {
+      const user = await setupUser();
+      renderAt("/", {
+        ...skipRoutes(),
+        [SKIP]: () => apiError(503, "BACKEND_UNAVAILABLE", "try again", true),
+      });
+      await user.click(await screen.findByRole("button", { name: "건너뛰기" }));
+      expect(
+        await screen.findByText(
+          "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
+        ),
+      ).toBeTruthy();
+      expect(checklistSteps()).toHaveLength(8);
     });
 
     test("GitHub가 이미 설치된 홈에는 건너뛰기가 없다", async () => {
@@ -304,35 +322,6 @@ describe("bootstrap checklist", () => {
       const read = await states();
       await waitFor(() => expect(read()[3]).toBe("done"));
       expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
-    });
-
-    test("저장소를 읽지 못해도 홈이 그려지고 단계가 남는다", async () => {
-      const storage = refuse("getItem");
-      try {
-        renderAt("/", skipRoutes());
-        await waitFor(() => expect(checklistSteps()).toHaveLength(8));
-        expect(storage.refused()).toBeGreaterThan(0);
-        expect(screen.getByText("GitHub App 연결하기")).toBeTruthy();
-      } finally {
-        storage.restore();
-      }
-    });
-
-    test("저장소에 쓰지 못해도 누른 뒤 그 화면에서는 단계가 빠진다", async () => {
-      const user = await setupUser();
-      const storage = refuse("setItem");
-      try {
-        renderAt("/", skipRoutes());
-        await user.click(
-          await screen.findByRole("button", { name: "건너뛰기" }),
-        );
-        await waitFor(() =>
-          expect(screen.queryByText("GitHub App 연결하기")).toBeNull(),
-        );
-        expect(storage.refused()).toBe(1);
-      } finally {
-        storage.restore();
-      }
     });
   });
 

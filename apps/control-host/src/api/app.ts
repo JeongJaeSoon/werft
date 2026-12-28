@@ -69,6 +69,7 @@ import { createAuthenticator, csrfViolation } from "./auth.ts";
 import {
   BODY_DEADLINE_MS,
   CLOSING_IDLE_TIMEOUT_SECONDS,
+  isFileUpload,
   readBodyWithin,
   requestDeadline,
   withinRequest,
@@ -581,6 +582,28 @@ async function ingestBody(
   return null;
 }
 
+/**
+ * A body its route reads itself (`isFileUpload`), under the idle clock a
+ * sender has. Once it has all come the clock is off: a large file's store
+ * takes its time, and the request's own deadline still ends it.
+ */
+export async function* bodyAsItComes(
+  context: Context<ApiEnvironment>,
+): AsyncGenerator<Uint8Array> {
+  const setIdleTimeout = context.env?.setIdleTimeout ?? (() => {});
+  setIdleTimeout(BODY_IDLE_TIMEOUT_SECONDS);
+  try {
+    if (context.req.raw.body) yield* context.req.raw.body;
+  } catch {
+    // The sender stopped, or went: nothing was kept.
+    throw new SessionServiceError(
+      "REQUEST_TIMEOUT",
+      "Request body was not received in time",
+    );
+  }
+  setIdleTimeout(0);
+}
+
 // Body under the clock, then the handler's clock: what every route outside
 // the /v1 principal middleware does. Public /v1 routes attach
 // it per route, never as a `*` middleware: that router is mounted ahead of
@@ -1055,7 +1078,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
 
     // Ingest and bound the body under the idle clock, then hand the request
     // to the route with the handler's clock for its database work.
-    if (!BODYLESS_METHODS.has(context.req.method)) {
+    if (
+      !BODYLESS_METHODS.has(context.req.method) &&
+      !isFileUpload(context.req)
+    ) {
       const principal = authenticated.principal;
       const rejected = await ingestBody(
         context,

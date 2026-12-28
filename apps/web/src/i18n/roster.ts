@@ -27,6 +27,7 @@ export const rosterKo = {
   "roster.settings": "마지막 변경",
   "roster.connections": "연결",
   "roster.connectionsValue": "Slack 채널 {channels} · 저장소 {repositories}",
+  "roster.channelsValue": "Slack 채널 {channels}",
   "roster.routines": "루틴",
   "roster.cost": "30일 세션 비용",
   "roster.recent": "최근 세션",
@@ -64,6 +65,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.connections": "Connections",
   "roster.connectionsValue":
     "{channels} Slack channels · {repositories} repositories",
+  "roster.channelsValue": "{channels} Slack channels",
   "roster.routines": "Routines",
   "roster.cost": "30-day session cost",
   "roster.recent": "Recent sessions",
@@ -101,6 +103,7 @@ export const rosterJa: Record<keyof typeof rosterKo, string> = {
   "roster.connections": "接続",
   "roster.connectionsValue":
     "Slack チャンネル {channels}・リポジトリ {repositories}",
+  "roster.channelsValue": "Slack チャンネル {channels}",
   "roster.routines": "ルーティン",
   "roster.cost": "30日間のセッション費用",
   "roster.recent": "最近のセッション",

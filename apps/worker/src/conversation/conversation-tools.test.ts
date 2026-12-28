@@ -208,6 +208,47 @@ describe("ConversationTools", () => {
     }
   });
 
+  test("spawn_task takes `unclear` only in a turn whose person starts such a task from a draft", async () => {
+    const { t } = tools(() => ({ outcome: "turn_not_held" }));
+    const spawnOf = (key: string, drafts?: boolean) => {
+      const server = t.server(
+        key,
+        ["reply", "spawn_task", "no_reply"],
+        [],
+        [],
+        [],
+        [],
+        undefined,
+        drafts,
+      );
+      const tool = server.tools.find(({ name }) => name === "spawn_task");
+      return {
+        binding: server.binding,
+        said: tool?.description ?? "",
+        fields: Object.keys(
+          (tool?.inputSchema as { properties: object }).properties,
+        ),
+      };
+    };
+    const plain = spawnOf("key-1");
+    const drafting = spawnOf("key-2", true);
+    expect(plain.fields).not.toContain("unclear");
+    expect(plain.said).not.toContain("unclear");
+    expect(drafting.fields).toContain("unclear");
+    expect(drafting.said).toContain("Leave `unclear` out when");
+    // Sessions given another tool are not the same server.
+    expect(drafting.binding).not.toBe(plain.binding);
+    expect(
+      conversationDecisionSchema.safeParse({
+        tool: "spawn_task",
+        goal: "g",
+        done_when: "d",
+        reason: "r",
+        unclear: true,
+      }).success,
+    ).toBe(true);
+  });
+
   test("a call goes for the turn holding its session, and none while no turn does", async () => {
     const { t, calls } = tools(() => ({ outcome: "read", text: '{"read":1}' }));
     expect(await callOf(t, "key-1", "read_turns")).toEqual({

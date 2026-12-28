@@ -627,6 +627,7 @@ export function createUsageService(deps: {
         },
         refreshed_at: outcomes.readAt.toISOString(),
         ...figures(outcomes),
+        pull_requests_ever: outcomes.pullRequestsEver,
         ...(query.group_by === "agent"
           ? {
               groups: outcomes.groups.map((group) => ({

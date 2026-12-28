@@ -395,6 +395,19 @@ describe("에이전트 명단 (/dm)", () => {
     expect(panel.getByText("74")).toBeDefined();
   });
 
+  test("연결한 저장소가 없으면 저장소 수를 적지 않는다", async () => {
+    const agent = workAgent("문의 담당", {
+      summary: {
+        connection_counts: { slack_channels: 3, github_repositories: 0 },
+      },
+    });
+    renderAt("/dm", server({ agents: [agent] }));
+    await rowNames();
+    const panel = panelOf();
+    expect(await panel.findByText("Slack 채널 3")).toBeDefined();
+    expect(panel.queryByText(/저장소/) === null).toBe(true);
+  });
+
   test("?tab=wait는 답변을 기다리는 에이전트만 보인다", async () => {
     const { idle, waiting, running } = four();
     renderAt("/dm?tab=wait", server({ agents: [idle, waiting, running] }));

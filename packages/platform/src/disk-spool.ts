@@ -7,12 +7,12 @@ import { diskRoom } from "@werft-ai/system";
 const ROOM_ASKED_BYTES = 16 * 1024 * 1024;
 
 /**
- * Directories for one push each, gone once it has ended. A server that died
- * under a push left its own behind, which the next one of the same process id
- * (a container's restarts) removes as it starts.
+ * Directories for one body each, gone once its work has ended. A server that
+ * died under one left it behind, which the next one of the same process id (a
+ * container's restarts) removes as it starts.
  */
-export function createPushDirectories(root: string) {
-  const prefix = `session-push-${process.pid}-`;
+export function createSpoolDirectories(root: string, name: string) {
+  const prefix = `${name}-${process.pid}-`;
   for (const name of readdirSync(root)) {
     if (name.startsWith(prefix)) {
       rmSync(join(root, name), { force: true, recursive: true });
@@ -31,12 +31,12 @@ export function createPushDirectories(root: string) {
 }
 
 /**
- * Writes a pack to `path` as it arrives; false when the disk has no room for
+ * Writes a body to `path` as it arrives; false when the disk has no room for
  * it. It is read to its end all the same: a client is told why only after it
  * has sent everything.
  */
-export async function storePack(
-  pack: AsyncIterable<Uint8Array>,
+export async function spoolBody(
+  body: AsyncIterable<Uint8Array>,
   { directory, path }: { directory: string; path: string },
   roomOf: (directory: string) => Promise<number> = diskRoom,
 ): Promise<boolean> {
@@ -44,7 +44,7 @@ export async function storePack(
   try {
     let room = 0;
     let fits = true;
-    for await (const chunk of pack) {
+    for await (const chunk of body) {
       if (!fits) continue;
       if (room < chunk.byteLength) {
         room = Math.min(

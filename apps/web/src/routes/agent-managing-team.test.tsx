@@ -488,6 +488,7 @@ describe("새 에이전트의 담당 팀", () => {
     });
     const user = await setupUser();
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
+    await user.clear(screen.getByLabelText("식별자"));
     await user.type(screen.getByLabelText("식별자"), "billing");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("담당 팀을 고르세요.")).toBeDefined();

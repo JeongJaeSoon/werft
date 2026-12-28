@@ -227,9 +227,14 @@ export function createMemoryService(
         parentConversationId: scope.conversation_id,
       });
       const folders = await store.conversationFolders(turnId);
+      const read = await handed(folders);
+      // Kept first: a turn is handed nothing its row does not say.
+      await store.recordConversationRead(turnId, [
+        ...new Set(read.files.map(({ folderId }) => folderId)),
+      ]);
       if (folders.length === 0) return null;
       return {
-        ...(await handed(folders)),
+        ...read,
         key: folders
           .map(({ id }) => id)
           .sort()

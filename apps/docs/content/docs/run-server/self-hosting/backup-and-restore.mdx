@@ -50,7 +50,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 
 이 명령은 별도 project에 PostgreSQL과 object store를 복원하고 모든 checkpoint pointer를 version 단위로 대조한다(API는 띄우지 않는다).
 
-백업에 기록된 migration 목록은 현재 checkout과 정확히 일치해야 한다. 백업이 오래됐거나 checkout이 모르는 migration이 들어 있으면 종료 코드 3으로 거부한다. 업그레이드 이전에 뜬 백업은 그 백업을 만든 release의 `source_commit`을 checkout해 복원하고 검증한다. migration은 그 뒤에 별도 단계로 실행한다.
+백업에 기록된 migration 목록은 현재 checkout과 정확히 일치해야 한다. 백업이 오래됐거나 checkout이 모르는 migration이 들어 있으면 종료 코드 3으로 거부한다. 업그레이드 이전에 뜬 백업은 그 백업을 만든 release의 `source_commit`을 checkout해 복원하고 검증한다. migration은 그 뒤에 별도 단계로 실행한다. 업그레이드했다가 앞선 release로 되돌린 뒤에 뜬 백업은, 되돌려도 DB의 migration이 남으므로 올렸던 새 release의 `source_commit`으로 복원한다.
 
 #### 백업 뒤에 지운 내용
 

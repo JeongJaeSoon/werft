@@ -41,7 +41,7 @@ export const agentSettingsKo = {
     "채널 글을 지켜보다가 답할지 정하고 채널 요약을 줄이는 모델입니다. 저렴한 모델을 고르면 비용이 줄어듭니다.",
   "agent.basic.judgmentSame": "위의 모델과 같게",
   "agent.card.identityHint":
-    "저장하면 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
+    "저장하면 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 에이전트 지침에 적으세요.",
   "agent.card.save": "저장",
   "agent.card.saving": "저장하는 중…",
   "agent.save.applied":
@@ -130,7 +130,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "Watches channel messages, decides whether to answer and shortens channel summaries. A cheaper model lowers the cost.",
   "agent.basic.judgmentSame": "Same as the model above",
   "agent.card.identityHint":
-    "They change as soon as you save. The name and description are for people; the model does not see them. Put what it does and how it behaves in the repository's CLAUDE.md or AGENTS.md.",
+    "They change as soon as you save. The name and description are for people; the model does not see them. Put what it does and how it behaves in the agent instructions.",
   "agent.card.save": "Save",
   "agent.card.saving": "Saving…",
   "agent.save.applied":
@@ -219,7 +219,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "チャンネルの投稿を見て答えるかどうかを決め、チャンネルの要約を短くするモデルです。安価なモデルを選ぶと費用を抑えられます。",
   "agent.basic.judgmentSame": "上のモデルと同じ",
   "agent.card.identityHint":
-    "保存するとすぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
+    "保存するとすぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はエージェントへの指示に書いてください。",
   "agent.card.save": "保存",
   "agent.card.saving": "保存中…",
   "agent.save.applied":

@@ -19,7 +19,7 @@ Members can call agents from Slack channels, threads, and DMs, follow progress r
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
 - **Emoji**: Where the app's emoji and menu permissions (`reactions:read`, `commands`) are approved, you can ask by putting an emoji on a message in a channel or a DM, or from the message's ⋯ menu ([Ask with an emoji or the menu](#emoji)).
 - **Attachments**: A message with files is handled just as it would be without them. A task reads the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work ([Attachments](#files)).
-- **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
+- **Start a work session from chat**: Short chat turns do not load MCP servers or skills. For work that needs tools, such as gathering customer inquiries, making a sales report or changing code, ask the agent to start a task. For example: `@agent start a new task: count last week's inquiries by type and make a spreadsheet`
 
 ## Ask about other channels [#other-channels]
 
@@ -302,7 +302,7 @@ In Slack you can ask the agent what it does at set times, and pause a routine in
 
 ### Have it look again later [#look-back]
 
-In a channel thread you can ask the agent to look again once, later. This is called a reminder. For example: `@agent check again tomorrow morning whether this PR was merged`
+In a channel thread you can ask the agent to look again once, later. This is called a reminder. For example: `@agent check again Friday afternoon whether this customer got an answer` or `@agent check again tomorrow morning whether this PR was merged`
 
 - **When the time comes**: The agent reads the thread again and replies if there is something to say. The cost comes out of the agent's budget. See [when it ends without waking the agent](/sessions/lifecycle#reminder-ends).
 - **Where**: Only in a channel thread, not in a direct message. In a [channel shared with another organization](/integrations/slack#shared-channels), **Call agents** must be on. Each thread holds one. One that someone else asked for is not changed, so ask in a new thread.

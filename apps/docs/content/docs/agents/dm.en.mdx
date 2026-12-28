@@ -35,6 +35,20 @@ Werft keeps a copy of each message you send, and the cost comes out of that agen
 
 The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a task session, for example "Start this as a new task" ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). A card appears in the conversation when the session opens. Click **Open session** and carry on there.
 
+When it is not clear what to do, the agent checks with you before it starts. It shows in the conversation what it understood: click **Start** if that is right, or **Edit** to change it first. The text you see becomes the session's first message as it is. When it has nothing to show, it asks you to write what you want done in one sentence.
+
+### Attach files [#files]
+
+Click **+** (Attach files) in the message box, drag files in, or paste them. You can send files with no text. The number and size limits are the same as in [Send a message](/messages/send#attachments).
+
+A short turn reads only the files' names. When the work needs the files read, the agent opens a task session that only you can see, and the files go to that session. A session card appears in the conversation. It shows whether the work is done and how many files were made, and clicking it takes you to the session with the answer and the files.
+
+If the session cannot open because of permission, budget, or an emergency stop, you see why. Your message and files stay in the conversation. Files you attached earlier that have not gone to any session go along with the next session opened from the same topic.
+
+### Today and tomorrow
+
+Words that depend on the date, such as "sort out what I have to do today", are read in your browser's time zone when you send them. If the browser does not give one, the time zone of your Slack profile is used, and without that UTC, in which case the answer says that it is in UTC. The same goes for sessions in the console.
+
 ### When messages are refused or unhandled
 
 When an agent is emergency-stopped, the conversation says so and the message box is blocked. You can write again once an agent manager or an owner turns the agent on.

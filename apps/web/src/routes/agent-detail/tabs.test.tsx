@@ -1099,14 +1099,14 @@ describe("에이전트 상세 탭", () => {
         ],
       }),
   });
-  const github = (enabled: boolean) => ({
+  const github = (enabled: boolean, repositories = ["docs", "web"]) => ({
     [`GET ${PATH}/github`]: () =>
       json(200, {
         enabled,
         active_settings_id: null,
         github: null,
         settings_revision: 0,
-        selected_repositories: ["docs", "web"].map((id) => ({
+        selected_repositories: repositories.map((id) => ({
           id,
           repository: `acme/${id}`,
           private: null,
@@ -1139,6 +1139,16 @@ describe("에이전트 상세 탭", () => {
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
       ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
+    ],
+    [
+      "GitHub를 켰지만 고른 저장소가 없으면 저장소 수를 적지 않는다",
+      {
+        ...slack("active"),
+        ...github(true, []),
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, { ...githubSettings(), connections: [installedApp] }),
+      },
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
     ],
     [
       "이름을 가린 홈 채널은 비공개 채널과 ID로 말한다",

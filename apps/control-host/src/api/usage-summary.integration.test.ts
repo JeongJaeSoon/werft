@@ -785,6 +785,8 @@ integration("usage summary on PostgreSQL", () => {
       removed: 0,
       recorded_pr_count: 0,
     });
+    // The workspace opened some in another period.
+    expect(empty.pull_requests_ever).toBe(true);
   });
 
   test("GET /v1/usage/achievements divides every session's cost by the auto and confirmed achievements, the judge's cost apart", async () => {
