@@ -25,7 +25,6 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
-import { migrate } from "@werft-ai/db/migrate";
 import {
   sessionPinColumns,
   TEST_MODEL,
@@ -39,7 +38,7 @@ import {
   createSessionService,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { DEFAULT_AGENT_BUDGETS_SQL } from "@werft-ai/testkit/postgres";
+import { prepareSharedDatabase } from "@werft-ai/testkit/postgres";
 import { asc, count, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -111,15 +110,7 @@ integration("sessions API on PostgreSQL", () => {
   beforeAll(async () => {
     pool = new Pool({ connectionString: databaseUrl, max: 12 });
     db = drizzle(pool, { schema });
-    const state = await pool.query<{ sessions: string | null }>(
-      "SELECT to_regclass('public.sessions') AS sessions",
-    );
-    if (state.rows[0]?.sessions === null) {
-      await migrate(db, {
-        migrationsFolder: `${import.meta.dir}/../../../../packages/db/migrations`,
-      });
-    }
-    await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
+    await prepareSharedDatabase(databaseUrl ?? "");
     const serviceWith = (limits: {
       storageLimitBytes: number;
       sessionCostLimitUsd: number;
