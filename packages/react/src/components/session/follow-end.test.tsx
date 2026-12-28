@@ -8,9 +8,11 @@ const { useFollowEnd } = await import("./follow-end.ts");
 function List({
   scope = "a",
   latest,
+  leaves = false,
 }: {
   readonly scope?: string;
   readonly latest: string;
+  readonly leaves?: boolean;
 }) {
   const follow = useFollowEnd(scope, latest);
   return (
@@ -21,6 +23,11 @@ function List({
       {follow.behind ? (
         <button type="button" onClick={follow.toEnd}>
           new
+        </button>
+      ) : null}
+      {leaves ? (
+        <button type="button" onClick={follow.leaveEnd}>
+          leave
         </button>
       ) : null}
     </>
@@ -177,6 +184,20 @@ describe("useFollowEnd", () => {
     list.grow(1100);
     rerender(<List latest="e6" />);
     expect(list.top).toBe(800);
+  });
+
+  test("a line the page went to stays in view through a resize", () => {
+    const { getByTestId, getByText, rerender } = render(
+      <List latest="" leaves />,
+    );
+    const list = sized(getByTestId("list"), 400);
+    list.grow(1000);
+    rerender(<List latest="e5" leaves />);
+    act(() => getByText("leave").click());
+    list.move(100);
+    list.reflow({ client: 300 });
+    act(() => list.land());
+    expect(list.top).toBe(100);
   });
 
   test("the reader scrolling up while lines stream in is not pulled back", () => {
