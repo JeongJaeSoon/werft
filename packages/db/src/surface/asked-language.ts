@@ -10,14 +10,23 @@ const MESSAGES_READ = 5;
 
 type GoingOnTurn = Pick<
   typeof turns.$inferSelect,
-  "sessionId" | "sequence" | "requesterKind" | "requesterId" | "requesterAuth"
+  | "sessionId"
+  | "sequence"
+  | "message"
+  | "requesterKind"
+  | "requesterId"
+  | "requesterAuth"
 >;
 
 /**
  * Which language to answer a turn in that goes on by itself: one a wait woke,
  * or that carries on after a stop, an update or an answer. Its message is the
  * platform's, so the latest of what the same requester wrote in the session,
- * and Slack has not deleted since, says it, where any does. Null for a turn that came with words of its own.
+ * and Slack has not deleted since, says it, where any does.
+ *
+ * A person's own message says it itself, and is told too when it is not in
+ * English: what the platform and the tools write around it is, and a small
+ * model at times goes on in that.
  */
 export async function askedLanguageLine(
   tx: Database,
@@ -26,8 +35,15 @@ export async function askedLanguageLine(
   const auth = turn.requesterAuth as {
     carried_from?: unknown;
     root?: unknown;
+    via?: unknown[];
   } | null;
-  if (auth?.carried_from == null) return null;
+  if (auth?.carried_from == null) {
+    const theirs = turn.requesterKind === "user" && !auth?.via?.length;
+    const language = theirs ? askedLanguage(turn.message) : null;
+    return language === null || language === "en"
+      ? null
+      : askedInLine(language);
+  }
   const root = pushRootSchema.safeParse(auth.root).data;
   const asker: Pick<PushRoot, "requester_kind" | "requester_id"> = root ?? {
     requester_kind: turn.requesterKind,

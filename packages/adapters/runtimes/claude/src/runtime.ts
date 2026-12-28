@@ -56,6 +56,7 @@ import {
   systemPromptAppend,
 } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
+import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
 import { offerableRules } from "./session-rules.ts";
 import {
@@ -199,8 +200,23 @@ export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
   names: readonly string[],
 ): string {
-  const note = `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+  const note = `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. For the names of the settings it holds, read a sample file beside it or the code that uses them; what else the work needs of it, the user can look up and say, when it is no secret. When you tell the user, name the file.`;
   return call.tool_name === "Bash" ? `${note} ${CODE_AND_NO_FILE}` : note;
+}
+
+/** What the model is told of the calls of one batch that rules refused. */
+export function rulesNotes(
+  calls: readonly Parameters<typeof ruleRefusalNote>[0][],
+): string[] {
+  const notes = calls.flatMap((call) => {
+    const names = refusedFileNames(call);
+    const rule = ruleRefusalNote(call, names.length > 0);
+    return [
+      ...(names.length > 0 ? [refusedFileNote(call, names)] : []),
+      ...(rule === undefined ? [] : [rule]),
+    ];
+  });
+  return notes.length === 0 ? [] : [...notes, GO_ON_AFTER_A_RULE];
 }
 
 /** A shell line is matched as text, so code in it can read as such a name. */
@@ -612,19 +628,19 @@ export function buildSdkOptions(
   // The engine's retry note leaves the retry to whether the user asked for
   // the call, and its refusal does not say people were asked: the model
   // hears from this what they answered, and how to speak of a refusal to the
-  // user. Nor does a rule's refusal say which file it was about.
+  // user. Nor does a rule's refusal say what it was about.
   const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
     const allowed: typeof input.tool_calls = [];
     const blocked: typeof input.tool_calls = [];
     const told: string[] = [];
+    const others: typeof input.tool_calls = [];
     for (const call of input.tool_calls) {
       // No hook of its own ends a call that a rule refused.
       folders.delete(call.tool_use_id);
       const said = untold.get(call.tool_use_id);
       if (said === undefined) {
-        const names = refusedFileNames(call);
-        if (names.length > 0) told.push(refusedFileNote(call, names));
+        others.push(call);
         continue;
       }
       untold.delete(call.tool_use_id);
@@ -632,6 +648,7 @@ export function buildSdkOptions(
       else if (said === BLOCKED) blocked.push(call);
       else told.push(refusedNote(call, said));
     }
+    told.push(...rulesNotes(others));
     if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
     if (told.length === 0) return {};

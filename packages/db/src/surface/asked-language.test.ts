@@ -132,7 +132,37 @@ test("a turn that carries on after a stop is told it too, for whoever asked", as
   ).toBe(askedInLine("ko"));
 });
 
-test("a person's own message is told nothing, nor one whose asker's words do not say", async () => {
+test("a turn that goes on after an approval is told it, past an answer of a tool in English", async () => {
+  expect(
+    await told(
+      { ...KOREAN, ...by(MINA) },
+      { message: "Retry with the repository id.", ...by(MINA, FROM) },
+      { message: "The call was approved.", ...by(MINA, FROM) },
+    ),
+  ).toBe(askedInLine("ko"));
+});
+
+test("a person's own message is told its own language, in any but English", async () => {
+  expect(await told({ ...KOREAN, ...by(MINA) })).toBe(askedInLine("ko"));
+  expect(
+    await told(
+      { ...KOREAN, ...by(MINA) },
+      { message: "表に GET /health も入れてください", ...by(MINA) },
+    ),
+  ).toBe(askedInLine("ja"));
+  const english = { message: "Please go on in English from here" };
+  expect(
+    await told({ ...KOREAN, ...by(MINA) }, { ...english, ...by(MINA) }),
+  ).toBeNull();
+});
+
+test("nothing is told of words another agent or a key wrote, nor where the asker's do not say", async () => {
+  expect(
+    await told({ ...KOREAN, ...by(MINA, { via: [{ agent: "b" }] }) }),
+  ).toBeNull();
+  expect(
+    await told({ ...KOREAN, ...by(MINA), requesterKind: "api_key" }),
+  ).toBeNull();
   expect(
     await told({ ...KOREAN, ...by(MINA) }, { message: "yes", ...by(MINA) }),
   ).toBeNull();

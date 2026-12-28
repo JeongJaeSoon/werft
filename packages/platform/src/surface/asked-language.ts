@@ -53,8 +53,8 @@ const OWN_NAME: Readonly<Record<UserLocale, string>> = {
 };
 
 /**
- * Said after the input of a turn the platform wrote, whose language is
- * nobody's: a model takes the last message it reads for the person's.
+ * Said after a turn's input: a model takes the language of the last thing it
+ * reads for the person's.
  */
 export const askedInLine = (language: UserLocale): string => {
   const name = `${LANGUAGE_NAMES[language]}${OWN_NAME[language]}`;

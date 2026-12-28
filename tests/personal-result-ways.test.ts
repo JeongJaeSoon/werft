@@ -124,6 +124,8 @@ const GITHUB_WAYS: Record<string, string> = {
   merge_pull_request: REPOSITORY,
   dispatch_workflow: REPOSITORY,
   rerun_workflow: REPOSITORY,
+  read_ci_log: "reads",
+  read_merge_status: "reads",
   submit_review: REPOSITORY,
   check_github_switches: "reads",
   list_repositories: "reads",
@@ -373,10 +375,6 @@ beforeAll(async () => {
     "INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, created_by_user_id) VALUES ($1, $2, $3, 'none', $4)",
     [SESSION, WORKSPACE, WORKSPACE, PERSON],
   );
-  await run(
-    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2, $3, 'private')",
-    [SESSION, WORKSPACE, WORKSPACE],
-  );
 }, 60_000);
 
 afterAll(async () => {
@@ -385,7 +383,11 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM thread_personal_sessions",
+    "DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM thread_personal_sessions; DELETE FROM session_shares",
+  );
+  await client.query(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2, $3, 'private')",
+    [SESSION, WORKSPACE, WORKSPACE],
   );
   await client.query(
     "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
@@ -404,7 +406,11 @@ const DM_TO_PERSON = new Set<SurfaceOutboxKind>([
  * Whether a row of `kind` that names the session is claimed to be sent, to
  * `to` where the kind goes to a person; `refused` when the table takes none.
  */
-async function goes(kind: SurfaceOutboxKind, to = [ADMIN, "U0JUN"]) {
+async function goes(
+  kind: SurfaceOutboxKind,
+  to = [ADMIN, "U0JUN"],
+  channel = "C0ROOM",
+) {
   const [userId, slackUserId] = to;
   try {
     await client.query(
@@ -416,7 +422,7 @@ async function goes(kind: SurfaceOutboxKind, to = [ADMIN, "U0JUN"]) {
         APP,
         INSTALL,
         kind,
-        DM_TO_PERSON.has(kind) ? slackUserId : "C0ROOM",
+        DM_TO_PERSON.has(kind) ? slackUserId : channel,
         kind === "channel_introduction" || DM_TO_PERSON.has(kind) ? "" : THREAD,
         kind === "notice" ? slackUserId : null,
         SESSION,
@@ -503,11 +509,42 @@ test.each(["notice", "approval_dm"] as const)(
   },
 );
 
-const link = () =>
+const DM = "D0MINJI";
+const link = (channel = "C0ROOM") =>
   client.query(
-    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, $3, $4, $5, $6, gen_random_uuid()::text, 'C0ROOM', $7, $7, $8, gen_random_uuid())",
-    [LINK, WORKSPACE, PERSON, SESSION, INSTALL, BINDING, THREAD, AGENT],
+    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, $3, $4, $5, $6, gen_random_uuid()::text, $9, $7, $7, $8, gen_random_uuid())",
+    [
+      LINK,
+      WORKSPACE,
+      PERSON,
+      SESSION,
+      INSTALL,
+      BINDING,
+      THREAD,
+      AGENT,
+      channel,
+    ],
   );
+
+test("work begun in a DM answers there unasked, and in a channel's thread with nothing its person did not post", async () => {
+  await link(DM);
+  expect(await goes("reply", [PERSON, "U0MINJI"], DM)).toBe(true);
+  await client.exec("DELETE FROM session_links");
+  await link();
+  const toThread = async () => {
+    const went: string[] = [];
+    for (const kind of SURFACE_OUTBOX_KIND_VALUES) {
+      await client.exec("DELETE FROM slack_outbox");
+      if ((await goes(kind)) === true) went.push(kind);
+    }
+    return went;
+  };
+  // The one a person posts, by the button of the card that shows it to them.
+  expect(await toThread()).toEqual(["thread_post"]);
+  // Not theirs to post either in a thread the session was not taken to.
+  await client.exec("DELETE FROM thread_personal_sessions");
+  expect(await toThread()).toEqual([]);
+});
 
 test("with a link to the thread its reply still does not go, while the session is its person's alone", async () => {
   await link();
@@ -516,7 +553,7 @@ test("with a link to the thread its reply still does not go, while the session i
   expect(await goes("reply")).toBe(true);
 });
 
-test("attached to a thread it has no tool for files there; with a link to one it has", async () => {
+test("its person's alone, it has no tool that sends files to a channel's thread, only to their DM; shared, it has", async () => {
   await client.query(
     "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c', 'https://example.invalid/slack/callback', ARRAY['files:read', 'files:write'])",
     [APP, WORKSPACE, AGENT],
@@ -531,6 +568,12 @@ test("attached to a thread it has no tool for files there; with a link to one it
     read: (await createPostgresThreadFiles(db).threadOf(call)) !== null,
   });
   expect(await tools()).toEqual({ send: false, read: false });
+  await link();
+  expect((await tools()).send).toBe(false);
+  await client.exec("DELETE FROM session_links");
+  await link(DM);
+  expect((await tools()).send).toBe(true);
+  await client.exec("DELETE FROM session_links; DELETE FROM session_shares");
   await link();
   expect(await tools()).toEqual({ send: true, read: true });
 });

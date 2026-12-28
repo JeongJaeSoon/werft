@@ -53,7 +53,7 @@ export type HandoffSources = InputSources &
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
     ) => Promise<string | null>;
-    /** Which language to answer a turn in that goes on by itself. */
+    /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
       tx: Database,
       turn: typeof turns.$inferSelect,

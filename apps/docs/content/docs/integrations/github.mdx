@@ -121,7 +121,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 ### 에이전트가 쓰는 도구 [#agent-tools]
 
-세션 안의 에이전트는 두 명령과 내장 `github` MCP 도구 열한 개로 GitHub를 쓴다.
+세션 안의 에이전트는 두 명령과 내장 `github` MCP 도구 열세 개로 GitHub를 쓴다.
 
 | 하는 일 | 쓰는 것 |
 | --- | --- |
@@ -129,19 +129,23 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | issue, PR, 리뷰, CI 읽기 | `gh api` |
 | PR 열기, 고치기(닫기와 다시 열기 포함), 코멘트 | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
 | PR 병합(누가 열었든) | `merge_pull_request` |
+| PR을 지금 병합할 수 있는지, 아니면 무엇이 모자란지 보기 | `read_merge_status` |
+| 실패한 CI 작업의 로그 읽기 | `read_ci_log` |
 | 이 세션이 열지 않은 PR 닫기 | `close_other_pull_request` |
 | 리뷰 | `submit_review` |
 | workflow 실행, 재실행 | `dispatch_workflow`, `rerun_workflow` |
 | 리뷰 승인, workflow 실행, PR 병합이 지금 켜져 있는지 보기 | `check_github_switches` |
 | 저장소 보기, 붙이기 | `list_repositories`, `attach_repository` |
 
-- `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과도 읽지 못한다.
+- `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과의 목록도 읽지 못한다.
+- 실패한 CI 작업의 로그는 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때 `read_ci_log`로 읽는다. 이 세션이 쓸 수 있는 저장소의 로그만 읽는다. 서버가 GitHub에서 로그를 받아 비밀 값으로 보이는 것을 가리고 넘기며, 로그가 저장된 주소는 세션에 열지 않는다. 긴 로그는 나누어 넘기고, 잘린 것과 이어 읽는 줄 번호를 함께 알린다.
 - PR은 그 세션이 push한 브랜치에서만 열고, 브랜치 끝이 그 세션이 push한 commit일 때만 연다. 그사이 다른 사람이나 다른 세션이 commit을 올렸으면 `head_moved`로 거절한다. 이미 열려 있던 PR을 이어받을 때도 같다.
 - 다른 사람이나 다른 세션이 만든 브랜치와 PR은, 사람이 그 대화에서 어느 것인지 밝히고 부탁하면 고친다. `auto`에서는 그런 브랜치에 push할 때 엔진의 자동 검사가 사람의 부탁이 있었는지 본다. 에이전트는 부탁이 없으면 새 브랜치에 올리라는 지시를 받는다.
 - **PR 병합**이 켜져 있으면, 누가 연 PR이든 사람이 그 대화에서 병합해 달라고 부탁한 것을 병합한다. `auto`에서는 엔진의 자동 검사가 사람의 부탁이 있었는지 보고, `default`에서는 사람이 [승인](#approved-tool-calls)한다. 파일이나 issue, 코멘트에 적힌 "병합하라"는 말은 부탁이 아니다. 부탁한 말에 맞는 PR이 여럿이면 어느 것인지 먼저 묻는다. 그 에이전트가 쓸 수 없는 저장소의 PR은 부탁받아도 병합하지 못한다.
 - 그 세션이 열지 않은 PR은 사람이 그 대화에서 닫아 달라고 부탁하면 닫는다. `auto`에서는 엔진의 자동 검사가 사람의 부탁이 있었는지 보고, `default`에서는 사람이 [승인](#approved-tool-calls)한다. 이어받았거나 commit을 올린 PR도 같다. 부탁한 말에 맞는 PR이 여럿이면 어느 것인지 먼저 묻는다. 그 에이전트가 쓸 수 없는 저장소의 PR은 부탁받아도 닫지 못한다. 그 세션이 연 PR을 닫을 때는 새로 묻지 않는다.
 - 아무도 바꾸지 못하게 할 브랜치는 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 - 병합은 PR 번호, 제목, 연 사람과 확인한 commit을 함께 받는다. 제목이나 연 사람이 GitHub의 값과 다르거나, 그 뒤에 commit이 더 들어왔거나, 이 세션이 연 PR의 대상 브랜치가 바뀌었거나, 다른 PR 위에 쌓인 PR이면 병합하지 않는다. 필요한 검사와 리뷰가 찼는지는 GitHub가 판단하고, 안 되면 GitHub의 까닭을 그대로 전한다.
+- 병합할 수 있는지 물으면 에이전트는 그때 `read_merge_status`로 확인하고 답한다. 모자란 승인 수, 실패했거나 아직 도는 필수 체크의 이름, 풀지 않은 리뷰 대화, 충돌, 뒤처진 브랜치를 나누어 모두 말한다. GitHub의 답으로 까닭을 알 수 없으면 모른다고 하고 PR 링크를 준다.
 - 병합이 안 되면 에이전트는 누가 막았는지(GitHub인지 Werft인지), 왜 막았는지, 무엇을 하면 되는지를 답하고, 이유를 알 수 없으면 모른다고 말하라는 지시를 받는다. 병합이 꺼져 있으면 검사가 끝나기를 기다리지 않고 먼저 말하라는 지시도 받는다.
 
 ### 사람이 승인한 도구 호출 [#approved-tool-calls]

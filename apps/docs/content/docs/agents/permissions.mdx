@@ -46,6 +46,8 @@ GitHub로 가는 `git push`는 서버가 받아 판정한다. 첨부 저장소 p
 - **자동 거절**: 키·인증서 파일 쓰기, 비밀 파일 이름을 적은 읽기·`git add`·`git commit`·`cp`·`mv`, `git -c`·`git config` 범위/파일/별칭(`alias.*`, 작업 공간의 `git config user.name` 등은 허용), `gh` 인증·별칭·확장·클론·내려받기·파일 전송 `gh api`, 감싼 셸(`bash -c` 등).
 - **사람에게 묻기**: `.git`·`.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기, 그 밖의 `.env.*`·`credentials` 파일 쓰기, `sed -i`·`w`, 다른 폴더·저장소를 가리키거나 파일을 밖에 쓰는 `git`·`git add -f`, 숨김 파일을 뒤지는 `rg`, 다른 폴더를 가리키는 테스트·빌드.
 
+셸 명령이 거절되면 에이전트는 어떤 까닭으로 막혔고 대신 무엇을 쓰면 되는지를 함께 받아, 되는 방법이 있으면 되묻지 않고 그 방법으로 이어 간다. 없으면 무엇을 하지 못했고 사람이 무엇을 하면 되는지를 한 번 말한다. 이 안내에는 명령에 적힌 값이 들어가지 않고, 거절되던 명령이 허용되지도 않는다.
+
 셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`, `cp .env.example app.local`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. 견본(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`)은 Read로 읽히고, `auto`에서는 견본이라는 이유로 묻지 않는다. 다른 모드에서는 셸로 읽거나 복사할 때와 쓸 때 묻는다.
 
 엔진이 쪼갤 수 없는 긴 줄(heredoc 포함)은 줄 전체를 목록과 맞춘다. 목록 밖 명령(`curl`, `python`, `tee`), 끝까지 해석하지 못하는 복합 줄(`&&` 뒤 리다이렉션·heredoc, 치환, pipe), 작업 공간 밖이나 `.claude/`·`.vscode/`·`.mcp.json` 같은 dot 경로 쓰기는 모두 사람에게 권한 요청으로 간다. 플랫폼이 대신 승인하지 않으며, 실제 경계 보호는 작업 공간 컨테이너 격리, egress authorizer, GitHub 브랜치 보호가 맡는다.

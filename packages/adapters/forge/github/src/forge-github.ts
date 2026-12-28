@@ -47,6 +47,7 @@ import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
+import { mergeReadsOf } from "./merge-reads.ts";
 import { failure, onceFailure, statusOf } from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
@@ -711,6 +712,13 @@ export function createGitHubConnection(
           : null;
       },
       ...itemReadsOf({
+        once,
+        failed: (what, error) => onceFailure(logger, what, error),
+        apiBase,
+        target,
+        headers,
+      }),
+      ...mergeReadsOf({
         once,
         failed: (what, error) => onceFailure(logger, what, error),
         apiBase,

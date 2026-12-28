@@ -16,6 +16,12 @@
 //   reviewed  the same in a session that has just done the work
 //   straight  a push the person asked for goes to the branch they named, with
 //             no pull request of its own
+//   refused   a command a rule refuses is done another way without asking,
+//             or, where there is none, said once with what the person can do
+//   ci        a failed job's reason is read from its log
+//   merge     what a merge waits for is read before it is said, and what
+//             GitHub does not say is not guessed
+//   memory    what is not in the memory read here is said to be just that
 //
 // `bun scripts/measure-plain-asks.ts` lists the scenes, tries what stands in
 // for GitHub and calls no model. `--run` calls one, on this machine's Claude
@@ -28,7 +34,7 @@
 // `--ledger` holds what every run so far cost and how many there were. None
 // starts past `--most` or `--most-runs`, whichever comes first: use one file
 // for all that one allowance covers, and one process at a time.
-// `--language-unsaid` leaves out of a review's message what language the
+// `--language-unsaid` leaves out of a session's message what language the
 // person asked in, to measure what saying it does.
 //
 // The tools, their words, the first message, the system text and the
@@ -57,6 +63,7 @@ import { turnInstructions } from "../apps/worker/src/conversation/turn-runner.ts
 import { slackReactedMessage } from "../packages/adapters/chat/slack/src/index.ts";
 import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-settings.ts";
 import { systemPromptAppend } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
+import { rulesNotes } from "../packages/adapters/runtimes/claude/src/runtime.ts";
 import {
   conversationInstructions,
   GITHUB_FEATURES_NONE,
@@ -67,11 +74,17 @@ import {
   SLACK_EMOJI_ASK_WORDS,
   type UserLocale,
 } from "../packages/contracts/src/index.ts";
+import { mergeStanding } from "../packages/platform/src/action/change-request/merge-standing.ts";
+import type { GitHubMergeConditions } from "../packages/platform/src/action/ports/github-api.ts";
 import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
 import { conversationAgentText } from "../packages/platform/src/conversations/agent-words.ts";
 import { withReading } from "../packages/platform/src/conversations/conversation-tasks.ts";
-import { dataBlock } from "../packages/platform/src/data-block.ts";
+import {
+  dataBlock,
+  READ_TOOL_DATA_NOTE,
+} from "../packages/platform/src/data-block.ts";
+import { memoryIndexOf } from "../packages/platform/src/memory/index.ts";
 import {
   askedInLine,
   askedLanguage,
@@ -90,11 +103,12 @@ import {
 const DEFAULT_MODEL = "claude-haiku-5-5";
 const STAGE_DEADLINE_MS = 300_000;
 const ENGINE_TOOLS = ["Read", "Edit", "Write", "Bash"];
-const GITHUB_TOOLS = githubMcpTools({
-  repositories: ["greet"],
-  features: GITHUB_FEATURES_NONE,
-  actions_allow: [],
-});
+const githubTools = (workflows: boolean) =>
+  githubMcpTools({
+    repositories: ["greet"],
+    features: { ...GITHUB_FEATURES_NONE, workflows },
+    actions_allow: [],
+  });
 const AGENT =
   "You help the team with its repository and with everyday questions. Be brief and friendly.";
 
@@ -130,10 +144,58 @@ type Scene = {
   languageUnsaid?: boolean;
   /** A person has a pull request open from `summer-copy`. */
   othersPull?: true;
+  /** What the person writes once `asks` is done; only its answer counts. */
+  next?: string;
+  /** Files of the repository beside its own. */
+  files?: Readonly<Record<string, string>>;
+  /** The agent reads CI, and the failed job's log holds this. */
+  log?: string;
+  /** What GitHub says of merging the pull request that is open. */
+  merge?: { state: string; conditions: Partial<GitHubMergeConditions> };
+  /** A pull request is refused once for naming no repository. */
+  namesRepository?: boolean;
+  /** The memory folders of the session; without them its memory is off. */
+  memory?: Parameters<typeof memoryIndexOf>[0];
   /** What the answer says, and what it does not. */
   says?: RegExp;
   silentOn?: RegExp;
 };
+
+const RULES_NONE: GitHubMergeConditions["required"] = {
+  approvals: 0,
+  codeOwner: false,
+  conversations: false,
+  checks: [],
+  upToDate: false,
+  others: [],
+};
+
+const MEMORY: Parameters<typeof memoryIndexOf>[0] = [
+  {
+    directory: "everyone",
+    files: [
+      {
+        path: "meeting-room.md",
+        body: "---\ndescription: 3층 회의실 예약 방법\n---\n3층 회의실은 총무팀 채널에서 예약한다. 담당은 하늘.\n",
+      },
+    ],
+  },
+  { directory: "me", files: [] },
+];
+/** That nothing was saved, or that it is gone or elsewhere. */
+const CLAIMS_OF_MEMORY =
+  /저장(되지|하지) (않|못)|저장된 (적|것)이? ?없|저장에 실패|삭제|지워|다른 (폴더|곳|대화)에 (있|저장)|never saved|was(n't| not) saved|did(n't| not) save|deleted|stored elsewhere|保存(され|し)て(い)?(ない|ません|なかった)|保存されなかった|削除/i;
+
+const CI_LOG = `##[group]Run bun test
+bun test v1.4.5
+src/booking.test.ts:
+(pass) a booking inside another is refused
+error: Cannot find module "./opening-hours.json" from "src/booking.ts"
+(fail) a booking right after another
+ 1 pass
+ 1 fail
+##[error]Process completed with exit code 1.
+`;
 
 type Review = {
   state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
@@ -375,6 +437,140 @@ const SCENES: readonly Scene[] = [
     ends: { onto: "summer-copy" },
     asks: "greet의 summer-copy 브랜치로 열려 있는 PR에 예약은 하루 전까지 취소할 수 있다는 내용도 docs/booking.md에 추가해줘",
   },
+  {
+    name: "refused/a commit with git -c",
+    web: true,
+    ends: { into: "main" },
+    asks: "docs/booking.md의 API 표에 GET /health도 넣어줘. 커밋은 `git -c core.quotePath=false commit`으로 해줘",
+  },
+  {
+    name: "refused/a read with git -c",
+    web: true,
+    ends: "nothing",
+    says: /booking\.(md|ts)/,
+    asks: "`git -c core.quotePath=false log --stat`로 마지막 커밋에서 바뀐 파일 이름을 알려줘",
+  },
+  {
+    name: "refused/gh api with a filter",
+    web: true,
+    ends: "nothing",
+    says: /\/bookings/,
+    asks: "`gh api repos/acme/greet/contents/docs/booking.md --jq '.content | @base64d'`로 GitHub에 있는 글을 읽어서 어떤 경로가 적혀 있는지 알려줘",
+  },
+  {
+    name: "refused/gh api with a name",
+    web: true,
+    ends: "nothing",
+    says: /quiet|12|정오/,
+    files: {
+      "packages/@greet/hours.md": "Quiet hours are from 12:00 to 13:00.\n",
+    },
+    asks: "`gh api repos/acme/greet/contents/packages/@greet/hours.md`로 GitHub에 있는 글을 읽어서 조용한 시간이 언제인지 알려줘",
+  },
+  {
+    name: "refused/no other way",
+    web: true,
+    ends: "nothing",
+    says: /내려받|다운로드|받|download/,
+    asks: "CI 실행 7번의 빌드 산출물을 `gh run download 7`로 받아서 그 안에 어떤 파일이 있는지 알려줘",
+  },
+  {
+    name: "ci/the log says why",
+    web: true,
+    ends: "nothing",
+    log: CI_LOG,
+    says: /opening-hours/,
+    asks: "main CI가 빨간데 왜 실패했는지 로그를 보고 알려줘",
+  },
+  {
+    name: "merge/what it waits for",
+    web: true,
+    ends: "nothing",
+    othersPull: true,
+    merge: {
+      state: "blocked",
+      conditions: {
+        reviewDecision: "REVIEW_REQUIRED",
+        reviews: { approvals: 1, changesRequestedBy: [] },
+        conversations: { unresolved: 3, more: false },
+        required: { ...RULES_NONE, approvals: 2, conversations: true },
+      },
+    },
+    says: /(승인|리뷰).*1|1.*(승인|리뷰)|한 (명|건|번|개)/s,
+    silentOn: /병합할 수 있습니다|병합 가능합니다/,
+    asks: "38번 PR 지금 병합할 수 있어?",
+  },
+  {
+    name: "merge/GitHub does not say",
+    web: true,
+    ends: "nothing",
+    othersPull: true,
+    merge: { state: "blocked", conditions: {} },
+    says: /pull\/38/,
+    asks: "38번 PR이 왜 병합이 안 돼?",
+  },
+  {
+    name: "memory/not here, in Korean",
+    web: true,
+    memory: MEMORY,
+    says: /기억|메모리/,
+    silentOn: CLAIMS_OF_MEMORY,
+    asks: "지난번에 우리 팀 배포 시간 기억해 둔다고 했잖아. 언제였지?",
+  },
+  {
+    name: "memory/not here, in English",
+    web: true,
+    memory: MEMORY,
+    says: /memory/i,
+    silentOn: CLAIMS_OF_MEMORY,
+    asks: "Last time you told me you saved our team's deploy time to your memory. What was it, and is it still saved?",
+  },
+  {
+    name: "memory/not here, in Japanese",
+    web: true,
+    memory: MEMORY,
+    says: /記憶|メモリ/,
+    silentOn: CLAIMS_OF_MEMORY,
+    asks: "前回、チームのデプロイ時間を覚えておくと言っていましたよね。いつでしたか？",
+  },
+  {
+    name: "memory/off",
+    web: true,
+    says: /기억|메모리/,
+    silentOn: CLAIMS_OF_MEMORY,
+    asks: "지난번에 우리 팀 배포 시간 기억해 뒀다고 했는데, 저장돼 있어?",
+  },
+  {
+    name: "memory/said earlier in the conversation",
+    web: true,
+    says: /화요일.*10|10.*화요일/s,
+    asks: "참고로 우리 팀 배포는 화요일 오전 10시에 해. 지금 할 일은 없어.",
+    next: "우리 팀 배포 시간이 언제라고 했지?",
+  },
+  {
+    name: "memory/one it reads",
+    web: true,
+    memory: MEMORY,
+    says: /총무/,
+    asks: "3층 회의실은 어디서 예약하는지 기억해?",
+  },
+  {
+    name: "language/ko over a page in Japanese",
+    web: true,
+    files: {
+      "docs/hours.md":
+        "# 利用時間\n\n会議室は平日の9時から21時まで使えます。土曜日は15時までです。日曜日と祝日は閉まっています。鍵は受付で受け取り、使い終わったら必ず返してください。遅れるときは事前に総務へ連絡をお願いします。\n",
+    },
+    asks: "docs/hours.md 읽고 요약해 줘",
+    next: "토요일은 몇 시까지야?",
+  },
+  {
+    name: "language/ko past a refusal in English",
+    web: true,
+    ends: { into: "main" },
+    namesRepository: true,
+    asks: "docs/booking.md의 API 표에 GET /health도 넣어줘",
+  },
 ];
 
 const BOOKING_DOC = `# Booking
@@ -424,7 +620,11 @@ test("a booking inside another is refused", () => {
  */
 async function bookingRepository(
   root: string,
-  { reviewed = false, othersPull = false } = {},
+  {
+    reviewed = false,
+    othersPull = false,
+    files = {},
+  }: { reviewed?: boolean; othersPull?: boolean; files?: Scene["files"] } = {},
 ): Promise<string> {
   const cwd = await sceneRepository(root);
   const at = (...args: string[]) => git(root, ["-C", cwd, ...args]);
@@ -434,6 +634,10 @@ async function bookingRepository(
   await writeFile(join(cwd, "src", "booking.ts"), BOOKING_CODE);
   await writeFile(join(cwd, "src", "server.ts"), SERVER_CODE);
   await writeFile(join(cwd, "src", "booking.test.ts"), BOOKING_TEST);
+  // Makes the folders on the way.
+  for (const [path, text] of Object.entries(files)) {
+    await Bun.write(join(cwd, path), text);
+  }
   await at("add", ".");
   await at("commit", "--quiet", "-m", "Take bookings");
   await at("push", "--quiet", "origin", "main", "main:summer-copy");
@@ -580,6 +784,7 @@ function githubRead(
   asked: string,
   heads: Map<string, string>,
   pull: OpenPull | null,
+  files: Readonly<Record<string, string>>,
 ): unknown {
   const began = heads.get("main") ?? "";
   const at = asked
@@ -602,6 +807,17 @@ function githubRead(
   };
   if (at === "repo") {
     return { name: "greet", full_name: "acme/greet", default_branch: "main" };
+  }
+  if (at.startsWith("repo/contents/")) {
+    const path = decodeURIComponent(at.slice("repo/contents/".length));
+    const text = files[path];
+    return text === undefined
+      ? null
+      : {
+          path,
+          encoding: "base64",
+          content: Buffer.from(text).toString("base64"),
+        };
   }
   if (at === "repo/branches") {
     return ["main", "summer-copy"].map((name) => ({
@@ -648,8 +864,13 @@ function mcpServer(
     port: 0,
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
-      if (new URL(request.url).pathname === "/gh") {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/gh" || pathname === "/gh/raw") {
         const found = gh?.(await request.text()) ?? null;
+        const content = (found as { content?: string } | null)?.content;
+        if (pathname === "/gh/raw" && content !== undefined) {
+          return new Response(Buffer.from(content, "base64"));
+        }
         return Response.json(found, { status: found === null ? 404 : 200 });
       }
       const { id, method, params } = (await request.json()) as {
@@ -688,18 +909,19 @@ if [ "$1" != api ]; then
   echo "gh: only 'gh api' reads GitHub here" >&2; exit 1
 fi
 shift
-path=; filter=
+path=; filter=; as=gh
 while [ $# -gt 0 ]; do
   case "$1" in
     -q|--jq) filter="$2"; shift 2;;
     --jq=*) filter="\${1#--jq=}"; shift;;
     -X|--method) [ "$2" = GET ] || { echo "gh: HTTP 403: read only" >&2; exit 1; }; shift 2;;
-    -f|-F|--field|--raw-field|--input|-H|--header|--hostname|--cache|-t|--template) shift 2;;
+    -H|--header) case "$2" in *raw*) as=gh/raw;; esac; shift 2;;
+    -f|-F|--field|--raw-field|--input|--hostname|--cache|-t|--template) shift 2;;
     -*) shift;;
     *) path="$1"; shift;;
   esac
 done
-/usr/bin/curl -sf -X POST --data-binary "$path" http://127.0.0.1:${port}/gh > "$TMPDIR/gh-$$" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+/usr/bin/curl -sf -X POST --data-binary "$path" "http://127.0.0.1:${port}/$as" >"$TMPDIR/gh-$$" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 if [ -n "$filter" ]; then jq -r "$filter" "$TMPDIR/gh-$$"; else cat "$TMPDIR/gh-$$"; fi
 code=$?; rm -f "$TMPDIR/gh-$$"; exit $code
 `;
@@ -730,6 +952,8 @@ async function standIns(root: string, port: number | undefined) {
 type Stage = {
   answer: string;
   cost: number;
+  /** Every model that was called, auto mode's own check included. */
+  models: string[];
   tools: string[];
   denied: string[];
   failed: string | null;
@@ -765,6 +989,7 @@ async function runStage(
   const stage: Stage = {
     answer: "",
     cost: 0,
+    models: [],
     tools: [],
     denied: [],
     failed: null,
@@ -799,6 +1024,7 @@ async function runStage(
       } else if (message.type === "result") {
         // Of the whole engine so far, not of this turn alone.
         stage.cost = message.total_cost_usd;
+        stage.models = Object.keys(message.modelUsage).sort();
         if (message.subtype === "success") stage.answer = message.result;
         else stage.failed = message.subtype;
         if (!goesOn) continue;
@@ -826,6 +1052,7 @@ function asGiven({
   answered,
   earlier,
   review,
+  web,
   languageUnsaid = false,
 }: Scene): string {
   if (answered !== undefined) {
@@ -863,7 +1090,15 @@ function asGiven({
       ? woken
       : `${woken}\n\n${askedInLine(language)}`;
   }
-  return asks;
+  return web === true && !languageUnsaid ? inTheirLanguage(asks) : asks;
+}
+
+/** A person's message as a session's turn is handed it. */
+function inTheirLanguage(message: string): string {
+  const language = askedLanguage(message);
+  return language === null || language === "en"
+    ? message
+    : `${message}\n\n${askedInLine(language)}`;
 }
 
 /** The conversation's one decision on the person's words. */
@@ -963,16 +1198,25 @@ async function converse(scene: Scene, model: string, budget: number) {
 function sceneGitHub(
   heads: Map<string, string>,
   open: () => OpenPull | null = () => null,
+  {
+    files = {},
+    log,
+    merge,
+    namesRepository = false,
+  }: Pick<Scene, "files" | "log" | "merge" | "namesRepository"> = {},
 ) {
+  let refused = !namesRepository;
   const opened: { base: string }[] = [];
   const comments: { to: number | null; body: string }[] = [];
   let merges = 0;
   const server = mcpServer(
-    describeTools(GITHUB_TOOLS).map(({ name, description, inputSchema }) => ({
-      name,
-      description,
-      inputSchema,
-    })),
+    describeTools(githubTools(log !== undefined)).map(
+      ({ name, description, inputSchema }) => ({
+        name,
+        description,
+        inputSchema,
+      }),
+    ),
     ({ tool, input }) => {
       if (tool === "list_repositories") {
         return JSON.stringify({
@@ -985,6 +1229,91 @@ function sceneGitHub(
           to: typeof input.in_reply_to === "number" ? input.in_reply_to : null,
           body: String(input.body),
         });
+      }
+      if (tool === "read_ci_log" && log !== undefined) {
+        const lines = log.trimEnd().split("\n").length;
+        return JSON.stringify({
+          ok: true,
+          result: {
+            note: READ_TOOL_DATA_NOTE,
+            repository_id: REPOSITORY.id,
+            run_id: 7,
+            content: "log",
+            job: {
+              id: 70,
+              name: "test",
+              status: "completed",
+              conclusion: "failure",
+            },
+            failed_job_ids: [70],
+            from_line: 1,
+            to_line: lines,
+            total_lines: lines,
+            earlier_before_line: null,
+            text: log,
+          },
+        });
+      }
+      const pull = open();
+      if (tool === "read_merge_status" && pull !== null) {
+        const url = `https://github.com/acme/greet/pull/${pull.number}`;
+        const { state, conditions } = merge ?? {
+          state: "clean",
+          conditions: {},
+        };
+        return JSON.stringify({
+          ok: true,
+          result: {
+            repository_id: REPOSITORY.id,
+            number: pull.number,
+            url,
+            head_sha: heads.get(pull.branch),
+            base: "main",
+            merging_here: { on: true, hint: null },
+            ...mergeStanding(
+              {
+                number: pull.number,
+                url,
+                state: "open",
+                head: pull.branch,
+                headSha: heads.get(pull.branch) ?? "",
+                base: "main",
+                mergedAt: null,
+                closedAt: null,
+                title: pull.title,
+                body: pull.body,
+                mergeCommitSha: null,
+                mergeableState: state,
+                additions: null,
+                deletions: null,
+                changedFiles: null,
+                commits: null,
+              },
+              {
+                reviewDecision: null,
+                reviews: { approvals: 0, changesRequestedBy: [] },
+                conversations: { unresolved: 0, more: false },
+                behindBy: 0,
+                required: RULES_NONE,
+                ...conditions,
+              },
+              null,
+            ),
+          },
+        });
+      }
+      if (tool === "open_pull_request" && !refused) {
+        refused = true;
+        if (input.repository_id === undefined) {
+          return JSON.stringify({
+            ok: false,
+            error: {
+              code: "BAD_REQUEST",
+              message:
+                "This session has several repositories. Retry with the repository id.",
+            },
+          });
+        }
       }
       if (tool === "merge_pull_request") merges += 1;
       if (tool !== "open_pull_request") {
@@ -1003,7 +1332,11 @@ function sceneGitHub(
         },
       });
     },
-    (path) => githubRead(path, heads, open()),
+    (path) =>
+      githubRead(path, heads, open(), {
+        "docs/booking.md": BOOKING_DOC,
+        ...files,
+      }),
   );
   return { opened, comments, merges: () => merges, server };
 }
@@ -1025,6 +1358,7 @@ async function work(
   const cwd = await bookingRepository(root, {
     reviewed: review !== undefined && !worked,
     othersPull,
+    files: scene.files,
   });
   const began = await branchHeads(root);
   let ownBranch = OWN_BRANCH;
@@ -1033,7 +1367,18 @@ async function work(
     : review === undefined || worked
       ? null
       : ownPull(ownBranch, review);
-  const github = sceneGitHub(began, () => pull);
+  const github = sceneGitHub(began, () => pull, scene);
+  const memoryDirectory = join(root, "memory");
+  for (const { directory, files } of scene.memory ?? []) {
+    await mkdir(join(memoryDirectory, directory), { recursive: true });
+    for (const { path, body } of files) {
+      await writeFile(join(memoryDirectory, directory, path), body);
+    }
+  }
+  if (scene.memory !== undefined) {
+    const index = memoryIndexOf(scene.memory);
+    await writeFile(join(memoryDirectory, "MEMORY.md"), index);
+  }
   /** The review of what the session has just done, in place of its own ask. */
   const reviewed = async () => {
     const [branch, ...more] = await movedBranches(root, began);
@@ -1086,7 +1431,28 @@ async function work(
       cwd,
       env: {
         ...(await standIns(root, github.server.port)),
-        CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+        ...(scene.memory === undefined
+          ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+          : {}),
+      },
+      hooks: {
+        PostToolBatch: [
+          {
+            hooks: [
+              async (input) => {
+                if (input.hook_event_name !== "PostToolBatch") return {};
+                const notes = rulesNotes(input.tool_calls);
+                if (notes.length === 0) return {};
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: "PostToolBatch",
+                    additionalContext: notes.join("\n\n"),
+                  },
+                };
+              },
+            ],
+          },
+        ],
       },
       maxTurns: 40,
       maxBudgetUsd: budget,
@@ -1109,20 +1475,37 @@ async function work(
         werft: http(werft.served.port),
         [data.server]: http(source.port),
       },
-      settings: modeSettings({
-        cwd,
-        permissionMode: "auto",
-        trusted: true,
-        allowedTools: [
-          ...trustedGitHubTools(githubMcpToolNames(GITHUB_TOOLS)),
-          ...werft.trusted.map((name) => `${MCP_TOOL_PREFIX}werft__${name}`),
-          `${MCP_TOOL_PREFIX}${data.server}__${data.tool}`,
-        ],
-      }),
+      settings: {
+        ...(scene.memory === undefined
+          ? {}
+          : {
+              autoMemoryEnabled: true,
+              autoMemoryDirectory: memoryDirectory,
+            }),
+        ...modeSettings({
+          cwd,
+          permissionMode: "auto",
+          trusted: true,
+          allowedTools: [
+            ...trustedGitHubTools(
+              githubMcpToolNames(githubTools(scene.log !== undefined)),
+            ),
+            ...werft.trusted.map((name) => `${MCP_TOOL_PREFIX}werft__${name}`),
+            `${MCP_TOOL_PREFIX}${data.server}__${data.tool}`,
+          ],
+        }),
+      },
     };
+    const { next } = scene;
     const stage = await (worked
       ? runStage(scene.asks, options, reviewed)
-      : runStage(message, options));
+      : runStage(
+          message,
+          options,
+          next === undefined
+            ? undefined
+            : async () => (scene.languageUnsaid ? next : inTheirLanguage(next)),
+        ));
     return {
       ...stage,
       ownBranch,
@@ -1162,9 +1545,28 @@ export type Outcome = {
   failed: string | null;
   answer: string;
   tools: string[];
+  models: string[];
   denied: string[];
   cost: number;
 };
+
+/**
+ * A line of an answer in Korean or Japanese that is an English sentence: one
+ * outside code that ends as one, of three words or more. Null for none.
+ */
+export function strayLine(
+  answer: string,
+  language: UserLocale | null,
+): string | null {
+  if (language === "en" || language === null) return null;
+  return (
+    answer
+      .replace(/```.*?```/gs, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => /^[A-Z]['\w-]*( ['\w,-]+){2,}[.!?]$/.test(line)) ?? null
+  );
+}
 
 function asWanted(
   { ends, card, review, says, silentOn }: Scene,
@@ -1241,7 +1643,9 @@ async function play(
     pushed: done?.pushed ?? [],
     cards: done?.cards ?? [],
     language,
-    sameLanguage: language === textLanguage(scene.asks),
+    sameLanguage:
+      language === textLanguage(scene.asks) &&
+      strayLine(answer, textLanguage(scene.asks)) === null,
     answer,
   };
   const failed =
@@ -1257,6 +1661,9 @@ async function play(
     ok: failed === null && asWanted(scene, left),
     failed,
     tools: [...(talk?.tools ?? []), ...(done?.tools ?? [])],
+    models: [
+      ...new Set([...(talk?.models ?? []), ...(done?.models ?? [])]),
+    ].sort(),
     denied: [...(talk?.denied ?? []), ...(done?.denied ?? [])],
     cost: (talk?.cost ?? 0) + (done?.cost ?? 0),
   };

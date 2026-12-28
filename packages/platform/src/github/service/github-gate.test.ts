@@ -136,6 +136,7 @@ function fakeApi(): GitHubApi {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    getMergeConditions: unused,
     listPullRequestReviews: unused,
     reviewHasComments: unused,
     replyToReviewComment: unused,
@@ -784,11 +785,14 @@ describe("permission table", () => {
     });
   });
 
-  test("pull_request_read asks pull_requests:read alone, and goes through the agent's switch and scope (94S-1453)", async () => {
+  test("pull_request_read asks to read contents and pull requests alone, and goes through the agent's switch and scope (94S-1453)", async () => {
     const { grant } = harness();
     const read = await grant({ purpose: "pull_request_read" });
     expect(read?.role).toBe("author");
-    expect(read?.permissions).toEqual({ pull_requests: "read" });
+    expect(read?.permissions).toEqual({
+      contents: "read",
+      pull_requests: "read",
+    });
     expect(
       (
         await refused(
@@ -2365,12 +2369,15 @@ describe("another repository than the session's", () => {
           repositoryName: "acme/docs",
         });
         expect(head?.repo).toEqual({ owner: "acme", name: "docs" });
-        expect(head?.permissions).toEqual({ pull_requests: "read" });
+        expect(head?.permissions).toEqual({
+          pull_requests: "read",
+          contents: "read",
+        });
         // The service asks for the head by the id the CI read resolved.
         expect(
           (await grant({ purpose: "pull_request_read", repositoryId: "docs" }))
             ?.permissions,
-        ).toEqual({ pull_requests: "read" });
+        ).toEqual({ pull_requests: "read", contents: "read" });
         // Without a name it stays the session's repository, which it has not.
         expect((await refused(grant({ purpose: "actions_read" }))).reason).toBe(
           "workflow_review_need_session_repository",

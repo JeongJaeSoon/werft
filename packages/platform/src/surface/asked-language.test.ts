@@ -26,6 +26,11 @@ describe("the language a message was asked in", () => {
     ["words before a reading in English", read("고쳐줘"), "ko"],
     ["the same in Japanese", read("直してください"), "ja"],
     [
+      "Korean words before earlier posts in Japanese",
+      `이 페이지 요약해 줘\n\n${EARLIER_POSTS_LABEL}\n${dataBlock("営業時間は平日の9時から18時までです。")}`,
+      "ko",
+    ],
+    [
       "words an earlier release put no language after",
       `고쳐줘\n\n${READING_LABEL}\n${dataBlock(`Goal: ${READING.goal}`)}`,
       "ko",

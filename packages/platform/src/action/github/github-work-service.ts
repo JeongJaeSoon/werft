@@ -3,6 +3,8 @@ import type {
   DispatchWorkflowResponse,
   GitHubReviewOutcomeMetadata,
   GitHubWorkflowRunView,
+  ReadCiLogResponse,
+  ReadMergeStatusResponse,
   ReceiptActor,
   RerunWorkflowRequest,
   RerunWorkflowResponse,
@@ -15,6 +17,7 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import { READ_TOOL_DATA_NOTE } from "../../data-block.ts";
 import {
   GitHubCallError,
   type GitHubGate,
@@ -28,6 +31,7 @@ import {
   githubRefusalCode,
   leftUnanswered,
 } from "../../github/ports/github-gate.ts";
+import { readMergeStanding } from "../change-request/merge-standing.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
   githubWriteNotTaken,
@@ -37,19 +41,32 @@ import {
 } from "../change-request/push-decision.ts";
 import type { WrittenTextCheck } from "../change-request/written-text.ts";
 import type {
+  PullRequestMergeable,
   PullRequestReadable,
   RepositoryReadable,
   Reviewable,
+  WorkflowLogReadable,
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
 import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
+import { ciJobOf, ciLogTail } from "./ci-log.ts";
 
-/** The grant this service holds: workflow runs, and the read and review of one pull request. */
+/** How long GitHub is given to work out whether a pull request can merge. */
+const MERGE_STATE_WAIT_MS = 1_000;
+
+const CI_LOG_LATE =
+  "The log did not arrive from GitHub in the time one call has. Ask for it once more. If it does not arrive then either, say that you could not read the log and give the person the run's address on GitHub";
+const CI_LOG_GONE =
+  "GitHub has the job but gives no log for it. Say so, and do not guess what the log says: whether the job has ended yet, or its log is no longer kept, the run's page on GitHub tells";
+
+/** The grant this service holds: workflow runs and their logs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
   WorkflowRunnable &
+    WorkflowLogReadable &
     Reviewable &
     Pick<PullRequestReadable, "getPullRequest"> &
+    Pick<PullRequestMergeable, "getMergeConditions"> &
     Pick<RepositoryReadable, "hasBranch">
 >;
 
@@ -297,6 +314,141 @@ export function createGitHubWorkService(deps: {
       } catch (error) {
         if (!(error instanceof GitHubCallError)) throw error;
         throw error.status === 404 ? NOT_FOUND() : unavailable(null);
+      }
+    },
+
+    /**
+     * Whether GitHub would merge pull request `number` now, and all it waits
+     * for. GitHub works that out when it is first asked, so an answer that is
+     * not ready is asked for once more.
+     */
+    async mergeStatus(
+      actor: PushActor,
+      sessionId: string,
+      number: number,
+      repositoryId: string | undefined,
+    ): Promise<Omit<ReadMergeStatusResponse, "merging_here">> {
+      const repository = repositoryId === undefined ? {} : { repositoryId };
+      const grant = await granted(actor, sessionId, "read", {
+        purpose: "pull_request_read",
+        ...repository,
+      });
+      try {
+        let { pullRequest: pull } = await grant.api.getPullRequest(number);
+        if (
+          pull.state === "open" &&
+          [undefined, null, "unknown"].includes(pull.mergeableState)
+        ) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, MERGE_STATE_WAIT_MS),
+          );
+          pull = (await grant.api.getPullRequest(number)).pullRequest;
+        }
+        const standing = await readMergeStanding(
+          {
+            forge: grant.api,
+            gate,
+            work: {
+              sessionId: grant.context.sessionId,
+              ...repository,
+              ...receiptBy(actor),
+            },
+          },
+          number,
+          pull,
+        );
+        return {
+          repository_id: grant.context.repositoryId,
+          number,
+          url: pull.url,
+          head_sha: pull.headSha,
+          base: pull.base,
+          ...standing,
+        };
+      } catch (error) {
+        if (!(error instanceof GitHubCallError)) throw error;
+        throw error.status === 404 ? NOT_FOUND() : unavailable(null);
+      }
+    },
+
+    /**
+     * One page of a job's log, from its end back. The server fetches it, so
+     * the session needs no way to where GitHub keeps logs. What was not read
+     * within `waitMs` is not answered.
+     */
+    async readCiLog(
+      actor: PushActor,
+      sessionId: string,
+      ask: {
+        repository_id?: string | undefined;
+        run_id: number;
+        job_id?: number | undefined;
+        before_line?: number | undefined;
+      },
+      waitMs: number,
+    ): Promise<ReadCiLogResponse> {
+      const late = AbortSignal.timeout(waitMs);
+      const inTime = <T>(work: Promise<T>): Promise<T> =>
+        Promise.race([
+          work,
+          new Promise<never>((_, reject) => {
+            const stop = () => reject(late.reason);
+            if (late.aborted) stop();
+            late.addEventListener("abort", stop, { once: true });
+          }),
+        ]);
+      let askedForLog = false;
+      try {
+        const grant = await inTime(
+          granted(actor, sessionId, "read", {
+            purpose: "actions_read",
+            ...(ask.repository_id === undefined
+              ? {}
+              : { repositoryId: ask.repository_id }),
+          }),
+        );
+        const run = {
+          repository_id: grant.context.repositoryId,
+          run_id: ask.run_id,
+        };
+        const { job, jobs, failedJobIds } = await inTime(
+          ciJobOf(grant.api, ask.run_id, ask.job_id),
+        );
+        if (job === undefined) {
+          if (ask.job_id !== undefined) throw NOT_FOUND();
+          return {
+            note: READ_TOOL_DATA_NOTE,
+            ...run,
+            content: "no_failed_job",
+            jobs,
+          };
+        }
+        askedForLog = true;
+        const tail = await inTime(
+          ciLogTail(grant.api, job.id, ask.before_line, late),
+        );
+        return tail.fields({
+          ...run,
+          content: "log" as const,
+          job,
+          failed_job_ids: failedJobIds,
+        });
+      } catch (error) {
+        if (late.aborted) {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            CI_LOG_LATE,
+            undefined,
+            { hint: CI_LOG_LATE },
+          );
+        }
+        if (!(error instanceof GitHubCallError)) throw error;
+        if (error.status !== 404 && error.status !== 410) {
+          throw unavailable(null);
+        }
+        throw askedForLog
+          ? NOT_FOUND().withDetails({ hint: CI_LOG_GONE })
+          : NOT_FOUND();
       }
     },
 

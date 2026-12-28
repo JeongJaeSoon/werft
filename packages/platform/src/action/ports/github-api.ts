@@ -125,6 +125,35 @@ export type GitHubWorkflowJob = {
   conclusion: string | null;
 };
 
+/**
+ * What GitHub says a pull request has, and what its base branch asks for, by
+ * rulesets and branch protection together. A null is what it did not say.
+ */
+export type GitHubMergeConditions = {
+  /** Null when GitHub asks for no review, too. */
+  reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  /** The latest review of each person who may write there. */
+  reviews: { approvals: number; changesRequestedBy: string[] } | null;
+  /** `more`: it has conversations that were not read. */
+  conversations: { unresolved: number; more: boolean } | null;
+  /** By how many commits the head is behind the base branch. */
+  behindBy: number | null;
+  required: {
+    approvals: number;
+    /** An approval has to come from a code owner. */
+    codeOwner: boolean;
+    conversations: boolean;
+    checks: string[];
+    /**
+     * Whether the head has to be up to date. Null when a branch protection
+     * may ask for it, which GitHub does not show.
+     */
+    upToDate: boolean | null;
+    /** Types of rules that may hold a merge and are not read further. */
+    others: string[];
+  };
+};
+
 export type GitTreeEntry = {
   name: string;
   /** Octal mode: 100644 and 100755 are files, 120000 a symlink, 160000 a submodule. */
@@ -194,6 +223,16 @@ export interface GitHubApi {
     pullRequest: ForgePullRequestDetail;
     rateLimit: GitHubRateLimit;
   }>;
+  /**
+   * What pull request `number`, with `headSha` at its head, has and needs to
+   * be merged into branch `base`. One request each, never retried; needs
+   * `contents: read` and `pull_requests: read`.
+   */
+  getMergeConditions(
+    number: number,
+    base: string,
+    headSha: string,
+  ): Promise<GitHubMergeConditions>;
   /**
    * Issue or pull request `number` as its repository's issue list holds it.
    * No redirect is followed: "transferred" for an issue moved out of a

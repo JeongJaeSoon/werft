@@ -46,6 +46,8 @@ GitHub への `git push` はサーバーが受け取って判定する。付け�
 - **自動拒否**: 鍵・証明書ファイルへの書き込み、秘密ファイル名を含む読み取り・`git add`・`git commit`・`cp`・`mv`、`git -c`・`git config` の範囲/ファイル/エイリアス (`alias.*`。ワークスペースの `git config user.name` 等は許可)、`gh` の認証・エイリアス・拡張・クローン・ダウンロード・ファイル送信 `gh api`、ラップしたシェル (`bash -c` 等)。
 - **人に確認**: `.git`・`.aws`・`.ssh`・`.docker`・`.kube` 配下への書き込み、その他の `.env.*`・`credentials` ファイルへの書き込み、`sed -i`・`w`、別フォルダ・リポジトリを指すか外へ書く `git`・`git add -f`、隠しファイルを探す `rg`、別フォルダを指すテスト・ビルド。
 
+シェルのコマンドが拒否されると、エージェントは理由と代わりに使うものを一緒に受け取り、使える方法があれば聞き返さずにその方法で続ける。なければ、何ができなかったかと、人が何をすればよいかを一度だけ伝える。この案内にコマンドに書かれた値は入らず、拒否されていたコマンドが許可されることもない。
+
 シェル拒否は文字列照合のため広くかかる場合がある (例: `@` を含む全 `gh api`、他 git コマンドの `--global*`、`cp cache.env.local x`、`cp .env.example app.local`)。Read ツールで止まる秘密ファイル (`.git/config`、`.aws/credentials`、`.npmrc`、`.yarnrc*`、`.pypirc`、`.netrc`、`service-account*.json`、厳密一致の秘密 env ファイル) は Write・Edit も確認なしで拒否される。見本 (`.env.example`、`.env.sample`、`.env.template`、`.env.dist`) は Read で読め、`auto` では見本だという理由で尋ねない。ほかのモードでは、シェルで読む・コピーするときと書くときに尋ねる。
 
 エンジンが分割できない長い行 (heredoc を含む行等) は行全体で照合される。一覧外のコマンド (`curl`、`python`、`tee`)、最後まで解析できない複合行 (`&&` 後のリダイレクト・heredoc、置換、pipe)、ワークスペース外や `.claude/`・`.vscode/`・`.mcp.json` 等のドットパスへの書き込みはすべて人への権限リクエストになる。プラットフォームは代理承認せず、実際の境界はコンテナ分離、egress authorizer、GitHub ブランチ保護が守る。

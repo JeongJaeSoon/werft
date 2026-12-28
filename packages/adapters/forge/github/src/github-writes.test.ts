@@ -50,6 +50,7 @@ const METHODS: Record<
   pullRequestsOpenedFrom: "read",
   isAncestor: "read",
   getPullRequest: "read",
+  getMergeConditions: "read",
   itemState: "read",
   lastChangedItem: "read",
   listItemTimeline: "read",

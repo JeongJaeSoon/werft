@@ -411,8 +411,16 @@ export function rulesSize(rules: { ask: string[]; deny: string[] }): number {
   );
 }
 
-const FILE_REFUSED =
+const REFUSED_BY_RULE =
   /denied by your permission settings|covered by a Read deny rule|^Permission to use Bash .*has been denied\.$/s;
+
+/** Whether a call's result is the engine's own refusal by a deny rule. */
+export function refusedByRule(response: unknown): boolean {
+  return (
+    typeof response === "string" &&
+    REFUSED_BY_RULE.test(response.replace(/<\/?tool_use_error>/g, ""))
+  );
+}
 
 const REFUSED_FILE_NAMES = (() => {
   const { codeNames } = envFiles;
@@ -450,10 +458,11 @@ export function refusedFileNames(call: {
   tool_input: unknown;
   tool_response?: unknown;
 }): string[] {
-  const { tool_input: input, tool_response: response } = call;
-  const said = typeof response === "string" ? response : "";
-  if (!FILE_REFUSED.test(said.replace(/<\/?tool_use_error>/g, ""))) return [];
-  const { command, file_path: path } = (input ?? {}) as Record<string, unknown>;
+  if (!refusedByRule(call.tool_response)) return [];
+  const { command, file_path: path } = (call.tool_input ?? {}) as Record<
+    string,
+    unknown
+  >;
   const words =
     typeof path === "string"
       ? [path]

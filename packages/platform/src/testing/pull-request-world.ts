@@ -18,7 +18,10 @@ import {
   ForgeCredentialError,
   type ForgePullRequest,
 } from "../action/ports/forge.ts";
-import type { GitHubApi } from "../action/ports/github-api.ts";
+import type {
+  GitHubApi,
+  GitHubMergeConditions,
+} from "../action/ports/github-api.ts";
 import type {
   PullRequestReceipt,
   PullRequestStore,
@@ -152,6 +155,29 @@ export type PullRequestWorldOptions = {
   scanAnswer?: () => PushScanResult;
 };
 
+/** A pull request its base branch asks nothing of, but for what is given. */
+export const mergeConditions = ({
+  required,
+  ...has
+}: Partial<Omit<GitHubMergeConditions, "required">> & {
+  required?: Partial<GitHubMergeConditions["required"]>;
+} = {}): GitHubMergeConditions => ({
+  reviewDecision: null,
+  reviews: { approvals: 0, changesRequestedBy: [] },
+  conversations: { unresolved: 0, more: false },
+  behindBy: 0,
+  ...has,
+  required: {
+    approvals: 0,
+    codeOwner: false,
+    conversations: false,
+    checks: [],
+    upToDate: false,
+    others: [],
+    ...required,
+  },
+});
+
 /**
  * The pull request service over a repository in memory: `HEAD` holds the
  * commit the session pushed, and `world` says what GitHub and the store
@@ -218,6 +244,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     /** Someone opened #9 between the find and the create. */
     openRace: false,
     mergeableState: "clean" as string | null,
+    /** What GitHub says it waits for; "unread" when it does not answer. */
+    conditions: mergeConditions() as GitHubMergeConditions | "unread",
     record: "up" as "up" | "down" | "run starting" | "down at the end",
     /** What the merge request does in place of merging. */
     onMerge: null as
@@ -439,7 +467,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
           ...pull,
           mergeCommitSha: pull.mergedAt === null ? null : "c".repeat(40),
           mergeableState: world.mergeableState,
-          mergeable: world.mergeableState === "clean",
+          mergeable: world.mergeableState !== "dirty",
           draft: world.mergeableState === "draft",
           additions: null,
           deletions: null,
@@ -456,6 +484,12 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
           retryAfterSeconds: null,
         },
       };
+    },
+    getMergeConditions: async () => {
+      if (world.conditions === "unread") {
+        throw new GitHubCallError("merge conditions read", 502, null);
+      }
+      return world.conditions;
     },
     updatePullRequest: async (number, { title, state }, edit) => {
       world.calls.push(
