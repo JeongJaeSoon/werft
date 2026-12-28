@@ -4,6 +4,7 @@ import {
   type DisconnectSlackSystemAppResponse,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   SLACK_SYSTEM_BOT_SCOPES,
+  type SlackManifestSyncError,
   type SlackSystemApp,
   type StartSlackInstallResponse,
   type TestSlackSystemAppResponse,
@@ -21,6 +22,7 @@ import {
   requirePermitted,
   type SecretStore,
   SessionServiceError,
+  type SurfaceAppEvents,
   type SurfaceAppLookup,
   type SurfaceAppRecord,
   type SurfaceSystemAppRefusal,
@@ -28,7 +30,11 @@ import {
   type SurfaceSystemInstall,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
-import type { SlackAppService } from "./slack-app-service.ts";
+import {
+  manifestSyncErrorOf,
+  SLACK_MANIFEST_CHECK_STALE_MS,
+  type SlackAppService,
+} from "./slack-app-service.ts";
 import { slackBotToken } from "./slack-bot-token.ts";
 import {
   SLACK_APP_GONE_CODES,
@@ -50,6 +56,8 @@ import {
 import type { SlackLinkAppService } from "./slack-link-app-service.ts";
 import {
   buildLinkAppManifest,
+  linkAppNames,
+  renamedLinkAppManifest,
   slackSystemAuthorizeUrl,
   slackSystemInstallRedirectUrl,
 } from "./slack-manifest.ts";
@@ -104,7 +112,11 @@ export type SlackSystemAppService = ReturnType<
 export function createSlackSystemAppService(deps: {
   authorization: AuthorizationPolicy;
   store: SurfaceSystemAppStore;
-  apps: Pick<SurfaceAppLookup, "linkAppClient">;
+  apps: Pick<SurfaceAppLookup, "linkAppClient" | "linkAppNaming"> &
+    Pick<
+      SurfaceAppEvents,
+      "listLinkAppsForManifestCheck" | "claimManifestCheck" | "setManifestSync"
+    >;
   secrets: Pick<SecretStore, "get">;
   tokens: SlackConfigTokens;
   linkApps: Pick<SlackLinkAppService, "createLinkApp">;
@@ -181,20 +193,20 @@ export function createSlackSystemAppService(deps: {
     const app = (await apps.linkAppClient(workspaceId))?.app;
     if (!app?.appId) return made();
     const { appId, createdByTokenUser: maker } = app;
-    const named = await store.naming(workspaceId);
-    if (named === null) throw NOT_FOUND();
+    const naming = await apps.linkAppNaming(workspaceId);
+    if (naming === null) throw NOT_FOUND();
     try {
       await tokens.withToken(workspaceId, (token) =>
         api.updateApp(
           token,
           appId,
-          buildLinkAppManifest({
-            workspaceName: named.name,
-            workspaceSlug: named.slug,
-            redirectUrl: app.redirectUrl,
-          }),
+          buildLinkAppManifest({ ...naming, redirectUrl: app.redirectUrl }),
         ),
       );
+      await apps.setManifestSync(workspaceId, app.id, {
+        error: null,
+        checkedAt: now(),
+      });
       return app;
     } catch (error) {
       if (
@@ -213,6 +225,53 @@ export function createSlackSystemAppService(deps: {
       }
       return slackCallFailed(error);
     }
+  }
+
+  /**
+   * Gives the app the name it goes by now. A failure is kept for the settings
+   * screen; the notices go on under the name the app has.
+   */
+  async function syncName(target: {
+    workspaceId: string;
+    slackAppId: string;
+    appId: string;
+  }): Promise<"current" | "sent" | "failed"> {
+    const { workspaceId, slackAppId, appId } = target;
+    let outcome: "current" | "sent" | "failed";
+    let failure: SlackManifestSyncError | null = null;
+    try {
+      const naming = await apps.linkAppNaming(workspaceId);
+      if (naming === null) return "current";
+      outcome = await tokens.withToken(workspaceId, async (token) => {
+        const renamed = renamedLinkAppManifest(
+          await api.exportApp(token, appId),
+          naming,
+        );
+        if (renamed === null) return "current";
+        await api.updateApp(token, appId, renamed);
+        return "sent";
+      });
+    } catch (error) {
+      outcome = "failed";
+      failure = manifestSyncErrorOf(error) ?? "no_answer";
+      // Without a token nothing was asked of Slack: the screen says enough.
+      if (failure !== "config_token_inactive") {
+        logger.warn("The workspace's Slack app was not renamed", {
+          app_id: appId,
+          error:
+            error instanceof SlackApiError
+              ? error.code
+              : error instanceof Error
+                ? error.name
+                : typeof error,
+        });
+      }
+    }
+    await apps.setManifestSync(workspaceId, slackAppId, {
+      error: failure,
+      checkedAt: now(),
+    });
+    return outcome;
   }
 
   async function setIcon(workspaceId: string, appId: string) {
@@ -248,12 +307,17 @@ export function createSlackSystemAppService(deps: {
               check(install),
               delay(CHECK_WAIT_MS).then(() => null),
             ]);
-      const [app, token] = await Promise.all([
+      const [app, token, client, naming] = await Promise.all([
         store.describe(workspaceId, userId),
         tokens.describe(workspaceId),
+        apps.linkAppClient(workspaceId),
+        apps.linkAppNaming(workspaceId),
       ]);
+      if (naming === null) throw NOT_FOUND();
       return {
         ...app,
+        app_name: linkAppNames(naming).name,
+        manifest_sync: client?.app.manifestSync ?? null,
         install: app.install && {
           ...app.install,
           team_name: account?.teamName ?? null,
@@ -443,6 +507,32 @@ export function createSlackSystemAppService(deps: {
       if (queued === "not_connected") throw cannotTell("not_connected");
       if (queued !== "queued") throw cannotTell("not_linked");
       return { status: "queued" };
+    },
+
+    /**
+     * Renames every workspace's own app that goes by an outdated name, so an
+     * upgrade or another language asks nothing of an admin.
+     */
+    async syncNames(): Promise<{
+      checked: number;
+      sent: number;
+      failed: number;
+    }> {
+      const summary = { checked: 0, sent: 0, failed: 0 };
+      for (const target of await apps.listLinkAppsForManifestCheck()) {
+        const at = now();
+        const claimed = await apps.claimManifestCheck({
+          workspaceId: target.workspaceId,
+          slackAppId: target.slackAppId,
+          at,
+          staleBefore: new Date(at.getTime() - SLACK_MANIFEST_CHECK_STALE_MS),
+        });
+        if (!claimed) continue;
+        summary.checked += 1;
+        const outcome = await syncName(target);
+        if (outcome !== "current") summary[outcome] += 1;
+      }
+      return summary;
     },
 
     /** At start: finds the installs that ended while nothing was sent. */

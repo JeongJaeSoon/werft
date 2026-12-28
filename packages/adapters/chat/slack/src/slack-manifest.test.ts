@@ -13,6 +13,7 @@ import {
   buildLinkAppManifest,
   agentManifestDrift as driftOf,
   LINK_APP_COPY,
+  renamedLinkAppManifest,
   slackAppRedirectUrl,
   slackAuthorizeUrl,
   slackLinkRedirectUrl,
@@ -251,6 +252,12 @@ describe("agent app manifest", () => {
 describe("link app manifest", () => {
   const LINK_REDIRECT =
     "https://console.example.ts.net/settings/linked-accounts/slack";
+  const NAMING = {
+    workspaceName: "한빛랩",
+    workspaceSlug: "hanbit-lab",
+    language: "ko" as const,
+    shared: false,
+  };
 
   test("the redirect is the console's linked-accounts page", () => {
     expect(slackLinkRedirectUrl("https://console.example.ts.net")).toBe(
@@ -263,24 +270,16 @@ describe("link app manifest", () => {
 
   test("the whole manifest: it writes, reads nothing, and its message box is closed", () => {
     expect(
-      buildLinkAppManifest({
-        workspaceName: "한빛랩",
-        workspaceSlug: "hanbit-lab",
-        redirectUrl: LINK_REDIRECT,
-      }),
+      buildLinkAppManifest({ ...NAMING, redirectUrl: LINK_REDIRECT }),
     ).toEqual({
-      display_information: {
-        name: "Werft · 한빛랩",
-        description: LINK_APP_COPY.description,
-      },
+      display_information: LINK_APP_COPY.ko,
       features: {
         app_home: {
           home_tab_enabled: false,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: true,
         },
-        // Slack takes no Korean in a bot's name.
-        bot_user: { display_name: "Werft (hanbit-lab)", always_online: false },
+        bot_user: { display_name: "Werft 알림", always_online: false },
       },
       oauth_config: {
         redirect_urls: [LINK_REDIRECT, INSTALL_REDIRECT],
@@ -300,23 +299,105 @@ describe("link app manifest", () => {
 
   test("the words are these, under review as one constant", () => {
     expect(LINK_APP_COPY).toEqual({
-      namePrefix: "Werft · ",
-      description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
+      ko: { name: "Werft 알림", description: "계정 소식만 보냅니다." },
+      en: {
+        name: "Werft Notifications",
+        description: "Sends only news about your account.",
+      },
+      ja: {
+        name: "Werft 通知",
+        description: "アカウントに関するお知らせだけを送ります。",
+      },
     });
   });
 
-  test("a long workspace name is cut to Slack's 35 with the cut shown, and the longest address fits the bot's name", () => {
+  test("where one Slack has several, the workspace's name follows, cut to Slack's 35 with the cut shown", () => {
     const slug = "a".repeat(64);
     const manifest = buildLinkAppManifest({
+      ...NAMING,
       workspaceName: "Department of Very Long Workspace Names 한국어",
       workspaceSlug: slug,
+      shared: true,
       redirectUrl: LINK_REDIRECT,
     });
     expect(manifest.display_information.name).toBe(
-      "Werft · Department of Very Long Wo…",
+      "Werft 알림 · Department of Very Long…",
     );
     expect([...manifest.display_information.name]).toHaveLength(35);
-    expect(manifest.features.bot_user.display_name).toBe(`Werft (${slug})`);
+    expect(manifest.features.bot_user.display_name).toBe(
+      `Werft 알림 (${slug})`,
+    );
+  });
+
+  describe("renamed in Slack", () => {
+    const asSlackHasIt = (name: string) => ({
+      display_information: {
+        name,
+        description: "옛 설명",
+        background_color: "#112233",
+      },
+      features: {
+        app_home: { messages_tab_enabled: true },
+        bot_user: { display_name: "Werft (hanbit-lab)", always_online: false },
+      },
+      oauth_config: {
+        redirect_urls: [LINK_REDIRECT],
+        scopes: { user: ["openid", "profile"], bot: ["chat:write"] },
+      },
+      settings: { org_deploy_enabled: false },
+    });
+
+    test.each(["Werft · 한빛랩", "한빛랩 계정 연결", "Werft Notifications"])(
+      "%s: its names and description change, nothing else does",
+      (name) => {
+        const before = asSlackHasIt(name);
+        expect(renamedLinkAppManifest(before, NAMING)).toEqual({
+          ...before,
+          display_information: {
+            ...before.display_information,
+            name: "Werft 알림",
+            description: "계정 소식만 보냅니다.",
+          },
+          features: {
+            ...before.features,
+            bot_user: { display_name: "Werft 알림", always_online: false },
+          },
+        });
+      },
+    );
+
+    test.each(["Werft 알림", "Werft 알림 · 한빛랩", "우리 회사 알림"])(
+      "%s stays: it is current, or an admin's own",
+      (name) => {
+        expect(renamedLinkAppManifest(asSlackHasIt(name), NAMING)).toBeNull();
+      },
+    );
+
+    test("the scope it never used goes, under a name of an admin's own too", () => {
+      const before = asSlackHasIt("우리 회사 알림");
+      before.oauth_config.scopes.bot.push("chat:write.customize");
+      expect(renamedLinkAppManifest(before, NAMING)).toEqual(
+        asSlackHasIt("우리 회사 알림"),
+      );
+    });
+
+    test("an app made for linking alone is given no bot", () => {
+      expect(
+        renamedLinkAppManifest(
+          {
+            display_information: { name: "한빛랩 계정 연결" },
+            oauth_config: { scopes: { user: ["openid", "profile"] } },
+          },
+          NAMING,
+        ),
+      ).toEqual({
+        display_information: {
+          name: "Werft 알림",
+          description: "계정 소식만 보냅니다.",
+        },
+        oauth_config: { scopes: { user: ["openid", "profile"] } },
+      });
+    });
   });
 
   test("the install asks for the bot scopes alone, back at its own callback", () => {

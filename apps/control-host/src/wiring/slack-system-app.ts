@@ -5,7 +5,7 @@ import {
   enqueueMemberNotice,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SecretBox, SurfaceAppStore } from "@werft-ai/platform";
+import type { SecretBox } from "@werft-ai/platform";
 import {
   createSlackSystemAppApi,
   createSlackSystemAppService,
@@ -33,7 +33,7 @@ export function startSlackSystemApp(deps: {
   authorization: Param<typeof createSlackSystemAppService>["authorization"];
   apiUrl: string;
   fetch?: typeof fetch;
-  appStore: Pick<SurfaceAppStore, "linkAppClient">;
+  appStore: Param<typeof createSlackSystemAppService>["apps"];
   secrets: SecretStoreSource;
   config: SlackConfigStage;
   slack: Pick<SlackServicesStage, "apps" | "linkApps" | "lastNotice">;
@@ -60,20 +60,33 @@ export function startSlackSystemApp(deps: {
   return service;
 }
 
+/** How soon an app's name follows a language or a config token set later. */
+const NAME_CHECK_MS = 60 * 60_000;
+
 /**
  * An agent app whose manifest lacks only the events this build subscribes to
- * is sent them, so a deploy needs no recheck per agent; and a workspace's own
- * app that was removed in Slack is found out.
+ * is sent them, so a deploy needs no recheck per agent; a workspace's own app
+ * that was removed in Slack is found out, and its name kept up with.
  */
 function checkAppsAtStart(
   apps: Pick<SlackAppService, "syncAgentAppManifests">,
-  system: Pick<SlackSystemAppService, "checkInstalls">,
+  system: Pick<SlackSystemAppService, "checkInstalls" | "syncNames">,
   logger: Pick<StructuredLogger, "info" | "warn">,
 ): void {
   const failed = (message: string) => (error: unknown) =>
     logger.warn(message, {
       error_name: error instanceof Error ? error.name : typeof error,
     });
+  const syncNames = () =>
+    void system
+      .syncNames()
+      .then((summary) => {
+        if (summary.sent + summary.failed > 0)
+          logger.info("The workspaces' own Slack apps named", summary);
+      })
+      .catch(failed("The names of the workspaces' own Slack apps failed"));
+  syncNames();
+  setInterval(syncNames, NAME_CHECK_MS).unref();
   void apps
     .syncAgentAppManifests()
     .then((summary) => {

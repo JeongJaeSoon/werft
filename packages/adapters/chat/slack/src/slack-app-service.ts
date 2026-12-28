@@ -1367,7 +1367,9 @@ function approvalOf(
 }
 
 /** What a manifest check records for a failure; null for one it cannot name. */
-function manifestSyncErrorOf(error: unknown): SlackManifestSyncError | null {
+export function manifestSyncErrorOf(
+  error: unknown,
+): SlackManifestSyncError | null {
   if (error instanceof SlackApiError)
     return error.answered ? "slack_refused" : "no_answer";
   if (

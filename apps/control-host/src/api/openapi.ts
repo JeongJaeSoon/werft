@@ -4398,7 +4398,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "The workspace's own Slack app, which sends members notices",
     description:
-      "The app members link their Slack accounts with; installed by an admin, it also sends them security notices by direct message. It is no agent: it reads nothing in Slack, and neither an agent nor a routine can send through it. While `connected`, Slack is asked whether the install still works (`auth.test`, waited for at most 3 seconds): a token it says was revoked (`token_revoked`, `account_inactive`) turns the app `disconnected`, with a `disconnect_slack_system_app` receipt that names no person; any other refusal, or no answer, leaves it as it was, with `team_name` null. `recipients` counts the active members and those of them with an active linked account in that team, never who they are. `last_notice` is when the latest notice to anyone went out and how, without whom it was for. Admins only; API keys are refused.",
+      "The app members link their Slack accounts with; installed by an admin, it also sends them security notices by direct message. It is no agent: it reads nothing in Slack, and neither an agent nor a routine can send through it. While `connected`, Slack is asked whether the install still works (`auth.test`, waited for at most 3 seconds): a token it says was revoked (`token_revoked`, `account_inactive`) turns the app `disconnected`, with a `disconnect_slack_system_app` receipt that names no person; any other refusal, or no answer, leaves it as it was, with `team_name` null. `recipients` counts the active members and those of them with an active linked account in that team, never who they are. `last_notice` is when the latest notice to anyone went out and how, without whom it was for. `app_name` is what the app is called in Slack, in the primary owner's language: Werft renames it on its own, and while `manifest_sync.error` is set the app may still go by an earlier name. Admins only; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -4406,6 +4406,8 @@ export const API_ROUTE_DECLARATIONS = [
       description:
         "Whether it is installed, whom it reaches and its last send.",
       example: {
+        app_name: "Werft Notifications",
+        manifest_sync: { error: null, checked_at: "2026-12-16T05:00:00.000Z" },
         state: "connected",
         install: {
           team_id: "T0ACME",

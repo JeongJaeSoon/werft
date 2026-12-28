@@ -523,9 +523,9 @@ describe("the last notice of an app taken out", () => {
   };
 
   test.each([
-    ["ko", "Kim 님이 Acme의 Werft 앱을 Slack에서 해제했습니다."],
-    ["en", "Kim disconnected the Werft app of Acme from Slack."],
-    ["ja", "Kim さんがAcmeの Werft アプリを Slack から解除しました。"],
+    ["ko", "Kim 님이 Acme의 Werft 알림 앱을 Slack에서 해제했습니다."],
+    ["en", "Kim disconnected the Werft Notifications app of Acme from Slack."],
+    ["ja", "Kim さんがAcmeの Werft 通知アプリを Slack から解除しました。"],
   ] as const)("says who did it, in %s", (locale, said) => {
     expect(message(LAST, locale).text).toContain(said);
   });

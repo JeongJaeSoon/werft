@@ -485,8 +485,7 @@ export function createMemorySlackAppStore(input: {
       return { outcome: "begun", app: record(row), agent };
     },
     async beginLinkApp(begin) {
-      const workspaceName = input.workspaces?.get(begin.workspaceId);
-      if (workspaceName === undefined) {
+      if (input.workspaces?.has(begin.workspaceId) !== true) {
         return { outcome: "workspace_not_found" };
       }
       const existing = [...rows.values()].find(
@@ -520,12 +519,7 @@ export function createMemorySlackAppStore(input: {
         updatedAt: now,
       };
       rows.set(row.id, row);
-      return {
-        outcome: "begun",
-        app: record(row),
-        workspaceName,
-        workspaceSlug: workspaceName.toLowerCase(),
-      };
+      return { outcome: "begun", app: record(row) };
     },
     async finishCreate(finish) {
       if (faults.finishCreate > 0) {
@@ -606,6 +600,24 @@ export function createMemorySlackAppStore(input: {
         )
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
       return row ? record(row) : null;
+    },
+    async linkAppNaming(workspaceId) {
+      const workspaceName = input.workspaces?.get(workspaceId);
+      return workspaceName === undefined
+        ? null
+        : {
+            workspaceName,
+            workspaceSlug: workspaceName.toLowerCase(),
+            language: "ko",
+            shared: false,
+          };
+    },
+    async listLinkAppsForManifestCheck() {
+      return [...rows.values()].flatMap(({ kind, state, appId, ...row }) =>
+        kind === "link" && state === "created" && appId !== null
+          ? [{ workspaceId: row.workspaceId, slackAppId: row.id, appId }]
+          : [],
+      );
     },
     async linkAppClient(workspaceId) {
       const row = [...rows.values()].find(
