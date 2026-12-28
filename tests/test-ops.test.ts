@@ -1274,8 +1274,7 @@ exit 0
     });
 
     async function installation(
-      // null: the call that reads it fails.
-      answers: Record<string, string | null>,
+      answers: Record<string, string>,
       bucket = BUCKET,
       settings: Record<string, string> = {},
     ) {
@@ -1287,7 +1286,7 @@ exit 0
       await mkdir(world);
       // These cases are about the bucket: no runtime among their steps.
       await writeFile(join(dir, "state", "no-conversation-runtime"), "");
-      const all: Record<string, string | null> = {
+      const all: Record<string, string> = {
         count: "2",
         "df-kb": "1000",
         "inspect-env":
@@ -1304,8 +1303,7 @@ exit 0
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
-        if (value !== null)
-          await writeFile(join(world, name), value === "" ? "" : `${value}\n`);
+        await writeFile(join(world, name), value === "" ? "" : `${value}\n`);
       const set = (postgres: Record<string, string>) =>
         writeFile(
           join(world, "render"),
@@ -1332,7 +1330,7 @@ exit 0
             "esac\nexit 0",
             `esac
 case "$*" in
-  *"SELECT DISTINCT session_id"*) cat "${world}/sessions" || exit 1 ;;
+  *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
@@ -1345,7 +1343,6 @@ case "$*" in
       case "$*" in *"$n"*) sed -n "s/^$n=//p" "${world}/inspect-env" | tr -d '\\n' ;; esac
     done ;;
   *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
-  *" exec -T localstack awslocal s3api list-object-versions "*) cut -c1 "${world}/versions" ;;
   "inspect --format"*working_dir*) cat "${world}/folder" ;;
   "inspect --format"*) cat "${world}/hash-running" ;;
   "inspect -f {{.Config.Image}} "*|"inspect -f {{.Image}} "*) echo image1 ;;
@@ -1474,17 +1471,12 @@ exec "${process.execPath}" "$@"
         "this installation runs from /srv/werft, not from ",
       ],
       [
-        "from another folder, with a database that does not answer,",
-        { "hash-running": "old", sessions: null },
-        "Run /srv/werft/scripts/test-ops.sh start instead",
-      ],
-      [
         "with LocalStack's own settings changed says to put them back",
         { "hash-running": "old", folder: `${repoRoot}/infra` },
         "Put the old value back and run start again",
       ],
     ])(
-      "a start that would lose the bucket is refused before it changes anything: %s",
+      "a start that would recreate LocalStack is refused before it changes anything: %s",
       async (_, answers, message) => {
         const { env, steps } = await installation(answers);
         const result = await run(["start"], env);
@@ -1496,17 +1488,10 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
-    test.each([
-      ["LocalStack stays", {}],
-      ["the bucket is empty", { "hash-running": "old", versions: "0 0" }],
-      [
-        "the database names no checkpoint",
-        { "hash-running": "old", sessions: "" },
-      ],
-    ])(
-      "a start that loses nothing goes up: %s",
-      async (_, answers) => {
-        const { env, steps } = await installation(answers);
+    test(
+      "a start that leaves LocalStack as it is goes up",
+      async () => {
+        const { env, steps } = await installation({});
         const result = await run(["start"], env);
         expect(result.stderr).toContain("start: done");
         expect(result.exitCode).toBe(0);
