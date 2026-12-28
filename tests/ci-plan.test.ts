@@ -1460,6 +1460,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system index.ts",
     "system log-forward.ts",
     "system log-record.ts",
+    "system mcp-confirm.ts",
     "system package-advisories.ts",
     "system redaction.ts",
     "system secret-lines.ts",

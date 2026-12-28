@@ -51,6 +51,8 @@ export const permissionAnswerSchema = z
      * is handed the answer without it.
      */
     remember: rememberSchema.optional(),
+    /** The option an MCP server's confirmation was allowed with. */
+    choice: z.string().min(1).max(200).optional(),
   })
   .strict()
   .refine(
@@ -84,6 +86,10 @@ const permissionAnswerFields = {
     description: `On \`deny\`, why the call was refused; the model is given it. An \`allow\` with a reason is refused (400, \`error.details.reason_code\` \`note_not_accepted\`) and the request stays open: the model would read the words as an instruction from whoever answered. At most ${ANSWER_TEXT_MAX_BYTES} bytes of UTF-8, not whitespace alone.`,
   }),
   remember: rememberSchema.optional(),
+  choice: z.string().min(1).max(200).optional().meta({
+    description:
+      "On an `allow` of a request with `confirm`, and required there: the `value` of the option chosen. A `lasting` one needs more than the right to answer (403, `error.details.reason_code` `lasting_choice`).",
+  }),
 };
 
 export const permissionAnswerInputSchema = z

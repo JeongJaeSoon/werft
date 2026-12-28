@@ -589,6 +589,14 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export type { GivenMcpConfirm } from "./workers/mcp-egress/mcp-confirm.ts";
+export {
+  mcpChoiceMismatch,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
+  type StoredMcpConfirm,
+} from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,

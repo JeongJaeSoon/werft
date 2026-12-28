@@ -28,6 +28,7 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
+import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
 import {
   ownAccountUnusedResult,
   usedConnectionMark,
@@ -108,6 +109,8 @@ export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
    */
   publicUpstream?: PublicUpstreamGate;
   tools: SessionToolsGate;
+  /** Absent, no call may carry a person's answer. */
+  confirms?: McpConfirmDeps;
   onReceiptError?: (error: unknown) => void;
 };
 
@@ -369,6 +372,26 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           ? credential.token
           : credential.accessToken;
     if (method === "tools/call" && tool !== null && !request.regrant) {
+      // Last before the call goes out, so an answer is used up by the call
+      // it lets through and by nothing refused above.
+      if (
+        request.confirm !== undefined &&
+        (deps.confirms === undefined ||
+          !(await useMcpAnswer(deps.confirms, fenced, {
+            server: request.server,
+            reply: request.confirm,
+            mark: account,
+          })))
+      ) {
+        return {
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message:
+            "No person gave this answer to the MCP server for this call, or a call has used it",
+          reasonCode: "mcp_answer_not_given",
+        };
+      }
       const recorded = await store.recordCall({
         id: randomUUID(),
         ownerId: state.ownerId,

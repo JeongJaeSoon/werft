@@ -1,3 +1,7 @@
+import {
+  type McpConfirmReply,
+  mcpConfirmReplyOf,
+} from "@werft-ai/system/mcp-confirm";
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-security/package-age.ts";
 import { AGED_REGISTRIES } from "./package-security/package-age-registries.ts";
@@ -333,11 +337,14 @@ function hasLookalike(record: Record<string, unknown>, keys: string[]) {
  * re-serialized, so a duplicate key the authorizer's parse dropped never
  * reaches a parser that keeps the other one. One message only; a batch
  * could hide a refused call among allowed ones. A response to the server
- * (no method) passes as nulls. null for a body that is none of these.
+ * (no method) passes as nulls, but not one that accepts what the server
+ * asked a person: that answer goes only with the call it is for, as
+ * `confirm`, where the authorizer can look for who gave it. null for a body
+ * that is none of these.
  */
 export function mcpCallOf(
   body: Uint8Array,
-): { call: McpCall; body: Uint8Array } | null {
+): { call: McpCall; confirm?: McpConfirmReply; body: Uint8Array } | null {
   let message: unknown;
   try {
     message = JSON.parse(
@@ -352,6 +359,14 @@ export function mcpCallOf(
   const { method, params } = message;
   const canonical = new TextEncoder().encode(JSON.stringify(message));
   if (method === undefined) {
+    const { result } = message;
+    if (
+      hasLookalike(message, ["result"]) ||
+      (isRecord(result) &&
+        (hasLookalike(result, ["action"]) || result.action === "accept"))
+    ) {
+      return null;
+    }
     return { call: { method: null, tool: null }, body: canonical };
   }
   if (typeof method !== "string" || method === "") return null;
@@ -360,7 +375,12 @@ export function mcpCallOf(
   }
   if (!isRecord(params) || hasLookalike(params, ["name"])) return null;
   const { name } = params;
-  return typeof name === "string" && name !== ""
-    ? { call: { method, tool: name }, body: canonical }
-    : null;
+  if (typeof name !== "string" || name === "") return null;
+  const confirm = mcpConfirmReplyOf(name, params);
+  if (confirm === "unreadable") return null;
+  return {
+    call: { method, tool: name },
+    ...(confirm === null ? {} : { confirm }),
+    body: canonical,
+  };
 }

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { McpConfirmReply } from "@werft-ai/system/mcp-confirm";
 import type {
   EgressUpstream,
   WorkspaceMcpToolBlocker,
@@ -18,6 +19,8 @@ export type McpEgressRequest = {
   server: string;
   /** The JSON-RPC request, as the proxy read it; null fields for a GET or DELETE. */
   rpc: { method: string | null; tool: string | null };
+  /** The answer to the server's own question that a tool call carries. */
+  confirm?: McpConfirmReply | undefined;
   /** An exchange already under way asking again. */
   regrant: boolean;
   /**

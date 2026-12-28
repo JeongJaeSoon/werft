@@ -684,6 +684,9 @@ describe("pending requests after the requester left", () => {
           async recordSelfApproval() {
             throw new Error("never reached");
           },
+          async confirmOf() {
+            return undefined;
+          },
           async requestOutcome() {
             throw new Error("never reached");
           },

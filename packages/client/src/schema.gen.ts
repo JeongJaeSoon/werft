@@ -10531,6 +10531,8 @@ export interface components {
             reason?: string;
             /** @constant */
             remember?: "session";
+            /** @description On an `allow` of a request with `confirm`, and required there: the `value` of the option chosen. A `lasting` one needs more than the right to answer (403, `error.details.reason_code` `lasting_choice`). */
+            choice?: string;
             /** @enum {string} */
             action: "allow" | "deny";
         } | {
@@ -13641,6 +13643,26 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
+                confirm?: {
+                    server: string;
+                    /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
+                    message: string;
+                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                    options: {
+                        value: string;
+                        label: string;
+                        /** @enum {string} */
+                        kind: "once" | "lasting" | "refusal";
+                    }[];
+                    /** @description Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person. */
+                    account: {
+                        /** @enum {string} */
+                        owner: "workspace" | "agent" | "user";
+                    };
+                    /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
+                    lasting_answerable?: boolean;
+                };
             } | {
                 request_id: string;
                 turn_id: string;
@@ -13754,6 +13776,26 @@ export interface components {
                     /** @enum {string} */
                     verdict: "blocked" | "unavailable";
                     reason: string;
+                };
+                /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
+                confirm?: {
+                    server: string;
+                    /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
+                    message: string;
+                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                    options: {
+                        value: string;
+                        label: string;
+                        /** @enum {string} */
+                        kind: "once" | "lasting" | "refusal";
+                    }[];
+                    /** @description Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person. */
+                    account: {
+                        /** @enum {string} */
+                        owner: "workspace" | "agent" | "user";
+                    };
+                    /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
+                    lasting_answerable?: boolean;
                 };
             } | {
                 request_id: string;
@@ -13879,6 +13921,26 @@ export interface components {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
                         reason: string;
+                    };
+                    /** @description Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it. */
+                    confirm?: {
+                        server: string;
+                        /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
+                        message: string;
+                        /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                        options: {
+                            value: string;
+                            label: string;
+                            /** @enum {string} */
+                            kind: "once" | "lasting" | "refusal";
+                        }[];
+                        /** @description Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person. */
+                        account: {
+                            /** @enum {string} */
+                            owner: "workspace" | "agent" | "user";
+                        };
+                        /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
+                        lasting_answerable?: boolean;
                     };
                 } | {
                     request_id: string;

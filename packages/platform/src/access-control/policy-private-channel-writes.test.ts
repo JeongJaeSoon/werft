@@ -581,6 +581,9 @@ describe("approving after the requester left the private channel", () => {
           async recordSelfApproval() {
             throw new Error("never reached");
           },
+          async confirmOf() {
+            return undefined;
+          },
           async requestOutcome() {
             throw new Error("never reached");
           },

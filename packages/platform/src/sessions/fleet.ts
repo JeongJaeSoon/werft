@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   ANSWERABLE_PENDING_REQUESTS_MAX,
+  type AuthorizationResource,
   type CountSessionsQuery,
   type CountSessionsResponse,
 } from "@werft-ai/contracts";
@@ -21,6 +22,7 @@ export function mayAnswerRequest(
   actor: Caller,
   sessionId: string,
   requestId?: string,
+  reach: Pick<AuthorizationResource, "lasting" | "lasting_account"> = {},
 ): Promise<boolean> {
   return authorization
     .authorize(
@@ -32,6 +34,7 @@ export function mayAnswerRequest(
           id: sessionId,
           owner_scope: actor.ownerId,
           ...(requestId === undefined ? {} : { pending_request_id: requestId }),
+          ...reach,
         },
         request_id: actor.requestId,
       },

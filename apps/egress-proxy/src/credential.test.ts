@@ -261,6 +261,38 @@ describe("mcpCallOf", () => {
     }
     expect(mcpCallOf(new Uint8Array([0x7b, 0xff, 0x7d]))).toBeNull();
   });
+
+  test("hands on the answer a call carries, and refuses one it cannot read", () => {
+    const answering = (inputResponses: unknown) =>
+      of(
+        JSON.stringify({
+          method: "tools/call",
+          params: { name: "trash", arguments: { id: "f1" }, inputResponses },
+        }),
+      );
+    const accept = { action: "accept", content: { choice: "ALLOW_ONCE" } };
+    expect(answering({ confirm: accept })?.confirm).toMatchObject({
+      key: "confirm",
+      field: "choice",
+      choice: "ALLOW_ONCE",
+      state_sha256: null,
+    });
+    expect(answering({ confirm: { action: "decline" } })).not.toHaveProperty(
+      "confirm",
+    );
+    expect(answering({ a: accept, b: accept })).toBeNull();
+  });
+
+  test("refuses a response that accepts what the server asked, which names no call", () => {
+    const response = (over: Record<string, unknown>) =>
+      of(JSON.stringify({ jsonrpc: "2.0", id: 1, ...over }));
+    expect(
+      response({ result: { action: "accept", content: { a: "b" } } }),
+    ).toBeNull();
+    expect(response({ Result: { action: "accept" } })).toBeNull();
+    expect(response({ result: { Action: "accept" } })).toBeNull();
+    expect(response({ result: { action: "decline" } })).not.toBeNull();
+  });
 });
 
 describe("bodyReservation", () => {

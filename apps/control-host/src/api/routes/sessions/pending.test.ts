@@ -41,6 +41,7 @@ function app(
   const service = createPendingRequestService({
     authorization,
     store: {
+      confirmOf: async () => undefined,
       listOpen: async () => null,
       listStopCancelled: async () => [],
       listOpenAcross: async () => [],
@@ -451,6 +452,7 @@ describe("pending-request routes", () => {
         listOpen: async () => null,
         listStopCancelled: async () => [],
         listOpenAcross: async () => [],
+        confirmOf: async () => undefined,
         answerAtomic: async () => {
           reached += 1;
           return { outcome: "not_found" };

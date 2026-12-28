@@ -3465,6 +3465,12 @@
                 "type": "string",
                 "const": "session"
               },
+              "choice": {
+                "description": "On an `allow` of a request with `confirm`, and required there: the `value` of the option chosen. A `lasting` one needs more than the right to answer (403, `error.details.reason_code` `lasting_choice`).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
               "action": {
                 "type": "string",
                 "enum": [
@@ -17485,6 +17491,81 @@
                         "reason"
                       ],
                       "additionalProperties": false
+                    },
+                    "confirm": {
+                      "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "once",
+                                  "lasting",
+                                  "refusal"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                        },
+                        "account": {
+                          "type": "object",
+                          "properties": {
+                            "owner": {
+                              "type": "string",
+                              "enum": [
+                                "workspace",
+                                "agent",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "owner"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                        },
+                        "lasting_answerable": {
+                          "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "message",
+                        "options",
+                        "account"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -17870,6 +17951,81 @@
                       "required": [
                         "verdict",
                         "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "confirm": {
+                      "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                      "type": "object",
+                      "properties": {
+                        "server": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "once",
+                                  "lasting",
+                                  "refusal"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                        },
+                        "account": {
+                          "type": "object",
+                          "properties": {
+                            "owner": {
+                              "type": "string",
+                              "enum": [
+                                "workspace",
+                                "agent",
+                                "user"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "owner"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                        },
+                        "lasting_answerable": {
+                          "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "server",
+                        "message",
+                        "options",
+                        "account"
                       ],
                       "additionalProperties": false
                     }
@@ -18289,6 +18445,81 @@
                           "required": [
                             "verdict",
                             "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "confirm": {
+                          "description": "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+                          "type": "object",
+                          "properties": {
+                            "server": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "The MCP server's own words about the call, as the worker passed them on: untrusted text."
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "once",
+                                      "lasting",
+                                      "refusal"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "value",
+                                  "label",
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                            },
+                            "account": {
+                              "type": "object",
+                              "properties": {
+                                "owner": {
+                                  "type": "string",
+                                  "enum": [
+                                    "workspace",
+                                    "agent",
+                                    "user"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "owner"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                            },
+                            "lasting_answerable": {
+                              "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "server",
+                            "message",
+                            "options",
+                            "account"
                           ],
                           "additionalProperties": false
                         }

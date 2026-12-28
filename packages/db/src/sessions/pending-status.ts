@@ -105,16 +105,18 @@ export function heldAfterExpiry(at: Date | typeof DB_NOW) {
 /**
  * A request held live that ran out of its time by `at` with no answer: that
  * ends its turn (endExpiredWait), and the wait of every request beside it.
- * One closed for another reason before then ends nothing.
+ * One closed for another reason before then ends nothing, nor does what an
+ * MCP server asked: its call is given up and the turn goes on.
  */
 export function ranOutLive(
   request: Record<
-    "answeredAt" | "parkedAt" | "expiresAt" | "settledOutcome",
+    "answeredAt" | "parkedAt" | "expiresAt" | "settledOutcome" | "payload",
     AnyPgColumn
   >,
   at: Date | SQL,
 ) {
   return and(
+    sql`${request.payload} -> 'confirm' IS NULL`,
     isNull(request.answeredAt),
     isNull(request.parkedAt),
     lte(request.expiresAt, at),

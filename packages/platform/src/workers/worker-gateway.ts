@@ -217,6 +217,7 @@ import {
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
+import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   createMcpEgress,
   type McpEgressRequest,
@@ -252,6 +253,7 @@ import type {
   WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
+import type { McpConfirmStore } from "./ports/workspace-mcp-egress.ts";
 import {
   createUpstreamMarking,
   type NetworkedUpstream,
@@ -479,8 +481,10 @@ export function createWorkerGateway(
     // server's and `github` stay as they are.
     workspaceMcp?: Omit<
       WorkspaceMcpEgressDeps,
-      "privateUpstream" | "onReceiptError"
+      "privateUpstream" | "onReceiptError" | "confirms"
     >;
+    // Absent, a call that answers what its server asked a person is refused.
+    mcpConfirms?: McpConfirmStore;
     onMcpReceiptError?: (error: unknown) => void;
     onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
     // Called when the note on why a model was cut could not be written; the
@@ -824,6 +828,17 @@ export function createWorkerGateway(
       ? null
       : createWorkspaceMcpEgress({
           ...deps.workspaceMcp,
+          ...(deps.authorization === undefined || deps.mcpConfirms === undefined
+            ? {}
+            : {
+                confirms: {
+                  store: deps.mcpConfirms,
+                  authorization: deps.authorization,
+                  ...(deps.onAnswerJudgeError === undefined
+                    ? {}
+                    : { onJudgeError: deps.onAnswerJudgeError }),
+                },
+              }),
           ...(deps.privateUpstream === undefined
             ? {}
             : { privateUpstream: deps.privateUpstream }),
@@ -2714,26 +2729,43 @@ export function createWorkerGateway(
               attemptId: fence.attemptId,
               turnId: request.turn_id,
             });
-      const result = await requirePending().registerAtomic({
-        fence,
-        turnId: request.turn_id,
-        requestId: request.request_id,
-        inputHash: registeredInputHash(request),
-        request: request.request,
-        ...(request.announce === undefined
-          ? {}
-          : { announce: request.announce }),
-        ttlMs: () => {
-          if ("error" in ttl) throw ttl.error;
-          return ttl.ms;
-        },
-        ...(checkpoint === undefined ? {} : { checkpoint }),
-        ...(request.checkpoint_failure === undefined
-          ? {}
-          : { checkpointFailure: request.checkpoint_failure }),
-        ...(noApprover === null ? {} : { noApprover }),
-        ...(timedPark === null ? {} : { timedPark }),
-      });
+      const asked =
+        request.request.kind === "permission"
+          ? request.request.confirm
+          : undefined;
+      const confirm =
+        asked === undefined || request.request.kind !== "permission"
+          ? undefined
+          : deps.workspaceMcp === undefined
+            ? null
+            : await mcpConfirmToStore(deps.workspaceMcp, fence, {
+                ...request.request,
+                confirm: asked,
+              });
+      const result =
+        confirm === null
+          ? { outcome: "no_approver" as const }
+          : await requirePending().registerAtomic({
+              fence,
+              turnId: request.turn_id,
+              requestId: request.request_id,
+              inputHash: registeredInputHash(request),
+              request: request.request,
+              ...(confirm === undefined ? {} : { confirm }),
+              ...(request.announce === undefined
+                ? {}
+                : { announce: request.announce }),
+              ttlMs: () => {
+                if ("error" in ttl) throw ttl.error;
+                return ttl.ms;
+              },
+              ...(checkpoint === undefined ? {} : { checkpoint }),
+              ...(request.checkpoint_failure === undefined
+                ? {}
+                : { checkpointFailure: request.checkpoint_failure }),
+              ...(noApprover === null ? {} : { noApprover }),
+              ...(timedPark === null ? {} : { timedPark }),
+            });
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than
         // hold the engine for an answer no one may give.

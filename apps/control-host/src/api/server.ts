@@ -34,6 +34,7 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
+  createPostgresMcpConfirmStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
@@ -1776,6 +1777,7 @@ const workers = createWorkerGateway({
     },
   },
   mcp: createPostgresMcpEgressStore(db),
+  mcpConfirms: createPostgresMcpConfirmStore(db),
   workspaceMcp: {
     ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,

@@ -23,6 +23,9 @@ import type {
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
   REQUEST_STOP_REASONS,
   receiptActorOf,
 } from "@werft-ai/platform";
@@ -133,6 +136,8 @@ type StoredPayload =
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
+      /** An MCP server asked about the call (`mcpConfirmOf`). */
+      confirm?: unknown;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -496,12 +501,14 @@ function publicPendingRequest(row: {
   const classifier = permissionClassifierSchema.safeParse(
     payload.classifier,
   ).data;
+  const confirm = mcpConfirmOf(payload);
   return {
     ...base,
     kind: "permission",
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(confirm === undefined ? {} : { confirm: mcpConfirmViewOf(confirm) }),
   };
 }
 
@@ -803,6 +810,17 @@ export function createPostgresPendingRequests(
       };
     },
 
+    async confirmOf(ownerId, sessionId, requestId) {
+      if (!UUID.test(sessionId)) return undefined;
+      const [row] = await db
+        .select({ payload: pendingRequests.payload })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .where(ownedRequest(ownerId, sessionId, requestId))
+        .limit(1);
+      return mcpConfirmOf(row?.payload ?? null);
+    },
+
     async displayOf(ownerId, sessionId, requestId) {
       if (!UUID.test(sessionId)) return null;
       const [row] = await db
@@ -835,6 +853,7 @@ export function createPostgresPendingRequests(
       const answer = row.answer as {
         decision?: unknown;
         remember?: unknown;
+        choice?: unknown;
         answers?: {
           question_id?: unknown;
           selected_option_ids?: unknown;
@@ -883,6 +902,7 @@ export function createPostgresPendingRequests(
       };
       if (payload.kind === "permission" && typeof payload.tool === "string") {
         const input = payload.input ?? null;
+        const confirm = mcpConfirmOf(payload);
         const classifier = permissionClassifierSchema.safeParse(
           payload.classifier,
         ).data;
@@ -897,6 +917,14 @@ export function createPostgresPendingRequests(
             folder: payload.folder,
           }),
           ...(classifier === undefined ? {} : { classifier }),
+          ...(confirm === undefined
+            ? {}
+            : {
+                confirm: mcpConfirmViewOf(confirm),
+                ...(state === "answered" && typeof answer?.choice === "string"
+                  ? { choice: answer.choice }
+                  : {}),
+              }),
         };
       }
       const questions = pendingQuestionSchema
@@ -1131,7 +1159,11 @@ export function createPostgresPendingRequests(
             kind: pending.kind,
             lasting:
               input.answer.kind === "permission" &&
-              input.answer.remember !== undefined,
+              (input.answer.remember !== undefined ||
+                mcpChoiceReach(
+                  mcpConfirmOf(pending.payload),
+                  input.answer.choice,
+                ).lasting === true),
           },
         );
         if (refusal !== null) return { outcome: refusal };

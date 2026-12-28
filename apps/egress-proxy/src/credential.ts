@@ -1420,7 +1420,13 @@ export function startCredentialProxy(
               release();
               return reply(400, "one JSON-RPC message is required");
             }
-            Object.assign(question, { server: route.server, rpc: parsed.call });
+            Object.assign(question, {
+              server: route.server,
+              rpc: parsed.call,
+              ...(parsed.confirm === undefined
+                ? {}
+                : { confirm: parsed.confirm }),
+            });
             whole = Promise.resolve(parsed.body);
           } else {
             // Judged as no call at all, so it must carry none: a server that
@@ -1546,7 +1552,7 @@ export function startCredentialProxy(
           server.timeout(request, 0);
           const next = await inNewSession(request, ends, {
             ask: (rpc, its) => {
-              const asked = { ...question, rpc };
+              const asked = { ...question, rpc, confirm: undefined };
               return authorize(token, "mcp", asked, exchangeId, undefined, its);
             },
             send: (message, rpc, grant, body, signal) =>

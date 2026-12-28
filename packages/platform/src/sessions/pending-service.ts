@@ -4,6 +4,7 @@ import {
   type EndingNoticeItem,
   type ListAnswerablePendingRequestsResponse,
   type ListPendingRequestsResponse,
+  type PendingRequest,
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
   type StoppedWaitItem,
@@ -21,6 +22,7 @@ import {
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
+import { mcpChoiceReach } from "./mcp-confirm.ts";
 import {
   type AnswerPost,
   type PendingRequestOutcome,
@@ -57,6 +59,34 @@ export function createPendingRequestService(deps: {
   const { authorization, store, stoppedWaits, endingNotices } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
+  /** The request as this caller may answer it. */
+  async function answerableItem(
+    actor: Caller,
+    sessionId: string,
+    request: PendingRequest,
+    answerable: boolean,
+  ): Promise<PendingRequest> {
+    if (request.kind !== "permission" || request.confirm === undefined) {
+      return { ...request, answerable };
+    }
+    const asked = answerable
+      ? await store.confirmOf(actor.ownerId, sessionId, request.request_id)
+      : undefined;
+    const lasting =
+      asked !== undefined &&
+      (await mayAnswerRequest(
+        authorization,
+        actor,
+        sessionId,
+        request.request_id,
+        { lasting: true, lasting_account: asked.account },
+      ));
+    return {
+      ...request,
+      answerable,
+      confirm: { ...request.confirm, lasting_answerable: lasting },
+    };
+  }
 
   return {
     async listPendingRequests(
@@ -80,10 +110,11 @@ export function createPendingRequestService(deps: {
       );
       const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
       return {
-        items: items.map((request, index) => ({
-          ...request,
-          answerable: each[index] === true,
-        })),
+        items: await Promise.all(
+          items.map((request, index) =>
+            answerableItem(actor, sessionId, request, each[index] === true),
+          ),
+        ),
         answerable,
         ...(cancelled.length === 0
           ? {}
@@ -149,15 +180,22 @@ export function createPendingRequestService(deps: {
         ),
       );
       return {
-        items: looked
-          .filter((_, index) => each[index] === true)
-          .map((item) => ({
-            session_id: item.sessionId,
-            session_title: item.sessionTitle,
-            agent_name: item.agentName,
-            ...(item.agentHidden ? { agent_hidden: true as const } : {}),
-            request: { ...item.request, answerable: true },
-          })),
+        items: await Promise.all(
+          looked
+            .filter((_, index) => each[index] === true)
+            .map(async (item) => ({
+              session_id: item.sessionId,
+              session_title: item.sessionTitle,
+              agent_name: item.agentName,
+              ...(item.agentHidden ? { agent_hidden: true as const } : {}),
+              request: await answerableItem(
+                actor,
+                item.sessionId,
+                item.request,
+                true,
+              ),
+            })),
+        ),
         ...(mine === null
           ? { more: listed.length > ANSWERABLE_PENDING_REQUESTS_MAX }
           : {
@@ -197,6 +235,16 @@ export function createPendingRequestService(deps: {
         posts?: readonly AnswerPost[];
       },
     ): Promise<PostSessionAnswerResponse> {
+      const { body } = input;
+      const choice = body.kind === "permission" ? body.choice : undefined;
+      // Read ahead of the judgement it widens: what was asked never changes.
+      const reach =
+        choice === undefined
+          ? {}
+          : mcpChoiceReach(
+              await store.confirmOf(actor.ownerId, sessionId, body.request_id),
+              choice,
+            );
       const judge = () =>
         requireAllowed(authorization, actor, "session.approve", {
           kind: "session",
@@ -205,6 +253,7 @@ export function createPendingRequestService(deps: {
           ...("remember" in input.body && input.body.remember !== undefined
             ? { lasting: true as const }
             : {}),
+          ...reach,
         });
       const decision = await judge().catch(async (error: unknown) => {
         if (!selfApproval(error)) throw error;
