@@ -184,11 +184,17 @@ export type UsageSeriesBucketRecord = {
   /** The conversation calls created in the bucket. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
+  /** Of the calls of the sessions the bucket counts. */
+  unknownPrice: UnknownPriceUsageRecord;
   /**
    * With a split: the period's top keys' share of the sessions' and the
    * calls' cost, in the order of `UsageSeriesRecord.top`, and the rest.
    */
-  top?: { key: string | null; costUsd: string }[];
+  top?: {
+    key: string | null;
+    costUsd: string;
+    unknownPrice: UnknownPriceUsageRecord;
+  }[];
   restCostUsd?: string;
 };
 
@@ -242,6 +248,8 @@ export type UsageOutcomeFiguresRecord = {
   /** The calls of the conversation turns that opened these sessions. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
+  /** Of these sessions' calls; no cost above holds any of them. */
+  unknownPrice: UnknownPriceUsageRecord;
 };
 
 /** Totals and per-agent groups from one statement, so they add up. */
@@ -290,6 +298,8 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
   judgeEstimatedCalls: number;
   /** Every session's cost over `achievementCount`, to six places; null with none. */
   costPerAchievementUsd: string | null;
+  /** Of these sessions' calls; `costUsd` holds none of them. */
+  unknownPrice: UnknownPriceUsageRecord;
   byCategory: (UsageAchievementCountsRecord & { id: string; name: string })[];
   byType: (UsageAchievementCountsRecord & {
     id: string;
@@ -313,6 +323,7 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
     costUsd: string;
     achievementCount: number;
     costPerAchievementUsd: string | null;
+    unknownPrice: UnknownPriceUsageRecord;
   }[];
   recent: UsageRecentAchievementRecord[];
 };

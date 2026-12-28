@@ -322,6 +322,7 @@ function service(
               runSeconds: 60,
               conversationCostUsd: "0.250000",
               conversationIncompleteCallCount: 0,
+              unknownPrice: { callCount: 2, tokens: 30 },
             },
             {
               date: "2026-10-02",
@@ -335,6 +336,7 @@ function service(
               runSeconds: 0,
               conversationCostUsd: "0.100000",
               conversationIncompleteCallCount: 1,
+              unknownPrice: { callCount: 0, tokens: 0 },
             },
           ],
         };
@@ -526,6 +528,7 @@ function service(
           costPerMergedPrUsd: null,
           conversationCostUsd: "0.000000",
           conversationIncompleteCallCount: 0,
+          unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
           ...figures,
@@ -2276,6 +2279,7 @@ describe("usage service", () => {
           run_seconds: 60,
           conversation_cost_usd: "0.250000",
           conversation_cost_complete: true,
+          unknown_price: { call_count: 2, token_count: 30 },
         },
         {
           date: "2026-10-02",
@@ -2289,6 +2293,7 @@ describe("usage service", () => {
           run_seconds: 0,
           conversation_cost_usd: "0.100000",
           conversation_cost_complete: false,
+          unknown_price: { call_count: 0, token_count: 0 },
         },
       ],
     });
@@ -2401,10 +2406,21 @@ describe("usage service", () => {
           judgeCostUsd: "0",
           judgeEstimatedCalls: 2,
           costPerAchievementUsd: "0.500000",
+          unknownPrice: { callCount: 3, tokens: 70 },
           byCategory: [],
           byType: [],
           byRule: [],
-          byAgent: [],
+          byAgent: [
+            {
+              id: AGENT,
+              name: "Bot",
+              sessionCount: 1,
+              costUsd: "0",
+              achievementCount: 0,
+              costPerAchievementUsd: null,
+              unknownPrice: { callCount: 1, tokens: 20 },
+            },
+          ],
           recent: [
             {
               ...shown,
@@ -2425,6 +2441,13 @@ describe("usage service", () => {
       ),
     );
     expect([body.judge_calls, body.judge_estimated_call_count]).toEqual([3, 2]);
+    expect([
+      body.unknown_price,
+      body.by_agent.map((row) => row.unknown_price),
+    ]).toEqual([
+      { call_count: 3, token_count: 70 },
+      [{ call_count: 1, token_count: 20 }],
+    ]);
     expect(body.recent).toMatchObject([
       {
         hidden: false,

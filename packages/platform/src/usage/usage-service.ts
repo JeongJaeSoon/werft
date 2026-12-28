@@ -618,6 +618,7 @@ export function createUsageService(deps: {
         conversation_cost_usd: record.conversationCostUsd,
         conversation_cost_complete:
           record.conversationIncompleteCallCount === 0,
+        unknown_price: unknownPriceFigures(record.unknownPrice),
       });
       return {
         scope: query.scope,
@@ -685,6 +686,7 @@ export function createUsageService(deps: {
         judge_cost_usd: read.judgeCostUsd,
         judge_estimated_call_count: read.judgeEstimatedCalls,
         cost_per_achievement_usd: read.costPerAchievementUsd,
+        unknown_price: unknownPriceFigures(read.unknownPrice),
         by_category: read.byCategory.map(({ id, name, ...row }) => ({
           id,
           name,
@@ -713,6 +715,7 @@ export function createUsageService(deps: {
           cost_usd: row.costUsd,
           achievement_count: row.achievementCount,
           cost_per_achievement_usd: row.costPerAchievementUsd,
+          unknown_price: unknownPriceFigures(row.unknownPrice),
         })),
         recent: read.recent.map((row) => ({
           id: row.id,
@@ -796,12 +799,14 @@ export function createUsageService(deps: {
           conversation_cost_usd: bucket.conversationCostUsd,
           conversation_cost_complete:
             bucket.conversationIncompleteCallCount === 0,
+          unknown_price: unknownPriceFigures(bucket.unknownPrice),
           ...(bucket.top === undefined || bucket.restCostUsd === undefined
             ? {}
             : {
-                top: bucket.top.map(({ key, costUsd }) => ({
+                top: bucket.top.map(({ key, costUsd, unknownPrice }) => ({
                   key: key === HIDDEN_AGENT_ID ? null : key,
                   cost_usd: costUsd,
+                  unknown_price: unknownPriceFigures(unknownPrice),
                 })),
                 rest_cost_usd: bucket.restCostUsd,
               }),

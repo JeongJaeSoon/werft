@@ -1,6 +1,6 @@
 import type { UsageBreakdownBy } from "@werft-ai/contracts";
-import type { UsageSummaryFilter } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import type { UsageSummaryFilter, UsageTotalsFilter } from "@werft-ai/platform";
+import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
   agentReleases,
   providerUsage,
@@ -80,45 +80,111 @@ export type UnknownPriceGroupRow = {
   tokens: number | string;
 };
 
-// The same sessions' calls of unknown price under the breakdown's key: the
-// model the proxy recorded, or what the session counts under; the total row
-// is the GROUPING SETS () one. The rows are few
-// (provider_usage_session_price_unknown_idx holds them alone).
-export function unknownPriceByKey(
-  filter: UsageSummaryFilter,
-  parts: UsageParts,
-  by: UsageBreakdownBy,
-) {
-  const key = {
+// What a call of unknown price counts under: the model the proxy recorded,
+// or what its session does.
+const unknownPriceKey = (filter: UsageTotalsFilter, by: UsageBreakdownBy) =>
+  ({
     model: sql`${providerUsage.model}`,
     agent: agentKey(filter, sql`${agentReleases.agentId}`),
     user: sql`${sessions.createdByUserId}`,
     team: sessionPart.teamId,
-  }[by];
-  return sql`
-    SELECT ${key}::text AS key, grouping(${key}) = 1 AS total,
-           count(*)::int AS call_count,
-           coalesce(sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
-             + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens}), 0) AS tokens
+  })[by];
+
+const callTokens = sql`(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
+  + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens})`;
+
+// The rows are few (provider_usage_session_price_unknown_idx holds them
+// alone).
+const unknownPriceCalls = (parts: UsageParts) => sql`
     FROM ${providerUsage}
     JOIN ${parts.sessions} ON ${parts.call}
     LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-    WHERE ${providerUsage.priceUnknown}
+    WHERE ${providerUsage.priceUnknown}`;
+
+// The same sessions' calls of unknown price under the breakdown's key; the
+// total row is the GROUPING SETS () one. `agentId` keeps one agent's.
+export function unknownPriceByKey(
+  filter: UsageTotalsFilter,
+  parts: UsageParts,
+  by: UsageBreakdownBy,
+  agentId?: string,
+) {
+  const key = unknownPriceKey(filter, by);
+  return sql`
+    SELECT ${key}::text AS key, grouping(${key}) = 1 AS total,
+           count(*)::int AS call_count, coalesce(sum(${callTokens}), 0) AS tokens
+    ${unknownPriceCalls(parts)}
+      AND ${agentId === undefined ? sql`TRUE` : sql`${agentReleases.agentId} = ${agentId}::uuid`}
     GROUP BY GROUPING SETS ((${key}), ())`;
 }
 
-export function figuresOf(
-  row: BreakdownFiguresRow,
+export type UnknownPriceBucketRow = {
+  /** The bucket's place in the series, from 0. */
+  at: number;
+  key: string | null;
+  call_count: number;
+  tokens: number | string;
+};
+
+/** The same calls per bucket of a series and, with a split, per its key. */
+export function unknownPriceByBucket(
+  filter: UsageSummaryFilter,
+  parts: UsageParts,
+  by: UsageBreakdownBy | undefined,
+  span: { key: (createdAt: AnyColumn) => SQL; slots: SQL },
+) {
+  const key = by === undefined ? sql`NULL` : unknownPriceKey(filter, by);
+  return sql`
+    WITH calls AS (
+      SELECT ${span.key(sessions.createdAt)} AS day, ${key}::text AS key,
+             ${callTokens} AS tokens
+      ${unknownPriceCalls(parts)}
+    ),
+    days AS (
+      SELECT start, row_number() OVER (ORDER BY start) - 1 AS at
+      FROM (${span.slots}) slots
+    )
+    SELECT days.at::int AS at, calls.key, count(*)::int AS call_count,
+           sum(calls.tokens) AS tokens
+    FROM calls JOIN days ON days.start = calls.day
+    GROUP BY days.at, calls.key`;
+}
+
+/** The unknown-price figures of one bucket, or of one key in it. */
+export function unknownPriceOfBucket(
+  rows: UnknownPriceBucketRow[],
+  at: number,
+  key?: string | null,
+) {
+  const own = rows.filter(
+    (row) => row.at === at && (key === undefined || row.key === key),
+  );
+  return {
+    callCount: own.reduce((total, row) => total + row.call_count, 0),
+    tokens: own.reduce((total, row) => total + Number(row.tokens), 0),
+  };
+}
+
+/** The unknown-price figures of one group, or of the total row. */
+export function unknownPriceOf(
+  row: { key: string | null; total: boolean },
   unknown: UnknownPriceGroupRow[],
 ) {
   const hit = unknown.find(
     (group) => group.total === row.total && group.key === row.key,
   );
   return {
-    unknownPrice: {
-      callCount: hit?.call_count ?? 0,
-      tokens: Number(hit?.tokens ?? 0),
-    },
+    callCount: hit?.call_count ?? 0,
+    tokens: Number(hit?.tokens ?? 0),
+  };
+}
+
+export function figuresOf(
+  row: BreakdownFiguresRow,
+  unknown: UnknownPriceGroupRow[],
+) {
+  return {
+    unknownPrice: unknownPriceOf(row, unknown),
     sessionCount: row.session_count,
     inputTokens: Number(row.input_tokens),
     outputTokens: Number(row.output_tokens),

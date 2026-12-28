@@ -9,6 +9,10 @@ import {
   sessions,
 } from "../schema.ts";
 import { sessionPart } from "../sessions/index.ts";
+import {
+  type UnknownPriceBucketRow,
+  unknownPriceOfBucket,
+} from "./usage-breakdown.ts";
 import type { UsageParts } from "./usage-parts.ts";
 
 /** Where one key of a split is read: the breakdown's `breakdownKeys`. */
@@ -35,14 +39,22 @@ export type SeriesTopRow = {
 };
 
 /** One bucket's top and rest, its keys in the period's order (row 0's). */
-export function seriesPart(rows: SeriesTopRow[] | undefined, index: number) {
+export function seriesPart(
+  rows: SeriesTopRow[] | undefined,
+  index: number,
+  unknown: UnknownPriceBucketRow[],
+) {
   const row = rows?.[index];
   if (rows === undefined || row === undefined) return {};
   const keys = rows[0]?.keys ?? [];
   if (row.top.length !== keys.length)
     throw new Error("usage series split read a bucket off its keys");
   return {
-    top: keys.map((key, at) => ({ key: key.key, costUsd: row.top[at] ?? "0" })),
+    top: keys.map((key, at) => ({
+      key: key.key,
+      costUsd: row.top[at] ?? "0",
+      unknownPrice: unknownPriceOfBucket(unknown, index, key.key),
+    })),
     restCostUsd: row.rest,
   };
 }
