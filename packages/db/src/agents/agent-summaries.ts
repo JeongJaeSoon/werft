@@ -33,12 +33,12 @@ import {
   agents,
   agentVersions,
   memberTeams,
+  pendingRequests,
   routines,
   sessions,
   slackApps,
   slackInstallations,
   surfaceBindings,
-  turns,
   users,
 } from "../schema.ts";
 import {
@@ -385,6 +385,19 @@ export async function agentSummaries(
   // The role adds nothing: an agent admin may answer wherever a workspace
   // manager may.
   const viewerAsAdmin = { userId, role: "member" as const, agentAdmin: true };
+  // Found first, in a read of their own: in one statement PostgreSQL judges
+  // every session of the workspace for the viewer before it looks for these.
+  const parkedTurns = await db
+    .selectDistinct({ id: pendingRequests.turnId })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(
+      and(
+        eq(sessions.ownerId, workspaceId),
+        isNotNull(pendingRequests.parkedAt),
+        isNull(pendingRequests.resolvedAt),
+      ),
+    );
   for (const at of await withoutJit(db, (tx) =>
     turnPlacesWithoutChannels(
       tx,
@@ -397,10 +410,8 @@ export async function agentSummaries(
           ),
           sessionVisibleTo(db, viewer),
           sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,
-          // By the turn's own session_id, not sessions.id: the planner can then
-          // read the few parked requests first and judge only their sessions
-          // for the viewer, not every session of the workspace.
-          parkedGroupWaits(sql`${turns.sessionId}`, turnRowId),
+          sql`${turnRowId} = ANY(${`{${parkedTurns.map((row) => row.id).join(",")}}`}::bigint[])`,
+          parkedGroupWaits(sql`"sessions"."id"`, turnRowId),
         ) as SQL,
     ),
   )) {
