@@ -13361,7 +13361,8 @@ describe.each(ENGINES)(
       await drain(handle);
       const [talk, reply, next, ...more] = await turnPlacesOf(fixture);
       expect(more).toEqual([]);
-      expect(reply?.topicId).toBe(next?.topicId ?? "missing");
+      expect(next).toBeDefined();
+      expect(reply?.topicId).toBe(next?.topicId);
       expect(reply?.topicId).not.toBe(talk?.topicId);
       expect(await sessionsOf(fixture)).toEqual([]);
     });
