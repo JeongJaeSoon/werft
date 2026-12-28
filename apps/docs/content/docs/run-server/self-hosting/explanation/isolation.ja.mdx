@@ -243,13 +243,15 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 | Maven | `.m2/settings.xml`、`.mavenrc` | `central` の mirror を `<relay>/packages/maven/` に指定。`.mavenrc` は Java に `HOME` の設定を読ませる。wrapper は環境変数 `MVNW_REPOURL` により同じ経路で Maven を取得 |
 | Gradle | `.gradle/init.d/werft.gradle` | ビルドが指定した Maven Central のアドレスを `<relay>/packages/maven/` に変更し、ほかのリポジトリはそのまま。環境変数 `GRADLE_USER_HOME` が `~/.gradle` を指す |
 
+Bundler が悪性と分かっているバージョンを拒否されることと、Gradle がこの設定で取得し拒否されることは、実際のセッションで確認していません。
+
 次のツールはこの経路では取得できません。
 
 - **yarn 1**: ファイルをレジストリに直接リクエストして拒否されます。`yarn.lock` のあるリポジトリは `npm install` か `bun install` でインストールします。どちらも `yarn.lock` に書かれたバージョンを取得します。
 - **`registry.yarnpkg.com` が書かれた `package-lock.json`**: `npm ci --replace-registry-host=always` でインストールします。
 - **poetry、pdm**: 公開 PyPI に直接リクエストして拒否されます。`pip` か uv を使います。
 - **`0.13.13` より古い uv**: `proxy-index` を知りません。イメージかプロジェクトで上げるか、セッションで `pip install --upgrade uv` を実行して新しい uv を入れます。
-- **Gradle の `plugins.gradle.org` と Gradle wrapper の `services.gradle.org`**: 公開パッケージレジストリに含まれません。
+- **Gradle の `plugins.gradle.org` と Gradle wrapper の `services.gradle.org`**: 公開パッケージレジストリに含まれません。wrapper で Gradle を取得するには、[許可するアドレス](/agents/network-access)に `services.gradle.org`、`github.com`、`release-assets.githubusercontent.com` を追加します。チェックサムファイルも取得する場合は `downloads.gradle.org` を加えます。
 許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<relay>/packages/github-npm/` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。
 
 proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)を参照してください。
