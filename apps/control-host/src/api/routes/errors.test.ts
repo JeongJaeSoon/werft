@@ -169,6 +169,7 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   // Session event codes, never an HTTP answer: 500 as before.
   NO_CAPACITY: 500,
   PAUSE_CANCELLED: 500,
+  TOOL_CALL_LIMIT: 500,
   WORKER_OWNERSHIP_LOST: 500,
   WORKSPACE_QUOTA_EXCEEDED: 500,
 };
@@ -230,7 +231,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(94);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
   });
 
   test.each(Object.entries(STATUS_TODAY))(

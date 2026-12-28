@@ -280,6 +280,12 @@ const API_ROWS = {
   }),
   STORAGE_LIMIT_EXCEEDED: row("invalid_request", 413),
   TEAM_MANAGES_AGENTS: row("conflict", 409),
+  TOOL_CALL_LIMIT: withAgent(row("limited", null), {
+    message:
+      "The turn was ended before its answer, because it made as many tool calls as one turn may. What it had done until then stands.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
   TURN_NOT_STARTED: row("conflict", 409),
   UNAUTHORIZED: row("unauthenticated", 401),
   // The worker gateway answers 409 for a stored bundle that fails its check.

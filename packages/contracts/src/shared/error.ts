@@ -17,6 +17,9 @@ export const API_ERROR_CODE_VALUES = [
   // it was running.
   "BUDGET_EXCEEDED",
   "WORKSPACE_QUOTA_EXCEEDED",
+  // A turn ended for its tool call count. INTERNAL_ERROR in the receipts of
+  // v0.7.0 and before.
+  "TOOL_CALL_LIMIT",
   "INTERNAL_ERROR",
   "REVISION_CONFLICT",
   "IDEMPOTENCY_CONFLICT",

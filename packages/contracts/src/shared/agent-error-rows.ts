@@ -648,12 +648,6 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   }),
 
   // A turn that ended before its answer.
-  TOOL_CALL_LIMIT: told("limited", {
-    message:
-      "The turn was ended after {count} tool calls, the most one turn makes. What it had done until then stands.",
-    next: ["check_first"],
-    actor: "werft",
-  }),
   TURN_CUT_OFF: told("internal", {
     message:
       "The turn ended before its answer, because the worker that ran it stopped. What it had done until then may stand.",

@@ -146,15 +146,17 @@ test.each([
   ["workspace_quota_exceeded", "WORKSPACE_QUOTA_EXCEEDED"],
   ["permission_revoked", "FORBIDDEN"],
   ["source_deleted", "SOURCE_DELETED"],
+  ["tool_call_limit", "TOOL_CALL_LIMIT"],
   ["storage_unavailable", "BACKEND_UNAVAILABLE"],
   ["turn_stalled", null],
   ["error_max_turns", null],
 ] as const)("a turn failed for %s is %s", async (reason, code) => {
-  const { turn } = await ended({
+  const { turn, receipt } = await ended({
     calls: [{ endedAs: "busy", httpStatus: 529 }],
     reason,
   });
   expect(turn?.code ?? null).toBe(code);
+  if (code === "TOOL_CALL_LIMIT") expect(receipt).toBe(code);
 });
 
 test("a turn that went on after a busy answer and completed has no code", async () => {
