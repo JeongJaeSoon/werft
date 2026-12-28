@@ -381,6 +381,17 @@ import {
   listFollowUpsResponseSchema,
 } from "@werft-ai/contracts/follow-ups-api";
 import {
+  listPackageAlertsResponseSchema,
+  listPackageBlocksResponseSchema,
+  listPackageInstallsResponseSchema,
+  listRepositoryUpdatesResponseSchema,
+  packageAllowanceSchema,
+  packageBlockResponseSchema,
+  packageInstallResponseSchema,
+  repositoryUpdateResponseSchema,
+  startRepositoryUpdateResponseSchema,
+} from "@werft-ai/contracts/package-security";
+import {
   listTaskProposalsResponseSchema,
 } from "@werft-ai/contracts/task-proposals-api";
 import {
@@ -882,4 +893,13 @@ export const responseSchemas = {
   "GET /v1/usage/model-calls/find": modelCallFindResponseSchema,
   "GET /v1/usage/model-calls": modelCallListResponseSchema,
   "GET /v1/usage/model-calls/{id}": modelCallDetailResponseSchema,
+  "GET /v1/admin/package-security/updates": listRepositoryUpdatesResponseSchema,
+  "GET /v1/admin/package-security/update": repositoryUpdateResponseSchema,
+  "POST /v1/admin/package-security/update-sessions": startRepositoryUpdateResponseSchema,
+  "GET /v1/admin/package-security/alerts": listPackageAlertsResponseSchema,
+  "GET /v1/admin/package-security/blocks": listPackageBlocksResponseSchema,
+  "GET /v1/admin/package-security/block": packageBlockResponseSchema,
+  "GET /v1/admin/package-security/installs": listPackageInstallsResponseSchema,
+  "GET /v1/admin/package-security/install": packageInstallResponseSchema,
+  "POST /v1/admin/package-security/allowances": packageAllowanceSchema,
 } as const satisfies Partial<Record<OperationKey, ZodType>>;

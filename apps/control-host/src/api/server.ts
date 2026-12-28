@@ -2182,6 +2182,11 @@ const app = createApiApp({
     });
     workerReportRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
+    packageSecurity.screenRoutes(router, {
+      authorization,
+      agentsUsing: catalogRepositoryStore.agentsUsing,
+      startSession: sessions.createSession,
+    });
     conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
