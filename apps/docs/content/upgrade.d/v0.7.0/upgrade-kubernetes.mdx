@@ -6,7 +6,7 @@
 2. **NetworkPolicy를 직접 만든 설치**: slack, scheduler, reconciler에서 [API의 수신 포트로 가는 길을 연다](#모니터링-연동을-콘솔로-옮기는-릴리스).
 3. **ServiceAccount `<fullname>-workload`에 정책, image pull secret, 클라우드 권한을 이름으로 묶은 설치**: Slack에 필요한 것을 `<fullname>-slack`에도 묶는다. Slack Pod가 이제 이 계정을 쓴다. annotation은 `serviceAccounts.slack.annotations`에 넣는다. chart가 만든 것만 쓰면 할 일이 없다.
 4. **API의 egress를 직접 막은 설치**: `raw.githubusercontent.com`의 `443`을 연다([패키지를 검사해서 받는 릴리스](#패키지를-검사해서-받는-릴리스)). 모니터링 도구로 보내고 있으면 [수집기의 주소와 포트](#모니터링-연동을-콘솔로-옮기는-릴리스)도 연다.
-5. **그 밖의 설치**: API를 부르는 프로그램, `OTEL_` 환경 변수, 삭제한 에이전트의 기억, PR 병합, 패키지 레지스트리, 비밀 설정 파일을 여는 루틴, `gitleaks`를 부르는 스크립트는 [단일 서버 업그레이드의 같은 목록](/run-server/self-hosting/upgrade-compose#v070으로-올리기-전에-할-일) 3~7, 9, 10과 같다.
+5. **그 밖의 설치**: API를 부르는 프로그램, `OTEL_` 환경 변수, 삭제한 에이전트의 기억, PR 병합, 패키지 레지스트리, 비밀 설정 파일을 여는 루틴, `gitleaks`를 부르는 스크립트는 [단일 서버 업그레이드의 같은 목록](/run-server/self-hosting/upgrade-compose#v070으로-올리기-전에-할-일) 2~6, 9, 10과 같다.
 
 ### `v0.7.0`으로 올리는 순서
 

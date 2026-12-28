@@ -6,7 +6,7 @@ Do only what applies to you. Without the first item, the upgrade does not go thr
 2. **An installation with NetworkPolicies of your own**: open the path from slack, scheduler and reconciler [to the API's ingest port](#모니터링-연동을-콘솔로-옮기는-릴리스).
 3. **An installation that tied policies, image pull secrets or cloud permissions to the ServiceAccount `<fullname>-workload` by name**: tie what Slack needs to `<fullname>-slack` too. The Slack Pod now uses that account. Annotations go in `serviceAccounts.slack.annotations`. If you use only what the chart makes, there is nothing to do.
 4. **An installation that restricts the API's egress itself**: open `raw.githubusercontent.com` on `443` ([Release that checks the packages sessions fetch](#패키지를-검사해서-받는-릴리스)). If you send to a monitoring tool, also open [the collector's address and port](#모니터링-연동을-콘솔로-옮기는-릴리스).
-5. **Any other installation**: programs that call the API, `OTEL_` environment variables, the memory of deleted agents, pull request merging, package registries, routines that open secret settings files, and scripts that call `gitleaks` are the same as 3 to 7, 9 and 10 in [the same list of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v070으로-올리기-전에-할-일).
+5. **Any other installation**: programs that call the API, `OTEL_` environment variables, the memory of deleted agents, pull request merging, package registries, routines that open secret settings files, and scripts that call `gitleaks` are the same as 2 to 6, 9 and 10 in [the same list of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v070으로-올리기-전에-할-일).
 
 ### The order to upgrade to `v0.7.0` in [#v070으로-올리는-순서]
 
