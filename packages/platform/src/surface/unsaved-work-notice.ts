@@ -151,10 +151,26 @@ const TURN_WAITS_COPY: Record<
   },
 };
 
-const RESTART_LOSES: Record<UserLocale, string> = {
-  ko: " 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않으니 할 일을 다시 보내 주세요. `!restart`는 이 작업을 멈출 수 있는 사람만 쓸 수 있어요.",
-  ja: "その場合、最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継がないため、やりたいことをもう一度送ってください。`!restart` を使えるのは、この作業を止められる人だけです。",
-  en: " What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over, so send what you want done again. Only someone who can stop this work can use `!restart`.",
+/** What starting over leaves, by whether the folder outlives the worker. */
+const RESTART_LEAVES: Record<UserLocale, Record<"kept" | "lost", string>> = {
+  ko: {
+    kept: " 작업 폴더의 파일은 그대로 남아요. 앞 대화와 기다리던 말은 이어받지 않으니 할 일을 다시 보내 주세요.",
+    lost: " 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않으니 할 일을 다시 보내 주세요.",
+  },
+  ja: {
+    kept: "作業フォルダーのファイルはそのまま残ります。これまでの会話と待っていたメッセージは引き継がないため、やりたいことをもう一度送ってください。",
+    lost: "その場合、最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継がないため、やりたいことをもう一度送ってください。",
+  },
+  en: {
+    kept: " The files in the workspace stay as they are. Neither the conversation so far nor waiting messages are carried over, so send what you want done again.",
+    lost: " What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over, so send what you want done again.",
+  },
+};
+
+const RESTART_WHO: Record<UserLocale, string> = {
+  ko: " `!restart`는 이 작업을 멈출 수 있는 사람만 쓸 수 있어요.",
+  ja: "`!restart` を使えるのは、この作業を止められる人だけです。",
+  en: " Only someone who can stop this work can use `!restart`.",
 };
 
 /**
@@ -164,13 +180,35 @@ const RESTART_LOSES: Record<UserLocale, string> = {
 export function turnWaitsForSaveText(
   locale: UserLocale | null | undefined,
   block: SaveBlock | null,
+  files: "kept" | "lost",
 ): string {
   const lang = locale ?? DEFAULT_USER_LOCALE;
   const { why } = saveBlockSaid(lang, block ?? { kind: "unknown", path: null });
   const waits =
     TURN_WAITS_COPY[lang][waitingMaySave(block) ? "saves" : "stuck"];
-  return `${waits(why)}${RESTART_LOSES[lang]}`;
+  return `${waits(why)}${RESTART_LEAVES[lang][files]}${RESTART_WHO[lang]}`;
 }
+
+/** One post per turn that starts once the work before it is saved. */
+export function turnAfterSaveDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  turnSequence: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-turn-after:${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
+}
+
+const TURN_AFTER_SAVE_COPY: Record<UserLocale, string> = {
+  ko: "말은 잘 받았어요. 앞서 한 작업을 저장한 뒤 시작할게요.",
+  ja: "メッセージは受け取りました。これまでの作業を保存してから始めます。",
+  en: "I got your message. I'll start on it once the work before it is saved.",
+};
+
+/** What the thread hears while the work before its next turn is being saved. */
+export const turnAfterSaveText = (
+  locale: UserLocale | null | undefined,
+): string => TURN_AFTER_SAVE_COPY[locale ?? DEFAULT_USER_LOCALE];
 
 /** One post per stretch of failing saves (`FailingSaves`). */
 export function savesFailingDedupeKey(
@@ -239,7 +277,7 @@ const DROPPED_COPY: Record<
     session_limit: (savedAt) =>
       `이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     model_removed: (savedAt) =>
-      `이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+      `이 세션이 쓰던 모델이 연결의 사용할 모델에서 빠져 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     worker_replaced: (savedAt) =>
       `서버를 교체하느라 이 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     server_stopped: (savedAt) =>
@@ -251,7 +289,7 @@ const DROPPED_COPY: Record<
     session_limit: (savedAt) =>
       `このセッションが費用またはトークンの上限に達したため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     model_removed: (savedAt) =>
-      `このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+      `このセッションが使っていたモデルが接続の「使用するモデル」から外れたため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者が「設定 > システム設定 > AI モデル」でそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     worker_replaced: (savedAt) =>
       `サーバーを入れ替えるため、この作業を止めました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     server_stopped: (savedAt) =>
@@ -294,7 +332,7 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
     session_limit:
       "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 새로 시작해요.",
     model_removed:
-      "이 세션이 쓰던 모델이 모델 연결에서 빠져 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 새로 시작해요.",
+      "이 세션이 쓰던 모델이 연결의 사용할 모델에서 빠져 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤 말을 걸면 새로 시작해요.",
     worker_replaced:
       "서버를 교체하느라 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
     server_stopped:
@@ -306,7 +344,7 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
     session_limit:
       "このセッションが費用またはトークンの上限に達したため、作業を止めました。保存されたものがないため、ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、新しく始めます。",
     model_removed:
-      "このセッションが使っていたモデルがモデル接続から外れたため、作業を止めました。保存されたものがないため、ワークスペースの管理者がそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、新しく始めます。",
+      "このセッションが使っていたモデルが接続の「使用するモデル」から外れたため、作業を止めました。保存されたものがないため、ワークスペースの管理者が「設定 > システム設定 > AI モデル」でそのモデルをもう一度オンにするか、エージェントのモデルを変えたあとに話しかけると、新しく始めます。",
     worker_replaced:
       "サーバーを入れ替えるため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
     server_stopped:

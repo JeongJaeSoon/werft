@@ -232,12 +232,13 @@ async function startupsEnd(session: Session, ends: readonly (string | null)[]) {
   return (await rowOf(session)).admissionState;
 }
 
-const restart = (session: Session, key = "first") =>
+const restart = (session: Session, key = "first", discard = false) =>
   createPostgresSessionStops(db).cancelQueued({
     principal: { ownerId: session.ownerId },
     sessionId: session.id,
     idempotencyKey: `restart:${key}`,
     restart: true,
+    ...(discard ? { discardUnsaved: true as const } : {}),
   });
 
 /**
@@ -398,15 +399,34 @@ describe("a session whose work could not be saved, restarted", () => {
       .where(eq(sessions.id, session.id));
     return worker;
   }
-  /** Started over while `worker` is still there, which goes for the next. */
-  const again = async (session: Session, worker: TestWorker, key?: string) => {
-    await restart(session, key);
+  /**
+   * Started over while `worker` is still there, which goes for the next, by
+   * someone told that unsaved work goes unless `discard` is false.
+   */
+  const again = async (
+    session: Session,
+    worker: TestWorker,
+    { key = "first", discard = true } = {},
+  ) => {
+    await restart(session, key, discard);
     await send(session);
     await gone(worker.executionId);
     return claimedOnItsOwnVolume(session);
   };
-
-  test.each([
+  /** A session that never had a save, its first turn over. */
+  const neverSaved = async () => {
+    const ownerId = crypto.randomUUID();
+    const worker = await claimedSession(db, gateway, { ownerId });
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+    const session = { id: worker.sessionId, ownerId };
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, session.id));
+    return { session, worker };
+  };
+  const UNSAVED = [
     ["is too large", { checkpointPendingReason: "workspace_too_large" }],
     [
       "holds what a save cannot",
@@ -416,7 +436,141 @@ describe("a session whose work could not be saved, restarted", () => {
       },
     ],
     ["was left by a worker that went without it", { unsavedTurnSequence: 2 }],
-  ] as const)(
+  ] as const;
+
+  test.each(UNSAVED)(
+    "goes on from the folder that %s where nobody was told that it goes, and says that it is kept",
+    async (_, held) => {
+      const session = await ranOnItsOwnVolume();
+      const worker = await notSaved(session, held);
+
+      expect(await restart(session)).toMatchObject({ unsaved: "kept" });
+      expect(await restart(session)).toMatchObject({ unsaved: "kept" });
+      const { claim } = await again(session, worker, { discard: false });
+
+      expect(told(claim)).toEqual({
+        restore: null,
+        workspace: 0,
+        stale: false,
+      });
+    },
+  );
+
+  test("gives the folder up once somebody was told, however they started over before", async () => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, UNSAVED[0][1]);
+    expect(await restart(session, "untold")).toMatchObject({ unsaved: "kept" });
+    expect(await restart(session, "told", true)).toMatchObject({
+      unsaved: "lost",
+    });
+    const { claim } = await again(session, worker, { discard: false });
+    expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: true });
+  });
+
+  test("keeps the folder once it is saved after it was given up", async () => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, UNSAVED[0][1]);
+    await restart(session, "first", true);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: null })
+      .where(eq(sessions.id, session.id));
+    await send(session);
+    await gone(worker.executionId);
+    const { claim } = await claimedOnItsOwnVolume(session);
+    expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: false });
+  });
+
+  test("keeps the folder that was not known to be unsaved when somebody started over", async () => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, {});
+    const started = await restart(session, "first", true);
+    expect(started).not.toHaveProperty("unsaved");
+    await send(session);
+    // The save its worker made as it went failed.
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, session.id));
+    await gone(worker.executionId);
+    const { claim } = await claimedOnItsOwnVolume(session);
+    expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: false });
+  });
+
+  test("says that work goes with a volume that goes with its worker", async () => {
+    const session = await ranOnItsOwnVolume();
+    await ranInWarmSeat(session);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, session.id));
+    expect(await restart(session)).toMatchObject({ unsaved: "lost" });
+  });
+
+  test.each([
+    ["the objects of the last checkpoint are gone", true],
+    ["nothing was ever saved", false],
+  ])("keeps the folder where %s, told or not", async (_, saved) => {
+    let session: Session;
+    let worker: TestWorker;
+    if (saved) {
+      session = await ranOnItsOwnVolume();
+      worker = await notSaved(session, UNSAVED[0][1]);
+      await db
+        .update(schema.checkpoints)
+        .set({ collectedAt: new Date() })
+        .where(eq(schema.checkpoints.sessionId, session.id));
+    } else {
+      ({ session, worker } = await neverSaved());
+    }
+    expect(await restart(session, "told", true)).toMatchObject({
+      unsaved: "kept",
+    });
+
+    const next = await again(session, worker);
+
+    expect(told(next.claim).stale).toBe(false);
+    await polls(next.worker);
+    expect(await startedOver(session)).toEqual([]);
+  });
+
+  test("keeps the folder once each worker found the checkpoint damaged that was to be written over it", async () => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, UNSAVED[0][1]);
+    await restart(session, "first", true);
+    await send(session);
+    await gone(worker.executionId);
+    expect(await startupsEnd(session, [DAMAGED, DAMAGED, DAMAGED])).toBe(
+      "recovery_required",
+    );
+    await startFresh(session);
+
+    const next = await claimedOnItsOwnVolume(session);
+
+    expect(told(next.claim)).toEqual({
+      restore: null,
+      workspace: null,
+      stale: false,
+    });
+    await polls(next.worker);
+    expect(await startedOver(session)).toEqual([]);
+  });
+
+  test("keeps the folder where an operator goes on in place of the restart", async () => {
+    const session = await ranOnItsOwnVolume();
+    const worker = await notSaved(session, UNSAVED[0][1]);
+    await restart(session, "first", true);
+    await gone(worker.executionId);
+    await startFresh(session);
+    const { claim } = await claimedOnItsOwnVolume(session);
+    expect(told(claim)).toEqual({
+      restore: null,
+      workspace: null,
+      stale: false,
+    });
+  });
+
+  test.each(UNSAVED)(
     "starts from the last checkpoint, not the folder that %s, until a worker started",
     async (_, held) => {
       const session = await ranOnItsOwnVolume();
@@ -458,28 +612,6 @@ describe("a session whose work could not be saved, restarted", () => {
     },
   );
 
-  test("starts on an empty folder when nothing was ever saved, and says so once", async () => {
-    const ownerId = crypto.randomUUID();
-    const worker = await claimedSession(db, gateway, { ownerId });
-    const session = { id: worker.sessionId, ownerId };
-    const turn = await deliverTurn(gateway, worker);
-    await finishTurn(gateway, worker, turn, false);
-    await db
-      .update(sessions)
-      .set({ checkpointPendingReason: "workspace_too_large" })
-      .where(eq(sessions.id, session.id));
-
-    const next = await again(session, worker);
-
-    expect(told(next.claim)).toEqual({
-      restore: null,
-      workspace: null,
-      stale: true,
-    });
-    await polls(next.worker);
-    expect(await startedOver(session)).toHaveLength(1);
-  });
-
   test.each([
     ["nothing kept from being saved", null],
     [
@@ -510,7 +642,7 @@ describe("a session whose work could not be saved, restarted", () => {
     const turn = await deliverTurn(gateway, worker);
     await finishTurn(gateway, worker, turn, false);
 
-    const { claim } = await again(session, worker, "second");
+    const { claim } = await again(session, worker, { key: "second" });
 
     expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: false });
   });

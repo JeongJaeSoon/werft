@@ -169,17 +169,24 @@ export function WaitsForSaveNote({
 }) {
   const { t, locale } = useBlockText();
   const restart = { restart: t("session.control.restart") };
-  const lines = waitingMaySave(blockOf(session))
-    ? [
-        t("session.waitsForSave"),
-        ...(restarts ? [t("session.waitsForSave.restart", restart)] : []),
-      ]
-    : [
-        t("session.waitsForSave.stuck"),
-        restarts
-          ? t("session.waitsForSave.stuck.restart", restart)
-          : t("session.waitsForSave.stuck.reader"),
-      ];
+  const block = blockOf(session);
+  const may = waitingMaySave(block);
+  const lines = [
+    t(may ? "session.waitsForSave" : "session.waitsForSave.stuck"),
+    // While no save has failed, there is nothing to start over for.
+    ...(restarts && block !== null
+      ? [
+          t(
+            may
+              ? "session.waitsForSave.restart"
+              : "session.waitsForSave.stuck.restart",
+            restart,
+          ),
+        ]
+      : may
+        ? []
+        : [t("session.waitsForSave.stuck.reader")]),
+  ];
   return (
     <Text
       as="div"
@@ -193,6 +200,14 @@ export function WaitsForSaveNote({
   );
 }
 
+/**
+ * Whether starting over here gives up work that is not saved:
+ * `RestartLosesNote` says so, and only then the command asks for it.
+ */
+export const restartLoses = (session: SessionDetail): boolean =>
+  blockOf(session) !== null &&
+  session.available_actions?.includes("restart") === true;
+
 /** Beside the button that starts over: that it gives up work not saved. */
 export function RestartLosesNote({
   session,
@@ -200,12 +215,7 @@ export function RestartLosesNote({
   readonly session: SessionDetail;
 }) {
   const { t } = useBlockText();
-  if (
-    blockOf(session) === null ||
-    session.available_actions?.includes("restart") !== true
-  ) {
-    return null;
-  }
+  if (!restartLoses(session)) return null;
   return (
     <Text
       as="p"

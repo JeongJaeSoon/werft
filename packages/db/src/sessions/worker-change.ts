@@ -119,21 +119,26 @@ async function asksWorkerChange(
     return true;
   }
   // Handed over now: what it leaves running is asked about once it has ended.
-  if (attempt.stopAskedTurnId !== null) await forgetAsked(tx, attempt);
+  if (attempt.stopAskedTurnId !== null || attempt.stopAskedAt !== null) {
+    await forgetAsked(tx, attempt);
+  }
   return false;
 }
 
 /**
  * The stop for a worker with a turn in line that someone who may not ask any
  * more has asked for a turn, or null when there is no such person. It is
- * never handed the turn, which waits for its save or for the next worker.
- * Once the worker has heard and its save failed, the thread is told that the
- * turn waits, and that a person may start over without it: a restart asked
- * for is that choice, and the worker then drains (`leavesAtBoundary`).
+ * never handed the turn, which waits for its save or for the next worker, and
+ * the thread is told so. Once the worker has heard and its save failed, it is
+ * told why, and that a person may start over without it: a restart asked for
+ * is that choice, and the worker then drains (`leavesAtBoundary`).
  */
 export async function savesBeforeTurn(
   tx: Database,
-  notices: Pick<SessionThreadNotices, "tellTurnWaitsForSave">,
+  notices: Pick<
+    SessionThreadNotices,
+    "tellTurnAfterSave" | "tellTurnWaitsForSave"
+  >,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   turn: Pick<typeof turns.$inferSelect, "id" | "sequence">,
 ): Promise<typeof WORKER_CHANGE | null> {
@@ -143,22 +148,27 @@ export async function savesBeforeTurn(
   ) {
     return null;
   }
+  const waits = { sessionId: session.id, turnSequence: turn.sequence };
   if (
     !(await toldToGo(tx, attempt, turn.id)) &&
     session.checkpointPendingReason !== null
   ) {
     await notices.tellTurnWaitsForSave(tx, {
-      sessionId: session.id,
-      turnSequence: turn.sequence,
+      ...waits,
       block: saveBlockOfRow(session),
+      // The mark of a worker on a volume that goes with it.
+      files: session.workspaceAwayAttemptId === attempt.id ? "lost" : "kept",
     });
+  } else {
+    await notices.tellTurnAfterSave(tx, waits);
   }
   return WORKER_CHANGE;
 }
 
 /**
- * Whether a turn in line of the session waits for a save that failed
- * (`savesBeforeTurn`), by its row and its newest attempt.
+ * Whether a turn in line of the session waits until the work before it is
+ * saved (`savesBeforeTurn`), by its row and its newest attempt. Not while
+ * something else holds it, which that save does not end.
  */
 export const turnWaitsForSave = (
   session: SessionRow,
@@ -166,11 +176,16 @@ export const turnWaitsForSave = (
 ): boolean =>
   session.admissionState === "active" &&
   session.executionId !== null &&
-  session.checkpointPendingReason !== null &&
+  session.takeoverRequiredAt === null &&
+  (session.checkpointPendingReason === null ||
+    saveBlockOfRow(session) !== null) &&
   session.contextRestartRequestedAt === null &&
   attempt?.stopAskedAt != null;
 
-/** `at` is set only for a stop over someone who may not ask any more. */
+/**
+ * `at` is set only for a stop over someone who may not ask any more. With no
+ * turn beside it, the worker was marked but not told yet (`markAskersGone`).
+ */
 const markAsked = (
   tx: Database,
   attempt: AskedAttempt,
@@ -195,7 +210,7 @@ export async function stopHeard(
   tx: Database,
   attempt: AskedAttempt,
 ): Promise<void> {
-  if (attempt.stopAskedAt === null) return;
+  if (attempt.stopAskedAt === null || attempt.stopAskedTurnId === null) return;
   await markAsked(
     tx,
     attempt,
@@ -214,7 +229,7 @@ async function toldToGo(
   turnRowId: number,
 ): Promise<boolean> {
   const since = attempt.stopAskedAt;
-  if (since === null) {
+  if (since === null || attempt.stopAskedTurnId === null) {
     await markAsked(tx, attempt, turnRowId, DB_NOW);
     return true;
   }

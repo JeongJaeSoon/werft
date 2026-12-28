@@ -47,6 +47,8 @@ import {
   seatStopDedupeKey,
   seatStopNoticeText,
   surfaceOutboxSaid,
+  turnAfterSaveDedupeKey,
+  turnAfterSaveText,
   turnWaitsForSaveDedupeKey,
   turnWaitsForSaveText,
   unsavedDrainDedupeKey,
@@ -488,9 +490,27 @@ export function tellTurnWaitsForSave(
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => turnWaitsForSaveText(locale, input.block),
+    text: (locale) => turnWaitsForSaveText(locale, input.block, input.files),
     dedupeKey: (workspaceId, linkId) =>
       turnWaitsForSaveDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
+
+/** The thread hears that its next turn starts once the work before it is saved. */
+export function tellTurnAfterSave(
+  tx: Database,
+  input: Parameters<SessionThreadNotices["tellTurnAfterSave"]>[1],
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "save.under_way",
+    text: turnAfterSaveText,
+    dedupeKey: (workspaceId, linkId) =>
+      turnAfterSaveDedupeKey(
         workspaceId,
         input.sessionId,
         input.turnSequence,
@@ -629,6 +649,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   tellSaveCause,
   tellSavesFailing,
   tellTurnWaitsForSave,
+  tellTurnAfterSave,
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,

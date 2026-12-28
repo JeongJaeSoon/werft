@@ -79,10 +79,11 @@ function stopWith(
   });
   const caller = options.caller ?? testCaller("owner-a");
   const result = stop.stop(caller, SESSION, { idempotencyKey: "stop-1" });
-  const restarted = (refusals?: "thrown") =>
+  const restarted = (refusals?: "thrown", discardUnsaved?: true) =>
     stop.restart(caller, SESSION, {
       idempotencyKey: "stop-1",
       ...(refusals ? { refusals } : {}),
+      ...(discardUnsaved ? { discardUnsaved } : {}),
     });
   return { result, restarted, calls, cancels, interrupts };
 }
@@ -364,6 +365,25 @@ describe("restart", () => {
     });
     expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
     expect(run.calls).toEqual(["cancel"]);
+  });
+
+  test("gives up work that could not be saved only when asked to, and says what becomes of it", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 0,
+      waits: 0,
+      runningTurnId: null,
+      closed: false,
+      unsaved: "kept",
+    });
+    await run.result;
+    run.cancels.length = 0;
+    expect(await run.restarted()).toMatchObject({ unsaved: "kept" });
+    await run.restarted(undefined, true);
+    expect(run.cancels.map((cancel) => cancel.discardUnsaved)).toEqual([
+      undefined,
+      true,
+    ]);
   });
 
   test("a stop asks for no restart", async () => {

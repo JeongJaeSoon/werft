@@ -382,8 +382,9 @@ export const sessionDurabilitySchema = z.object({
     .nullable()
     .optional(),
   // A turn waits in line until the work before it is saved: it starts by
-  // itself once a save lands. POST /v1/sessions/{id}/restart starts over
-  // without waiting. An older API leaves it out.
+  // itself once a save lands. With no checkpoint_pending_reason that save is
+  // still to be made. POST /v1/sessions/{id}/restart starts over without
+  // waiting. An older API leaves it out.
   next_turn_waits_for_save: z.boolean().optional(),
   // The earlier revision the session was last restored from because the
   // checkpoint at checkpoint_revision was damaged. While set, the

@@ -9,8 +9,10 @@ import {
   type CheckpointStateInput,
   transcriptLimitReachedEvent,
 } from "@werft-ai/platform";
+import { and, eq, inArray } from "drizzle-orm";
+import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
+import { sessions, turns } from "../schema.ts";
 import { type Fenced, fencedSession, type SessionRow } from "./fence.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
@@ -52,22 +54,34 @@ export const saveCauseTold = (session: Held): boolean =>
 
 /**
  * The cause to record with a pending reason. One the thread was told of stays
- * told while the same is reported again. A remote that gave a worker told to
- * stop no answer was not asked (`egressStopped`), which waiting does not mend.
+ * told while the same is reported again. A remote that gave no answer to a
+ * worker whose calls are refused (`egressStopped`) was not asked, which
+ * waiting does not mend.
  */
-function recordedCause(
+async function recordedCause(
+  tx: Database,
   { session, attempt }: Refused,
   { pendingReason, preparation }: RefusedState,
-): Held["checkpointPendingCause"] {
+): Promise<Held["checkpointPendingCause"]> {
   const reported = saveBlockOf(
     pendingReason,
     preparation?.status === "rejected" ? preparation.cause : undefined,
   );
   if (reported === null) return null;
-  const block: SaveBlock =
-    attempt.stopAskedAt !== null && reported.kind === "submodule_remote_silent"
-      ? { ...reported, kind: "submodule_remote_barred" }
-      : reported;
+  const barred =
+    attempt.stopAskedAt !== null &&
+    reported.kind === "submodule_remote_silent" &&
+    (await tx.$count(
+      turns,
+      and(
+        eq(turns.sessionId, session.id),
+        eq(turns.attemptId, attempt.id),
+        inArray(turns.status, OPEN_TURN_STATUSES),
+      ),
+    )) === 0;
+  const block: SaveBlock = barred
+    ? { ...reported, kind: "submodule_remote_barred" }
+    : reported;
   const before = saveBlockOfRow(session);
   return saveCauseTold(session) &&
     before?.kind === block.kind &&
@@ -112,7 +126,7 @@ export async function recordPendingReason(
     .update(sessions)
     .set({
       checkpointPendingReason: pendingReason,
-      checkpointPendingCause: recordedCause(fenced, input),
+      checkpointPendingCause: await recordedCause(tx, fenced, input),
       checkpointPendingAttemptId: fence.attemptId,
       updatedAt: now,
     })

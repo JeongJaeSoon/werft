@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import {
   lstat,
   mkdir,
@@ -4171,8 +4172,9 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
   });
 
   test.each([
-    ["with room for both", false],
-    ["with no room for both", true],
+    ["with room for both", null],
+    ["with no room for both", "download"],
+    ["with no room to begin beside it", "spool"],
   ])(
     "gives up what a stale volume holds only for a checkpoint found whole, %s",
     async (_, full) => {
@@ -4182,7 +4184,7 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
       await writeFile(kept, "never saved\n");
       const stream = from.objects.stream.bind(from.objects);
       const restore = async (whole: boolean) => {
-        let left = full ? 1 : 0;
+        let left = full === "download" ? 1 : 0;
         from.objects.stream = async (...asked) => {
           if (left > 0) {
             left -= 1;
@@ -4193,7 +4195,18 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
         const { h, claim } = await restarted(from);
         const stale = { ...claim, workspace_stale: true as const };
         await h.port.clearStale(stale, neverStopped());
-        return h.port.restorePlan(stale, neverStopped());
+        if (full !== "spool") return h.port.restorePlan(stale, neverStopped());
+        const spool = spyOn(fsPromises, "mkdtemp").mockImplementationOnce(
+          async () => {
+            throw new Error("ENOSPC: no space left on device, mkdtemp");
+          },
+        );
+        try {
+          return await h.port.restorePlan(stale, neverStopped());
+        } finally {
+          expect(spool).toHaveBeenCalled();
+          spool.mockRestore();
+        }
       };
 
       await expect(restore(false)).rejects.toMatchObject({
@@ -4208,6 +4221,27 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
       );
     },
   );
+
+  test("keeps what a stale volume holds where a download fails for anything but room", async () => {
+    const from = await published();
+    const kept = join(workspace, "later.txt");
+    await writeFile(kept, "never saved\n");
+    const stream = from.objects.stream.bind(from.objects);
+    let failed = false;
+    from.objects.stream = async (...asked) => {
+      if (failed) return stream(...asked);
+      failed = true;
+      throw new Error("the store hung up");
+    };
+    const { h, claim } = await restarted(from);
+    const stale = { ...claim, workspace_stale: true as const };
+    await h.port.clearStale(stale, neverStopped());
+
+    await expect(h.port.restorePlan(stale, neverStopped())).rejects.toThrow(
+      "the store hung up",
+    );
+    expect(await readFile(kept, "utf8")).toBe("never saved\n");
+  });
 
   test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
     const from = await published({ instructions: true });

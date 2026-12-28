@@ -68,4 +68,9 @@ test("the agent is told of every cause but those it can do nothing about", () =>
   ).toStartWith(
     'The last work in this session could not be saved, because the submodule "vendor/lib" has commits or stashes that its remote does not have.',
   );
+  for (const kind of SAVE_BLOCK_KINDS) {
+    expect(saveBlockLine({ kind, path: "a" }) ?? "").not.toMatch(
+      /permission|access|allowed|authori[sz]/i,
+    );
+  }
 });

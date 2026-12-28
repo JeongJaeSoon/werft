@@ -225,11 +225,22 @@ export type SessionThreadNotices = {
   ): Promise<Date | null | "undelivered">;
   /**
    * Has the thread told, once a turn, that this one waits until the work
-   * before it is saved, and how a person starts over without it.
+   * before it is saved, which failed, and how a person starts over without it.
+   * `files`: what then becomes of the files that are not saved.
    */
   tellTurnWaitsForSave(
     tx: Database,
-    input: { sessionId: string; turnSequence: number; block: SaveBlock | null },
+    input: {
+      sessionId: string;
+      turnSequence: number;
+      block: SaveBlock | null;
+      files: "kept" | "lost";
+    },
+  ): Promise<number>;
+  /** Has the thread told, once a turn, that it starts once that is saved. */
+  tellTurnAfterSave(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(

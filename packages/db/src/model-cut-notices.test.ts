@@ -11,6 +11,7 @@ import {
   drainHeldNoticeText,
   remoteBaseRefusedNoticeText,
   savesFailingNoticeText,
+  turnAfterSaveText,
   turnWaitsForSaveText,
   unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
@@ -1754,15 +1755,34 @@ describe("a session whose saves keep failing", () => {
         sessionId: w.sessionId,
         turnSequence,
         block,
+        files: "kept",
       });
     await tell(4);
     await tell(4);
     expect((await sending()).texts).toEqual([
-      turnWaitsForSaveText("ko", block),
+      turnWaitsForSaveText("ko", block, "kept"),
     ]);
     await tell(5);
     expect(await w.outbox()).toHaveLength(2);
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "a turn that starts after a save under way is told so once (%s)",
+    async (locale) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator);
+      const tell = () =>
+        slackSessionThreadNotices.tellTurnAfterSave(db, {
+          sessionId: w.sessionId,
+          turnSequence: 4,
+        });
+      await tell();
+      await tell();
+      expect((await sending()).texts).toEqual([turnAfterSaveText(locale)]);
+    },
+  );
 
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {
     const w = await world();

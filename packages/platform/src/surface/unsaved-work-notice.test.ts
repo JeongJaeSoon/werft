@@ -10,6 +10,7 @@ import {
   notSavedNoticeText,
   saveCauseNoticeText,
   savesFailingNoticeText,
+  turnAfterSaveText,
   turnWaitsForSaveText,
   unsavedWorkNoticeText,
 } from "./unsaved-work-notice.ts";
@@ -19,7 +20,7 @@ const SAVED_AT = new Date("2026-12-27T03:00:00.000Z");
 const COPY = {
   ko: {
     limit: "세션 규칙",
-    model: "모델 연결에서 빠져",
+    model: "연결의 사용할 모델에서 빠져",
     replaced: "서버를 교체하느라",
     stopped: "서버가 내려가면서",
     startsOver: "새로 시작",
@@ -27,7 +28,7 @@ const COPY = {
   },
   ja: {
     limit: "セッションルール",
-    model: "モデル接続から外れた",
+    model: "接続の「使用するモデル」から外れた",
     replaced: "サーバーを入れ替える",
     stopped: "サーバーの停止にともない",
     startsOver: "新しく始めます",
@@ -169,39 +170,64 @@ test.each([
   [
     "ko",
     ["저장되면 바로 시작", "기다려도 저장되지 않으니"],
-    "사라질 수 있고",
+    { lost: "사라질 수 있고", kept: "파일은 그대로 남아요" },
     ["말해 주세요", "어드민"],
   ],
   [
     "ja",
     ["保存でき次第", "待っても保存されない"],
-    "失われる可能性",
+    { lost: "失われる可能性", kept: "ファイルはそのまま残ります" },
     ["伝えてください", "管理者"],
   ],
   [
     "en",
     ["as soon as it is", "Waiting won't get it saved"],
-    "may then be lost",
+    { lost: "may then be lost", kept: "files in the workspace stay" },
     ["ask me", "admin"],
   ],
 ] as const)(
-  "in %s, a turn that waits says why, whether waiting helps, what starting over loses, and asks for nothing the agent would have to do",
-  (locale, [helps, doesNot], loses, asks) => {
+  "in %s, a turn that waits says why, whether waiting helps, what becomes of the files on starting over, and asks for nothing the agent would have to do",
+  (locale, [helps, doesNot], leaves, asks) => {
     for (const kind of SAVE_BLOCK_KINDS) {
-      const block = { kind, path: "vendor/lib" };
-      const text = turnWaitsForSaveText(locale, block);
-      expect([kind, text.includes(helps), text.includes(doesNot)]).toEqual([
-        kind,
-        BY_ITSELF.includes(kind),
-        !BY_ITSELF.includes(kind),
-      ]);
-      const { why, todo } = saveBlockSaid(locale, block);
-      expect(text).toContain(why);
-      expect(text).not.toContain(todo);
-      expect(text).toContain("`!restart`");
-      expect(text).toContain(loses);
-      for (const ask of asks) expect(text.toLowerCase()).not.toContain(ask);
-      expect(text).not.toContain("  ");
+      for (const files of ["kept", "lost"] as const) {
+        const block = { kind, path: "vendor/lib" };
+        const text = turnWaitsForSaveText(locale, block, files);
+        expect([kind, text.includes(helps), text.includes(doesNot)]).toEqual([
+          kind,
+          BY_ITSELF.includes(kind),
+          !BY_ITSELF.includes(kind),
+        ]);
+        const { why, todo } = saveBlockSaid(locale, block);
+        expect(text).toContain(why);
+        expect(text).not.toContain(todo);
+        expect(text).toContain("`!restart`");
+        expect(text.includes(leaves.lost)).toBe(files === "lost");
+        expect(text.includes(leaves.kept)).toBe(files === "kept");
+        for (const ask of asks) expect(text.toLowerCase()).not.toContain(ask);
+        expect(text).not.toContain("  ");
+      }
+    }
+  },
+);
+
+test.each([
+  ["ko", "저장한 뒤 시작"],
+  ["ja", "保存してから始めます"],
+  ["en", "once the work before it is saved"],
+] as const)(
+  "in %s, a turn that waits says it starts after the save, and names no one's rights",
+  (locale, after) => {
+    const said = [
+      turnAfterSaveText(locale),
+      ...SAVE_BLOCK_KINDS.map((kind) =>
+        turnWaitsForSaveText(locale, { kind, path: null }, "kept"),
+      ),
+    ];
+    expect(said[0]).toContain(after);
+    for (const text of said) {
+      expect(text).not.toMatch(
+        /권한|접근|権限|アクセス|permission|access|allowed/i,
+      );
     }
   },
 );

@@ -293,7 +293,12 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-import { startSucceeded, volumeIsStale, volumeOf } from "./workspace-volume.ts";
+import {
+  staleMarkFor,
+  startSucceeded,
+  volumeIsStale,
+  volumeOf,
+} from "./workspace-volume.ts";
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1786,7 +1791,9 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
-            workspaceAwayAttemptId: stale ? input.attemptId : null,
+            workspaceAwayAttemptId: stale
+              ? staleMarkFor(locked, input.attemptId)
+              : null,
             ...UNSAVED_TOLD_CLEARED,
             updatedAt: input.now,
           })

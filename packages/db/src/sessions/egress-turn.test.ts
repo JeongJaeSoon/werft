@@ -437,16 +437,21 @@ describe("the egress check on a stopped turn (PGlite)", () => {
     },
   );
 
-  test.each(["running", "completed"])(
-    "[보안] a worker told to save and go is refused every call but the object store's, its last turn %s",
-    async (status) => {
+  test.each([
+    ["running", false],
+    ["needs_input", false],
+    ["completed", true],
+    ["outcome_unknown", true],
+  ] as const)(
+    "[보안] a worker that is to save and go, its last turn %s, is refused every call but the object store's: %s",
+    async (status, stops) => {
       const worker = await claimedForTurn();
       const attempt = eq(attempts.id, worker.scope.attempt_id);
       await db
         .update(turns)
         .set({
           status,
-          ...(status === "running" ? {} : { endedAt: new Date() }),
+          ...(stops ? { endedAt: new Date() } : {}),
         })
         .where(eq(turns.sessionId, worker.sessionId));
       const report = { tokenHash: hashWorkerToken(crypto.randomUUID()) };
@@ -483,12 +488,9 @@ describe("the egress check on a stopped turn (PGlite)", () => {
       const calls = ["provider", "repository", "mcp", "packages"].map(
         (purpose) => `${purpose}: turn_stopped`,
       );
-      expect(await refusedNow()).toEqual([
-        ...calls,
-        ...calls,
-        "forward",
-        "model",
-      ]);
+      expect(await refusedNow()).toEqual(
+        stops ? [...calls, ...calls, "forward", "model"] : [],
+      );
       // Whoever asked may ask again.
       await db.update(attempts).set({ stopAskedAt: null }).where(attempt);
       expect(await refusedNow()).toEqual([]);

@@ -1,7 +1,7 @@
 /**
- * A worker that is to save and go, and cannot save: the worker's own host
- * against the api's own gateway and routes, with an engine that wakes by
- * itself meanwhile. Only the engine and the checkpoint store are stand-ins.
+ * A worker that is to save before the next turn starts on another: the
+ * worker's own host against the api's own gateway and routes. Only the engine
+ * and the checkpoint store are stand-ins.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -69,6 +69,8 @@ const SAVING = {
   packages: false,
   forward: false,
 };
+
+const RIGHTS = /permission|access|allowed|authori[sz]|private|권한/i;
 
 let client: Awaited<ReturnType<typeof migratedPGlite>>;
 let db: PgliteDatabase<typeof schema>;
@@ -327,9 +329,8 @@ async function worker(
 }
 
 /**
- * The worker of a session whose one turn ended unsaved, once whoever asked
- * for it may not ask any more and the worker has heard so. `wake` has the
- * engine answer by itself, as the wakeup that turn set does.
+ * A worker that is to save and go, after a turn whose save is refused until
+ * the store is `up`. `wake` rings the wakeup that turn set.
  */
 async function toldToGo() {
   const session = await asked();
@@ -378,7 +379,7 @@ async function toldToGo() {
   return { ...session, store, attemptId, running, wake };
 }
 
-test("[보안] what wakes in a worker told to go gets out on nothing but its save, with no one else in the session", async () => {
+test("[보안] a worker that is to save and go calls only what its save needs, and goes once saved", async () => {
   const { sessionId, store, attemptId, running, wake } = await toldToGo();
   expect(await calls(attemptId)).toEqual(SAVING);
   await wake();
@@ -390,7 +391,7 @@ test("[보안] what wakes in a worker told to go gets out on nothing but its sav
   expect(await turnsOf(sessionId)).toHaveLength(1);
 }, 30_000);
 
-test("[보안] nor beside the next person's turns, which wait for the save and then run in order on a new worker", async () => {
+test("[보안] the turns in line wait for that save, then run in order on a new worker", async () => {
   const { sessionId, admin, store, attemptId, running, wake } =
     await toldToGo();
   const follow = (by: Caller, message: string) =>
@@ -430,9 +431,12 @@ test("[보안] nor beside the next person's turns, which wait for the save and t
   const second = await ended(sessionId, 2);
   expect(second.attemptId).not.toBe(attemptId);
   await ended(sessionId, 3);
-  const [first, then] = next.runtime.inputs.map((input) => input.message);
+  const said = next.runtime.inputs.map((input) => input.message);
+  const [first, then] = said;
   expect(first).toEndWith("go on");
   expect(then).toEndWith("and then this");
+  // Asked why it waited, it has nothing of anyone's rights to answer with.
+  for (const text of said) expect(text).not.toMatch(RIGHTS);
   expect(await calls(second.attemptId ?? "")).toEqual(OPEN);
   expect((await next.loop).outcome).toBe("idle");
 }, 30_000);

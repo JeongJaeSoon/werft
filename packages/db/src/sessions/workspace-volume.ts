@@ -3,7 +3,11 @@ import { isRestoreRefusedReason } from "@werft-ai/runtime-core";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, checkpoints, sessions, workerLaunches } from "../schema.ts";
-import { type ContextCoverage, contextGap } from "./context-gap.ts";
+import {
+  type ContextCoverage,
+  contextCoverage,
+  contextGap,
+} from "./context-gap.ts";
 import type { AttemptRow, SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
@@ -20,16 +24,46 @@ import { recordEvent } from "./session-events.ts";
  * restores. The mark moves to each attempt a claim opens until one starts, so
  * an attempt it does not name was opened by a control-host that knows no mark
  * and let its worker go on from the volume: that one is the workspace again.
+ *
+ * Or it holds work a person gave up as they started over (`givenUpBy`), and
+ * then only while there is a checkpoint to write over it.
  */
 export async function volumeIsStale(
   tx: Database,
-  session: Pick<SessionRow, "id" | "workspaceAwayAttemptId">,
+  session: Pick<
+    SessionRow,
+    | "id"
+    | "contextRestartRequestedAt"
+    | "workspaceAwayAttemptId"
+    | "workspaceRestoreRevision"
+  >,
 ): Promise<boolean> {
-  if (session.workspaceAwayAttemptId === null) return false;
+  const mark = session.workspaceAwayAttemptId;
+  if (mark === null) return false;
+  const last = await lastAttemptId(tx, session.id);
+  if (last === null) return false;
   return (
-    (await lastAttemptId(tx, session.id)) === session.workspaceAwayAttemptId
+    mark === last ||
+    (mark === givenUpBy(last) &&
+      session.contextRestartRequestedAt === null &&
+      session.workspaceRestoreRevision !== null)
   );
 }
+
+const GIVEN_UP = "unsaved:";
+
+/**
+ * The mark of a volume whose unsaved work was given up after that attempt. No
+ * attempt has such an id, so a control-host that knows no such mark keeps the
+ * volume.
+ */
+const givenUpBy = (attemptId: string) => `${GIVEN_UP}${attemptId}`;
+
+/** The mark of a stale volume, for the attempt a claim opens on it. */
+export const staleMarkFor = (
+  { workspaceAwayAttemptId: mark }: Pick<SessionRow, "workspaceAwayAttemptId">,
+  attemptId: string,
+): string => (mark?.startsWith(GIVEN_UP) ? givenUpBy(attemptId) : attemptId);
 
 async function lastAttemptId(
   tx: Database,
@@ -58,11 +92,35 @@ function volumeUnsaved(session: SessionRow, coverage: ContextCoverage) {
 }
 
 /**
- * What a restart takes for the workspace. Work that could not be saved would
- * keep the next context from being saved too, so its volume is marked stale
- * and the next worker writes the last checkpoint over it, once it has that
- * checked. Any other volume is kept as it is; a stale one names a pointer
- * only while its objects are there, and starts over without.
+ * What a restart leaves of work that could not be saved, null with none. It
+ * stays on the session's own volume, unless `discard`: whoever starts over
+ * was told that it goes, and there is a checkpoint to write over it. `lost`
+ * too on a volume that goes with its worker.
+ */
+export async function unsavedAtRestart(
+  tx: Database,
+  session: SessionRow,
+  discard: boolean,
+): Promise<"kept" | "lost" | null> {
+  if (!volumeUnsaved(session, await contextCoverage(tx, session))) return null;
+  const last = await lastAttemptId(tx, session.id);
+  if (last === null) return null;
+  const mark = session.workspaceAwayAttemptId;
+  if (mark === last || mark === givenUpBy(last)) return "lost";
+  if (!discard || (await pointerWorkspace(tx, session)) === null) return "kept";
+  await tx
+    .update(sessions)
+    .set({ workspaceAwayAttemptId: givenUpBy(last) })
+    .where(eq(sessions.id, session.id));
+  return "lost";
+}
+
+/**
+ * What a restart takes for the workspace. Its volume is kept as it is, unless
+ * it is behind the workspace, or holds unsaved work that was given up
+ * (`unsavedAtRestart`) and is not saved since: the next worker writes the last
+ * checkpoint over it, once it has that checked. One behind the workspace
+ * starts over where that checkpoint has no objects any more.
  */
 export async function restartedWorkspace(
   tx: Database,
@@ -71,18 +129,21 @@ export async function restartedWorkspace(
 ): Promise<
   Pick<SessionRow, "workspaceAwayAttemptId" | "workspaceRestoreRevision">
 > {
-  const workspaceAwayAttemptId = volumeUnsaved(session, coverage)
-    ? await lastAttemptId(tx, session.id)
-    : session.workspaceAwayAttemptId;
-  return {
-    workspaceAwayAttemptId,
-    workspaceRestoreRevision: (await volumeIsStale(tx, {
-      id: session.id,
-      workspaceAwayAttemptId,
-    }))
-      ? await pointerWorkspace(tx, session)
-      : session.checkpointRevision,
-  };
+  const last = await lastAttemptId(tx, session.id);
+  const mark = session.workspaceAwayAttemptId;
+  const saved = await pointerWorkspace(tx, session);
+  const stale =
+    last !== null &&
+    (mark === last ||
+      (mark === givenUpBy(last) &&
+        saved !== null &&
+        volumeUnsaved(session, coverage)));
+  return stale
+    ? { workspaceAwayAttemptId: mark, workspaceRestoreRevision: saved }
+    : {
+        workspaceAwayAttemptId: null,
+        workspaceRestoreRevision: session.checkpointRevision,
+      };
 }
 
 /**

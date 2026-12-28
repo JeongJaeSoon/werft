@@ -397,7 +397,7 @@ describe("a message that waits for the work before it to be saved", () => {
   const waiting = (
     waits: boolean,
     actions: SessionDetail["available_actions"],
-    kind = "program_running",
+    kind: string | null = "program_running",
   ) =>
     session({
       admission_state: "active",
@@ -409,11 +409,13 @@ describe("a message that waits for the work before it to be saved", () => {
       available_actions: actions,
       durability: {
         ...session().durability,
-        checkpoint_pending_reason: "publish_failed",
-        checkpoint_pending_cause: { kind, path: "vendor/lib" },
+        ...(kind !== null && {
+          checkpoint_pending_reason: "publish_failed",
+          checkpoint_pending_cause: { kind, path: "vendor/lib" },
+        }),
         next_turn_waits_for_save: waits,
       },
-    });
+    } as Partial<SessionDetail>);
   const note = () =>
     document.querySelector<HTMLElement>("[data-slot=session-waits-for-save]")
       ?.textContent ?? null;
@@ -456,6 +458,44 @@ describe("a message that waits for the work before it to be saved", () => {
       // What starting over gives up stands by the button too.
       expect(loses()?.includes("사라질 수 있습니다")).toBe(
         restarts ? true : undefined,
+      );
+    },
+  );
+
+  test("says so while that save is still to be made, with nothing to start over for", async () => {
+    show(waiting(true, ["message", "restart"], null));
+    await waitFor(() =>
+      expect(note()).toBe(
+        "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
+      ),
+    );
+    expect(loses()).toBeUndefined();
+  });
+
+  test.each([
+    ["program_running", "?discard_unsaved=true"],
+    [null, ""],
+  ])(
+    "gives up unsaved work only where the button says it may go (%p)",
+    async (kind, search) => {
+      const user = await setupUser();
+      const { api } = show(waiting(true, ["message", "restart"], kind), {
+        [`POST /v1/sessions/${ID}/restart`]: () =>
+          json(200, {
+            interrupted: false,
+            cancelled_turn_count: 1,
+            closed: false,
+          }),
+      });
+      const button = await screen.findByRole("button", { name: "새로 시작" });
+      expect(loses() !== undefined).toBe(kind !== null);
+      await user.click(button);
+      await waitFor(() =>
+        expect(
+          api.calls
+            .filter(({ method }) => method === "POST")
+            .map((call) => [call.path, call.search]),
+        ).toEqual([[`/v1/sessions/${ID}/restart`, search]]),
       );
     },
   );

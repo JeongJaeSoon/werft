@@ -78,6 +78,10 @@ const ko = {
   restartStoppedTurn: "하던 턴을 멈췄어요.",
   restartCancelled: "기다리던 글 {count}개는 처리하지 않았어요.",
   restartEnded: "기다리던 일 {count}개도 끝냈어요.",
+  restartUnsavedKept:
+    "저장하지 못한 작업이 있어요. 그 파일은 작업 폴더에 그대로 남겨 두었어요.",
+  restartUnsavedLost:
+    "저장하지 못한 작업이 있어요. 마지막으로 저장한 뒤에 바꾼 파일은 사라질 수 있어요.",
   restartNothing:
     "이 스레드에는 새로 시작할 작업이 없어요. 대화는 글마다 스레드를 다시 읽고 답해요.",
   restartClosed: "이 작업은 닫혔어요. 새로 맡기려면 저를 멘션해 주세요.",
@@ -205,6 +209,10 @@ export const SLACK_THREAD_NOTICES = {
     restartStoppedTurn: "途中のターンを止めました。",
     restartCancelled: "待っていた{count}件のメッセージは処理していません。",
     restartEnded: "待っていたこと{count}件も終了しました。",
+    restartUnsavedKept:
+      "保存できていない作業があります。そのファイルは作業フォルダーにそのまま残しています。",
+    restartUnsavedLost:
+      "保存できていない作業があります。最後に保存した後に変更したファイルは失われる可能性があります。",
     restartNothing:
       "このスレッドには、最初からやり直す作業がありません。会話では、メッセージごとにスレッドを読み直して答えます。",
     restartClosed:
@@ -321,6 +329,10 @@ export const SLACK_THREAD_NOTICES = {
     restartStoppedTurn: "I stopped the turn I was on.",
     restartCancelled: "Waiting messages not processed: {count}.",
     restartEnded: "Waits ended: {count}.",
+    restartUnsavedKept:
+      "Some work isn't saved. I left its files in the workspace as they are.",
+    restartUnsavedLost:
+      "Some work isn't saved. Files changed after the last save may be lost.",
     restartNothing:
       "There's no task to start over in this thread. In a conversation I read the thread again for every message.",
     restartClosed: "This task is closed. Mention me to ask for a new one.",

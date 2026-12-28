@@ -103,6 +103,7 @@ import {
   CheckpointHeld,
   FromSaveNote,
   RestartLosesNote,
+  restartLoses,
   savesGoneOnFrom,
   WaitsForSaveNote,
 } from "./session-from-save.tsx";
@@ -1167,6 +1168,7 @@ export function SessionDetail({
             <RestartLosesNote session={detail} />
             <SessionControls
               at="tab"
+              discards={restartLoses(detail)}
               beforeEnd={carryOn?.(detail, "tab")}
               session={detail}
               unavailable={unavailable}

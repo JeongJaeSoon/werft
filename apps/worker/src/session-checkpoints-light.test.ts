@@ -1571,6 +1571,36 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
   });
 
+  test("replaces what a stale volume holds only for a checkpoint found whole", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const { key } = from.manifest.workspace.bundle;
+    const stream = from.objects.stream.bind(from.objects);
+    const next = await replacement(from);
+    const restore = async (generation: number) =>
+      next.port.restorePlan(
+        {
+          ...(await claimOf(next.gateway, generation)),
+          restore: null,
+          workspace_restore: from.ref,
+          workspace_stale: true,
+        },
+        signal(),
+      );
+
+    from.objects.stream = async (...asked) =>
+      asked[0] === key ? undefined : stream(...asked);
+    await expect(restore(2)).rejects.toMatchObject({
+      code: "CHECKPOINT_DAMAGED",
+    });
+    expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+
+    from.objects.stream = stream;
+    expect((await restore(3)).replacedBase).toBeDefined();
+    expect(await read("edited.txt")).toBe("staged\n");
+    expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
+  });
+
   test("asks again when the fresh clone is not answered", async () => {
     const from = await session(everyKindOfChange);
     await rewriteRemote(rewritten);
