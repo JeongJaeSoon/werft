@@ -1,8 +1,9 @@
 -- The workspace's admin becomes its owner, and a team's lead its manager. A
 -- plain member of a team that agents are on was their admin until now: they
--- are made that team's managers here, so nobody loses what they had. Every
--- server is stopped first; a server of the previous release that still runs
--- knows neither value and refuses what an admin may do.
+-- are made that team's managers here, so nobody loses what they had. A server
+-- of the previous release that still runs knows neither value and fails an
+-- owner's sign-in, so the next line, which tests/compat/run.sh reads:
+-- upgrade: stop api, slack and scheduler first
 --
 -- To go back, run the SQL of the upgrade notes before the previous images
 -- start. The previous release alone reads no owner as an admin, so nobody who
