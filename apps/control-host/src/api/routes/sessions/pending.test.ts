@@ -43,6 +43,7 @@ function app(
     store: {
       listOpen: async () => null,
       listStopCancelled: async () => [],
+      listSettled: async () => [],
       listOpenAcross: async () => [],
       answerAtomic: async () => {
         throw new Error("not reached");
@@ -144,6 +145,7 @@ describe("pending-request routes", () => {
     const asked: string[] = [];
     const response = await app({
       listOpen: async () => [request("req_open")],
+      listSettled: async () => [],
       listStopCancelled: async (ownerId, sessionId) => {
         asked.push(`${ownerId} ${sessionId}`);
         return [
@@ -450,6 +452,7 @@ describe("pending-request routes", () => {
       store: {
         listOpen: async () => null,
         listStopCancelled: async () => [],
+        listSettled: async () => [],
         listOpenAcross: async () => [],
         answerAtomic: async () => {
           reached += 1;

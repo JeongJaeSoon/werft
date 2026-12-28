@@ -11,7 +11,7 @@ import {
   type TextAuthor,
   textAuthorsOf,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNull, lte, max } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, max, or } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
@@ -125,8 +125,8 @@ export function onceEachAuthor(authors: readonly TextAuthor[]): TextAuthor[] {
 
 /**
  * What a session had read by a turn of it: that turn's posts, which hold
- * those of the turns before, and everyone whose words any of them was given,
- * those who asked for them too.
+ * those of the turns before, and everyone whose words any of them was given
+ * or took along (taken-along.ts), those who asked for them too.
  */
 export async function readInSession(
   tx: Database,
@@ -135,6 +135,7 @@ export async function readInSession(
 ): Promise<HandoffRead> {
   const rows = await tx
     .select({
+      sequence: turns.sequence,
       sources: turns.sources,
       textAuthors: turns.textAuthors,
       requesterKind: turns.requesterKind,
@@ -143,11 +144,18 @@ export async function readInSession(
     })
     .from(turns)
     .where(
-      and(eq(turns.sessionId, sessionId), lte(turns.sequence, throughTurn)),
+      and(
+        eq(turns.sessionId, sessionId),
+        or(
+          lte(turns.sequence, throughTurn),
+          lte(turns.takenAlongBy, throughTurn),
+        ),
+      ),
     )
     .orderBy(desc(turns.sequence));
   return {
-    sources: rows[0]?.sources ?? null,
+    sources:
+      rows.find(({ sequence }) => sequence <= throughTurn)?.sources ?? null,
     textAuthors: onceEachAuthor([
       ...rows.flatMap(({ textAuthors }) => textAuthorsOf(textAuthors ?? null)),
       ...(await askersOf(tx, rows)),

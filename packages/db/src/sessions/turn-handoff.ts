@@ -32,15 +32,17 @@ import {
   memoryNow,
   NO_MEMORY,
 } from "./memory-turns.ts";
+import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { saveBlockOfRow } from "./save-block-row.ts";
 import { carriedInput } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionSourceParticipation, "directSourceDeletedAt"> &
+  Pick<SessionSourceParticipation, "alsoInheriting" | "directSourceDeletedAt"> &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -198,6 +200,7 @@ export async function prepareTurnHandoff(
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
+  await nameTakenAlong(tx, turn, sources);
   const block = saveBlockOfRow(session);
   for (const line of [
     await sources.threadPosts(tx, turn, {
@@ -212,6 +215,8 @@ export async function prepareTurnHandoff(
     session.checkpointPendingAttemptId === attempt.id && block !== null
       ? saveBlockLine(block)
       : null,
+    await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }

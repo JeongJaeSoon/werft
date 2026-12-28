@@ -8,6 +8,7 @@ import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
+import type { DenialSources } from "./request-denial.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
@@ -19,7 +20,7 @@ const untouched = new Proxy({} as Database, {
   },
 });
 const NEEDS = "the session runtime needs its surface's part in sources";
-type Part = SessionSourceParticipation & ContinuationSources;
+type Part = SessionSourceParticipation & ContinuationSources & DenialSources;
 const none = undefined as unknown as Part;
 // A part missing one function stands for one put together by hand.
 const { directSourceDeletedAt: _d, ...withoutDeletedAt } =

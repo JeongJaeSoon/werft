@@ -3340,9 +3340,13 @@ export interface paths {
         put?: never;
         /**
          * Answer a pending permission or question request
-         * @description Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, which the model is given; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.
+         * @description Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, kept for the record; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it.
          *
-         *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.
+         *     A denial stops the turn as an interrupt does (`terminal_reason: request_denied`) and cancels the turn's other open requests (`closed_reason: beside_denied`): its receipt is `succeeded` at once, and the session rests until a person sends a message, which goes on with what was refused told to the model. A message a person sent before the denial does so at once (`resumed: true` when the session was paused). Input no person sent starts no turn of its own, whether it came before the denial or after: its turn ends `cancelled` (`terminal_reason: taken_along`) and its receipt `failed`, and its text goes to the agent as material with the person's message. A message sent with a service key is such input: what a person denied, no key takes on, whichever key it is; the person writes in the console, in Slack or with their personal key. Allowing another request goes on with what was allowed alone, and the session rests again after it. The denied turn never runs again by itself. A routine's runs are not held, and end no rest.
+         *
+         *     Any other answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.
+         *
+         *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer: a denial leaves the session at rest as above, any other carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.
          *
          *     Seeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.
          *
@@ -10900,7 +10904,7 @@ export interface components {
             request_id: string;
             /** @constant */
             kind: "permission";
-            /** @description On `deny`, why the call was refused; the model is given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone. */
+            /** @description On `deny`, why the call was refused, for the record: the denial stops the turn, and the model is not given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone. */
             reason?: string;
             /** @constant */
             remember?: "session";
@@ -14098,6 +14102,11 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
+                session_allow?: {
+                    tool_name: string;
+                    rule_content?: string;
+                }[];
             } | {
                 request_id: string;
                 turn_id: string;
@@ -14212,6 +14221,11 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
+                session_allow?: {
+                    tool_name: string;
+                    rule_content?: string;
+                }[];
             } | {
                 request_id: string;
                 turn_id: string;
@@ -14259,6 +14273,150 @@ export interface components {
                     allow_free_text: boolean;
                 }[];
             })[];
+            /** @description The session's requests a person decided, and those a denial beside them closed, oldest first: the latest 200 of them. Each request is `answerable: false`. Absent when there is none, and from a server older than the field. */
+            settled?: {
+                request: {
+                    request_id: string;
+                    turn_id: string;
+                    attempt_id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    /**
+                     * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                     * @enum {string}
+                     */
+                    state?: "waiting" | "parked";
+                    /** @description When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires. */
+                    park_at?: string | null;
+                    /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                    group?: string;
+                    /**
+                     * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.
+                     * @enum {string}
+                     */
+                    on_expiry?: "carry_on" | "hold";
+                    /**
+                     * @description On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.
+                     * @constant
+                     */
+                    expired?: true;
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    answerable?: boolean;
+                    /**
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @enum {string}
+                     */
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
+                    /** @constant */
+                    kind: "permission";
+                    tool: string;
+                    input: unknown;
+                    /** @description What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`. */
+                    summary?: {
+                        verb: {
+                            /** @enum {string} */
+                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.postToThread" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
+                            params?: {
+                                [key: string]: string;
+                            };
+                        };
+                        target: string | null;
+                        excerpt: string | null;
+                        /** @description The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say. */
+                        folder?: string | null;
+                        /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
+                        details?: {
+                            /** @enum {string} */
+                            name: "change" | "reason" | "title" | "openedBy";
+                            value: string;
+                        }[];
+                    };
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
+                    classifier?: {
+                        /** @enum {string} */
+                        verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
+                    session_allow?: {
+                        tool_name: string;
+                        rule_content?: string;
+                    }[];
+                } | {
+                    request_id: string;
+                    turn_id: string;
+                    attempt_id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    /**
+                     * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                     * @enum {string}
+                     */
+                    state?: "waiting" | "parked";
+                    /** @description When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires. */
+                    park_at?: string | null;
+                    /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                    group?: string;
+                    /**
+                     * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.
+                     * @enum {string}
+                     */
+                    on_expiry?: "carry_on" | "hold";
+                    /**
+                     * @description On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.
+                     * @constant
+                     */
+                    expired?: true;
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    answerable?: boolean;
+                    /**
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @enum {string}
+                     */
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
+                    /** @constant */
+                    kind: "question";
+                    questions: {
+                        question_id: string;
+                        prompt: string;
+                        options: {
+                            option_id: string;
+                            label: string;
+                        }[];
+                        multi_select: boolean;
+                        allow_free_text: boolean;
+                    }[];
+                };
+                /**
+                 * @description `allowed_session`: allowed for the rest of the session. `cancelled_beside_denied`: nobody decided it; another request its turn waited on beside it was denied, which stopped that turn.
+                 * @enum {string}
+                 */
+                outcome: "allowed" | "allowed_session" | "denied" | "answered" | "cancelled_beside_denied";
+                /** Format: date-time */
+                decided_at: string;
+                /** @description Who decided it; null for a request nobody decided, and where the server does not know the person. */
+                decided_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    /** @description Null for a person with no display name of their own. */
+                    display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
+                    /** @description False once their membership of the workspace, or their account, is disabled. */
+                    active: boolean;
+                } | null;
+                /** @description Only for `answered`: what was picked. */
+                answers?: {
+                    question_id: string;
+                    selected_option_ids: string[];
+                    /** @description Whether an answer was typed; its text is not listed here. */
+                    typed: boolean;
+                }[];
+            }[];
         };
         ListAnswerablePendingRequestsResponse: {
             items: {
@@ -14337,6 +14495,11 @@ export interface components {
                         verdict: "blocked" | "unavailable";
                         reason: string;
                     };
+                    /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
+                    session_allow?: {
+                        tool_name: string;
+                        rule_content?: string;
+                    }[];
                 } | {
                     request_id: string;
                     turn_id: string;
