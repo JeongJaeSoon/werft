@@ -19,7 +19,7 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { insertUsageTargets } from "../usage/index.ts";
-import { newCharacter } from "./agent-character.ts";
+import { ASSISTANT_CHARACTER } from "./agent-character.ts";
 
 const assistantOf = (workspaceId: string) =>
   and(
@@ -101,7 +101,8 @@ export function createPostgresAssistantStore(
             kind: "assistant",
             slug: `assistant-${agentId.slice(0, 8)}`,
             name: ASSISTANT_NAMES[owner?.locale ?? DEFAULT_USER_LOCALE],
-            ...(await newCharacter(tx, { workspaceId }, agentId)),
+            characterKind: ASSISTANT_CHARACTER.kind,
+            characterColor: ASSISTANT_CHARACTER.color,
             managingTeamId: null,
             githubEnabled: false,
             packagesEnabled: false,

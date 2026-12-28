@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import {
   BOT_SCOPES,
+  SLACK_ASSISTANT_SETTING,
   SLACK_PEOPLE_KINDS_MAX_AGE_MS,
   type SlackAppCleanup,
   type SlackAppSecretPurpose,
@@ -376,9 +377,12 @@ export function createMemorySlackAppStore(input: {
       }
       row.events = { ...events, last_received_at: at.toISOString() };
     },
-    async listAgentAppsForManifestCheck() {
+    async listAgentAppsForManifestCheck(only) {
       return [...rows.values()].flatMap((row) =>
-        row.kind === "agent" && row.state === "created" && row.agentId
+        row.kind === "agent" &&
+        row.state === "created" &&
+        row.agentId &&
+        (!only || input.agents.get(row.agentId)?.assistant)
           ? [
               {
                 workspaceId: row.workspaceId,
@@ -472,7 +476,9 @@ export function createMemorySlackAppStore(input: {
         kind: "agent" as const,
         agentId: begin.agentId,
         // An agent whose switches nobody touched.
-        featureSettings: ["channel_search"],
+        featureSettings: [
+          agent.assistant ? SLACK_ASSISTANT_SETTING : "channel_search",
+        ],
         state: "creating" as const,
         appId: null,
         clientId: null,
@@ -580,6 +586,7 @@ export function createMemorySlackAppStore(input: {
         slug: agent.slug,
         role: agent.role,
         questions: agent.questions ?? null,
+        ...(agent.assistant && { assistant: agent.assistant }),
       };
     },
     async findForAgent(workspaceId, agentId) {

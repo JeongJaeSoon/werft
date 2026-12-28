@@ -1,4 +1,8 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  ASSISTANT_NAMES,
+  DEFAULT_USER_LOCALE,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxFrom } from "@werft-ai/platform";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 
@@ -18,6 +22,10 @@ export const SLACK_WERFT_UNNAMED: Readonly<Record<UserLocale, string>> = {
   ja: "Werft のお知らせ · ",
   en: "Werft notice · ",
 };
+
+const ASSISTANTS: ReadonlySet<string | undefined> = new Set(
+  Object.values(ASSISTANT_NAMES),
+);
 
 /** One line of at most `max` characters, its cut marked with "…". */
 export function slackNameWithin(value: string, max: number): string {
@@ -58,7 +66,8 @@ export type SlackPostSender = {
 
 /**
  * Who a post goes out as: the agent under its name and the app's own face, or
- * Werft as "Werft · agent [task]" with a face of its own.
+ * Werft as "Werft · agent [task]" with a face of its own; of the assistant's
+ * work, as "Werft · 비서 [task]".
  */
 export function slackPostSender(
   from: SurfaceOutboxFrom,
@@ -69,7 +78,9 @@ export function slackPostSender(
     const username = slackAgentSender(postedAs);
     return username === null ? null : { username };
   }
-  const agent = postedAs?.agentName?.trim();
+  const name = postedAs?.agentName?.trim();
+  // The assistant's own name starts with Werft's.
+  const agent = ASSISTANTS.has(name) ? name?.slice("Werft ".length) : name;
   return {
     username:
       slackAgentSender({

@@ -834,7 +834,7 @@ const slackInstructionsHead = createInstructionsHeadService({
 });
 const linkedAccounts = wireLinkedAccounts({ authorization, db, logger });
 const slackIssuer = slackIssuerFrom(process.env);
-const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
+const slackConfig = wireSlackConfig({
   ...outbound.slack,
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
 });
@@ -890,7 +890,7 @@ const {
   ...slackReads,
   access,
   eventsGate: slackEventsGateOf(installationConfig),
-  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  config: slackConfig,
   botApi: slackBotApi,
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
@@ -911,7 +911,7 @@ const slackSystemApp = startSlackSystemApp({
   ...slackReads,
   key: secretKey,
   authorization,
-  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  config: slackConfig,
   slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
 });
 const slackNotices = createConversationRolloutAdmin(authorization, rollouts);

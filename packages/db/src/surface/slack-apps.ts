@@ -346,6 +346,7 @@ async function agentForApp(
       id: agents.id,
       name: agents.name,
       slug: agents.slug,
+      kind: agents.kind,
       status: agents.status,
       activeReleaseId: agents.activeReleaseId,
       description: agents.description,
@@ -356,14 +357,18 @@ async function agentForApp(
     // app and both begin one.
     .for("no key update");
   if (!agent || agent.status === "archived") return null;
+  const naming =
+    agent.kind === "assistant"
+      ? await linkAppNamingReads(tx).linkAppNaming(workspaceId)
+      : null;
+  const named = {
+    id: agent.id,
+    name: agent.name,
+    slug: agent.slug,
+    ...(naming && { assistant: naming }),
+  };
   if (agent.activeReleaseId === null) {
-    return {
-      id: agent.id,
-      name: agent.name,
-      slug: agent.slug,
-      role: "",
-      active: false,
-    };
+    return { ...named, role: "", active: false };
   }
   const [version] = await tx
     .select({
@@ -387,9 +392,7 @@ async function agentForApp(
     );
   const role = (version?.card as { role?: unknown } | undefined)?.role;
   return {
-    id: agent.id,
-    name: agent.name,
-    slug: agent.slug,
+    ...named,
     // An agent made without a role has an empty one, and Slack rejects an
     // empty app description, so its own description stands in.
     role:
@@ -561,20 +564,6 @@ export function createPostgresSlackAppStore(
             ne(slackApps.eventsState, "verified"),
           ),
         );
-    },
-    async listAgentAppsForManifestCheck() {
-      const rows = await db
-        .select({
-          workspaceId: slackApps.workspaceId,
-          slackAppId: slackApps.id,
-          agentId: slackApps.agentId,
-        })
-        .from(slackApps)
-        .where(and(eq(slackApps.kind, "agent"), eq(slackApps.state, "created")))
-        .orderBy(slackApps.workspaceId, slackApps.createdAt);
-      return rows.flatMap(({ agentId, ...row }) =>
-        agentId === null ? [] : [{ ...row, agentId }],
-      );
     },
     async claimManifestCheck({ workspaceId, slackAppId, at, staleBefore }) {
       if (!UUID.test(workspaceId) || !UUID.test(slackAppId)) return false;
@@ -825,6 +814,7 @@ export function createPostgresSlackAppStore(
             name: agent.name,
             slug: agent.slug,
             role: agent.role,
+            ...(agent.assistant && { assistant: agent.assistant }),
           },
         };
       });
@@ -1041,6 +1031,7 @@ export function createPostgresSlackAppStore(
               role: agent.role,
               language: agent.language ?? null,
               questions: agent.questions ?? null,
+              ...(agent.assistant && { assistant: agent.assistant }),
             };
       });
     },

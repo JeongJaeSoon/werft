@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   BOT_SCOPES,
+  missingSlackFeatures,
   SLACK_AGENT_BOT_EVENTS,
+  SLACK_ASSISTANT_SETTING,
   type SlackAppGrant,
   type SlackAppPermissions,
   slackAppPermissions,
@@ -9,6 +11,7 @@ import {
 import { slackAskMenuItems } from "./slack-ask-menu.ts";
 import {
   AGENT_DESCRIPTION_FALLBACK,
+  assistantAppNames,
   buildAgentAppManifest,
   buildLinkAppManifest,
   agentManifestDrift as driftOf,
@@ -61,6 +64,79 @@ describe("agent app manifest", () => {
       slackAppPermissions({ featureSettings }).botScopes;
     expect(asked([])).not.toContain("search:read.public");
     expect(asked(["channel_search"])).toEqual([...BOT_SCOPES]);
+  });
+
+  test("[보안] the assistant's app is asked to hold exactly this: its people's DMs, and no channel", () => {
+    const assistant = { featureSettings: [SLACK_ASSISTANT_SETTING] };
+    const asked = slackAppPermissions(assistant);
+    expect(asked).toEqual({
+      botScopes: [
+        "assistant:write",
+        "chat:write",
+        "chat:write.customize",
+        "im:history",
+        "users:read",
+        "reactions:write",
+        "im:write",
+        "files:read",
+        "files:write",
+      ],
+      botEvents: [
+        "message.im",
+        "app_home_opened",
+        "agent_session_stopped",
+        "user_change",
+        "team_join",
+        "app_uninstalled",
+        "tokens_revoked",
+        "file_deleted",
+      ],
+    });
+    // Holding just that, it waits for no approval; a scope it was granted
+    // past it is not asked for again.
+    const granted = [...asked.botScopes, "channels:history", "groups:read"];
+    expect(missingSlackFeatures({ ...assistant, ...asked })).toEqual([]);
+    expect(slackAppPermissions({ ...assistant, botScopes: granted })).toEqual(
+      asked,
+    );
+    const { features } = buildAgentAppManifest({
+      name: "a",
+      botName: "a",
+      description: "a",
+      redirectUrl: REDIRECT,
+      eventsUrl: `https://agents.example.ts.net/v1/slack/events/${AGENT}`,
+      permissions: asked,
+    });
+    expect(features).not.toHaveProperty("shortcuts");
+    expect(features).not.toHaveProperty("code_channels");
+  });
+
+  test("the assistant's app goes by its name in each language, with the workspace's where one Slack has several", () => {
+    const names = (["ko", "en", "ja"] as const).map((language) =>
+      [false, true].map((shared) => {
+        const { name, botName } = assistantAppNames({
+          workspaceName: "Acme",
+          workspaceSlug: "acme",
+          language,
+          shared,
+        });
+        return [name, botName];
+      }),
+    );
+    expect(names).toEqual([
+      [
+        ["Werft 비서", "Werft 비서"],
+        ["Werft 비서 · Acme", "Werft 비서 (acme)"],
+      ],
+      [
+        ["Werft Assistant", "Werft Assistant"],
+        ["Werft Assistant · Acme", "Werft Assistant (acme)"],
+      ],
+      [
+        ["Werft アシスタント", "Werft アシスタント"],
+        ["Werft アシスタント · Acme", "Werft アシスタント (acme)"],
+      ],
+    ]);
   });
 
   test("Slack's code channels are turned on with their scope, never without it", () => {

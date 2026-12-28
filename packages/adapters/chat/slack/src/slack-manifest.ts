@@ -1,4 +1,5 @@
 import {
+  ASSISTANT_NAMES,
   DEFAULT_USER_LOCALE,
   SLACK_FEATURES,
   SLACK_SYSTEM_BOT_SCOPES,
@@ -6,6 +7,7 @@ import {
   type SlackAppPermissions,
   slackAppCan,
   slackAppPermissions,
+  slackFeaturesOf,
   slackPermissionsOf,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -28,7 +30,7 @@ export const SLACK_AUTHORIZE_URL = "https://slack.com/oauth/v2/authorize";
 export type AgentAppManifestInput = {
   /** The agent's name, shown as the app's. */
   name: string;
-  /** The agent's slug: a bot display name allows only a-z, 0-9, `-_.`. */
+  /** The agent's slug; the assistant's app shows its name here too. */
   botName: string;
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
@@ -202,13 +204,15 @@ export function agentManifestDrift(
   if (scopes?.user?.length) return { state: "scopes" };
   const botScopes = scopes?.bot ?? [];
   const subscribed = subscription.bot_events ?? [];
-  const known = new Set(slackPermissionsOf(() => true).botEvents);
+  const features = slackFeaturesOf(app);
+  const known = new Set(slackPermissionsOf(() => true, features).botEvents);
   // In the manifest and granted: Slack takes the feature's events as they are.
   const held = botScopes.filter(
     (scope) => app.botScopes?.includes(scope) ?? true,
   );
-  const wanted = slackPermissionsOf((feature) =>
-    slackAppCan({ botScopes: held }, feature),
+  const wanted = slackPermissionsOf(
+    (feature) => slackAppCan({ botScopes: held }, feature),
+    features,
   ).botEvents;
   const kept = subscribed.filter((event) => known.has(event));
   const send = { botScopes, botEvents: [...new Set([...wanted, ...kept])] };
@@ -303,6 +307,13 @@ export const LINK_APP_COPY = {
   },
 } as const satisfies Record<UserLocale, { name: string; description: string }>;
 
+/** What the assistant's app says of itself in Slack. */
+export const ASSISTANT_APP_DESCRIPTION = {
+  ko: "부탁한 일을 돕습니다. 대화는 나만 봅니다.",
+  en: "Helps with what you ask. Only you see your conversation.",
+  ja: "頼んだことを手伝います。会話は自分だけに見えます。",
+} as const satisfies Record<UserLocale, string>;
+
 /**
  * Whether Werft gave the link app this name, and `language` calls for another:
  * a release before this one named it, or this one did in another language.
@@ -320,8 +331,23 @@ function outdatedLinkAppName(name: string, language: UserLocale): boolean {
  * where one Slack has several. That name is cut to fit Slack's limit; the bot
  * has the workspace's address instead.
  */
-export function linkAppNames(input: SurfaceLinkAppNaming) {
-  const { name, description } = LINK_APP_COPY[input.language];
+export const linkAppNames = (input: SurfaceLinkAppNaming) =>
+  appNames(LINK_APP_COPY[input.language], input);
+
+/** The same for the assistant's app. */
+export const assistantAppNames = (input: SurfaceLinkAppNaming) =>
+  appNames(
+    {
+      name: ASSISTANT_NAMES[input.language],
+      description: ASSISTANT_APP_DESCRIPTION[input.language],
+    },
+    input,
+  );
+
+function appNames(
+  { name, description }: { name: string; description: string },
+  input: SurfaceLinkAppNaming,
+) {
   const before = `${name} · `;
   return {
     name: input.shared

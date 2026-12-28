@@ -1,17 +1,42 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import type { SurfaceAppEvents, SurfaceAppLookup } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
+import { notOfAssistant } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackApps } from "./schema.ts";
 
-/** What each workspace's link app is called, and which are to be checked. */
+/** What each workspace's own apps are called, and which apps are to be checked. */
 export function linkAppNamingReads(
   db: Database,
-): Pick<SurfaceAppEvents, "listLinkAppsForManifestCheck"> &
+): Pick<
+  SurfaceAppEvents,
+  "listAgentAppsForManifestCheck" | "listLinkAppsForManifestCheck"
+> &
   Pick<SurfaceAppLookup, "linkAppNaming"> {
   return {
+    async listAgentAppsForManifestCheck(only) {
+      const rows = await db
+        .select({
+          workspaceId: slackApps.workspaceId,
+          slackAppId: slackApps.id,
+          agentId: slackApps.agentId,
+        })
+        .from(slackApps)
+        .where(
+          and(
+            eq(slackApps.kind, "agent"),
+            eq(slackApps.state, "created"),
+            only && sql`NOT ${notOfAssistant(slackApps.agentId)}`,
+          ),
+        )
+        .orderBy(slackApps.workspaceId, slackApps.createdAt);
+      return rows.flatMap(({ agentId, ...row }) =>
+        agentId === null ? [] : [{ ...row, agentId }],
+      );
+    },
+
     async listLinkAppsForManifestCheck() {
       const rows = await db
         .select({

@@ -73,6 +73,8 @@ export type SurfaceAppAgent = {
   questions?: readonly StarterQuestion[] | null;
   /** The language the active release answers in; null when it follows the reader. */
   language?: UserLocale | null;
+  /** The assistant alone: its app goes by Werft's words for it. */
+  assistant?: SurfaceLinkAppNaming;
 };
 
 export type MadeSurfaceApp = {
@@ -190,11 +192,11 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
   ): Promise<void>;
   /**
    * Every workspace's `created` agent apps, for the manifest check a start
-   * of the API runs.
+   * of the API runs; the assistants' alone when `only` says so.
    */
-  listAgentAppsForManifestCheck(): Promise<
-    { workspaceId: string; slackAppId: string; agentId: string }[]
-  >;
+  listAgentAppsForManifestCheck(
+    only?: "assistant",
+  ): Promise<{ workspaceId: string; slackAppId: string; agentId: string }[]>;
   /** Every workspace's `created` link app, the oldest first, for the same. */
   listLinkAppsForManifestCheck(): Promise<
     { workspaceId: string; slackAppId: string; appId: string }[]

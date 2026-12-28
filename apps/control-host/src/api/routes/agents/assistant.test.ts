@@ -195,6 +195,7 @@ test("an admin turns on the one assistant, and nobody turns on a second", async 
   expect(on.body).toMatchObject({
     assistant: {
       name: "Werft アシスタント",
+      character: { kind: "lifebuoy", color: "orange" },
       status: "active",
       usable: true,
       ready: true,
