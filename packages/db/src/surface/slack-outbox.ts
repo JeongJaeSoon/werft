@@ -70,7 +70,6 @@ import {
   outboxSources,
   postSubject,
   proposalStateOfTurn,
-  servedTitle,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -140,7 +139,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
-import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
+import { aiLabelFor, aiLabelOf, postedAsOf } from "./ai-label.ts";
 import { approvalRowHolds } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
@@ -2445,28 +2444,15 @@ export function createPostgresSlackOutboxStore(
               },
             });
         }
-        // Who the row goes out as, read under those locks. A task is a
-        // session with a Slack link: the row's own, or, for a row sent
-        // outside its thread (a direct message), an open one. Its title as a
-        // reader is served it: none once Slack deleted what it came from.
+        // Read under those locks.
         const [sender] = rowsOf<{
           posted_as: SurfaceOutboxPostedAs;
           ai_label: SurfaceAiLabel | null;
           also_in_talk: boolean;
         }>(
           await tx.execute(sql`
-            SELECT ${toldInTalkToo()} AS also_in_talk, json_build_object(
-              'agentName', a.name,
-              'taskTitle', (
-                SELECT ${servedTitle("s")} ${fromSessions("s")}
-                WHERE s.id = ${row.sessionId}::uuid AND (
-                  ${row.sessionLinkId}::uuid IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM session_links l
-                    WHERE l.session_id = s.id AND l.closed_at IS NULL
-                  )
-                )
-              )
-            ) AS posted_as, ${aiLabelOf("o")} AS ai_label
+            SELECT ${postedAsOf(row)} AS posted_as,
+              ${toldInTalkToo()} AS also_in_talk, ${aiLabelOf("o")} AS ai_label
             FROM agents a, slack_outbox o
             WHERE a.id = ${row.agentId}::uuid AND o.id = ${fence.id}::uuid`),
         );

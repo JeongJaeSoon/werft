@@ -6,6 +6,7 @@ import type {
   MessageThreadPlacer,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -104,6 +105,45 @@ export async function threadOfSession(
     await threadWorks(tx, thread.id, sessionId);
   }
   return thread.id;
+}
+
+/**
+ * Gives the thread its Slack thread. Where a reply there made that thread's
+ * topic first, the work and its messages go to it, and the thread's id with
+ * them.
+ */
+export async function threadInSlack(
+  tx: Database,
+  thread: {
+    topic_id: ConversationTopicId;
+    floor_topic_id: ConversationTopicId;
+    session_id: string;
+  },
+  post: PostPlace,
+): Promise<ConversationTopicId> {
+  try {
+    await tx.transaction((sp) =>
+      sp.execute(sql`
+        UPDATE conversation_topics SET slack_team_id = ${post.teamId},
+          slack_channel_id = ${post.channelId}, slack_thread_ts = ${post.ts}
+        WHERE id = ${thread.topic_id}::uuid`),
+    );
+    return thread.topic_id;
+  } catch (error) {
+    if (!findPgError(error, "23505")) throw error;
+  }
+  const taken = await threadUnderPost(tx, thread.floor_topic_id, post);
+  if (taken === null) return thread.topic_id;
+  await tx.execute(sql`
+    UPDATE conversation_topics SET session_id = NULL
+    WHERE id = ${thread.topic_id}::uuid`);
+  await threadWorks(tx, taken, thread.session_id);
+  await tx.execute(sql`
+    UPDATE conversation_message_threads mt SET topic_id = ${taken}::uuid
+    WHERE topic_id = ${thread.topic_id}::uuid
+      AND NOT EXISTS (SELECT 1 FROM conversation_message_threads o
+        WHERE o.message_id = mt.message_id AND o.topic_id = ${taken}::uuid)`);
+  return taken;
 }
 
 /** Notes the session as the thread's work; one it has already stays. */

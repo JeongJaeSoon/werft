@@ -71,6 +71,7 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/look-around-proposals.ts#lookAroundStartable":
     "work",
   "packages/db/src/conversations/look-around-proposals.ts#propose": "nobody",
+  "packages/db/src/conversations/talk-messages.ts#talkMessages": "another turn",
   "packages/db/src/conversations/task-proposals.ts#expireDue": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openAtomic": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openIntroductionProposals":
@@ -111,6 +112,7 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
   // And the line in the thread where one is stopped, by the same rule.
   "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
+  "packages/db/src/surface/web-tasks.ts#pending": "work",
 };
 
 /** The columns a turn's words are in, by table; `*` reads them all. */

@@ -49,11 +49,11 @@ export function wireTalkFolding(
   deps: Omit<ExecutorDeps, "egressUrl" | "logger"> &
     Parameters<typeof activeM1Release>[0] & {
       logger: StructuredLogger;
-      egressUrl: string | null;
       postTexts: ThreadPostTexts;
     },
+  egressUrl: string | null,
 ): (topicId: ConversationTopicId) => void {
-  const { egressUrl, logger } = deps;
+  const { logger } = deps;
   if (egressUrl === null) return () => {};
   return foldingBeside(
     createTalkFolder({

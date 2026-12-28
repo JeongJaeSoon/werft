@@ -43,6 +43,19 @@ export const unlinkedDmTaskOf = (
   AND NOT EXISTS (SELECT 1 FROM session_links ssl
     WHERE ssl.session_id = ${session}.id))`);
 
+/** Work in no Slack thread that a DM's own person may hand a message to. */
+export const ownDmTaskOf = (
+  session: SessionAlias,
+  input: {
+    conversationId: string;
+    workspaceId: string;
+    agentId: string;
+    personUserId: string;
+  },
+) =>
+  condition(sql`(${unlinkedDmTaskOf(session, input.conversationId)}
+    OR ${standaloneTaskOf(session, input)})`);
+
 /**
  * A DM task shown to its person alone whose open thread is in this DM: the
  * installation's and the DM channel's. False when either is unknown.

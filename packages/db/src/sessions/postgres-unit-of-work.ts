@@ -585,9 +585,8 @@ export function createPostgresSessionUnitOfWork(
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
+              ...taken,
               releaseId: input.agentReleaseId,
-              from,
-              readBefore,
             }),
             text: input.task.requestText,
           });

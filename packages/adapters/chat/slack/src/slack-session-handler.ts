@@ -1352,13 +1352,9 @@ export function createSlackSessionHandler(
       slackSubject: MentionTurnRequest["surfaceSubject"],
       behind: Pick<MentionTurnRequest, "carried" | "written">,
     ): Promise<void> => {
-      if (requesterUserId === null) {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: "no_linked_person",
-        });
-        return;
-      }
+      const notMade = (reason: string) =>
+        deps.logger.info("Slack mention not made a turn", { ...ids, reason });
+      if (requesterUserId === null) return notMade("no_linked_person");
       await stillOurs();
       // A task may have taken the thread since it was read.
       if (found === null) {
@@ -1436,13 +1432,7 @@ export function createSlackSessionHandler(
         },
         processing,
       );
-      if (started.outcome !== "queued") {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: started.outcome,
-        });
-        return;
-      }
+      if (started.outcome !== "queued") return notMade(started.outcome);
       deps.logger.info("Slack mention made a conversation turn", {
         ...ids,
         turn_id: started.turnId,

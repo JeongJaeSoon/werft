@@ -51,7 +51,6 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
-  createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
@@ -129,7 +128,6 @@ import {
   createSessionTitler,
   createSettingsConsoleService,
   createSkillRepositoryService,
-  createSkillService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -272,7 +270,7 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import { extensionDepsFor, skillServiceOn } from "./extension-deps.ts";
 import {
   egressTrustSource,
   repositorySkillGate,
@@ -812,7 +810,7 @@ const conversationConsole = conversationConsoleRoutes({
     authorization,
     sessions,
     slack: slackBotApi,
-    postTexts: slackLookups.postTexts.postTexts,
+    ...slackLookups.postTexts,
   }),
 });
 const agentSettings = agentSettingRoutes({
@@ -1662,44 +1660,30 @@ const skillRepositories =
           ),
       });
 startDailySkillCheck(skillRepositories, logger);
-const skillGitSources = createPostgresSkillGitSourceStore(db);
-const skills =
-  skillObjects === undefined
-    ? undefined
-    : createSkillService({
-        authorization,
-        ...skillStoresFor(db),
-        objects: skillObjects,
-        hosts: skillHosts,
-        gate: skillGate,
-        gitSources: (workspaceId) => skillGitSources.list(workspaceId),
-        ...(skillRepositories === undefined
-          ? {}
-          : {
-              repositoryAccess: (workspaceId, name) =>
-                skillRepositories.readableForApproval(workspaceId, name),
-            }),
-      });
+const skills = skillServiceOn(db, {
+  authorization,
+  objects: skillObjects,
+  hosts: skillHosts,
+  gate: skillGate,
+  repositories: skillRepositories,
+});
 const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-const { postTexts } = slackLookups.postTexts;
-const foldTalk = wireTalkFolding({
-  ...judging,
-  egressUrl: judgeEgressUrl,
-  postTexts,
-});
+const foldTalk = wireTalkFolding(
+  { ...judging, ...slackLookups.postTexts },
+  judgeEgressUrl,
+);
 const conversationReads = wireConversationReads({
-  postTexts,
+  ...slackLookups,
+  ...slackLookups.postTexts,
   ...slackReads,
   tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
-  threads: slackLookups.threads,
-  startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,

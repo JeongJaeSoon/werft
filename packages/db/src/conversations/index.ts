@@ -182,6 +182,7 @@ export {
   moveOutOfThread,
   placeTurnMessage,
   talkMessageVersion,
+  threadInSlack,
   threadOfSession,
   threadUnderPost,
   threadWorks,
@@ -211,9 +212,8 @@ export {
 export {
   handOffClosing,
   handOffTurnEnded,
-  standaloneTaskOf,
+  ownDmTaskOf,
   taskRequestInput,
-  unlinkedDmTaskOf,
 } from "./standalone-tasks.ts";
 export {
   createPostgresTaskProposalStore,

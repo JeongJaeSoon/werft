@@ -111,6 +111,8 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${platform}/conversation-read-tools.ts`]: 2,
     [`${platform}/handoff-tool.ts`]: 1,
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
+    // What a DM's turns answered and read, their writers kept back then.
+    [`${platform}/talk-record.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
     // The posts that answered what a session asked.

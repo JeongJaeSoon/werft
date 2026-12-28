@@ -139,6 +139,9 @@ const FIGURES = "no words";
 
 const READER_WAYS: Record<string, string> = {
   "checkpoints/checkpoint-store.ts": ITSELF,
+  "conversations/dm-talk-reads.ts": SEEN,
+  // The threads its person sees, told to that person's DM.
+  "conversations/talk-messages.ts": SEEN,
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,

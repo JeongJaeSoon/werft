@@ -27,12 +27,11 @@ import {
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  ownDmTaskOf,
   placeTurnMessage,
   recordRouteEffect,
   releaseKeptTurnRequest,
-  standaloneTaskOf,
   threadOfSession,
-  unlinkedDmTaskOf,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -168,12 +167,12 @@ const dmPersonOf = (route: PendingConversationRoute) =>
     : null;
 
 const standaloneOf = (route: PendingConversationRoute, person: string) =>
-  condition(sql`(${unlinkedDmTaskOf(sessionAlias("s"), route.conversationId)}
-    OR ${standaloneTaskOf(sessionAlias("s"), {
-      workspaceId: route.workspaceId,
-      agentId: route.agentId,
-      personUserId: person,
-    })})`);
+  ownDmTaskOf(sessionAlias("s"), {
+    conversationId: route.conversationId,
+    workspaceId: route.workspaceId,
+    agentId: route.agentId,
+    personUserId: person,
+  });
 
 const threadRefOf = (route: PendingConversationRoute) =>
   `${route.thread.channelId}:${route.thread.threadTs}`;
