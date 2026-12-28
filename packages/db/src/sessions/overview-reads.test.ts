@@ -176,7 +176,7 @@ beforeAll(async () => {
     await db.insert(schema.memberships).values({
       workspaceId: ws,
       userId: id,
-      role: who === "owner" ? "admin" : "member",
+      role: who === "owner" ? "owner" : "member",
       disabledAt: who === "left" ? new Date() : null,
     });
   }

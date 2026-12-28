@@ -14,26 +14,71 @@ import { EntryTable, EntryTitle, type Pick } from "./entry.tsx";
 
 /** The screen each built-in role is given on. */
 const PLACES = {
-  general: "/settings/workspace",
-  people: "/members",
-  team: "/members/teams",
-  agent: "/agents",
+  general: {
+    to: "/settings/workspace",
+    name: "permissions.place.general",
+    where: "permissions.where.general",
+  },
+  people: {
+    to: "/members",
+    name: "permissions.place.people",
+    where: "permissions.where.people",
+  },
+  team: {
+    to: "/members/teams",
+    name: "permissions.place.team",
+    where: "permissions.where.team",
+  },
+  agent: {
+    to: "/agents",
+    name: "permissions.place.agent",
+    where: "permissions.where.agent",
+  },
 } as const;
 
 interface BaseRole {
   readonly name: MessageKey;
+  readonly can: MessageKey;
   readonly place: keyof typeof PLACES;
 }
 
 /** The roles Werft comes with, which no one changes or deletes. */
 const BASE_ROLES = {
-  primaryOwner: { name: "permissions.owner", place: "general" },
-  owner: { name: "role.owner", place: "people" },
-  member: { name: "role.member", place: "people" },
-  teamManager: { name: "permissions.teamManager", place: "team" },
-  teamMember: { name: "permissions.teamMember", place: "team" },
-  agentManager: { name: "permissions.agentAdmin", place: "agent" },
-  agentMember: { name: "permissions.agentMember", place: "agent" },
+  primaryOwner: {
+    name: "permissions.owner",
+    can: "permissions.can.primaryOwner",
+    place: "general",
+  },
+  owner: {
+    name: "role.owner",
+    can: "permissions.can.owner",
+    place: "people",
+  },
+  member: {
+    name: "role.member",
+    can: "permissions.can.member",
+    place: "people",
+  },
+  teamManager: {
+    name: "permissions.teamManager",
+    can: "permissions.can.teamManager",
+    place: "team",
+  },
+  teamMember: {
+    name: "permissions.teamMember",
+    can: "permissions.can.teamMember",
+    place: "team",
+  },
+  agentManager: {
+    name: "permissions.agentAdmin",
+    can: "permissions.can.agentManager",
+    place: "agent",
+  },
+  agentMember: {
+    name: "permissions.agentMember",
+    can: "permissions.can.agentMember",
+    place: "agent",
+  },
 } as const satisfies Record<string, BaseRole>;
 export type BaseRoleId = keyof typeof BASE_ROLES;
 
@@ -67,15 +112,12 @@ export function BaseRoleList({
           { name: t("permissions.where"), ratio: 1 },
         ]}
         rows={ids.map((id) => {
-          const { name, place } = BASE_ROLES[id];
+          const { name, can, place } = BASE_ROLES[id];
           return {
             key: `${PREFIX}${id}`,
             name: t(name),
             face: <span className="font-medium">{t(name)}</span>,
-            cells: [
-              t(`permissions.can.${id}`).split("\n").join(", "),
-              t(`permissions.place.${place}`),
-            ],
+            cells: [t(can).split("\n").join(", "), t(PLACES[place].name)],
           };
         })}
         picked={picked}
@@ -88,7 +130,7 @@ export function BaseRoleList({
 /** Nothing here changes anything: what the role can do, and where it is given. */
 export function BaseRoleDetail({ id }: { readonly id: BaseRoleId }) {
   const { t } = useI18n();
-  const { name, place } = BASE_ROLES[id];
+  const { name, can, place } = BASE_ROLES[id];
   return (
     <>
       <EntryTitle>
@@ -102,7 +144,7 @@ export function BaseRoleDetail({ id }: { readonly id: BaseRoleId }) {
           {t("permissions.can")}
         </FieldLegend>
         <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
-          {t(`permissions.can.${id}`)
+          {t(can)
             .split("\n")
             .map((line) => (
               <li key={line}>{line}</li>
@@ -113,12 +155,12 @@ export function BaseRoleDetail({ id }: { readonly id: BaseRoleId }) {
         <FieldLegend variant="label" className="mb-1">
           {t("permissions.where")}
         </FieldLegend>
-        <Text variant="sub">{t(`permissions.where.${place}`)}</Text>
+        <Text variant="sub">{t(PLACES[place].where)}</Text>
         <div>
           <Button asChild variant="outline" size="sm">
-            <Link to={PLACES[place]}>
+            <Link to={PLACES[place].to}>
               {t("permissions.openPlace", {
-                place: t(`permissions.place.${place}`),
+                place: t(PLACES[place].name),
               })}
             </Link>
           </Button>

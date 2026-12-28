@@ -110,7 +110,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(51);
+  expect(factories.length).toBe(52);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -124,7 +124,9 @@ test("query options and the request each query makes", async () => {
               userIds: ["id-2"],
               teamIds: ["id-3"],
             })
-          : factory(client, "id-1");
+          : name === "memberCandidatesQuery"
+            ? queries.memberCandidatesQuery(client, { teamId: "id-1" }, "ki")
+            : factory(client, "id-1");
     const { queryFn, ...options } = optionsForQuery as {
       queryFn: (context: { pageParam: null }) => Promise<unknown>;
     };

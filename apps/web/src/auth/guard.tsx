@@ -180,6 +180,15 @@ export const WHO_MAY: Record<
   "account.link": "member",
 };
 
+const ONLY = {
+  primaryOwner: "guard.only.primaryOwner",
+  owner: "guard.only.owner",
+  agentManager: "guard.only.agentManager",
+  teamManager: "guard.only.teamManager",
+  team: "guard.only.team",
+  member: "guard.only.member",
+} as const satisfies Record<(typeof WHO_MAY)[ManagedPermission], string>;
+
 /** Why a control is locked for this person, from what /v1/auth/me says. */
 export function useWithheldReason(
   permission: ManagedPermission,
@@ -197,7 +206,7 @@ export function permissionReason(
   role: string | undefined,
 ): string {
   const who = WHO_MAY[permission];
-  const only = t(`guard.only.${who}`);
+  const only = t(ONLY[who]);
   return role === undefined || who === "primaryOwner"
     ? only
     : `${only} ${t("guard.yourRole", { role: roleLabel(t, role) })}`;

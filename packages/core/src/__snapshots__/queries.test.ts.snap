@@ -885,6 +885,39 @@ exports[`query options and the request each query makes 1`] = `
       "staleTime": 30000,
     },
   },
+  "memberCandidatesQuery": {
+    "calls": [
+      [
+        "/v1/teams/{team_id}/member-candidates",
+        {
+          "params": {
+            "path": {
+              "team_id": "id-1",
+            },
+            "query": {
+              "q": "ki",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "gcTime": 0,
+      "getNextPageParam": [Function],
+      "initialPageParam": null,
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "teams",
+        "id-1",
+        "candidates",
+        "ki",
+      ],
+      "retry": false,
+    },
+  },
   "memberPagesQuery": {
     "calls": [
       [
