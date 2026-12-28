@@ -1603,7 +1603,13 @@ const webReads = wireWebReads({
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access, webPages: webReads.reader },
+    {
+      ...slackReads,
+      slack: slackBotApi,
+      access,
+      webPages: webReads.reader,
+      consoleOrigin,
+    },
     installationConfig,
     github,
     tools,

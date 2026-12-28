@@ -33,7 +33,15 @@ function told(change: OwnRoutineChange, done: string): WerftMcpToolResult {
   switch (change.outcome) {
     case "done":
       return {
-        ...said(`${done}\n\n${JSON.stringify(change.routine)}`),
+        ...said(
+          [
+            done,
+            ...(change.startAt
+              ? [`Give them the link to it: ${change.startAt}`]
+              : []),
+            JSON.stringify(change.routine),
+          ].join("\n\n"),
+        ),
         structuredContent: { routine: change.routine },
       };
     case "not_asked":

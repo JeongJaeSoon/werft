@@ -295,8 +295,10 @@ export function PermissionRow({
   const { t } = useBlockText();
   const id = useId();
   const now = Date.now();
-  // What the assistant writes is allowed as it is read: it comes open.
-  const [open, setOpen] = useState(request.read_whole === true);
+  const [opened, setOpen] = useState(false);
+  // What the assistant writes is allowed as it is read: it never folds.
+  const whole = request.read_whole === true;
+  const open = whole || opened;
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -317,7 +319,7 @@ export function PermissionRow({
       title={open ? openedTitle(t, request).node : title.node}
       {...(expired ? {} : times)}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={whole ? undefined : setOpen}
       aria-busy={pending || undefined}
       data-slot="approval-row"
       data-expired={expired || undefined}

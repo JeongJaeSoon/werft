@@ -48,9 +48,20 @@ const wordsSchema = createPersonRoutineRequestSchema.omit({ id: true });
  */
 export function createAssistantRoutines(deps: {
   calls: AssistantRoutineCalls;
+  /** Null where the installation has no address of its own set. */
+  consoleOrigin?: string | null;
   now?: () => number;
 }): OwnRoutines {
   const now = deps.now ?? Date.now;
+  const startAt = (agentId: string) =>
+    deps.consoleOrigin
+      ? {
+          startAt: new URL(
+            `/dm/${agentId}?view=routines`,
+            deps.consoleOrigin,
+          ).toString(),
+        }
+      : {};
 
   /** One change in a turn the person asked for; what the schedule refuses is said. */
   async function changing(
@@ -112,7 +123,11 @@ export function createAssistantRoutines(deps: {
               (replacesId !== null && earlier.replacesId === replacesId));
           if (over) await store.remove(person, earlier.id, audit());
         }
-        return { outcome: "done", routine: viewOf(routine) };
+        return {
+          outcome: "done",
+          routine: viewOf(routine),
+          ...startAt(person.agentId),
+        };
       }),
 
     reschedule: (call, routineId, times) =>

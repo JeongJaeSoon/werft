@@ -38,6 +38,7 @@ beforeAll(async () => {
   gateway = callGateway(db);
   tools = createAssistantRoutines({
     calls: createPostgresAssistantRoutineCalls(db),
+    consoleOrigin: "https://werft.example.com",
   });
 }, 60_000);
 afterAll(() => client.close());
@@ -92,6 +93,7 @@ describe("the assistant's tools for its person's routines", () => {
         state: "draft",
         next_run_at: null,
       },
+      startAt: `https://werft.example.com/dm/${mine.world.agentId}?view=routines`,
     });
     expect(await own()).toEqual([["Morning", "draft"]]);
     expect(await mine.routines.store.due(10)).toEqual([]);

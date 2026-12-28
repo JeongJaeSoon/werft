@@ -46,6 +46,7 @@ export function werftMcpStores(
       channelGuests: WerftMcpPartDeps["channels"]["guests"];
     };
     webPages: WerftMcpPartDeps["webPages"];
+    consoleOrigin: string | null;
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
@@ -59,7 +60,7 @@ export function werftMcpStores(
     ...files,
     authorization: access.authorization,
     channels: { sharing, guests: access.channelGuests },
-    ...wireWerftMcpStores(db),
+    ...wireWerftMcpStores(db, reads.consoleOrigin),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),
     // How long a proposal opened now stays open, read as each one opens.

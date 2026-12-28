@@ -22,7 +22,8 @@ export type OwnRoutine = {
 
 /** What a change came to; `message` says why one was not made. */
 export type OwnRoutineChange =
-  | { outcome: "done"; routine: OwnRoutine }
+  /** `startAt`: where on the web the person starts a draft, once known. */
+  | { outcome: "done"; routine: OwnRoutine; startAt?: string }
   /** The running turn is not one the person asked for themselves. */
   | { outcome: "not_asked" }
   | { outcome: "not_found" }

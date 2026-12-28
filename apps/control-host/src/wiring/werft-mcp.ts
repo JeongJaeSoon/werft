@@ -13,7 +13,10 @@ import {
 } from "@werft-ai/db";
 import { createAssistantRoutines } from "@werft-ai/platform";
 
-export function wireWerftMcpStores(db: Database) {
+export function wireWerftMcpStores(
+  db: Database,
+  consoleOrigin: string | null = null,
+) {
   return {
     statusStore: createPostgresWerftStatusStore(db),
     progressNotes: createPostgresProgressNoteStore(db),
@@ -25,6 +28,7 @@ export function wireWerftMcpStores(db: Database) {
     accountNeeds: createPostgresAccountNeedStore(db),
     ownRoutines: createAssistantRoutines({
       calls: createPostgresAssistantRoutineCalls(db),
+      consoleOrigin,
     }),
     responseLanguageOf: (sessionId: string) =>
       sessionResponseLanguage(db, sessionId),

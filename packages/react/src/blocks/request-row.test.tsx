@@ -132,14 +132,17 @@ describe("a request to run a command", () => {
     expect(command()).toBe(MERGE);
   });
 
-  test("of the assistant's own to a connected tool comes open", () => {
+  test("of the assistant's own to a connected tool stands open and does not fold", () => {
     const call = asked("mcp__notes__keep", { text: "Hello" });
     const agents = row(call);
     expect(agents.title.getAttribute("aria-expanded")).toBe("false");
     agents.view.unmount();
     const { view, title } = row({ ...call, read_whole: true });
-    expect(title.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(title);
     expect(view.getByText(/Hello/).closest("[hidden]")).toBeNull();
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Deny", "Allow"]);
   });
 
   test("spells out letters that cannot be seen", () => {
@@ -329,10 +332,6 @@ describe("the end of a request's row in a list", () => {
     ],
     ["a text that leaves", asked(THREAD_POST_REQUEST_TOOL, { text: "Hello" })],
     [
-      "what the assistant writes with a connected tool",
-      asked("mcp__notes__keep", { text: "Hello" }, { read_whole: true }),
-    ],
-    [
       "a call auto mode refused",
       asked(
         "WebFetch",
@@ -347,6 +346,14 @@ describe("the end of a request's row in a list", () => {
     ["a call its sentence tells in full", FETCH],
   ])("denies or allows %s", (_, request) => {
     expect(answers(request)).toEqual(["Deny", "Allow"]);
+  });
+
+  test("has nothing for what the assistant writes, answered where it is read", () => {
+    expect(
+      answers(
+        asked("mcp__notes__keep", { text: "Hello" }, { read_whole: true }),
+      ),
+    ).toEqual([]);
   });
 
   test("has nothing for who may not answer", () => {
