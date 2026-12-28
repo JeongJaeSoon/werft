@@ -15,6 +15,7 @@ import {
 import { ArrowLeft, EyeOff, Folder as FolderIcon, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { useOpened } from "../../components/window-steps.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useMemoryActions, useUnsaved } from "./memory-actions.tsx";
 import { MemoryDocument } from "./memory-document.tsx";
@@ -147,6 +148,16 @@ export function MemoryFiles({
     return () => clearTimeout(later);
   }, [q]);
   const search = useQuery(memorySearchQuery(client, agentId, typed));
+  // The window an address opens over what was not written stands on that page.
+  const { open: heldOpen } = useOpened("held");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `leave` is new at every render, and only the window opening asks.
+  useEffect(() => {
+    if (!heldOpen || openId === "unwritten") return;
+    leave(() => {
+      setOpenId("unwritten");
+      setReading(true);
+    });
+  }, [heldOpen]);
 
   if (list.data === undefined || none.isPending) {
     // An api from before the files were listed answers 404 for the path.
