@@ -691,6 +691,11 @@
     [data-stack] tr {
       position: relative;
     }
+    /* Nothing to slide: a small button's 44px past the edge is no wider row. */
+    [data-slot="table-container"]:has(> [data-stack]) {
+      overflow: clip;
+      overflow-clip-margin: var(--werft-space-2);
+    }
     /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
     [data-stack] td:not([data-keep]) {
       overflow: clip visible;
@@ -857,11 +862,6 @@
     [data-phone-window] [data-window-body] [data-window-buttons] {
       order: 1;
       width: 100%;
-
-      & > div {
-        flex: 1 1 auto;
-        align-items: stretch;
-      }
     }
     [data-phone-window] [data-window-body] [data-window-answers] button,
     [data-phone-window] [data-window-body] [data-window-answers] a {
@@ -870,6 +870,13 @@
         align-self: stretch;
         height: 2.75rem;
       }
+    }
+    /* Answers side by side are as wide as each other, whatever they say. */
+    [data-phone-window]
+      [data-window-body]
+      [data-window-buttons]
+      > :is(button, a)[data-werft-button] {
+      flex: 1 1 6rem;
     }
     /* Its arrow at the top closes it already. */
     [data-phone-window="page"] [data-slot="dialog-footer"][data-close-only] {

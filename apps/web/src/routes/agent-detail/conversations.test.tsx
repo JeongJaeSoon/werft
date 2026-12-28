@@ -1179,7 +1179,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       return { user, part };
     }
 
-    test("an open one's [Start] presses it, says it started, and reads the turn again, the button gone once it started", async () => {
+    test("an open one's [Start] presses it, says it started, and reads the turn again, the button left in its place and held", async () => {
       let reads = 0;
       const { api } = serve([proposing], null, "strict", {
         [`GET ${TURNS}/${id(1)}`]: () => {
@@ -1199,10 +1199,12 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       await user.click(within(part).getByRole("button", { name: "시작" }));
 
       await within(part).findByText("작업을 시작했습니다.");
-      await waitFor(() =>
-        expect(within(part).queryByRole("button", { name: "시작" })).toBeNull(),
-      );
-      expect(part.textContent).toContain("시작됨");
+      await waitFor(() => expect(part.textContent).toContain("시작됨"));
+      expect(
+        within(part)
+          .getByRole("button", { name: "시작" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(
         api.calls.filter((c) => `${c.method} ${c.path}` === START),
       ).toHaveLength(1);

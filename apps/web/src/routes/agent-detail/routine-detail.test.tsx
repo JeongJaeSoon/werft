@@ -1842,9 +1842,18 @@ describe("둘러보기의 열린 제안", () => {
     await user.click(within(row).getByRole("button", { name: "시작" }));
     expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
     const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
-    await waitFor(() =>
-      expect(within(kept).queryAllByRole("button")).toHaveLength(0),
-    );
+    // Both stay where they stood, with nothing left to press.
+    expect(
+      within(kept)
+        .getAllByRole("button")
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-disabled"),
+        ]),
+    ).toEqual([
+      ["시작", "true"],
+      ["넘기기", "true"],
+    ]);
     expect(within(kept).getByRole("status").textContent).toBe(
       "작업을 시작했습니다.",
     );

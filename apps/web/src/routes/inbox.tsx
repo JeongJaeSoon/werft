@@ -7,7 +7,10 @@ import type {
   EndingNoticeItem,
   StoppedWaitItem,
 } from "@werft-ai/contracts";
-import { answerablePendingRequestsQuery } from "@werft-ai/core";
+import {
+  answerablePendingRequestsQuery,
+  linkedAccountsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   endingNoticeText,
@@ -190,6 +193,11 @@ function Inbox() {
   const read = useQuery(answerablePendingRequestsQuery(client));
   const setups = useInboxSetups();
   const proposals = useInboxProposals();
+  // Read with the list, so that a proposal opens knowing what holds its start.
+  useQuery({
+    ...linkedAccountsQuery(client),
+    enabled: proposals.items.length > 0,
+  });
   const now = useMinute(true);
   const waitText = useWaitText();
 
@@ -498,9 +506,11 @@ function Inbox() {
     const linkProps = {
       "data-inbox-link": id,
       "aria-current": id === effectiveId || undefined,
-      className:
+      className: cn(
         // On a phone the whole row is the link's to press.
-        "line-clamp-2 font-medium text-foreground text-control leading-5 break-keep wrap-anywhere hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
+        "font-medium text-foreground text-control leading-5 hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
+        item.proposal ? "truncate" : "line-clamp-2 break-keep wrap-anywhere",
+      ),
       // The title picks the row; where it leads is the detail's link.
       onClick: (event: MouseEvent) => {
         event.preventDefault();
@@ -698,7 +708,15 @@ function Inbox() {
                       <KindTag kind={picked.kind}>
                         {kindWord(picked.kind)}
                       </KindTag>
-                      <h2 className="m-0 min-w-0 font-semibold text-part break-keep wrap-anywhere">
+                      <h2
+                        className={cn(
+                          "m-0 min-w-0 font-semibold text-part",
+                          // Its task says in full below what is cut here.
+                          picked.proposal
+                            ? "truncate"
+                            : "break-keep wrap-anywhere",
+                        )}
+                      >
                         {titleOf(picked)}
                       </h2>
                     </div>
