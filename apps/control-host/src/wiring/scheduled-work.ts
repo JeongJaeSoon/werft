@@ -1,3 +1,4 @@
+import type { UserId } from "@werft-ai/contracts";
 import type {
   FollowUpItem,
   ListFollowUpsResponse,
@@ -7,7 +8,9 @@ import {
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresAssistantStore,
   createPostgresFollowUpStore,
+  createPostgresPersonRoutineStore,
   createPostgresRoutineStore,
   createPostgresSurfaceBindingStore,
   type Database,
@@ -18,6 +21,7 @@ import {
   type ChannelMemberCheckable,
   channelNameGate,
   createConversationFollowUpService,
+  createPersonRoutineService,
   createRoutineService,
   FOLLOW_UP_WAKING,
   SessionServiceError,
@@ -83,6 +87,12 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
       watched: async () => ({ unreadable: [] }),
     },
   });
+  const personRoutineStore = createPostgresPersonRoutineStore(db);
+  const personRoutines = createPersonRoutineService({
+    authorization,
+    assistants: createPostgresAssistantStore(db),
+    store: personRoutineStore,
+  });
   const followUps = createConversationFollowUpService({
     authorization,
     agents: createPostgresAgentStore(db),
@@ -136,6 +146,18 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
       }
     },
 
+    /** The person's own routines with the assistant; none of another agent. */
+    async own(workspaceId: string, agentId: string, userId: UserId) {
+      const read = await personRoutineStore.ofPerson({
+        workspaceId,
+        agentId,
+        userId,
+      });
+      return read.flatMap(({ routine }) =>
+        routine.state === "on" || routine.state === "paused" ? [routine] : [],
+      );
+    },
+
     /** Whether the person may stop a look back someone else asked for. */
     manages: (caller: Caller, agentId: string) =>
       wouldAllow(authorization, caller, "routine.manage", {
@@ -156,7 +178,10 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
         const { receipt_id } = await (act === "follow_up_stop"
           ? followUps.cancel(caller, agentId, id)
           : act === "routine_pause"
-            ? routines.pause(caller, id)
+            ? routines.pause(caller, id).catch((error: unknown) => {
+                if (!refusedBy(error, UNSEEN)) throw error;
+                return personRoutines.pause(caller, id);
+              })
             : routines.resume(caller, id));
         return receipt_id === null ? "unchanged" : "moved";
       } catch (error) {
