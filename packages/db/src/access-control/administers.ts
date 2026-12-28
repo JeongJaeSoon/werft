@@ -355,7 +355,14 @@ export function agentUsable(
   // An unpublished agent is open to no one by its usage (agent key aside):
   // only those `insideAgent` lets through, who reach it before publish.
   const branches: SQL[] = [
-    and(sql`NOT ${closed}`, agentPublished(db, agentId)) as SQL,
+    and(
+      sql`NOT ${closed}`,
+      agentPublished(db, agentId),
+      // The assistant works for a person and no one else.
+      who.userId === null
+        ? sql`NOT EXISTS (SELECT 1 FROM agents own WHERE own.id = ${agentId} AND own.kind = 'assistant')`
+        : undefined,
+    ) as SQL,
   ];
   // A malformed id names nobody; it must not reach a uuid comparison.
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {

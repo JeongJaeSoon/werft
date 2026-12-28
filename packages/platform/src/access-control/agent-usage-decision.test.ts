@@ -5,6 +5,7 @@ const none: UsageFacts = {
   scope: "private",
   agentKey: false,
   personless: false,
+  assistant: false,
   workspaceManager: false,
   directAdmin: false,
   usageTeams: [],
@@ -18,6 +19,17 @@ describe("decideUsage", () => {
     expect(
       decideUsage({ ...none, scope: "workspace", personless: true }),
     ).toEqual({ allowed: true, basis: "public", teamId: null });
+  });
+
+  test("the assistant is open to a person and to no caller without one", () => {
+    const assistant = { ...none, scope: "workspace", assistant: true } as const;
+    expect(decideUsage(assistant)).toMatchObject({ allowed: true });
+    expect(decideUsage({ ...assistant, personless: true })).toEqual({
+      allowed: false,
+    });
+    expect(
+      decideUsage({ ...assistant, personless: true, agentKey: true }),
+    ).toEqual({ allowed: false });
   });
 
   test("a private agent refuses a person with no grant", () => {

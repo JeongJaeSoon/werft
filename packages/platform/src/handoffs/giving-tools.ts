@@ -127,6 +127,8 @@ const REFUSED: Readonly<Record<HandOffRefusal, string>> = {
     "something you waited for started this turn, not a person. Do what you can yourself, and say in your reply what another agent could take on once a person asks for it.",
   handed_work:
     "another agent handed you this work, and it cannot be handed on again.",
+  assistant:
+    "you hand no work to other agents. Tell the person which agent to ask, and what to ask it.",
   shared_channel:
     "another organization may read the channel your answers go to, or nobody could confirm that none does. Tell the person, who can ask for it in a channel of the company's own.",
   web_conversation:

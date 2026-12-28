@@ -36,6 +36,8 @@ export type UsageFacts = {
   agentKey: boolean;
   /** No person behind the caller (a service key not bound to an agent). */
   personless: boolean;
+  /** The workspace's assistant, which works for a person and no one else. */
+  assistant: boolean;
   workspaceManager: boolean;
   directAdmin: boolean;
   /** Live teams the requester is in that the agent lists as users. */
@@ -52,6 +54,7 @@ const first = (ids: readonly string[]): string | null =>
   [...ids].sort()[0] ?? null;
 
 export function decideUsage(facts: UsageFacts): UsageDecision {
+  if (facts.assistant && facts.personless) return { allowed: false };
   if (facts.agentKey) {
     return { allowed: true, basis: "agent_key", teamId: null };
   }

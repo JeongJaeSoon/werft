@@ -70,6 +70,7 @@ export async function usageOf(
   const [agent] = await run(
     tx
       .select({
+        kind: agents.kind,
         managingTeamId: agents.managingTeamId,
         activeReleaseId: agents.activeReleaseId,
       })
@@ -97,6 +98,7 @@ export async function usageOf(
     scope,
     agentKey,
     personless: who.userId === null,
+    assistant: agent.kind === "assistant",
     workspaceManager: roleHolds(who.role, "agent.manage"),
     directAdmin: false,
     usageTeams: [],

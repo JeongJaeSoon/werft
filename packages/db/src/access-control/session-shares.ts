@@ -717,16 +717,18 @@ async function setShare(
         .for("share", { of: agents });
     }
     // Two first changes would otherwise both find no row to lock.
-    await tx
-      .insert(sessionShares)
-      .values({
-        sessionId,
-        ownerId: input.ownerId,
-        workspaceId: input.workspaceId,
-        scope: "workspace",
-        revision: 0,
-      })
-      .onConflictDoNothing();
+    if (fixed === undefined) {
+      await tx
+        .insert(sessionShares)
+        .values({
+          sessionId,
+          ownerId: input.ownerId,
+          workspaceId: input.workspaceId,
+          scope: "workspace",
+          revision: 0,
+        })
+        .onConflictDoNothing();
+    }
     const [locked] = await tx
       .select({ revision: sessionShares.revision })
       .from(sessionShares)

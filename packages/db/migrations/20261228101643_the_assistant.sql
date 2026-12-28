@@ -13,23 +13,59 @@ $$;--> statement-breakpoint
 CREATE TRIGGER agents_keep_kind BEFORE UPDATE OF kind ON agents
 FOR EACH ROW WHEN (NEW.kind IS DISTINCT FROM OLD.kind)
 EXECUTE FUNCTION agents_keep_kind();--> statement-breakpoint
-CREATE FUNCTION assistant_refuses_admins() RETURNS trigger
+-- A row the assistant never has. The argument names the column that ends in
+-- its agent's id.
+CREATE FUNCTION assistant_refuses_row() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM "public"."agents"
-    WHERE "id" = NEW."agent_id" AND "kind" = 'assistant'
+    WHERE "id" = right(to_jsonb(NEW) ->> TG_ARGV[0], 36)::uuid
+      AND "kind" = 'assistant'
   ) THEN
-    RAISE EXCEPTION 'the assistant has no admins of its own'
+    RAISE EXCEPTION 'the assistant has no row in %', TG_TABLE_NAME
       USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
   END IF;
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
 CREATE TRIGGER agent_admins_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON agent_admins
-FOR EACH ROW EXECUTE FUNCTION assistant_refuses_admins();--> statement-breakpoint
+FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
 CREATE TRIGGER agent_admin_teams_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON agent_admin_teams
-FOR EACH ROW EXECUTE FUNCTION assistant_refuses_admins();--> statement-breakpoint
+FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE TRIGGER api_keys_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON api_keys
+FOR EACH ROW WHEN (NEW.agent_id IS NOT NULL) EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE TRIGGER agent_handoffs_not_to_assistant BEFORE INSERT OR UPDATE OF receiver_agent_id ON agent_handoffs
+FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('receiver_agent_id');--> statement-breakpoint
+CREATE TRIGGER surface_bindings_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, surface_kind ON surface_bindings
+FOR EACH ROW WHEN (NEW.surface = 'slack' AND NEW.surface_kind IS DISTINCT FROM 'dm') EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE TRIGGER conversations_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, kind ON conversations
+FOR EACH ROW WHEN (NEW.kind <> 'dm') EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE TRIGGER memory_folders_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, kind ON memory_folders
+FOR EACH ROW WHEN (NEW.kind <> 'person') EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE TRIGGER workspace_mcp_connections_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON workspace_mcp_connections
+FOR EACH ROW WHEN (NEW.subject LIKE 'agent:%') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
+CREATE TRIGGER api_connection_keys_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON api_connection_keys
+FOR EACH ROW WHEN (NEW.subject LIKE 'agent:%') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
+CREATE TRIGGER agent_github_settings_not_of_assistant BEFORE INSERT ON agent_github_settings
+FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+CREATE FUNCTION session_shares_keep_assistant_private() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "public"."sessions" AS s
+    JOIN "public"."agent_releases" AS r ON r."id" = s."agent_release_id"
+    JOIN "public"."agents" AS a ON a."id" = r."agent_id"
+    WHERE s."id" = NEW."session_id" AND a."kind" = 'assistant'
+  ) THEN
+    RAISE EXCEPTION 'session % is of the assistant and stays private', NEW."session_id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER session_shares_keep_assistant_private BEFORE INSERT OR UPDATE OF scope ON session_shares
+FOR EACH ROW WHEN (NEW.scope <> 'private') EXECUTE FUNCTION session_shares_keep_assistant_private();--> statement-breakpoint
 CREATE OR REPLACE FUNCTION agents_start_with_admin() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

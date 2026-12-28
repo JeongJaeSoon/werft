@@ -232,6 +232,7 @@ describe("relationOf", () => {
     scope: "private",
     agentKey: false,
     personless: false,
+    assistant: false,
     workspaceManager: false,
     directAdmin: false,
     usageTeams: [],

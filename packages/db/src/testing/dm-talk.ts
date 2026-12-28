@@ -45,8 +45,14 @@ import { makeFixtureRelease } from "./spec-pins.ts";
 
 const TTL_MS = 180_000;
 
-/** One agent, its Slack app in one team, and people who each have a DM. */
-export async function dmTalkWorld(db: Database) {
+/**
+ * One agent, or the workspace's assistant, its Slack app in one team, and
+ * people who each have a DM.
+ */
+export async function dmTalkWorld(
+  db: Database,
+  kind: "agent" | "assistant" = "agent",
+) {
   const workspaceId = randomUUID();
   const agentId = randomUUID();
   const installationId = randomUUID();
@@ -62,7 +68,9 @@ export async function dmTalkWorld(db: Database) {
   await fixtureAgent(db, {
     id: agentId,
     workspaceId,
-    managingTeamId: await fixtureTeam(db, workspaceId),
+    kind,
+    managingTeamId:
+      kind === "agent" ? await fixtureTeam(db, workspaceId) : null,
     slug: "agent",
     name: "agent",
     status: "active",

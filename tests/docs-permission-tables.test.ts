@@ -238,6 +238,7 @@ test("what each relation to an agent lets a person do", async () => {
           scope: "private",
           agentKey: false,
           personless: false,
+          assistant: false,
           workspaceManager: who.role === "admin",
           directAdmin: who.userId === PEOPLE.agent_admin,
           usageTeams:
