@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { rememberRuleSchema } from "../api/answer.ts";
 import { mcpConfirmRequestSchema } from "../api/mcp-confirm.ts";
 import {
   permissionClassifierSchema,
   workingFolderSchema,
 } from "../api/pending.ts";
 import { requiredUnknownSchema, sha256HexSchema } from "../shared/index.ts";
+import { rememberRuleSchema } from "../shared/remember-rule.ts";
 
 /** A permission a worker registers, as `registerPendingRequestSchema` takes it. */
 export const permissionRequestSchema = z

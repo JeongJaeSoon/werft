@@ -1,5 +1,4 @@
 import type { AgentUsageScope } from "@werft-ai/contracts";
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   type AgentUsageState,
   type AgentUsageStore,
@@ -41,8 +40,6 @@ type Reader = Pick<Database, "select">;
 type Lockable<R> = PromiseLike<R> & {
   for(strength: "share"): PromiseLike<R>;
 };
-
-const MANAGERS: readonly string[] = WORKSPACE_MANAGER_ROLES;
 
 /**
  * Whether `who` may use the agent and who they are to it, as of this read, or
@@ -100,7 +97,7 @@ export async function usageOf(
     scope,
     agentKey,
     personless: who.userId === null,
-    workspaceManager: who.role !== null && MANAGERS.includes(who.role),
+    workspaceManager: roleHolds(who.role, "agent.manage"),
     directAdmin: false,
     usageTeams: [],
     adminTeams: [],

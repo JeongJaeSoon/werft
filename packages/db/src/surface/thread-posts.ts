@@ -18,7 +18,7 @@ import {
   type ThreadPostStore,
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { holdsUnseen, redactValue } from "@werft-ai/system";
+import { holdsUnseen, maskForReader } from "@werft-ai/system";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -403,7 +403,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         }
         // What a person is shown of a call is this redacted copy: with a part
         // of it hidden, nobody can read all that would be posted.
-        if (redactValue({ text: input.text }).text !== input.text) {
+        if (maskForReader(input.text) !== input.text) {
           await refuse(
             "post_masked",
             "Part of the text is hidden from the people it is shown to",

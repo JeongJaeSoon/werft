@@ -8,11 +8,21 @@
 # apps/worker/Dockerfile for why and tests/images.test.ts for the check.
 ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
-# One stage and no `bun install`: the proxy imports nothing but Bun, its own
-# files and the files of @werft-ai/system copied below. tests/images.test.ts
-# fails when that list and the proxy's imports differ, or when
-# apps/egress-proxy/package.json gains another dependency; that is when this
-# grows the deps stage the other apps have.
+# Installed for the one package of npm the proxy ships, the secret filter,
+# which `runtime` copies out. The proxy imports nothing else but Bun, its own
+# files and the files of @werft-ai/system copied below: tests/images.test.ts
+# fails when that list and the proxy's imports differ.
+FROM ${BUN_IMAGE} AS deps
+WORKDIR /app
+COPY package.json bun.lock bunfig.toml ./
+RUN --mount=type=bind,source=apps,target=/src/apps \
+    --mount=type=bind,source=packages,target=/src/packages \
+  cd /src && find apps packages -name package.json -exec cp --parents '{}' /app/ \;
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+    --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \
+  && sh /tmp/image-prune.sh --delete /app
+
 FROM ${BUN_IMAGE} AS runtime
 # Debian's security fixes: see APT_UPGRADE_KEY in apps/worker/Dockerfile.
 ARG APT_UPGRADE_KEY=
@@ -23,13 +33,15 @@ WORKDIR /app
 # Owned by root and only readable by the proxy's user, so a compromised
 # proxy cannot rewrite the code the next start runs.
 COPY apps/egress-proxy/package.json ./
-# Werft's license, and the licenses of what this image ships: the Bun base.
+# Werft's license, and the licenses of what this image ships: the Bun base and
+# the secret filter, whose own are beside it.
 # The package advisory list too, when the build was given one (images.yml's
 # publish jobs always are): without it the proxy starts on an empty list.
 COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./
+COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter
 COPY apps/egress-proxy/src ./src
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
-COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/mcp-confirm.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
+COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/mcp-confirm.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/secret-filter.ts packages/system/src/secret-rules.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/values-after-names.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

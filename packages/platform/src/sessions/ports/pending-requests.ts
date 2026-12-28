@@ -12,6 +12,7 @@ import {
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
   type RegisterPendingRequest,
+  type SettledRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
@@ -54,6 +55,13 @@ export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
  */
 export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
   "managing_team_changed" as const;
+/**
+ * The settled reason of a request whose denial stopped its turn there. One
+ * denied without it was handed to the engine, whose turn went on.
+ */
+export const REQUEST_DENIED = "request_denied" as const;
+/** Why the requests its turn waited on beside such a one closed. */
+export const REQUEST_CANCELLED_BY_DENIAL = "beside_denied" as const;
 /** Every reason the platform cancels a request with, for good. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
@@ -61,6 +69,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_CANCELLED_BY_DENIAL,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 
@@ -271,12 +280,24 @@ export interface PendingRequestStore {
   ): Promise<PendingRequest[] | null>;
   /**
    * The session's requests an emergency stop of its agent or its workspace
-   * cancelled, each with which.
+   * cancelled, each with which. One closed by a denial beside it is settled.
    */
   listStopCancelled(
     ownerId: string,
     sessionId: string,
-  ): Promise<(PendingRequest & { closed_reason: RequestStopReason })[]>;
+  ): Promise<
+    (PendingRequest & {
+      closed_reason: Exclude<
+        RequestStopReason,
+        typeof REQUEST_CANCELLED_BY_DENIAL
+      >;
+    })[]
+  >;
+  /**
+   * The session's requests a person decided and those a denial beside them
+   * closed, the latest SETTLED_REQUESTS_MAX, oldest first.
+   */
+  listSettled(ownerId: string, sessionId: string): Promise<SettledRequest[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or
@@ -365,6 +386,9 @@ export type RegisterPendingInput = {
   // new row of any other is refused with `no_approver`, and nobody is told,
   // since the turn goes on and says so itself.
   confirm?: StoredMcpConfirm;
+  // The tool's switch is off, so an allow would run nothing: a new row is
+  // refused with `switched_off`; a replay of a row already written stands.
+  switchedOff?: true;
   // Present only when the worker said it parks on a timer and the waits
   // could be read: a new row with a checkpoint may get a park time and the longer
   // expiry it takes once parked. Its live expiry stays as without.
@@ -396,6 +420,7 @@ export type RegisterPendingResult =
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
   | { outcome: "no_approver" }
+  | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }
   | FenceRejection;

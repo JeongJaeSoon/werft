@@ -14,6 +14,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import { textLanguage } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   reasonCodeOf,
@@ -30,7 +31,6 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
-import { textLanguage } from "../text-language.ts";
 import type {
   ChannelReadAudience,
   ChannelReadGate,

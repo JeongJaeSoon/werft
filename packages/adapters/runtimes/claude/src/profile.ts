@@ -1,9 +1,13 @@
 import { tmpdir } from "node:os";
-import { parsePermissionRules } from "@werft-ai/contracts";
+import {
+  MONITORING_SIGNAL_VALUES,
+  parsePermissionRules,
+} from "@werft-ai/contracts";
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   assertGitEnvironment,
   proxyUrlWithTraceId,
+  type TelemetryExport,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
 
@@ -181,6 +185,7 @@ export function runtimeEnvironment(
     | "egressTraceId"
     | "gitEnvironment"
     | "sessionEnvironment"
+    | "telemetry"
     | "home"
     | "maxOutputTokens"
     | "memoryDirectory"
@@ -271,6 +276,9 @@ export function runtimeEnvironment(
     environment.CURL_CA_BUNDLE = config.combinedCaBundle;
     environment.REQUESTS_CA_BUNDLE = config.combinedCaBundle;
   }
+  if (config.telemetry !== undefined) {
+    Object.assign(environment, telemetryEnvironment(config.telemetry));
+  }
   const auth = config.profile.auth;
   if (auth.kind === "bearer") {
     environment.ANTHROPIC_AUTH_TOKEN = auth.value;
@@ -291,6 +299,49 @@ export function runtimeEnvironment(
     bypassProxyFor(environment, new URL(auth.transport).hostname, host);
   }
   return environment;
+}
+
+const TELEMETRY_EXPORTERS = {
+  logs: "OTEL_LOGS_EXPORTER",
+  metrics: "OTEL_METRICS_EXPORTER",
+  traces: "OTEL_TRACES_EXPORTER",
+} as const;
+
+/**
+ * What has the engine write its logs, metrics and traces to `endpoint`.
+ * Each switch for the words of a conversation is set either way, so no later
+ * default of the engine's opens one. A raw API body is never written: it
+ * holds the whole conversation again in every record.
+ */
+function telemetryEnvironment(
+  telemetry: TelemetryExport,
+): Record<string, string> {
+  const { endpoint, includeContent, metrics, signals } = telemetry;
+  const words = includeContent ? "1" : "0";
+  return {
+    CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+    // Its traces are a beta it asks to be told of.
+    ...(signals.includes("traces")
+      ? { CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1" }
+      : {}),
+    ...Object.fromEntries(
+      MONITORING_SIGNAL_VALUES.map((signal) => [
+        TELEMETRY_EXPORTERS[signal],
+        signals.includes(signal) ? "otlp" : "none",
+      ]),
+    ),
+    OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
+    OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
+    ...(metrics === null
+      ? {}
+      : { OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: metrics }),
+    OTEL_METRICS_INCLUDE_ACCOUNT_UUID: "false",
+    OTEL_LOG_USER_PROMPTS: words,
+    OTEL_LOG_ASSISTANT_RESPONSES: words,
+    OTEL_LOG_TOOL_DETAILS: words,
+    OTEL_LOG_TOOL_CONTENT: words,
+    OTEL_LOG_RAW_API_BODIES: "0",
+  };
 }
 
 /**

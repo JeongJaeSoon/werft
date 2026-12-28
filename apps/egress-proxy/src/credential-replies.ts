@@ -1,6 +1,5 @@
 import { unanswered } from "@werft-ai/system/upstream-http";
 import type { PackagesOff } from "./authorizer-refusals.ts";
-import type { Authorized } from "./credential.ts";
 import { s3Error } from "./credential-bodies.ts";
 import {
   BUDGET_EXCEEDED,
@@ -12,6 +11,7 @@ import {
   UNDECIDED_RETRY_AFTER_SECONDS,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { packageRefusal } from "./package-security/package-age.ts";

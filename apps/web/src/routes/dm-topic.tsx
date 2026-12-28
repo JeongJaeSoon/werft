@@ -267,8 +267,9 @@ export function DmConversation({
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
-        // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
+        // this scroll: out of it they stretch the page past the window. On a
+        // phone it scrolls to the screen's edge, past what ends at the margin.
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none] max-md:-mx-4 max-md:px-4 md:pt-6"
       >
         {head}
         {topicId === null ? null : <WholeConversation agentId={agentId} />}

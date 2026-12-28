@@ -124,11 +124,12 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
    * store over the same database, as a restarted control plane is.
    */
   async function asking(refuse: boolean) {
-    const judged = { refuse };
+    const judged = { refuse, switchedOff: null as string | null };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
         pending: createPostgresWorkerPendingStore(db),
         noApprover: async () => (judged.refuse ? { place: "scheduled" } : null),
+        switchedOff: async () => judged.switchedOff,
       });
     const gateway = gatewayOf();
     const { sessionId, principal, scope } = await claimedSession(
@@ -219,6 +220,30 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     expect(await noticeRows(sessionId)).toEqual([]);
   });
 
+  test("one whose tool's switch is off is refused with why, nobody is asked or told, and one already waiting stands", async () => {
+    const { sessionId, gateway, register, judged } = await asking(false);
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    judged.switchedOff = "It is off";
+    expect(await register(gateway, "toolu_off")).toMatchObject({
+      status: 409,
+      code: "GITHUB_REFUSED",
+      message: "It is off",
+    });
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    expect(
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([{ requestId: "toolu_waits" }]);
+    expect(await noApproverEvents(sessionId)).toEqual([]);
+    expect(await noticeRows(sessionId)).toEqual([]);
+  });
+
   test("each request refused is told once of its own", async () => {
     const { sessionId, gateway, register } = await asking(true);
     await register(gateway, "toolu_a");
@@ -232,8 +257,11 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
   });
 
   test("a request that waits, is answered with a denial, or expires is not told so", async () => {
-    const { sessionId, gateway, register } = await asking(false);
-    const answer = async (requestId: string, decision: "allow" | "deny") => {
+    const answer = async (
+      sessionId: string,
+      requestId: string,
+      decision: "allow" | "deny",
+    ) => {
       const service = createPendingRequestService({
         authorization: databasePolicy(db),
         store: createPostgresPendingRequests(db),
@@ -249,26 +277,35 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
         throw error;
       }
     };
-    expect(await register(gateway, "toolu_denied")).toMatchObject({
-      request_id: "toolu_denied",
-    });
-    expect(await answer("toolu_denied", "deny")).toBe("answered");
-    expect(await register(gateway, "toolu_expired")).toMatchObject({
-      request_id: "toolu_expired",
-    });
+    // A denial stops the turn, which asks nothing after it: a session each.
+    const denied = await asking(false);
+    expect(await denied.register(denied.gateway, "toolu_denied")).toMatchObject(
+      { request_id: "toolu_denied" },
+    );
+    expect(await answer(denied.sessionId, "toolu_denied", "deny")).toBe(
+      "answered",
+    );
+    const expired = await asking(false);
+    expect(
+      await expired.register(expired.gateway, "toolu_expired"),
+    ).toMatchObject({ request_id: "toolu_expired" });
     await db
       .update(pendingRequests)
       .set({ expiresAt: new Date(Date.now() - 60_000) })
       .where(eq(pendingRequests.requestId, "toolu_expired"));
-    expect(await answer("toolu_expired", "allow")).toBe("REQUEST_EXPIRED");
-    expect(await noApproverEvents(sessionId)).toEqual([]);
-    expect(await noticeRows(sessionId)).toEqual([]);
-    expect(
-      await db
-        .select({ key: slackOutbox.dedupeKey })
-        .from(slackOutbox)
-        .where(eq(slackOutbox.sessionId, sessionId)),
-    ).toEqual([]);
+    expect(await answer(expired.sessionId, "toolu_expired", "allow")).toBe(
+      "REQUEST_EXPIRED",
+    );
+    for (const { sessionId } of [denied, expired]) {
+      expect(await noApproverEvents(sessionId)).toEqual([]);
+      expect(await noticeRows(sessionId)).toEqual([]);
+      expect(
+        await db
+          .select({ key: slackOutbox.dedupeKey })
+          .from(slackOutbox)
+          .where(eq(slackOutbox.sessionId, sessionId)),
+      ).toEqual([]);
+    }
   });
 });
 

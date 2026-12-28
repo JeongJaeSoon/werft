@@ -260,6 +260,10 @@ export const turnSummarySchema = z.object({
     description:
       "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
   }),
+  runs_again_turn_id: turnIdSchema.optional().meta({
+    description:
+      "The turn this one runs again: its worker was gone before it ended, and the platform started it over by itself. `message` is that turn's, sent once. Absent on any other turn, and from a server before the field.",
+  }),
   may_have_reached_outside: z.boolean().optional().meta({
     description:
       "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
@@ -296,18 +300,18 @@ export const turnSummarySchema = z.object({
     .array(
       z.object({
         server: z.string(),
-        reason: z.enum(["sign_in_again", "not_connected"]),
+        reason: z.enum(["sign_in_again", "not_connected"]).optional(),
         used: z.enum(["agent", "workspace", "none"]),
       }),
     )
     .optional()
     .meta({
       description:
-        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
+        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept.",
     }),
   mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
     description:
-      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in.",
   }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
@@ -327,10 +331,13 @@ export type PostSessionMessageResponse = z.infer<
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
 export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
-/** One server a turn used another account than the person's own on, or none. */
-export type OwnAccountUnused = NonNullable<
-  TurnSummary["own_accounts_unused"]
->[number];
+/**
+ * One server a turn used another account than the person's own on, or none,
+ * as that person is told of it.
+ */
+export type OwnAccountUnused = Required<
+  NonNullable<TurnSummary["own_accounts_unused"]>[number]
+>;
 export type TurnContext = z.infer<typeof turnContextSchema>;
 export type TurnTiming = z.infer<typeof turnTimingSchema>;
 export type TurnDetail = z.infer<typeof turnDetailSchema>;

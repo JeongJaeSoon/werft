@@ -10,7 +10,6 @@ import type {
   MemoryFilesRequest,
   MemoryHarvestRequest,
   RefusedCall,
-  ReleaseRequest,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -40,6 +39,7 @@ import {
   type ParkedApproval,
   type RuntimeEvent,
   type RuntimeStart,
+  type TelemetryExport,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
@@ -59,6 +59,7 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
 import type { TurnLimit } from "./turn-limits.ts";
@@ -103,6 +104,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   shellEnvironment?: Readonly<Record<string, string>>;
   /** The claim's egress trace ID for the engine's proxy variables. */
   egressTraceId?: string;
+  /** What the engine is to write about itself, and where to. */
+  telemetry?: TelemetryExport;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**
@@ -199,6 +202,8 @@ export type WorkerHostOptions = {
   /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */
   approvalCheckpointMs?: number;
   telemetry?: TelemetryFactory;
+  /** Where the engine's own data goes on from; absent, it sends none. */
+  engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold">;
   /** Hands the claim's commit author and trailers to the image's git config and hook. */
   gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
   /**
@@ -257,7 +262,7 @@ export type WorkerHostOptions = {
    */
   sentFiles?: (
     scope: WorkerScope,
-    scrubber: Pick<SecretScrubber, "scrub">,
+    scrubber: Pick<SecretScrubber, "refuses">,
     cancelled: () => boolean,
   ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
@@ -315,8 +320,6 @@ export type Stop = {
   requested?: true;
   /** Why an idle stop is not the idle timeout's, for the stop count. */
   cause?: "budget_exceeded" | "drain_requested" | "unsaved";
-  /** With `unsaved`: the turn no checkpoint covers, for the release to name. */
-  unsaved?: NonNullable<ReleaseRequest["unsaved"]>;
 };
 
 /**
@@ -589,6 +592,8 @@ export type OwedCheckpoint = {
   /** The idle worker's captures of it that failed, and when the next is due. */
   idleFailures?: number;
   idleRetryAt?: number;
+  /** The stop of the last poll was a `worker_change`, and was tried. */
+  changeTried?: boolean;
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */

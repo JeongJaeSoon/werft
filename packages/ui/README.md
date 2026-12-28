@@ -103,8 +103,8 @@ bun scripts/ui-pack-smoke.ts              # 빈 Vite+React 앱에 설치해 렌�
 
 `.github/workflows/ui-release.yml`이 태그 push·수동 실행에서 빌드·smoke·pack을 하고 tarball을 artifact `ui-package`로 남긴다. PR consumer 검사는 ci.yml의 `ui-pack`이 담당한다.
 수동 실행은 pack에서 멈춘다. 이것이 dry run이다. 게시(`publish` job)는 `ui-v*` 태그의 **push**이고 그 커밋이
-main에 있을 때만 돌고, `release` environment의 필수 승인자가 승인해야 시작한다. 그 job만 `packages: write`를 받고, 인증은 자동
-`GITHUB_TOKEN`이다.
+main에 있을 때만 돈다. 지금 이 job이 쓰는 `release` environment는 `ui-v*` 태그를 받지 않아 게시가 거부된다. 처음 게시하기 전에
+승인자가 있는 자기 environment를 따로 만든다. 그 job만 `packages: write`를 받고, 인증은 자동 `GITHUB_TOKEN`이다.
 
 아직 게시하지 않는다. 첫 게시 전에 사람이 정할 것:
 
@@ -118,10 +118,10 @@ main에 있을 때만 돌고, `release` environment의 필수 승인자가 승�
 
 1. `packages/ui/package.json`의 `version`을 올리는 PR을 land한다(`private: true`는 그대로다. 배포용 package.json은 빌드가 만든다).
 2. main의 그 커밋에 `ui-vX.Y.Z` 태그를 push한다. 태그 이름과 `version`이 다르면 build job이 실패한다.
-3. 오너가 태그 게시를 결정한 경우에만 `release` environment의 deployment 정책에 `ui-v*`를 더한다. 현재 정책은 `main` 브랜치와 `v*` 태그만 허용하므로 그 전에는 `publish` job이 거부된다. required reviewer는 유지하고, tag ruleset으로 태그 생성자를 제한하는 것을 권장한다.
+3. 오너가 태그 게시를 결정한 경우에만 environment를 새로 만들고 `publish` job이 그것을 쓰게 한다. 필수 승인자를 두고, 받는 곳은 `ui-v*` 태그만으로 한다. tag ruleset으로 태그 생성자를 제한하는 것을 권장한다.
 4. 승인자는 이벤트가 `push`인지, 태그가 패키지 버전과 일치하는지 직접 확인한다. 신뢰할 수 있는 checkout에서 `git fetch origin main` 뒤 `git merge-base --is-ancestor <태그의 커밋 SHA> origin/main` 또는 GitHub compare로 main 소속을 독립 확인한다. 태그의 workflow를 고치면 smoke 로그도 임의로 만들 수 있으므로 로그만 승인 근거로 삼지 않는다. 태그 패턴을 허용한 environment는 해당 태그 ref의 workflow를 고친 수동 실행도 통과시킬 수 있으므로 이벤트·ref·커밋을 별도로 확인한다.
 
-`ui-v*` 태그는 `images.yml`(`v*` 태그)을 시작하지 않는다. `tests/ui-release.test.ts`가 이 게이트를 검사한다.
+`ui-v*` 태그는 `images.yml`을 시작하지 않는다. `tests/ui-release.test.ts`가 이 게이트를 검사한다.
 
 이 게이트는 워크플로 파일 안의 조건이다. 이 저장소의 브랜치는 PR에서 워크플로를 고쳐 job에 `packages: write`를 직접 요청할 수
 있으므로(`images.yml`도 같다), 파일만으로는 병합 전 게시를 막지 못한다. 막는 것은 저장소 설정이다. 브랜치를 push할 수 있는
@@ -226,7 +226,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 |---|---|---|
 | foundations · `src/foundations/` | 없음 | `tokens.css`·`styles.css`·`theme.css`·`fonts.css`(+`fonts/`), `cn`, `useReducedMotion`, `useMediaQuery`, `formatTimestamp` |
 | primitives · `src/primitives/` | foundations | shadcn 항목 `Button`·`Badge`·`Card*`·`Input`·`Textarea`·`NativeSelect*`·`Checkbox`·`RadioGroup*`·`Tabs*`·`Dialog*`·`Field*`, 그리고 `Skeleton`. 도메인을 모른다. 의미 있는 상태는 `Badge`가 아니라 `StatusLabel`로 |
-| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 5분의 3을 넘지 않는다), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
+| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 3분의 2를 넘지 않는다)과 그 안의 요청 한 줄 `RequestLine`(제목을 누르면 접고 편다. 답은 `RequestAnswers`·`RequestAnswer`·`RequestSplitAnswer`이고, 넓으면 제목 옆에, 좁으면 카드 맨 아래에 반씩 선다)·`RequestCommand`(한 줄에서 잘리는 명령)·`RequestMark`(누구 차례인지, 어떻게 끝났는지의 아이콘)·`RequestPages`(여럿을 하나씩 넘긴다), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `ReceiptSummary`·`ReceiptLink`(`unknown`은 성공으로 그리지 않는다), `ApiErrorState`(`error.code`별 "할 일"을 채운 `ErrorState`), `Session*`·`Timeline`·`Message`·`Composer`·`ApprovalCard`·`ApprovalRow`·`QuestionCard`·`StageIndicator`.
 

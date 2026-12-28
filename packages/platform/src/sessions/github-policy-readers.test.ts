@@ -57,7 +57,6 @@ const row = (
   overrides: Partial<AgentGitHubSettingsRow> = {},
 ): AgentGitHubSettingsRow => ({
   repositories: ["docs"],
-  pushApproval: true,
   features: { ...GITHUB_FEATURES_NONE },
   actionsAllow: [],
   startRepositoryId: "docs",

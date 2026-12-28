@@ -17,6 +17,7 @@ type Step = {
   id?: string;
   if?: string;
   run?: string;
+  name?: string;
   uses?: string;
   env?: Record<string, string>;
   with?: Record<string, string>;
@@ -198,18 +199,32 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
       .map(([id]) => id),
   ).toEqual(["baseline-ratchet"]);
   const ratchet = workflow.jobs["baseline-ratchet"];
-  // No need and no other condition: nothing skips it on a pull request.
+  // No need and no other condition: nothing skips it on a pull request, and
+  // the ratchet runs whatever the release check before it says.
   expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
   expect(ratchet?.needs).toBeUndefined();
-  expect(ratchet?.steps.map((step) => step.if)).toEqual([
-    undefined,
-    undefined,
-    undefined,
+  // The release check runs main's files, so nothing of the pull request runs
+  // before it: a local action or script is main's from the second step on.
+  expect(
+    ratchet?.steps.map((step): unknown[] => [
+      step.name ?? step.uses ?? step.run,
+      step.if,
+    ]),
+  ).toEqual([
+    [expect.stringContaining("actions/checkout@"), undefined],
+    ["The main this merge is onto", undefined],
+    ["./.github/actions/bun-setup", undefined],
+    ["The release this merge makes", undefined],
+    ['git checkout --quiet --force --detach "$MERGE"', "!cancelled()"],
+    ["./.github/actions/bun-setup", "!cancelled()"],
+    [command, "!cancelled()"],
   ]);
+  expect(ratchet?.steps[1]?.run).toEndWith(
+    "git checkout --quiet --detach HEAD^1\n",
+  );
   // The merge's two parents.
   expect(ratchet?.steps[0]?.with).toEqual({ "fetch-depth": 2 });
-  expect(ratchet?.steps.at(-1)?.run).toBe(command);
-  expect(ratchet?.steps.at(-1)?.env).toEqual({
+  expect(ratchet?.steps[6]?.env).toEqual({
     HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
     PR_NUMBER: `\${{ github.event.pull_request.number }}`,
     GH_REPO: `\${{ github.repository }}`,
@@ -220,6 +235,14 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     contents: "read",
     "pull-requests": "read",
   });
+});
+
+test("the release pull request holds the bundle to the release gate's totals", () => {
+  const steps = workflow.jobs.static?.steps ?? [];
+  const bundle = steps.find(
+    (step) => step.run === "bun .github/scripts/bundle-size.ts",
+  );
+  expect(bundle?.if).toEndWith("&& github.head_ref == 'release/next'");
 });
 
 test("the typecheck runs every package that has a typecheck script, plus root and the test imports", async () => {
@@ -713,6 +736,7 @@ const heavyConsumers = [
   "otel-ingest",
   "web-e2e",
   "web-snapshots",
+  "test-ops",
 ] as const;
 
 function productNeeds() {
@@ -935,6 +959,7 @@ test("required integration never treats an unplanned skip as success", () => {
     "otel-ingest",
     "web-e2e",
     "web-snapshots",
+    "test-ops",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -988,6 +1013,7 @@ const planKey = {
   "otel-ingest": "otel",
   "web-e2e": "web_e2e",
   "web-snapshots": "web_e2e",
+  "test-ops": "test_ops",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1018,6 +1044,7 @@ test.each([
           compose_scenes: "false",
           otel: "false",
           web_e2e: "false",
+          test_ops: "false",
           [flag]: plan,
         },
       },
@@ -1027,6 +1054,7 @@ test.each([
       "otel-ingest": { result: "skipped" },
       "web-e2e": { result: "skipped" },
       "web-snapshots": { result: "skipped" },
+      "test-ops": { result: "skipped" },
       // web-e2e and web-snapshots share one plan flag: the other job ends
       // as this one does.
       ...Object.fromEntries(
@@ -1944,6 +1972,7 @@ esac
     "otel-ingest",
     "web-e2e",
     "web-snapshots",
+    "test-ops",
   ];
   const started = (only: string) =>
     `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
@@ -1982,6 +2011,12 @@ esac
     ],
     "web-e2e": [passed("web-e2e", "Scenes in the browser")],
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
+    "test-ops": [
+      passed(
+        "test-ops",
+        "Installation scripts against PostgreSQL and LocalStack",
+      ),
+    ],
   };
   const all = suites.flatMap((s) => rows[s] ?? []);
 
@@ -2021,7 +2056,7 @@ esac
     ).toContain(started("k8s-smoke"));
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started("web-snapshots"));
+    ).toContain(started("test-ops"));
     const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
     for (const only of suites) expect(lookup.calls).toContain(started(only));
   });

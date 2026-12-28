@@ -53,7 +53,7 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
   no_pull_request: {
     code: "PULL_REQUEST_MISSING",
     message:
-      "This session has no pull request of that number in the repository",
+      "The repository has no pull request of that number that this call can act on",
   },
   forge_failed: {
     code: "BACKEND_UNAVAILABLE",
@@ -68,9 +68,15 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     code: "PULL_REQUEST_MERGED",
     message: "The pull request was merged; it cannot be closed or reopened",
   },
+  pull_request_differs: {
+    code: "REVISION_CONFLICT",
+    message:
+      "The pull request of that number has another title, or was opened by someone else, than the call says; it was neither closed nor merged",
+  },
   merge_blocked: {
     code: "PULL_REQUEST_MERGE_BLOCKED",
-    message: "GitHub will not merge the pull request now",
+    message:
+      "The pull request was not merged now; `held_by` says whether GitHub or Werft stopped it, and `reason` says why",
   },
   pull_request_closed: {
     code: "PULL_REQUEST_CLOSED",
@@ -172,6 +178,23 @@ export interface PullRequestStore {
       outcome?: "closed" | "merged";
     },
   ): Promise<string>;
+  /**
+   * Notes on the push of `commit` to `head` that GitHub is about to be asked
+   * to open its pull request: until `savePullRequest` or `endOpening`, GitHub
+   * is asked later whether it did (push-looks.ts).
+   */
+  beginOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+    commit: string;
+  }): Promise<void>;
+  /** GitHub said, or was never asked: there is nothing to look for. */
+  endOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+  }): Promise<void>;
   /**
    * Records the pull request of a branch the session pushed, with its
    * `open_pull_request` receipt. When the session has it already, keeps that

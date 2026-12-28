@@ -320,3 +320,7 @@ export function roleHolds(
     holdsWorkspacePermission(role as WorkspaceRole, action, [], primaryOwner)
   );
 }
+
+/** The roles `roleHolds` answers yes to, for a store that asks it in SQL. */
+export const rolesHolding = (action: RoleAction): WorkspaceRole[] =>
+  WORKSPACE_ROLE_VALUES.filter((role) => roleHolds(role, action));

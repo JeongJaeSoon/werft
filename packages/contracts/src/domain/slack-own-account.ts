@@ -58,6 +58,18 @@ const KO = {
     "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
   silent:
     "일은 끝났지만 스레드에 올린 글은 없어요. 무엇을 했는지는 <{web}|웹에서 볼 수 있어요>.",
+  // Those that name the place, in a code channel, which has no thread.
+  headInChannel: "이 채널에서 {name} 님의 {server} 계정을 쓸까요?",
+  needsHowInChannel: "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
+  allowedInChannel:
+    "{name} 님의 {server} 계정으로 할게요. 이 채널에서는 {server} 계정을 다시 묻지 않아요.",
+  reviewedInChannel:
+    "{name} 님의 {server} 계정으로 하고, 답은 올리기 전에 먼저 보여 드릴게요. 이 채널에서는 {server} 계정을 다시 묻지 않아요.",
+  holdQInChannel: "이 답을 채널에 올릴까요?",
+  postInChannel: "채널에 올리기",
+  droppedInChannel: "채널에 올리지 않았어요. 답은 <{web}|웹에서 볼 수 있어요>.",
+  silentInChannel:
+    "일은 끝났지만 채널에 올린 글은 없어요. 무엇을 했는지는 <{web}|웹에서 볼 수 있어요>.",
 } as const;
 
 export type SlackOwnAccountWord = keyof typeof KO;
@@ -113,6 +125,18 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "How answers are posted has changed, so I didn't post this one. Ask again and I'll show it to you first.",
     silent:
       "The work has ended, but nothing was posted to the thread. You can <{web}|see what was done on the web>.",
+    headInChannel: "Use your {server} account in this channel?",
+    needsHowInChannel: "Connect it on the web, then ask again in this channel.",
+    allowedInChannel:
+      "I'll use your {server} account. I won't ask about it again in this channel.",
+    reviewedInChannel:
+      "I'll use your {server} account and show you each answer before posting it. I won't ask about the account again in this channel.",
+    holdQInChannel: "Post this answer to the channel?",
+    postInChannel: "Post to channel",
+    droppedInChannel:
+      "I didn't post it. You can still <{web}|see the answer on the web>.",
+    silentInChannel:
+      "The work has ended, but nothing was posted to the channel. You can <{web}|see what was done on the web>.",
   },
   ja: {
     asked: "{name}さんに個別にお尋ねしました。",
@@ -163,6 +187,20 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "投稿の方法が変わったため、今回の回答は投稿しませんでした。もう一度依頼していただければ、先にお見せします。",
     silent:
       "作業は終わりましたが、スレッドには何も投稿していません。何をしたかは<{web}|ウェブで見られます>。",
+    headInChannel:
+      "このチャンネルで{name}さんの{server}アカウントを使いますか？",
+    needsHowInChannel:
+      "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
+    allowedInChannel:
+      "{name}さんの{server}アカウントで行います。このチャンネルでは、{server}アカウントについてもうお尋ねしません。",
+    reviewedInChannel:
+      "{name}さんの{server}アカウントで行い、回答は投稿する前にお見せします。このチャンネルでは、{server}アカウントについてもうお尋ねしません。",
+    holdQInChannel: "この回答をチャンネルに投稿しますか？",
+    postInChannel: "チャンネルに投稿",
+    droppedInChannel:
+      "チャンネルには投稿しませんでした。回答は<{web}|ウェブで見られます>。",
+    silentInChannel:
+      "作業は終わりましたが、チャンネルには何も投稿していません。何をしたかは<{web}|ウェブで見られます>。",
   },
 };
 

@@ -128,10 +128,6 @@ services:
       - "127.0.0.1:${TEST_OPS_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ../packages/db/migrations/0000_gifted_morg.sql:/docker-entrypoint-initdb.d/0000_m0.sql:ro
-      - ../packages/db/migrations/0001_giant_sphinx.sql:/docker-entrypoint-initdb.d/0001_m0.sql:ro
-      - ../packages/db/migrations/0002_thin_victor_mancha.sql:/docker-entrypoint-initdb.d/0002_m0.sql:ro
-      - ../packages/db/migrations/0003_lethal_blue_blade.sql:/docker-entrypoint-initdb.d/0003_m0.sql:ro
     healthcheck:
       # Over TCP: on a fresh volume the entrypoint first runs the init
       # scripts on a socket-only server and then restarts it, and a socket
@@ -371,8 +367,8 @@ services:
     # holds none of it, leaving the former per-verification allocation as
     # headroom. /tmp is memory, and what is written there counts here: each
     # verification a bundle (DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES) and git's
-    # copy of it, and what the two gitleaks at once are handed (at most
-    # MAX_READ_BYTES of a push each). So:
+    # copy of it. A secret scan writes nothing there and reads a push in
+    # pieces of a few MiB. So:
     #   2 x (2 x 1536) MiB = 6144 MiB for verification
     #   + 512 MiB for the API itself
     #   + 2 x (2 x 256) + 512 MiB = 1536 MiB, the size of /tmp    = 8192 MiB
@@ -642,8 +638,8 @@ services:
     logging: *logging
     profiles: ["apps"]
     # The control-host image's scheduler role. Where a layer builds that
-    # image, `api` does, and depends_on a healthy api orders the build before
-    # this container.
+    # image, `api` does, and depends_on the api orders the build before this
+    # container.
     # Root on purpose: the process owns the Docker socket, and whoever
     # holds that socket is root on the daemon host anyway. The socket's
     # group id differs per daemon (Desktop, colima, Linux), so a fixed
@@ -715,8 +711,11 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      # Not healthy, here and for reconciler and slack: the api is ready only
+      # once each of them has reported its addresses, and this one those of
+      # the containers that report none.
       api:
-        condition: service_healthy
+        condition: service_started
       egress-proxy:
         condition: service_healthy
       worker:
@@ -791,9 +790,9 @@ services:
       postgres:
         condition: service_healthy
       # Its passes do nothing, and it is unhealthy, until the API has carried
-      # out the recorded deletions: started after it, it is so for no moment.
+      # out the recorded deletions.
       api:
-        condition: service_healthy
+        condition: service_started
 
   # Every day the purge of deleted sessions, so what a console says is deleted
   # on a day is gone within one more; every seventh day before it checkpoint
@@ -871,10 +870,10 @@ services:
       postgres:
         condition: service_healthy
       # In a restored database the API deletes again what was deleted since
-      # the backup, before it answers ready: unsent messages of it too. Not
-      # required, as the slack profile alone has no api.
+      # the backup, unsent messages of it too: until it has, a pass sends
+      # nothing. Not required, as the slack profile alone has no api.
       api:
-        condition: service_healthy
+        condition: service_started
         required: false
 
 networks:

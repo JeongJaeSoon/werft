@@ -97,6 +97,8 @@ type Session = {
   policy: Record<string, unknown>;
   fenced: boolean;
   workflows: boolean;
+  /** Merging pull requests, on for the agent and in the workspace. */
+  merge: { agent: boolean; workspace: boolean };
   ceiling: GitHubCeiling;
   /** The catalog's own branch of the repository. */
   base: string;
@@ -107,7 +109,7 @@ type Session = {
   /** Fails the record of the branches agents pushed to. */
   unrecorded: boolean;
   /** Fails the session's own record of its pushes, at one of its ends. */
-  unwritten: "begin" | "end" | null;
+  unwritten: "begin" | "sending" | "end" | null;
   /** What the secret scan finds, or answers instead. */
   scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
   /** What the disk has room for; all of it when null. */
@@ -151,6 +153,7 @@ function sharedHost() {
       records: {
         begin: (record) => at(record.sessionId).records.begin(record),
         end: (record) => at(record.sessionId).records.end(record),
+        sending: async () => {},
         list: async () => [],
       },
       sender: {
@@ -200,6 +203,7 @@ async function session(
     policy: {},
     fenced: true,
     workflows: false,
+    merge: { agent: true, workspace: true },
     ceiling: GITHUB_CEILING_NONE,
     base: "main",
     git: defaultGitRunner,
@@ -290,14 +294,18 @@ async function session(
             ...GITHUB_FEATURES_NONE,
             workflows: settings.workflows,
             actions: true,
-            merge: true,
+            merge: settings.merge.agent,
           },
           actions_allow: [
             { workflow: "ci.yml", ref: "release/*" },
             { workflow: "ci.yml", ref: "main" },
           ],
         }),
-        ceiling: { ...settings.ceiling, actions: true, merge: true },
+        ceiling: {
+          ...settings.ceiling,
+          actions: true,
+          merge: settings.merge.workspace,
+        },
         repositoryCeiling: {
           repository_ids: ["app"],
           github_app_repositories: "listed" as const,
@@ -338,6 +346,8 @@ async function session(
   });
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
+  /** The pushes said to be still on their way, each time it was said. */
+  const heard: string[] = [];
   /** What was on record ahead of each send, and GitHub's refs at the time. */
   const begun: Array<
     PushCommand & { id: string; remote: Record<string, string> }
@@ -419,8 +429,13 @@ async function session(
         if (settings.unwritten === "end") throw new Error("down");
         records.push(record);
       },
+      sending: async (id) => {
+        heard.push(id);
+        if (settings.unwritten === "sending") throw new Error("down");
+      },
       list: async () => [],
     },
+    sendingEveryMs: 5,
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
     logger,
@@ -451,6 +466,7 @@ async function session(
     argv,
     begun,
     records,
+    heard,
     calls,
     url,
     push,
@@ -548,8 +564,8 @@ async function session(
     },
     runs: () =>
       github.workflowRuns("acme", name).map(({ head_branch }) => head_branch),
-    /** Opens a pull request of `head` into `base` and merges it, as the tools do. */
-    async mergeInto(base: string, head: string) {
+    /** Opens a pull request of `head` into `base`. */
+    async openPull(base: string, head: string) {
       const opening = await gate.grant({ sessionId, purpose: "pull_request" });
       if (opening === null) throw new Error("no grant");
       // Not by the client, which leaves three seconds between pull requests.
@@ -558,11 +574,16 @@ async function session(
         headers: { authorization: `token ${opening.gitCredential.password}` },
         body: JSON.stringify({ head, base, title: "change", body: "" }),
       });
-      const opened = (await answer.json()) as {
+      expect(answer.status).toBe(201);
+      return (await answer.json()) as {
         number: number;
         html_url: string;
         head: { sha: string };
       };
+    },
+    /** Opens one and merges it, as the tools do. */
+    async mergeInto(base: string, head: string) {
+      const opened = await this.openPull(base, head);
       const merging = createPullRequestService({
         authorization: createAuthorizationPolicy({
           sessions: {
@@ -612,7 +633,13 @@ async function session(
         },
         sessionId,
         opened.number,
-        { readBody: async () => ({ commit_sha: opened.head.sha }) },
+        {
+          readBody: async () => ({
+            title: "change",
+            opened_by: "werft[bot]",
+            commit_sha: opened.head.sha,
+          }),
+        },
       );
     },
     /** The merges the fake GitHub was asked for. */
@@ -740,6 +767,23 @@ describe("a session's own git push", () => {
       expect(own.begun).toHaveLength(3);
       expect(own.records.at(-1)?.id).toBeNull();
     });
+
+    for (const unwritten of [null, "sending"] as const) {
+      test(`and is said to be on its way until it has ended${unwritten ? ", though that is not written" : ""}`, async () => {
+        const held = heldAt("push");
+        const own = await session({ git: held.git, unwritten });
+        await own.commit({ "a.txt": "a\n" });
+        const pushed = own.gitPush(`HEAD:${TOPIC}`);
+        await until(() => own.heard.length >= 3, "a word of the sender's");
+        expect(own.records).toEqual([]);
+        held.release();
+        expect((await pushed).code).toBe(0);
+        expect(new Set(own.heard)).toEqual(new Set([own.begun[0]?.id ?? ""]));
+        const said = own.heard.length;
+        await Bun.sleep(50);
+        expect(own.heard).toHaveLength(said);
+      });
+    }
 
     test("and is not sent when it cannot be written", async () => {
       const own = await session({ unwritten: "begin" });
@@ -1502,6 +1546,240 @@ describe("a session's own git push", () => {
       }),
     ).rejects.toMatchObject({ unsent: true });
     expect(own.runs()).toEqual([]);
+  });
+
+  describe("while merging is off, brings no open pull request into the branch it merges into", () => {
+    const OFF = {
+      agent: { agent: false, workspace: true },
+      workspace: { agent: true, workspace: false },
+      both: { agent: false, workspace: false },
+    } as const;
+    /** `work` is open into `into`, and the copy's HEAD is `work`'s. */
+    const opened = async (merge: Session["merge"], into = "main") => {
+      const own = await session({ merge });
+      if (into !== "main") await own.seed(into);
+      await own.commit({ "a.txt": "a\n" });
+      await own.seed("work");
+      const { head } = await own.openPull(into, "work");
+      return { own, head: head.sha };
+    };
+
+    test.each(["agent", "workspace", "both"] as const)(
+      "off for the %s: neither its commit nor a merge of it, into the default branch or another",
+      async (side) => {
+        for (const into of ["main", "release/x"]) {
+          const { own } = await opened(OFF[side], into);
+          const before = await own.remote();
+          const ref = `refs/heads/${into}`;
+          for (const how of ["as it is", "in a merge commit"]) {
+            if (how === "in a merge commit") {
+              await own.git("checkout", "--quiet", "-b", "side", own.first);
+              await own.git(
+                ...["-c", "user.name=t", "-c", "user.email=t@example.test"],
+                ...["merge", "--quiet", "--no-ff", "-m", "join", "main"],
+              );
+            }
+            const { code, said } = await own.gitPush(`HEAD:${ref}`);
+            expect([how, code]).toEqual([how, 1]);
+            // The client wraps nothing: the reason is one line to the agent.
+            expect(said).toContain("merging pull requests is off for this");
+            expect(said).toContain("where merging is turned on");
+          }
+          expect(await own.remote()).toEqual(before);
+          expect(own.sentTo()).toEqual([]);
+          expect(own.begun).toEqual([]);
+        }
+      },
+    );
+
+    test("a branch no pull request merges into, one of its own, and other commits go", async () => {
+      const { own, head } = await opened(OFF.both);
+      // The pull request's own branch, and another there already.
+      await own.git("branch", "older", own.first);
+      await own.seed("other", "older");
+      expect((await own.gitPush("HEAD:refs/heads/other")).code).toBe(0);
+      expect((await own.gitPush("HEAD:refs/heads/new")).code).toBe(0);
+      await own.commit({ "b.txt": "b\n" });
+      expect((await own.gitPush("HEAD:refs/heads/work")).code).toBe(0);
+      // What the pull request is open on, without its commits.
+      await own.git("checkout", "--quiet", "-b", "side", own.first);
+      const alone = await own.commit({ "c.txt": "c\n" });
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect(await own.remote()).toMatchObject({
+        "refs/heads/main": alone,
+        "refs/heads/other": head,
+      });
+    });
+
+    test("with both on it goes as any push does, and no pull request is read", async () => {
+      const { own, head } = await opened({ agent: true, workspace: true });
+      const reads = () =>
+        github.apiRequests.filter(
+          ({ method, path }) =>
+            method === "GET" &&
+            path.startsWith(`/repos/acme/${own.name}/pulls`),
+        ).length;
+      const before = reads();
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect((await own.remote())["refs/heads/main"]).toBe(head);
+      expect(reads()).toBe(before);
+    });
+
+    test("when the open pull requests cannot be read, nothing goes", async () => {
+      const { own } = await opened(OFF.agent);
+      const before = await own.remote();
+      github.failNext(1, 403, /\/pulls(\?|$)/);
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(1);
+      expect(await own.remote()).toEqual(before);
+      expect(own.sentTo()).toEqual([]);
+    });
+
+    test("nor when the commits of one cannot be", async () => {
+      const own = await session({
+        merge: OFF.both,
+        git: async (args, options) =>
+          args.some((arg) => arg.includes(":refs/held/"))
+            ? { exitCode: 128, stdout: "", stderr: "" }
+            : await defaultGitRunner(args, options),
+      });
+      await own.commit({ "a.txt": "a\n" });
+      await own.seed("work");
+      await own.openPull("main", "work");
+      await own.git("checkout", "--quiet", "-b", "side", own.first);
+      await own.commit({ "c.txt": "c\n" });
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(1);
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+    });
+
+    test("nor any earlier commit that only the pull request has", async () => {
+      const own = await session({ merge: OFF.both });
+      const one = await own.commit({ "a.txt": "a\n" });
+      await own.commit({ "b.txt": "b\n" });
+      await own.seed("work");
+      await own.openPull("main", "work");
+      const { code, said } = await own.gitPush(`${one}:refs/heads/main`);
+      expect(code).toBe(1);
+      expect(said).toContain("merging pull requests is off for this");
+      // Nor with work of its own on it.
+      await own.git("checkout", "--quiet", "-b", "side", one);
+      await own.commit({ "c.txt": "c\n" });
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(1);
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+    });
+
+    test("nor what it had before its branch went on, by commits this push does not know", async () => {
+      const { own, head } = await opened(OFF.both);
+      await own.git("checkout", "--quiet", "-b", "ahead");
+      await own.git(
+        ...["-c", "user.name=t", "-c", "user.email=t@example.test"],
+        ...["commit", "--quiet", "--allow-empty", "-m", "nothing"],
+      );
+      await own.seed("work", "ahead");
+      await own.git("checkout", "--quiet", "main");
+      await own.git("branch", "--quiet", "-D", "ahead");
+      expect((await own.gitPush(`${head}:refs/heads/main`)).code).toBe(1);
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+    });
+
+    test("nor the default branch, while a pull request of it is open", async () => {
+      const own = await session({ merge: OFF.both });
+      await own.seed("release/x");
+      await own.commit({ "a.txt": "a\n" });
+      await own.seed("main");
+      await own.openPull("release/x", "main");
+      expect((await own.gitPush("HEAD:refs/heads/release/x")).code).toBe(1);
+      expect((await own.remote())["refs/heads/release/x"]).toBe(own.first);
+    });
+
+    test("nor into the branch deleted and made again", async () => {
+      const { own } = await opened(OFF.both, "release/x");
+      const gone = await own.gitPush(":refs/heads/release/x");
+      const again = await own.gitPush("HEAD:refs/heads/release/x");
+      expect([gone.code, again.code]).toEqual([0, 1]);
+      expect(await own.remote()).not.toHaveProperty(["refs/heads/release/x"]);
+    });
+
+    test("nor when merging goes off while the push is checked; pushed again, it is told why", async () => {
+      const merge = { agent: true, workspace: true };
+      let turnsOff = true;
+      const own = await session({
+        merge,
+        git: async (args, options) => {
+          if (turnsOff && args.includes("--symref")) merge.agent = false;
+          return await defaultGitRunner(args, options);
+        },
+      });
+      await own.commit({ "a.txt": "a\n" });
+      await own.seed("work");
+      await own.openPull("main", "work");
+      merge.agent = true;
+      const pushed = await own.gitPush("HEAD:refs/heads/main");
+      expect([merge.agent, pushed.code]).toEqual([false, 1]);
+      expect(pushed.said).toContain("settings have changed; push again");
+      expect(own.begun).toEqual([]);
+      turnsOff = false;
+      const again = await own.gitPush("HEAD:refs/heads/main");
+      expect(again.said).toContain("merging pull requests is off for this");
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+    });
+
+    test("what a merged pull request had goes, and so does a branch that took the default one in", async () => {
+      const own = await session({ merge: OFF.both });
+      await own.git("checkout", "--quiet", "-b", "done");
+      const done = await own.commit({ "a.txt": "a\n" });
+      await own.seed("done", "done");
+      // A person merged it into the default branch.
+      await own.openPull("main", "done");
+      await own.seed("main", "done");
+      for (const pull of github.pullRequests("acme", own.name)) {
+        pull.state = "closed";
+      }
+      // One is open into each branch, and has the default branch's commits.
+      await own.seed("release/x", "main");
+      const theirs = await own.commit({ "b.txt": "b\n" });
+      await own.seed("work", "done");
+      await own.seed("backport", "done");
+      await own.openPull("main", "work");
+      await own.openPull("release/x", "backport");
+      expect((await own.gitPush(`${done}:refs/heads/release/x`)).code).toBe(0);
+      await own.git("checkout", "--quiet", "-b", "side", done);
+      const next = await own.commit({ "c.txt": "c\n" });
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect(await own.remote()).toMatchObject({
+        "refs/heads/main": next,
+        "refs/heads/release/x": done,
+        "refs/heads/work": theirs,
+      });
+    });
+
+    test("GitHub is asked once and git fetches once, however many are open and however long they are", async () => {
+      const own = await session({ merge: OFF.both });
+      for (const branch of ["one", "two", "three"]) {
+        await own.git("checkout", "--quiet", "-b", branch, own.first);
+        for (const at of [1, 2, 3]) {
+          await own.commit({ [`${branch}-${at}.txt`]: `${at}\n` });
+        }
+        await own.seed(branch, branch);
+        await own.openPull("main", branch);
+      }
+      await own.git("checkout", "--quiet", "-b", "side", own.first);
+      await own.commit({ "c.txt": "c\n" });
+      const reads = () =>
+        github.apiRequests.filter(
+          ({ method, path }) =>
+            method === "GET" &&
+            path.startsWith(`/repos/acme/${own.name}/pulls`),
+        ).length;
+      const before = reads();
+      own.argv.length = 0;
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect(reads() - before).toBe(1);
+      expect(
+        own.argv.filter((args) =>
+          args.some((arg) => arg.includes(":refs/held/")),
+        ),
+      ).toHaveLength(1);
+    });
   });
 
   describe("a branch a session has merged into runs no workflow", () => {

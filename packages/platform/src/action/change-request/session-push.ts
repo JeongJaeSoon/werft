@@ -38,6 +38,8 @@ const GIT_PUSH = "git_push";
 const PUSHES_AT_ONCE = 2;
 /** Asking a remote for its refs is one short git with no objects. */
 const LISTINGS_AT_ONCE = 4;
+/** Many times over in what push-state.ts gives a sender to be heard of again. */
+const SENDING_EVERY_MS = 30_000;
 
 export const PUSH_NOT_LENT =
   "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An administrator changes that in the agent's GitHub tab; tell the requester.";
@@ -73,6 +75,8 @@ export function createSessionPush(deps: {
   tempRoot?: string;
   /** What a directory has room for; the disk's, unless told otherwise. */
   roomOf?: (directory: string) => Promise<number>;
+  /** Shorter only in tests. */
+  sendingEveryMs?: number;
 }) {
   const { store, sender, receiver, logger } = deps;
   const withDirectory = createPushDirectories(deps.tempRoot ?? tmpdir());
@@ -226,7 +230,7 @@ export function createSessionPush(deps: {
       }
       return bindingOf(now.target) === bindingOf(arrived.target)
         ? now
-        : { refused: "the repository's settings have changed; push again" };
+        : { refused: SETTINGS_CHANGED };
     };
 
     const path = join(directory, "pushed.pack");
@@ -286,6 +290,20 @@ export function createSessionPush(deps: {
     for (const command of commands) {
       const { ref } = command;
       let id: string | null = null;
+      let beat: ReturnType<typeof setInterval> | undefined;
+      const begin = async () => {
+        const begun = await deps.records.begin({ ...record, command });
+        id = begun;
+        beat = setInterval(() => {
+          deps.records.sending(begun).catch((error: unknown) =>
+            logger.warn("A push still being sent was not recorded as such", {
+              session_id: record.sessionId,
+              push_id: begun,
+              error,
+            }),
+          );
+        }, deps.sendingEveryMs ?? SENDING_EVERY_MS);
+      };
       const end = async (
         outcome: PushOutcome,
         reason?: string,
@@ -315,13 +333,13 @@ export function createSessionPush(deps: {
                   object: command.commit,
                   expected: command.previous,
                   stillAllowed,
-                  begin: async () => {
-                    id = await deps.records.begin({ ...record, command });
-                  },
+                  begin,
                 },
                 { session_id: attempt.sessionId, ref },
               ),
-            ).catch(unread(attempt, ref));
+            )
+              .catch(unread(attempt, ref))
+              .finally(() => clearInterval(beat));
       // GitHub's own refusal says the ref did not move; an answer that broke
       // off, or none, says nothing.
       const unknown =
@@ -395,6 +413,7 @@ export type SessionGitPush = ReturnType<typeof createSessionPush>;
 const UNREAD = "the push could not be checked, so it was not sent; try again";
 const UNKNOWN =
   "the push was sent, but GitHub's answer did not arrive, so whether it moved is not known; look at it on GitHub before you push again";
+const SETTINGS_CHANGED = "the repository's settings have changed; push again";
 const NOT_SENT = { id: null, unknown: false };
 const CUT_OFF = "the push was cut off before this was sent; push it again";
 const NO_ROOM =
@@ -417,6 +436,7 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
   if (outcome.runStarting) {
     return "a workflow run was just started on this branch or tag, so it takes no push for a minute; push it again after that";
   }
+  if (outcome.settingsChanged) return SETTINGS_CHANGED;
   if (said !== undefined) return `GitHub turned this down: ${said}`;
   if (refusal === "internal_registry_address") {
     return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;

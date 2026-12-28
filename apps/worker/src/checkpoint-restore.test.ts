@@ -938,6 +938,34 @@ describe("a bundle built on the checkpoint before", () => {
     expect(await git(target, "status", "--porcelain")).toBe("");
   });
 
+  test("carries one that changed nothing, restored and taken again within the same second", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    // The real git, at one time of day.
+    const bin = join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "git"),
+      `#!/bin/sh\nexport GIT_COMMITTER_DATE="1700000000 +0000"\nexec ${Bun.which("git")} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ""}`;
+    try {
+      const first = await captured();
+      const second = await captured(root, undefined, onto(first));
+      const third = await captured(
+        await restoredFrom(second, first),
+        undefined,
+        onto(first, second),
+      );
+      expect(await verdict(third, first, second)).toEqual({
+        status: "restorable",
+      });
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   test("carries an upstream its base already has, and restores it after the base", async () => {
     const tracked = await commitFiles({ "a.txt": "a\n" });
     await git(root, "remote", "add", "origin", "https://git.example.test/a");
@@ -1273,40 +1301,45 @@ describe("a workspace made before the markers were renamed", () => {
     await writeFile(join(root, "notes.txt"), "only here\n");
   }
 
-  test("keeps its instruction files out of a capture, and the work through a restore and the next capture", async () => {
-    await legacyWorkspace();
-    const signal = new AbortController().signal;
+  // The capture reads the untracked file by descriptor, through procfs.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "keeps its instruction files out of a capture, and the work through a restore and the next capture",
+    async () => {
+      await legacyWorkspace();
+      const signal = new AbortController().signal;
 
-    // The old marker is not ours any more, so the files are left alone...
-    expect(
-      await placeInstructionFiles({
-        root,
-        text: "new\n",
-        signal,
-        files: ["AGENTS.md", "CLAUDE.md"],
-      }),
-    ).toBe("kept");
-    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(
-      "stale platform rules\n",
-    );
-    // ...and the exclude lines they came with still keep them out.
-    const first = await captured();
-    expect(first.untracked.map(({ path }) => path)).toEqual(["notes.txt"]);
-
-    const target = await restore(first);
-    // Untracked files travel beside the bundle; the worker writes them back.
-    expect((await readdir(target)).sort()).toEqual([".git", "a.txt"]);
-    expect(await readFile(join(target, "a.txt"), "utf8")).toBe("edited\n");
-    for (const file of first.untracked) {
-      await writeFile(
-        join(target, file.path),
-        await readFile(join(root, file.path)),
+      // The old marker is not ours any more, so the files are left alone...
+      expect(
+        await placeInstructionFiles({
+          root,
+          text: "new\n",
+          signal,
+          files: ["AGENTS.md", "CLAUDE.md"],
+        }),
+      ).toBe("kept");
+      expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(
+        "stale platform rules\n",
       );
-    }
-    expect(await readFile(join(target, "notes.txt"), "utf8")).toBe(
-      "only here\n",
-    );
-    const again = await captured(target);
-    expect(again.untracked.map(({ path }) => path)).toEqual(["notes.txt"]);
-  }, 30_000);
+      // ...and the exclude lines they came with still keep them out.
+      const first = await captured();
+      expect(first.untracked.map(({ path }) => path)).toEqual(["notes.txt"]);
+
+      const target = await restore(first);
+      // Untracked files travel beside the bundle; the worker writes them back.
+      expect((await readdir(target)).sort()).toEqual([".git", "a.txt"]);
+      expect(await readFile(join(target, "a.txt"), "utf8")).toBe("edited\n");
+      for (const file of first.untracked) {
+        await writeFile(
+          join(target, file.path),
+          await readFile(join(root, file.path)),
+        );
+      }
+      expect(await readFile(join(target, "notes.txt"), "utf8")).toBe(
+        "only here\n",
+      );
+      const again = await captured(target);
+      expect(again.untracked.map(({ path }) => path)).toEqual(["notes.txt"]);
+    },
+    30_000,
+  );
 });

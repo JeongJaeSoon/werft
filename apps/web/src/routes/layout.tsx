@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ErrorComponentProps,
   Link,
@@ -65,6 +65,7 @@ import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import { WindowSteps } from "../components/window-steps.tsx";
 import {
+  CARRY_PATH,
   isAccountPath,
   isWorkPath,
   SESSION_PATH,
@@ -81,6 +82,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import { routineRunsQuery } from "./agent-detail/routines.tsx";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -202,6 +204,7 @@ function LocaleSwitch() {
 
 // The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
+const ROUTINE_PATH = /^\/agents\/([^/]+)\/routines\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
   const me = useMe();
@@ -249,7 +252,7 @@ function AuthedShell() {
   useQuery(agentsQuery(client));
   const tabs =
     phone &&
-    ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
+    ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
       path.test(pathname),
     );
 
@@ -327,7 +330,25 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
+  readonly back?:
+    | NavItem["to"]
+    | "/more"
+    | "/more/settings"
+    | "/my-sessions"
+    | { readonly session: string }
+    /** An agent's routines. */
+    | { readonly routinesOf: string };
+}
+
+function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
+  if (typeof back === "string") return { to: back } as const;
+  if ("session" in back)
+    return { to: "/sessions/$id", params: { id: back.session } } as const;
+  return {
+    to: "/agents/$id",
+    params: { id: back.routinesOf },
+    search: { tab: "routines" },
+  } as const;
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -360,8 +381,18 @@ function usePhoneHead(
     ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
     enabled: false,
   });
+  const [, routinesOf, routineId] = ROUTINE_PATH.exec(pathname) ?? [];
+  const routine = useInfiniteQuery({
+    ...routineRunsQuery(client, routineId ?? ""),
+    enabled: false,
+  });
   if (managed.data && !managed.isError)
     return { title: managed.data.agent.name, own: true, back: "/agents" };
+  if (managedId === "new")
+    return { title: t("agents.newTitle"), own: true, back: "/agents" };
+  const routineName = routine.data?.pages[0]?.routine.name;
+  if (routinesOf && routineName && !routine.isError)
+    return { title: routineName, own: true, back: { routinesOf } };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that
@@ -371,6 +402,14 @@ function usePhoneHead(
       title: title ?? t("shell.mySessions"),
       own: false,
       back: "/my-sessions",
+    };
+  }
+  const carriedId = CARRY_PATH.exec(pathname)?.[1];
+  if (carriedId !== undefined) {
+    return {
+      title: t("sessionCarry.title"),
+      own: true,
+      back: { session: carriedId },
     };
   }
   if (/^\/more\/?$/.test(pathname)) {
@@ -459,7 +498,7 @@ function ShellPhoneHeader({
             title={t("shell.back")}
           >
             {/* The list above is not the page shown. */}
-            <Link to={head.back} activeOptions={{ exact: true }}>
+            <Link {...phoneBackLink(head.back)} activeOptions={{ exact: true }}>
               <ChevronLeft aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
@@ -676,7 +715,9 @@ function ShellMain({
   // frame their own body; every other screen sits in the shared frame.
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
-  const flush = SESSION_PATH.test(pathname) || DM_AGENT_PATH.test(pathname);
+  const flush = [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
+    path.test(pathname),
+  );
   return (
     <Main
       className={cn(

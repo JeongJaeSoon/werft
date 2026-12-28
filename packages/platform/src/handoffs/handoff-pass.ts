@@ -197,12 +197,25 @@ const cutOffName = (work: EndingWork): string => {
 
 /**
  * What the giver reads of how a handoff ended. The work outside that nobody
- * could confirm goes unnamed where the reader may not be told of it.
+ * could confirm, and the call a person refused, go unnamed where the reader
+ * may not be told of it.
  */
 export function handoffEndWords(
-  { endReason, cutOff }: Pick<HandoffBack, "endReason" | "cutOff">,
+  {
+    endReason,
+    cutOff,
+    denied,
+  }: Pick<HandoffBack, "endReason" | "cutOff" | "denied">,
   named = true,
 ): string {
+  if (denied !== undefined) {
+    const who =
+      named && denied.by !== null ? quotedName(denied.by) : "a person";
+    const what = named
+      ? `a call of the tool ${quotedName(denied.tool)}`
+      : "a call";
+    return `Not done: ${who} refused ${what} that it asked about, and its work stopped there. Do not have it done another way, or hand it on again, unless the person asks for it.`;
+  }
   if (cutOff === null) return HANDOFF_END_WORDS[endReason ?? "failed"];
   const names = [
     ...new Set(cutOff.map((work) => (named ? cutOffName(work) : "some of it"))),

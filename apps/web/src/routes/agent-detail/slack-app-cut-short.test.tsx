@@ -12,6 +12,8 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+// The tab loads on its first open: see slack.test.tsx.
+await import("./slack.tsx");
 
 const PATH = `/v1/agents/${AGENT_ID}`;
 const AT = "2026-12-12T01:20:00.000Z";
@@ -108,7 +110,7 @@ describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
     expect(list.getAttribute("href")).toBe("https://api.slack.com/apps");
     // Nothing is there yet to disconnect or delete.
     expect(screen.queryByText("Slack 앱 삭제")).toBeNull();
-    const nav = screen.getByRole("navigation", { name: "Slack 구역" });
+    const nav = screen.getByRole("navigation", { name: "이 쪽의 구역" });
     expect(within(nav).queryByText("위험 구역")).toBeNull();
 
     await user.click(recreate);

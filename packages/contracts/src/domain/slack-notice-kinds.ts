@@ -273,10 +273,14 @@ export const SLACK_NOTICE_KINDS = {
   approvalWaitContinueThread: part,
   approvalWaitContinueWeb: part,
   approvalWaitExpired: turn("stopped"),
-  approvalWaitReminder: dm("turn", "your_turn"),
-  approvalWaitLastDay: dm("turn", "your_turn"),
+  approvalWaitReminder: turn("your_turn"),
+  approvalWaitLastDay: turn("your_turn"),
   approvalWaitEnded: turn("stopped"),
   approvalWaitCut: turn("stopped"),
+  approvalCallAbsent: part,
+  approvalCallInvite: part,
+  approvalCallDm: dm("turn", "your_turn"),
+  approvalCallOver: dm("log", "note"),
 
   // An account of one's own in a channel's thread.
   "account.asked": going("waiting"),
@@ -298,6 +302,7 @@ export const SLACK_NOTICE_KINDS = {
   // A channel and what the agent does in it.
   "channel.reads": log("note"),
   channelNowPublic: log("note"),
+  "memory.moved": log("note"),
   agentAccountGuestPaused: turn("stopped"),
   agentAccountGuestPausedAdmin: dm("log", "stopped"),
   agentAccountGuestsLeftAdmin: dm("turn", "your_turn"),

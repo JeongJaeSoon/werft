@@ -34,7 +34,7 @@ import {
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
 
-test("given the server's tracer, the api pool draws a span for a statement under a request", async () => {
+test("given the server's tracer, the api pool draws a span for a failed statement under a request", async () => {
   const names: string[] = [];
   const tracer = createOtelTracer({
     serviceName: "werft-api-test",
@@ -49,11 +49,15 @@ test("given the server's tracer, the api pool draws a span for a statement under
   });
   const pool = createApiPool(url, createLogger(), API_POOL_TIMEOUTS, tracer);
   // A client as pg hands it to the pool's connect listeners.
-  const client = { query: async (_sql: unknown) => ({ rows: [] }) };
+  const client = {
+    query: async (_sql: unknown) => {
+      throw new Error("refused");
+    },
+  };
   pool.emit("connect", client);
-  await tracer.withSpan("request", { kind: "server" }, () =>
-    client.query("SELECT 1"),
-  );
+  await tracer.withSpan("request", { kind: "server" }, async () => {
+    await expect(client.query("SELECT 1")).rejects.toThrow("refused");
+  });
   await tracer.shutdown();
   void pool.end();
   expect(names).toEqual(["SELECT", "request"]);

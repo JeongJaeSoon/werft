@@ -50,6 +50,7 @@ import {
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { RESUME_LAUNCH_LIMIT } from "./resume-control.ts";
+import { startFailure } from "./start-failures.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -491,8 +492,7 @@ integration(
       expect(row.admissionState).toBe("recovery_required");
       const receipt = await receiptRow(resume.receipt_id);
       expect(receipt.status).toBe("failed");
-      expect(receipt.error).toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
-      expect(JSON.stringify(receipt.error)).toContain("sdkVersion");
+      expect(receipt.error).toEqual(startFailure("CHECKPOINT_UNAVAILABLE"));
       // Nothing reaches the queue, and a late ready cannot undo the failure.
       expect(
         (await gateway.nextInput(worker.principal, worker.scope)).input,
@@ -654,10 +654,7 @@ integration(
       );
       const receipt = await receiptRow(resume.receipt_id);
       expect(receipt.status).toBe("failed");
-      expect(receipt.error).toEqual({
-        code: "RECOVERY_REQUIRED",
-        message: unsupported,
-      });
+      expect(receipt.error).toEqual(startFailure("RECOVERY_REQUIRED"));
       expect((await turnRows(session.sessionId)).at(-1)?.status).toBe("queued");
       expect(
         waitingIds(await scheduler().inspectDemand({ limit: 1_000 })),
@@ -1105,10 +1102,7 @@ integration(
       expect((await sessionRow(session.sessionId)).admissionState).toBe(
         "recovery_required",
       );
-      const error = {
-        code: "CHECKPOINT_UNAVAILABLE",
-        message: `the resume could not restore its checkpoint: ${detail}`,
-      };
+      const error = startFailure("CHECKPOINT_UNAVAILABLE");
       expect(await receiptRow(resume.receipt_id)).toMatchObject({
         status: "failed",
         error,

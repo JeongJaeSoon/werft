@@ -976,7 +976,7 @@ describe("the session's GitHub pull requests", () => {
     });
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     failing = true;
     await failAgain(services, "github-refusals");
@@ -1009,11 +1009,14 @@ describe("the session's GitHub pull requests", () => {
       })[0];
     await waitFor(() => expect(read()?.state.data === undefined).toBe(false));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
     failing = true;
     await failAgain(services, "github-refusals");
-    const refusals = screen.getByRole("region", { name: "최근 GitHub 거절" });
+    const refusals = screen.getByRole("region", {
+      name: "최근 거절된 GitHub 작업",
+    });
     const alert = within(refusals).getByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
     expect(alert.textContent?.includes(STALE)).toBe(false);
@@ -1049,7 +1052,7 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -1074,16 +1077,68 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /^병합이 꺼져 있음 \(에이전트 GitHub 설정 또는 워크스페이스 상한\)PR 병합 · /,
+        /^이 에이전트는 PR 병합이 꺼져 있습니다\. 에이전트의 GitHub 설정과 앱 연동 > GitHub에서 모두 켜져 있어야 합니다\.PR 병합 · /,
       ),
     ]);
     expect(refusals.textContent).not.toMatch(/merge_off|agentGitHub/);
   });
+
+  test.each([
+    [
+      "ko",
+      "최근 거절된 GitHub 작업",
+      ["Werft 설정에서 거절", "Werft에서 거절", "GitHub에서 거절"],
+    ],
+    [
+      "en",
+      "Recently refused GitHub work",
+      ["Refused by Werft settings", "Refused by Werft", "Refused by GitHub"],
+    ],
+    [
+      "ja",
+      "最近拒否された GitHub の作業",
+      ["Werft の設定で拒否", "Werft が拒否", "GitHub が拒否"],
+    ],
+  ] as const)(
+    "a refusal says whether Werft's settings, Werft or GitHub refused it (%s)",
+    async (locale, title, by) => {
+      const user = await setupUser();
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        pulled(
+          [],
+          outputs,
+          (
+            [
+              "merge_off",
+              "not_own_pull_request",
+              "app_permission_missing",
+            ] as const
+          ).map((reason_code, at) => ({
+            receipt_id: `019a0000-0000-7000-8000-0000000000c${at}`,
+            operation: "merge_pull_request" as const,
+            purpose: "merge" as const,
+            reason_code,
+            created_at: AT,
+          })),
+        ),
+        locale,
+      );
+      await user.click(
+        await screen.findByRole("tab", { name: /^(결과물|Outputs|成果物)/ }),
+      );
+      const refusals = await screen.findByRole("region", { name: title });
+      const rows = within(refusals).getAllByRole("listitem");
+      expect(rows.map((row) => row.textContent?.split(" · ")[1])).toEqual([
+        ...by,
+      ]);
+    },
+  );
 });
 
 describe("the session's GitHub work", () => {
@@ -1310,8 +1365,123 @@ describe("the session's GitHub work", () => {
         "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
       ],
     });
-    // No row has buttons: no person decides a push.
+    // No row has buttons: a person decides none whose end GitHub can say.
     expect(within(area).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("a push GitHub could not settle asks a person, whose answer ends it on the screen at once", async () => {
+    const push = pushTo("refs/heads/feature/lost", {
+      state: "sent",
+      unconfirmed: true,
+      endable: true,
+      url: "https://github.com/acme/demo/tree/feature/lost",
+    });
+    const bodies: unknown[] = [];
+    let refuse = true;
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...working([push]),
+      [`POST /v1/sessions/${SESSION_ID}/pushes/${push.id}/end`]: async (
+        request: Request,
+      ) => {
+        bodies.push(await request.json());
+        if (refuse) return apiError(403, "FORBIDDEN", "not yours");
+        const { unconfirmed: _, ...ended } = push;
+        return json(200, {
+          items: [{ ...ended, state: "refused", reason: "said_by_person" }],
+        });
+      },
+    });
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    expect(area.textContent).toContain(
+      "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+    );
+    within(area).getByRole("button", { name: "push됨" });
+    expect(
+      within(area)
+        .getByRole("link", { name: /GitHub에서 열기/ })
+        .getAttribute("href"),
+    ).toBe("https://github.com/acme/demo/tree/feature/lost");
+    const user = await setupUser();
+    const not = () => within(area).getByRole("button", { name: "push 안 됨" });
+    await user.click(not());
+    await within(area).findByRole("alert");
+    refuse = false;
+    await user.click(not());
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "사람이 GitHub에서 확인하고 고른 결과입니다.",
+      ),
+    );
+    expect(within(area).queryAllByRole("button")).toEqual([]);
+    expect(area.textContent).toContain("push 안 됨");
+    expect(bodies).toEqual([{ pushed: false }, { pushed: false }]);
+  });
+
+  test("an answer of GitHub's that came after an end was written is told beside it", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      working([
+        pushTo("refs/heads/feature/said", {
+          state: "refused",
+          reason: "said_by_person",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/asked", {
+          state: "refused",
+          reason: "not_on_github",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/other", {
+          state: "pushed",
+          reason: null,
+          later_answer: "refused",
+        }),
+        // Neither is a branch a pull request can be opened from.
+        pushTo("refs/tags/v1", {
+          state: "refused",
+          reason: "not_on_github",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/deleted", {
+          state: "refused",
+          reason: "not_on_github",
+          commit: null,
+          later_answer: "pushed",
+        }),
+      ]),
+    );
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    const notes = [
+      ...area.querySelectorAll('[data-slot="output-row-note"]'),
+    ].map((note) => note.textContent);
+    const took = "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.";
+    const openable = `${took} 이 커밋으로 PR을 열 수 있습니다.`;
+    expect(notes).toEqual([
+      `사람이 GitHub에서 확인하고 고른 결과입니다. ${openable}`,
+      openable,
+      "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+      took,
+      took,
+    ]);
+  });
+
+  test("whoever may not write in the session reads only that it is not known", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      working([
+        pushTo("refs/heads/feature/lost", {
+          state: "sent",
+          unconfirmed: true,
+          endable: false,
+          url: "https://github.com/acme/demo/tree/feature/lost",
+        }),
+      ]),
+    );
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    expect(area.textContent).toContain("push됐는지 확인하지 못했습니다.");
+    expect(area.textContent).not.toContain("골라 주세요");
+    expect(within(area).queryAllByRole("button")).toEqual([]);
+    expect(within(area).queryAllByRole("link")).toEqual([]);
   });
 
   test("nothing is shown for a session with no push, and a session without a repository is not asked", async () => {

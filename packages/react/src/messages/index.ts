@@ -11,6 +11,11 @@ import { inputFolderEn, inputFolderJa, inputFolderKo } from "./input-folder.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import { requestsEn, requestsJa, requestsKo } from "./requests.ts";
 import {
+  sessionCarryEn,
+  sessionCarryJa,
+  sessionCarryKo,
+} from "./session-carry.ts";
+import {
   sessionFilesEn,
   sessionFilesJa,
   sessionFilesKo,
@@ -72,6 +77,7 @@ export type ModuleMessageKey =
   | keyof typeof callsKo
   | keyof typeof checkpointsKo
   | keyof typeof inputFolderKo
+  | keyof typeof sessionCarryKo
   | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionHandoffsKo
@@ -92,6 +98,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...callsKo,
     ...checkpointsKo,
     ...inputFolderKo,
+    ...sessionCarryKo,
     ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionHandoffsKo,
@@ -110,6 +117,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...callsJa,
     ...checkpointsJa,
     ...inputFolderJa,
+    ...sessionCarryJa,
     ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionHandoffsJa,
@@ -128,6 +136,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...callsEn,
     ...checkpointsEn,
     ...inputFolderEn,
+    ...sessionCarryEn,
     ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionHandoffsEn,

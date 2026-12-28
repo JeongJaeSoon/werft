@@ -42,10 +42,12 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { githubReason } from "./github-reason.ts";
+import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
-import { onceFailure, statusOf } from "./once-failure.ts";
+import { failure, onceFailure, statusOf } from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -253,14 +255,36 @@ export function createGitHubConnection(
     return app != null && Number(app.id) === credentials.appId;
   }
 
-  function api(repo: RepoRef, issued: GitCredential): GitHubApi {
+  function apiOf(
+    beforeWrite: () => Promise<void>,
+    repo: RepoRef,
+    issued: GitCredential,
+  ): GitHubApi {
     const headers = { authorization: `token ${issued.password}` };
     const target = { owner: repo.owner, repo: repo.name };
+    // Every request here that changes something on GitHub goes through this.
+    const write = guardedWrites(
+      client.request,
+      beforeWrite,
+      sendTimed(options.fetch),
+    );
     async function call<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
       } catch (error) {
         throw failure(logger, what, error);
+      }
+    }
+    // One that reads before it writes counts as the write: which of the two
+    // went unanswered is not told apart.
+    async function writing<T>(
+      what: string,
+      send: () => Promise<T>,
+    ): Promise<T> {
+      try {
+        return await send();
+      } catch (error) {
+        throw failure(logger, what, error, true);
       }
     }
     // The work added with the gate: its errors keep GitHub's status and
@@ -290,10 +314,12 @@ export function createGitHubConnection(
       return found === undefined ? null : pullRequestOf(found);
     }
     // Routes octokit's types do not know yet (return_run_details).
-    const request = client.request as unknown as (
+    type Untyped = (
       route: string,
       parameters: Record<string, unknown>,
     ) => Promise<{ status: number; data: unknown }>;
+    const request = client.request as unknown as Untyped;
+    const writeUntyped = write as unknown as Untyped;
     /**
      * A write waits its turn in the client's queue before `fetch` is called,
      * so the time is read there, with the request next.
@@ -311,7 +337,7 @@ export function createGitHubConnection(
         return await sendTimed(options.fetch)(url, init);
       };
       try {
-        return await request(route, {
+        return await writeUntyped(route, {
           ...target,
           ...parameters,
           headers,
@@ -397,26 +423,28 @@ export function createGitHubConnection(
       },
       async createPullRequest(input) {
         try {
-          const { data } = await client.request(
-            "POST /repos/{owner}/{repo}/pulls",
-            {
-              ...target,
-              head: input.head,
-              base: input.base,
-              title: input.title,
-              body: input.body,
-              headers,
-            },
-          );
+          const { data } = await write("POST /repos/{owner}/{repo}/pulls", {
+            ...target,
+            head: input.head,
+            base: input.base,
+            title: input.title,
+            body: input.body,
+            headers,
+          });
           return { ...pullRequestOf(data), created: true };
         } catch (error) {
           // 422: an open pull request for this head already exists, as when
           // two callers race; answer that one.
           if (statusOf(error) === 422) {
-            const open = await findPullRequestForBranch(input.head);
+            const open = await findPullRequestForBranch(input.head).catch(
+              (unread) => {
+                if (mayBeDone(error)) return null;
+                throw unread;
+              },
+            );
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw failure(logger, "pull request create", error);
+          throw failure(logger, "pull request create", error, true);
         }
       },
       async getPullRequest(number) {
@@ -430,6 +458,7 @@ export function createGitHubConnection(
               ...pullRequestOf(data),
               title: data.title,
               body: data.body ?? "",
+              openedBy: data.user?.login ?? null,
               mergeCommitSha: data.merged_at ? data.merge_commit_sha : null,
               mergeableState: data.mergeable_state ?? null,
               mergeable: data.mergeable ?? null,
@@ -464,7 +493,7 @@ export function createGitHubConnection(
         return { statuses, rateLimit };
       },
       async updatePullRequest(number, { title, state }, edit) {
-        return await call("pull request update", async () => {
+        return await writing("pull request update", async () => {
           const at = { ...target, pull_number: number, headers };
           const { data } = await client.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
@@ -478,7 +507,7 @@ export function createGitHubConnection(
             ...(state === undefined || state === data.state ? {} : { state }),
           };
           if (Object.keys(change).length === 0) return pullRequestOf(data);
-          const { data: after } = await client.request(
+          const { data: after } = await write(
             "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
             { ...at, ...change },
           );
@@ -489,7 +518,7 @@ export function createGitHubConnection(
         // Not PUT .../merge: that one lets an actor on a ruleset's bypass list
         // through, and has no way to refuse it. This one bypasses only when
         // asked, so the answer to bypass_rules is ours, not the App's setup.
-        const sent = await request(
+        const sent = await writeUntyped(
           "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async",
           {
             ...target,
@@ -562,7 +591,7 @@ export function createGitHubConnection(
       },
       async upsertComment(number, marker, body): Promise<ForgeComment> {
         const post = async (text: string) => {
-          const { data: posted } = await client.request(
+          const { data: posted } = await write(
             "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
             {
               ...target,
@@ -581,7 +610,7 @@ export function createGitHubConnection(
           };
         };
         if (marker === null) {
-          return await call("pull request comment", () => post(body));
+          return await writing("pull request comment", () => post(body));
         }
         const text = `${body}\n\n${marker}`;
         // Two first comments for one marker would both find none and both
@@ -589,7 +618,7 @@ export function createGitHubConnection(
         return await oneAtATime(
           `${repo.owner}/${repo.name}#${number}|${marker}`,
           () =>
-            call("pull request comment", async () => {
+            writing("pull request comment", async () => {
               let searched = false;
               for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
                 const { data } = await client.request(
@@ -613,7 +642,7 @@ export function createGitHubConnection(
                   }
                 }
                 if (marked !== undefined) {
-                  const { data: edited } = await client.request(
+                  const { data: edited } = await write(
                     "PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}",
                     {
                       ...target,
@@ -694,19 +723,16 @@ export function createGitHubConnection(
       },
       async submitReview(input) {
         const { data } = await quiet("pull request review", () =>
-          client.request(
-            "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
-            {
-              ...target,
-              pull_number: input.number,
-              commit_id: input.commitId,
-              event: input.event,
-              ...(input.body === undefined ? {} : { body: input.body }),
-              headers,
-              // A review GitHub stored and answered 5xx would post twice.
-              request: { retries: 0 },
-            },
-          ),
+          write("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
+            ...target,
+            pull_number: input.number,
+            commit_id: input.commitId,
+            event: input.event,
+            ...(input.body === undefined ? {} : { body: input.body }),
+            headers,
+            // A review GitHub stored and answered 5xx would post twice.
+            request: { retries: 0 },
+          }),
         );
         return { id: Number(data.id), html_url: data.html_url };
       },
@@ -727,10 +753,14 @@ export function createGitHubConnection(
     sessionCredential: (repos, permissions) =>
       credentialFor(repos, permissions, "session"),
     quotaKey,
-    installed: async (repo) => (await installationOf(repo)) !== null,
+    installed: async (repo) =>
+      (await installationOf(repo).catch((error: unknown) => {
+        throw failure(logger, "installation lookup", error);
+      })) !== null,
     installedOn: installedOnCheck(client, credentials),
     grantedPermissions: granted,
-    api,
+    api: (repo, issued) => apiOf(async () => {}, repo, issued),
+    writeApi: apiOf,
   };
 }
 
@@ -1765,64 +1795,6 @@ export function createRegisteredGitHubConnections(
       queue = next.catch(() => undefined);
       return next;
     },
-  };
-}
-
-// The status, the error's class and GitHub's reason (githubReason), never the
-// error itself: an octokit error carries the request, whose headers hold the
-// JWT or the token.
-function failure(
-  logger: Logger | undefined,
-  what: string,
-  cause: unknown,
-): ForgeCredentialError {
-  if (cause instanceof ForgeCredentialError) return cause;
-  const status = statusOf(cause);
-  const error = cause instanceof Error ? cause.name : "response";
-  logger?.warn("GitHub request failed", {
-    request: what,
-    ...(status === undefined ? {} : { status }),
-    error,
-    ...githubReason(cause),
-  });
-  return new ForgeCredentialError(
-    `GitHub ${what} failed${status === undefined ? ` (${error})` : ` (${status})`}`,
-  );
-}
-
-const REASON_MAX_LENGTH = 200;
-
-/**
- * GitHub's own words for a refused call (a 422 says which field and why).
- * Only the response body is read, and of it only `message` and `errors`, cut
- * short; GitHub does not echo the request's credential there. The field
- * names avoid "message": the log redaction drops keys that look like one.
- * Not for work whose request carries caller values (dispatch inputs).
- */
-function githubReason(cause: unknown): {
-  github_reason?: string;
-  github_errors?: string[];
-} {
-  const data = (cause as { response?: { data?: unknown } })?.response?.data;
-  if (typeof data !== "object" || data === null) return {};
-  const cut = (text: string) => text.slice(0, REASON_MAX_LENGTH);
-  const { message, errors } = data as { message?: unknown; errors?: unknown };
-  const reasons = Array.isArray(errors)
-    ? errors.slice(0, 5).map((entry) =>
-        cut(
-          typeof entry === "string"
-            ? entry
-            : ["resource", "field", "code", "message"]
-                .map((key) => (entry as Record<string, unknown>)?.[key])
-                .filter((part) => typeof part === "string")
-                .join(" "),
-        ),
-      )
-    : [];
-  const kept = reasons.filter((reason) => reason !== "");
-  return {
-    ...(typeof message === "string" ? { github_reason: cut(message) } : {}),
-    ...(kept.length > 0 ? { github_errors: kept } : {}),
   };
 }
 

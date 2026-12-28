@@ -34,10 +34,10 @@ function recordingLogger() {
   return { lines, logger };
 }
 
-const reportToken = () => `wed_${crypto.randomUUID()}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 const question = (over: Partial<ForwardQuestion> = {}): ForwardQuestion => ({
-  token: reportToken(),
+  token: traceId(),
   host: "api.example.com",
   port: 443,
   client: "172.30.4.7",
@@ -267,7 +267,7 @@ describe("asking the authorizer", () => {
     servers.push(authorizer.server);
     const { allow } = forwardAllowAt(authorizer.url, { now: () => 0 });
     const asked = question();
-    expect((await allow.ask(asked)).kind).toBe("unread");
+    expect((await allow.ask(asked)).kind).toBe("unanswered");
     answer = { status: 404 };
     expect((await allow.ask(asked)).kind).toBe("older");
     answer = { status: 200, body: ALLOW };
@@ -327,7 +327,7 @@ describe("asking the authorizer", () => {
     expect(authorizer.asked).toHaveLength(2);
   });
 
-  test("every failure is unread or older, and a bad bearer is an error line", async () => {
+  test("a failing API or none is unanswered, an answer that cannot be used unread, and a bad bearer is an error line", async () => {
     let answer: Served = { status: 401 };
     const authorizer = fakeAuthorizer(() => answer);
     servers.push(authorizer.server);
@@ -348,10 +348,10 @@ describe("asking the authorizer", () => {
     }
     expect(kinds).toEqual([
       "unread",
+      "unanswered",
       "unread",
       "unread",
-      "unread",
-      "unread",
+      "unanswered",
       "older",
     ]);
     expect(lines[0]?.[0]).toBe(
@@ -359,12 +359,12 @@ describe("asking the authorizer", () => {
     );
   });
 
-  test("an authorizer that cannot be reached is unread", async () => {
+  test("an authorizer that cannot be reached is unanswered", async () => {
     const { allow } = forwardAllowAt(`http://127.0.0.1:${REFUSING_PORT}`, {
       askTimeoutMs: 2_000,
     });
     const started = performance.now();
-    expect((await allow.ask(question())).kind).toBe("unread");
+    expect((await allow.ask(question())).kind).toBe("unanswered");
     // A refusal is at once; an ask that used up its timeout was not refused
     // (a host that drops the connection attempt).
     expect(performance.now() - started).toBeLessThan(1_000);

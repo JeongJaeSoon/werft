@@ -17,7 +17,11 @@ import {
   type RuntimeEvent,
   type TurnEnded,
 } from "@werft-ai/runtime-core";
-import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  fakeSecrets,
+  workFor,
+} from "@werft-ai/testkit/secret-shapes";
 
 import {
   ClaudeAgentRuntime,
@@ -433,9 +437,11 @@ describe("claudeContractRun", () => {
     });
 
     test("offers nothing when redaction would change a proposed rule", async () => {
-      const secretive = [{ toolName: "Bash", ruleContent: "echo password: *" }];
+      const secretive = [
+        { toolName: "Bash", ruleContent: `echo ${fakeSecret("github-pat")}:*` },
+      ];
       const { script, request } = await asked(secretive);
-      expect(request).not.toHaveProperty("rememberOffer");
+      expect("rememberOffer" in request).toBe(false);
       script.end();
     });
 
@@ -597,7 +603,7 @@ describe("claudeContractRun", () => {
     const events = run.events()[Symbol.asyncIterator]();
     const ask = (id: string, tool: string, input: Record<string, unknown>) =>
       script.ask(id, new AbortController().signal, tool, input);
-    const masked = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const masked = `Key ${fakeSecret("github-pat")} at the desk\nTwo people join in April`;
     const refused = await ask("toolu_1", "mcp__werft__post_to_thread", {
       text: masked,
     });
@@ -684,8 +690,8 @@ describe("claudeContractRun", () => {
     expect(await askedIn("toolu_b", null)).toHaveProperty("folder", null);
     expect(await askedIn("toolu_c")).not.toHaveProperty("folder");
     const masked = await askedIn("toolu_d", `keys/${secret.value}`);
-    expect(masked).toHaveProperty("folder", expect.stringContaining("keys/"));
-    expect(JSON.stringify(masked)).not.toContain(secret.value);
+    expect(JSON.stringify(masked).includes(secret.value)).toBe(false);
+    expect(masked).toHaveProperty("folder", "keys/[Hidden key: Slack]");
     script.end();
   });
 
@@ -882,6 +888,31 @@ describe("claudeContractRun", () => {
       optionKind: "allow_once",
     });
     expect(await other).toHaveProperty("behavior", "allow");
+    script.end();
+  });
+
+  test("asks nobody about a call whose arguments could not be checked for secrets, and does not run it", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const decision = await onPermission?.({
+      held: true,
+      input: { command: "a ".repeat(17 * 1024 * 1024) },
+      requestId: "toolu_a",
+      signal: new AbortController().signal,
+      tool: "Bash",
+      toolUseId: "toolu_a",
+    });
+    expect(decision).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("nobody was asked"),
+    });
     script.end();
   });
 
@@ -1093,6 +1124,33 @@ describe("claudeContractRun", () => {
 });
 
 describe("claudeContractRun events", () => {
+  test("lets timers run between frames that each take long to map", async () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => ({
+      ...script.start(hooks),
+      async *events() {
+        for (const id of ["one", "two", "three", "four"]) {
+          workFor(120);
+          yield toolUseFrame(id);
+        }
+      },
+    }));
+    let beats = 0;
+    const beating = setInterval(() => {
+      beats += 1;
+    }, 10);
+    try {
+      let seen = 0;
+      for await (const event of run.events()) {
+        if (event.type === "tool.called") seen += 1;
+      }
+      expect(seen).toBe(4);
+      expect(beats).toBeGreaterThanOrEqual(3);
+    } finally {
+      clearInterval(beating);
+    }
+  });
+
   function frame(message: NativeSdkMessage, inputs?: string[]): AgentFrame {
     const built = frameFromNativeMessage(message, "c", "cursor");
     return inputs === undefined ? built : { ...built, inputs };
@@ -1481,6 +1539,21 @@ describe("gitEnvironment", () => {
     );
   });
 
+  test("the engine's own telemetry reaches the run's config and leaves the fingerprint as it is, so a session saved before it was turned on goes on after", () => {
+    const telemetry = {
+      endpoint: "http://127.0.0.1:4000/key",
+      signals: ["logs" as const],
+      includeContent: true,
+      metrics: null,
+    };
+    const sending = { ...start, config: { ...start.config, telemetry } };
+    expect(claudeStartConfig(sending, deps).telemetry).toEqual(telemetry);
+    expect(claudeStartConfig(start, deps)).not.toHaveProperty("telemetry");
+    expect(claudeRuntimeModule.fingerprint(sending)).toEqual(
+      claudeRuntimeModule.fingerprint(start),
+    );
+  });
+
   test("egressTrust reaches both bundles of the run's config and leaves the fingerprint as it is", () => {
     const egressTrust = {
       authorities: "/tenant/home/.werft/egress-trust/authorities.pem",
@@ -1775,8 +1848,7 @@ describe("the judgment a person's answer comes to", () => {
   });
 
   test("the observer gets the arguments as the events show them, never the raw secret", async () => {
-    // Assembled at run time so no secret-shaped literal sits in the source.
-    const secret = ["sk", "ant", "api03", "SYNTHETIC".repeat(5)].join("-");
+    const secret = fakeSecret("anthropic-api-key");
     const { observed } = await answered(
       "toolu_s",
       (r) => ({
@@ -1787,7 +1859,7 @@ describe("the judgment a person's answer comes to", () => {
       }),
       { command: `curl -H "x-api-key: ${secret}" https://example.invalid` },
     );
-    expect(JSON.stringify(observed)).not.toContain(secret);
+    expect(JSON.stringify(observed).includes(secret)).toBe(false);
   });
 
   test("an observer that throws changes nothing about the answer", async () => {

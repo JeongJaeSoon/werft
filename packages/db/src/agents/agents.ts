@@ -1140,7 +1140,7 @@ export function createPostgresAgentStore(
           })
           .where(eq(agents.id, agent.id));
         const ended = { workspaceId: input.workspaceId, agentId: agent.id };
-        const routineIds = await later.end(tx, ended);
+        const { routineIds, memoryFiles } = await later.end(tx, ended);
         // Before the identities, which would revoke their installs' bindings
         // without naming them for the receipt.
         const bindings = await tx
@@ -1180,8 +1180,7 @@ export function createPostgresAgentStore(
           .set({ revokedAt: DB_NOW })
           .where(and(eq(apiKeys.agentId, agent.id), isNull(apiKeys.revokedAt)))
           .returning({ id: apiKeys.id });
-        // No route reaches a deleted agent's attachments, and a version they
-        // name could never be archived.
+        // Left, they would keep a version they name from being archived.
         const attachments = await tx
           .delete(extensionAttachments)
           .where(eq(extensionAttachments.agentId, agent.id))
@@ -1196,6 +1195,7 @@ export function createPostgresAgentStore(
             api_key_ids: keys.map((row) => row.id),
             stopped,
             cancelled_requests: cancelledRequests,
+            memory_files: memoryFiles,
             ...(routineIds.length === 0 ? {} : { routine_ids: routineIds }),
             ...(attachments.length === 0
               ? {}

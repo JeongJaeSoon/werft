@@ -15,7 +15,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
-import { REDACTED } from "@werft-ai/system";
 
 import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
 import {
@@ -25,7 +24,6 @@ import {
   DEFAULT_ATTACH_LIMITS,
   GitWorkspace,
   runGit,
-  splitSecret,
 } from "./workspace.ts";
 
 let scratch: string;
@@ -107,6 +105,21 @@ describe("GitWorkspace", () => {
     expect(await prepare(descriptor())).toBe("clone");
     expect(git(["rev-parse", "--abbrev-ref", "HEAD"], root)).toBe("main");
     expect(await Bun.file(join(root, "README.md")).text()).toBe("seed\n");
+  });
+
+  test("says what it was cloned at, and nothing of a checkout an engine has worked in", async () => {
+    const commit = git(["rev-parse", "main"], origin);
+    const workspace = new GitWorkspace(root, ["CLAUDE.md"]);
+    const again = async () => {
+      const action = await workspace.prepare({
+        descriptor: descriptor(),
+        restore: null,
+        signal: new AbortController().signal,
+      });
+      return [action, workspace.clonedCommit(), workspace.instructionsCommit()];
+    };
+    expect(await again()).toEqual(["clone", commit, commit]);
+    expect(await again()).toEqual(["reuse", null, commit]);
   });
 
   test("reuses a sound checkout of the same origin and keeps its work", async () => {
@@ -1275,35 +1288,11 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
     return { proxyAuthorization, server };
   }
 
-  const formerTraceId = () => `wed_${randomBytes(24).toString("base64url")}`;
   const traceId = () => `egress-trace-${crypto.randomUUID()}`;
   const LISTED = "http://listed.example.test/repo.git";
 
-  test("a clone's every request names the trace id as the user beside none", async () => {
+  test("a clone's every request names the trace id as the user beside none, and sends no credentials once the bind failed", async () => {
     const trace = traceId();
-    const { proxyAuthorization, server } = serveAsProxy();
-    try {
-      await new GitWorkspace(
-        root,
-        ["CLAUDE.md"],
-        null,
-        DEFAULT_ATTACH_LIMITS,
-        () => trace,
-      ).prepare({
-        descriptor: descriptor(LISTED),
-        restore: null,
-        signal: new AbortController().signal,
-      });
-      expect(proxyAuthorization.length).toBeGreaterThan(0);
-      const expected = `Basic ${btoa(`${trace}:none`)}`;
-      expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("one of the former shape rides the proxy variables as the password from the first request; none once the bind failed", async () => {
-    const token = formerTraceId();
     const { proxyAuthorization, server } = serveAsProxy();
     const signal = new AbortController().signal;
     try {
@@ -1312,14 +1301,13 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
         ["CLAUDE.md"],
         null,
         DEFAULT_ATTACH_LIMITS,
-        () => token,
+        () => trace,
       ).prepare({ descriptor: descriptor(LISTED), restore: null, signal });
       expect(proxyAuthorization.length).toBeGreaterThan(0);
-      // Compared, never shown: a failure prints no token.
-      const expected = `Basic ${btoa(`werft:${token}`)}`;
+      const expected = `Basic ${btoa(`${trace}:none`)}`;
       expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
 
-      // A claim whose bind failed keeps no token: git goes as before.
+      // A claim whose bind failed keeps no trace id: git goes as before.
       proxyAuthorization.length = 0;
       await new GitWorkspace(root, ["CLAUDE.md"]).prepare({
         descriptor: descriptor(LISTED),
@@ -1328,29 +1316,6 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
       });
       expect(proxyAuthorization.length).toBeGreaterThan(0);
       expect(proxyAuthorization.every((sent) => sent === null)).toBe(true);
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("git's output names no trace id, whatever echoes it", async () => {
-    const token = traceId();
-    const { server } = serveAsProxy();
-    try {
-      const result = await runGit(
-        ["ls-remote", "--", `http://listed.example.test/${token}.git`],
-        {
-          cwd: root,
-          egressTraceId: token,
-          network: splitSecret(LISTED),
-          overrides: [],
-          redact: (text) => text,
-          signal: new AbortController().signal,
-        },
-      );
-      expect(result.code).not.toBe(0);
-      expect(result.stderr.includes(token)).toBe(false);
-      expect(result.stderr).toContain(REDACTED);
     } finally {
       server.stop(true);
     }

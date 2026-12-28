@@ -11,6 +11,8 @@ export interface InputViewNames {
   readonly tool: string;
   readonly change: string;
   readonly reason: string;
+  readonly title: string;
+  readonly openedBy: string;
   /** The folder the call was made in; without it no such row shows. */
   readonly folder?:
     | {
@@ -83,7 +85,9 @@ export function InputView({
             id: "tool",
             label: names.tool,
             value: (
-              <span className="font-mono text-caption">{request.tool}</span>
+              <span className="font-mono text-caption [overflow-wrap:anywhere]">
+                {request.tool}
+              </span>
             ),
           },
           ...(folder === undefined || names.folder === undefined

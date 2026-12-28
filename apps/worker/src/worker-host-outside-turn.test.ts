@@ -662,6 +662,86 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(large).toHaveLength(2);
   });
 
+  /** Tells every poll after the first turn to go for a new worker. */
+  class RepeatedStop extends FakeWorkerGateway {
+    told = 0;
+    override async nextInput(
+      request: Parameters<FakeWorkerGateway["nextInput"]>[0],
+    ) {
+      if (this.finalized.length > 0) {
+        this.told += 1;
+        // What a round trip to the server costs.
+        await Bun.sleep(2);
+        this.askBackgroundStop({ stop_background_for: "worker_change" });
+      }
+      return super.nextInput(request);
+    }
+  }
+
+  test("a stop for a new worker told again and again neither brings a failed save forward nor puts the next one off", async () => {
+    const tried = async (everyTime: CaptureRefusal, idleRetryMs: number[]) => {
+      const gateway = new RepeatedStop();
+      const { captures, host, log } = harness(oneTurn, {
+        everyTime,
+        gateway,
+        outsideTurnCheckpoint: {
+          idleRetryMs,
+          idleRetrySpread: 0,
+          retryBackoffMs: [20],
+          retryHoldMs: 1,
+        },
+      });
+      gateway.enqueue("write a file");
+      const loop = host.runLoop();
+      await untilLogged(log, "worker.idle.stop_blocked");
+      await Bun.sleep(600);
+      const saves = captures.filter(({ kind }) => kind === "before_idle_exit");
+      const { told } = gateway;
+      host.drain("received SIGTERM");
+      await loop;
+      return { saves: saves.length, told };
+    };
+    const [due, held, large] = await Promise.all([
+      tried(REFUSED, [200, 60_000]),
+      tried(REFUSED, [60_000]),
+      tried(TOO_LARGE, [20]),
+    ]);
+    expect(due.saves).toBe(2);
+    expect(held.saves).toBe(1);
+    expect(large.saves).toBe(1);
+    for (const { told } of [due, held, large]) {
+      expect(told).toBeGreaterThan(3);
+      // Held back between polls: 600 ms at 20 ms each, and the slack of a run.
+      expect(told).toBeLessThan(60);
+    }
+  });
+
+  test("a stop for a new worker that follows a poll without one is tried at once", async () => {
+    const { captures, gateway, host, log } = harness(oneTurn, {
+      everyTime: REFUSED,
+      outsideTurnCheckpoint: { idleRetryMs: [60_000] },
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    const saves = () =>
+      captures.filter(({ kind }) => kind === "before_idle_exit").length;
+    gateway.enqueue("write a file");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    await untilLogged(log, "worker.idle.stop_blocked");
+    expect(saves()).toBe(1);
+    const polled = gateway.calls.filter((call) => call === "nextInput").length;
+    await eventually(
+      () =>
+        gateway.calls.filter((call) => call === "nextInput").length >=
+        polled + 3,
+    );
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    await eventually(() => saves() === 2);
+    host.drain("received SIGTERM");
+    await loop;
+  });
+
   /** An idle worker that could not save, told to go without; it holds a volume it can seal. */
   async function toldToGo(
     refused: { everyTime: CaptureRefusal } | { failures: CaptureRefusal[] },
@@ -754,6 +834,34 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(left.gateway.releases[0]?.unsaved).toBeUndefined();
     expect(left.stopped).toEqual(stopCounted("idle", "idle"));
   });
+
+  test.each([
+    ["out of budget", "idle"],
+    ["asked by the scheduler to drain", "idle"],
+    ["told by a signal to stop", "drained"],
+  ] as const)(
+    "a worker %s names the turn its last capture did not save",
+    async (why, outcome) => {
+      for (const saved of [false, true]) {
+        const { gateway, host, log } = harness(oneTurn, {
+          ...(saved ? { failures: [TOO_LARGE] } : { everyTime: TOO_LARGE }),
+          timeouts: { idleTimeoutMs: 60_000 },
+        });
+        gateway.enqueue("write a file");
+        const loop = host.runLoop();
+        await eventually(() => gateway.finalized.length === 1);
+        if (why === "out of budget") gateway.overBudget = true;
+        else if (why === "told by a signal to stop") host.drain("SIGTERM");
+        else gateway.requestDrain();
+
+        expect((await loop).outcome).toBe(outcome);
+        expect(log).toContain("worker.released");
+        expect(gateway.releases.map((release) => release.unsaved)).toEqual([
+          saved ? undefined : { turn_id: "1", reason: "workspace_too_large" },
+        ]);
+      }
+    },
+  );
 
   test("a gateway that does not know the field still gets the release", async () => {
     const { gateway } = await toldToGo({ everyTime: TOO_LARGE }, true);
@@ -2097,6 +2205,121 @@ describe("WorkerHost told the budget is spent with background work running", () 
   });
 });
 
+describe("WorkerHost told to interrupt a turn with background work running", () => {
+  const interruptible: ScriptedStep[] = [
+    { type: "await-input" },
+    { type: "delay", delayMs: 60_000 },
+    { type: "emit", message: resultMessage(SESSION_ID, 1) },
+    { type: "await-input" },
+    { type: "emit", message: resultMessage(SESSION_ID, 2) },
+    { type: "await-input" },
+  ];
+
+  /** `alive` ends at the first signal, or never. */
+  async function interrupted(
+    ends: boolean,
+    gateway: FakeWorkerGateway = new FakeWorkerGateway(),
+  ) {
+    const order: string[] = [];
+    let alive = [4243];
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async () => ["npm"],
+      signal: (_pids, signal) => {
+        order.push(signal);
+        if (ends) alive = [];
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const run = harness(interruptible, {
+      engines,
+      gateway,
+      wrapRun: withTaskStop((which) => order.push(which), 1),
+    });
+    const { host, runtime } = run;
+    gateway.enqueue("start a server, then wait");
+    gateway.enqueue("go on");
+    const loop = host.runLoop();
+    await eventually(() => runtime.inputs.length === 1);
+    gateway.interrupt("1");
+    return { ...run, order, summary: await loop };
+  }
+
+  test("ends the work, saves the turn, says so, and takes the next one", async () => {
+    const { captures, gateway, order, summary } = await interrupted(true);
+
+    expect(order).toEqual(["shells", "subagents", "SIGTERM"]);
+    expect(captures.slice(0, 2)).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "turn_end" },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    expect(summary.turns.map(({ status }) => status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+    expect(
+      gateway.events
+        .map((event) => event.data as Record<string, unknown>)
+        .filter((data) => data.subtype === "background_tasks_stopped"),
+    ).toEqual([
+      {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["npm", "subagent"],
+        reason: "turn_interrupted",
+      },
+    ]);
+  }, 20_000);
+
+  test("asks for the next input only once the notice is stored", async () => {
+    const gateway = new FakeWorkerGateway();
+    const append = gateway.appendEvents.bind(gateway);
+    const nextInput = gateway.nextInput.bind(gateway);
+    const order: string[] = [];
+    Object.assign(gateway, {
+      appendEvents: async (request: Parameters<typeof append>[0]) => {
+        const notice = request.events.some(
+          ({ data }) =>
+            (data as Record<string, unknown>).subtype ===
+            "background_tasks_stopped",
+        );
+        if (notice) await Bun.sleep(100);
+        const answer = await append(request);
+        if (notice) order.push("notice stored");
+        return answer;
+      },
+      nextInput: async (request: Parameters<typeof nextInput>[0]) => {
+        order.push("input asked for");
+        return await nextInput(request);
+      },
+    });
+
+    await interrupted(true, gateway);
+
+    expect(order.slice(0, 3)).toEqual([
+      "input asked for",
+      "notice stored",
+      "input asked for",
+    ]);
+  }, 20_000);
+
+  test("work that outlives the signals leaves the turn to recovery", async () => {
+    const { order, summary } = await interrupted(false);
+
+    expect(order).toEqual(["shells", "subagents", "SIGTERM", "SIGKILL"]);
+    expect(summary.turns).toEqual([
+      {
+        turnId: "1",
+        status: "outcome_unknown",
+        reason: "interrupt_checkpoint_unavailable",
+      },
+    ]);
+  }, 20_000);
+});
+
 describe("WorkerHost the scheduler asks to stop while it owes the last turn a checkpoint", () => {
   let root: string;
 
@@ -2588,6 +2811,37 @@ describe("WorkerHost with a repository's start servers running", () => {
       "and again",
     ]);
   });
+
+  test("a turn a person stops takes them with it, and the next one is told to start them again", async () => {
+    const work = shells("bun dev");
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "delay", delayMs: 60_000 },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { engines: work.engines, wrapRun: work.wrapRun },
+    );
+    gateway.startCommands = ["bun dev"];
+    gateway.enqueue("start the dev server");
+    gateway.enqueue("go on");
+    const loop = host.runLoop();
+    await eventually(() => runtime.inputs.length === 1);
+    gateway.interrupt("1");
+
+    expect((await loop).turns.map(({ status }) => status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      "start the dev server",
+      restart("bun dev"),
+    ]);
+  }, 20_000);
 
   test("leaves input that comes during the capture after the stop to a new worker, which is told the commands anew", async () => {
     const work = shells("bun dev");

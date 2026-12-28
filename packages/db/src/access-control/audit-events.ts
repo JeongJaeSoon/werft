@@ -334,9 +334,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   WHEN ${receipts.operation} = 'revoke_api_key'
                     AND ${receipts.result} ->> 'by_admin' = 'true'
                   THEN ${receipts.result} ->> 'reason' END`,
-                // Only this fixed word leaves `result` here: without it the
-                // turn's one summary reads as a single refusal.
+                // Only these fixed words leave `result` here: without them the
+                // turn's one summary reads as a single refusal, and whoever
+                // said how a push ended as who pushed.
                 reasonCode: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'push'
+                    AND ${receipts.result} ->> 'said_by_person' = 'true'
+                  THEN 'said_by_person'
                   WHEN ${receipts.operation} = 'call_mcp'
                     AND ${receipts.result} ->> 'reason' = 'more_refusals'
                   THEN 'more_refusals' END`,

@@ -35,6 +35,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { goesOnFromDenial } from "./denial-rest.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
   carryingSequence,
@@ -451,7 +452,13 @@ export async function closeParkedGroup(
     continued + refused < groups.length ||
     (continued === 0 &&
       input.by !== "input" &&
-      !(await continuationQueued(tx, session.id)))
+      !(await continuationQueued(tx, session.id)) &&
+      // What it waited on was denied while its worker still saved.
+      !(
+        input.by === "execution_gone" &&
+        groups.length === 0 &&
+        (await goesOnFromDenial(tx, session.id))
+      ))
   ) {
     return {
       outcome: "ok",
@@ -486,8 +493,9 @@ export async function closeParkedGroup(
  * session the platform's park holds paused with nothing of it still open:
  * each group carries on, its lapsed requests as denials, ahead of the input,
  * and the session goes `resuming`. False for a bot's, a key's or the
- * platform's input, and when the park still waits on an answer or its
- * workspace is being reclaimed. The caller holds the session row lock.
+ * platform's input, but for what goes on from a denial (goesOnFromDenial),
+ * and when the park still waits on an answer or its workspace is being
+ * reclaimed. The caller holds the session row lock.
  */
 export async function wakeLapsedPark(
   tx: Database,
@@ -521,7 +529,12 @@ export async function wakeLapsedPark(
       ),
     )
     .limit(1);
-  if (turn?.byPerson !== true) return false;
+  if (
+    turn?.byPerson !== true &&
+    !(await goesOnFromDenial(tx, input.sessionId))
+  ) {
+    return false;
+  }
   const woke = await closeParkedGroup(
     tx,
     session,

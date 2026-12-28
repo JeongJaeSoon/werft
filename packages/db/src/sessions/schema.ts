@@ -474,6 +474,12 @@ export const sessions = pgTable(
     index("sessions_takeover_idx")
       .on(table.workspaceId, table.takeoverRequiredAt)
       .where(sql`${table.takeoverRequiredAt} IS NOT NULL`),
+    // An agent's session that worked last: the overview walks back from it to
+    // the first its reader may see.
+    index("sessions_release_last_active_idx").on(
+      table.agentReleaseId,
+      sql`(coalesce(${table.lastTurnAt}, ${table.createdAt}))`,
+    ),
     // Usage summaries and series pick an installation's sessions by period.
     index("sessions_created_at_idx").on(table.createdAt),
     // A workspace's in-flight sessions, newest first: the running list and
@@ -640,6 +646,9 @@ export const turns = pgTable(
     // of them: what is said now goes where that one was asked. Null for a
     // turn that began work of its own, and on turns from before the column.
     askedSequence: integer("asked_sequence"),
+    // The turn, by its sequence, whose input this one's went along with as
+    // material (taken-along.ts). Null for a turn that was, or is, its own.
+    takenAlongBy: integer("taken_along_by"),
     // When the control plane stored the turn's first answer text, on its own
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
@@ -698,6 +707,10 @@ export const turns = pgTable(
     index("turns_attempt_sequence_idx")
       .on(table.attemptId, table.sequence)
       .where(sql`${table.attemptId} IS NOT NULL`),
+    // What a turn took along, read for every turn counted with another.
+    index("turns_taken_along_idx")
+      .on(table.sessionId, table.takenAlongBy)
+      .where(sql`${table.takenAlongBy} IS NOT NULL`),
     // The few turns not yet settled, which the metrics and installation
     // usage count by status; outcome_unknown waits on an operator.
     index("turns_unsettled_status_idx")

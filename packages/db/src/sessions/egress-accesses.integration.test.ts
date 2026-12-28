@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -23,34 +23,14 @@ import {
   workspaces,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   addEgressAccessBatch,
   type EgressAccessAddress,
   type EgressAccessTally,
   recordEgressAccess,
 } from "./egress-accesses.ts";
-
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 const FORWARD: EgressAccessAddress = {
   route: "forward",

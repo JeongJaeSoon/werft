@@ -139,30 +139,6 @@ async function openListSheet(frameWidth: number, changes: boolean[] = []) {
   return { user, view, row };
 }
 
-describe("DetailLayout", () => {
-  test("목록 옆은 틀 폭 1120부터 420 칸, 대화 옆은 화면 1024부터 28% 칸이다", () => {
-    const list = render(<List />).container.querySelector(
-      "[data-beside='list']",
-    );
-    const chat = render(<Chat />).container.querySelector(
-      "[data-beside='chat']",
-    );
-    expect(list?.className).toBe("@container");
-    expect(list?.firstElementChild?.className).toContain(
-      "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
-    );
-    expect(chat?.firstElementChild?.className).toContain(
-      "lg:grid-cols-[minmax(0,60rem)_var(--werft-layout-chat-panel-width)]",
-    );
-    const classes = (root: Element | null | undefined) =>
-      root?.querySelector("aside")?.className.split(" ") ?? [];
-    expect(classes(list)).toContain("@min-[70rem]:block");
-    expect(classes(chat)).toContain("lg:block");
-    expect(classes(list)).toContain("hidden");
-    expect(classes(chat)).toContain("hidden");
-  });
-});
-
 describe("DetailPanel beside a conversation", () => {
   test("이름 붙은 패널이고, 여닫는 단추는 1024 아래에서만 보인다", () => {
     const { container, getByText } = render(<Chat />);

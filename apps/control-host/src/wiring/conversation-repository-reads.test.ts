@@ -75,7 +75,6 @@ const CATALOG = {
 } satisfies SessionCatalog;
 const ROW: AgentGitHubSettingsRow = {
   repositories: ["web"],
-  pushApproval: false,
   features: { ...GITHUB_FEATURES_NONE },
   actionsAllow: [],
   startRepositoryId: null,
@@ -131,12 +130,13 @@ function wired() {
       return {
         credential: {
           username: "x-access-token",
-          password: ["made", "for", "this", "test"].join("-"),
+          password: crypto.randomUUID(),
         },
         fresh: true,
       };
     },
     api: () => api,
+    writeApi: () => api,
   };
   const gate = createGitHubGate({
     store: {
@@ -499,6 +499,7 @@ describe("wireConversationReads", () => {
               thread: null,
             },
           }),
+          askersOf: async () => ({ kind: "none" }),
           openTasks: async () => [
             { ...task, sessionId: "open", closedToGuests: false },
             { ...task, sessionId: "closed", closedToGuests: true },

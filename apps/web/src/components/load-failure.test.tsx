@@ -17,7 +17,7 @@ describe("LoadFailure", () => {
     const en = draw(error, "en");
     expect(en).toContain("Could not load this");
     expect(en).toContain("The server is unavailable — try again shortly.");
-    expect(en).toContain("BACKEND_UNAVAILABLE");
+    expect(en).not.toContain("BACKEND_UNAVAILABLE");
     expect(en).not.toMatch(/[가-힣]/);
     expect(draw(error, "ja")).not.toMatch(/[가-힣]/);
   });
@@ -26,6 +26,19 @@ describe("LoadFailure", () => {
     const html = draw(new ApiError(0, "NETWORK_ERROR", "offline"));
     expect(html).toContain("서버에 연결하지 못했습니다");
     expect(html).not.toContain("처리하지 못했습니다");
+  });
+
+  test("a code there are no words for is shown, and an answer without one is not", () => {
+    // From a server newer than this console.
+    const unheard = "BRAND_NEW" as ApiError["code"];
+    for (const kept of [false, true]) {
+      const html = draw(new ApiError(500, unheard, "new"), "ko", kept);
+      expect(html).toContain("처리하지 못했습니다");
+      expect(html).toContain("BRAND_NEW</code>");
+      expect(draw(new ApiError(502, "UNKNOWN", ""), "ko", kept)).not.toContain(
+        "UNKNOWN",
+      );
+    }
   });
 
   test("with an earlier answer still shown it is an alert, not a whole state", () => {

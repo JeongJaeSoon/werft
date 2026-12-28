@@ -72,7 +72,7 @@ export {
   type TracingSettings,
   telemetryIngestUrl,
 } from "./tracing/config.ts";
-export { countQueries, traceQueries } from "./tracing/db-query.ts";
+export { traceQueries } from "./tracing/db-query.ts";
 export type {
   IngestAttributes,
   IngestAttributeValue,

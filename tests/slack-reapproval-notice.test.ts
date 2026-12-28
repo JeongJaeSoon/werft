@@ -10,7 +10,7 @@ import {
 
 // A bot scope an agent app is newly asked for leaves every installed app
 // waiting for a person's approval in Slack, so the upgrade has to say so:
-// an entry under "운영자가 할 일" names the scope and the approval. Release
+// an entry under "운영자가 꼭 할 일" names the scope and the approval. Release
 // notes that shipped keep theirs in CHANGELOG.md.
 
 const repo = join(import.meta.dir, "..");
@@ -52,7 +52,7 @@ test("every bot scope asked for since v0.6.16 has an upgrade note about approvin
   const pending = fragmentNames(repo).flatMap((name) =>
     entriesOf(
       parseSections(read(join(FRAGMENT_DIR, name)), name)
-        .get("운영자가 할 일")
+        .get("운영자가 꼭 할 일")
         ?.join("\n") ?? "",
     ),
   );

@@ -11,8 +11,10 @@ import {
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { sessionStarter } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { type turns, users, workerLaunches } from "../schema.ts";
+import { turns, users, workerLaunches } from "../schema.ts";
 import { cutRequestTrace } from "./cut-turn-trace.ts";
 import {
   mcpRefusalsOfTurn,
@@ -32,6 +34,7 @@ export type TurnRead = {
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
   ownAccountsUnused: readonly OwnAccountUnused[] | null;
   mcpRefusals: readonly McpRefusal[] | null;
+  askedByUserId: string | null;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -41,6 +44,11 @@ export const turnBeside = () => ({
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   mcpRefusals: mcpRefusalsOfTurn,
+  // The agent goes on by itself for whoever started the session: on nobody
+  // else's words does it leave an own account unused.
+  askedByUserId: sql<string | null>`CASE ${turns.requesterKind}
+    WHEN 'user' THEN ${turns.requesterId}
+    WHEN 'agent' THEN (${sessionStarter})::text END`,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -91,6 +99,7 @@ export async function summarizeTurn(
     toolsSkipped,
     ownAccountsUnused,
     mcpRefusals,
+    askedByUserId,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -100,6 +109,8 @@ export async function summarizeTurn(
     isCutOffTurnReason(row.terminalReason) &&
     (await cutRequestTrace(db, row)) !== null;
   return {
+    agentId,
+    askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
       agentId && row.requesterKind === "slack_bot" && row.requesterId
@@ -129,6 +140,9 @@ export async function summarizeTurn(
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
         : null,
+    ...(row.prependedTurn !== null && row.prependSkipReason === "retry"
+      ? { runs_again_turn_id: String(row.prependedTurn) }
+      : {}),
     ...(reachedOutside ? { may_have_reached_outside: true } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),

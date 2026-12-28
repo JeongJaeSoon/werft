@@ -10,7 +10,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.installedAt": "{at}에 설치",
   "slackSystem.install.title": "알림을 Slack으로 보내려면 설치하세요",
   "slackSystem.install.hint":
-    "누르면 Slack의 승인 화면이 열립니다. 이름, 아이콘, 권한은 Werft가 미리 채웁니다. 요청하는 권한은 메시지 보내기(chat:write)와 보내는 이름 정하기(chat:write.customize) 둘입니다. 설치하기 전에는 알림이 콘솔에만 보입니다.",
+    "누르면 Slack의 승인 화면이 열립니다. 이름, 아이콘, 권한은 Werft가 미리 채웁니다. 요청하는 권한은 메시지 보내기(chat:write) 하나입니다. 설치하기 전에는 알림이 콘솔에만 보입니다.",
   "slackSystem.install.action": "Slack에 설치",
   "slackSystem.install.starting": "Slack으로 이동하는 중…",
   "slackSystem.install.noToken":
@@ -38,7 +38,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.off": "알림 연결 해제",
   "slackSystem.off.hint":
     "알림 DM이 멈추고 콘솔에만 남습니다. 구성원의 Slack 계정 연결은 그대로입니다.",
-  "slackSystem.off.action": "해제",
+  "slackSystem.off.action": "연결 해제",
   "slackSystem.off.title": "알림 연결을 해제할까요?",
   "slackSystem.off.done":
     "알림 연결을 해제했습니다. 이제 알림은 콘솔에만 보입니다.",
@@ -114,7 +114,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.installedAt": "installed on {at}",
   "slackSystem.install.title": "Install it to send notices to Slack",
   "slackSystem.install.hint":
-    "This opens Slack's approval screen. Werft fills in the name, icon and permissions. It asks for two permissions: sending messages (chat:write) and setting the sender's name (chat:write.customize). Until then notices show in the console only.",
+    "This opens Slack's approval screen. Werft fills in the name, icon and permissions. It asks for one permission: sending messages (chat:write). Until then notices show in the console only.",
   "slackSystem.install.action": "Install to Slack",
   "slackSystem.install.starting": "Going to Slack…",
   "slackSystem.install.noToken":
@@ -224,7 +224,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.installedAt": "{at} にインストール",
   "slackSystem.install.title": "通知を Slack に送るにはインストールが必要です",
   "slackSystem.install.hint":
-    "押すと Slack の承認画面が開きます。名前・アイコン・権限は Werft が設定済みです。求める権限は、メッセージの送信（chat:write）と送信者名の指定（chat:write.customize）の2つです。インストールするまで、通知はコンソールにのみ表示されます。",
+    "押すと Slack の承認画面が開きます。名前・アイコン・権限は Werft が設定済みです。求める権限は、メッセージの送信（chat:write）の1つだけです。インストールするまで、通知はコンソールにのみ表示されます。",
   "slackSystem.install.action": "Slack にインストール",
   "slackSystem.install.starting": "Slack へ移動しています…",
   "slackSystem.install.noToken":
@@ -252,7 +252,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.off": "通知の接続を解除",
   "slackSystem.off.hint":
     "通知の DM が止まり、コンソールにのみ残ります。メンバーの Slack アカウント連携はそのままです。",
-  "slackSystem.off.action": "解除",
+  "slackSystem.off.action": "接続を解除",
   "slackSystem.off.title": "通知の接続を解除しますか？",
   "slackSystem.off.done":
     "通知の接続を解除しました。通知はコンソールにのみ表示されます。",

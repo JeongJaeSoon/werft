@@ -34,11 +34,8 @@ import {
   surfaceToldKey,
 } from "@werft-ai/platform";
 import { publicChannelsOf } from "./channel-read-audience.ts";
-import {
-  type RowDelivery,
-  type RowDeliveryInput,
-  SLACK_RETRY_AFTER_MAX_MS,
-} from "./outbox-delivery.ts";
+import type { RowDelivery, RowDeliveryInput } from "./outbox-delivery.ts";
+import { createSlackApprovalCalls } from "./slack-approval-calls.ts";
 import { enqueueSlackBudgetNotices } from "./slack-budget-notice.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
@@ -369,47 +366,12 @@ export async function drainSlackOutbox(
       locale,
     });
   };
-  // An approval wait's direct message whose person's place in the request's
-  // private channels the reconciler's cached list could not tell goes only
-  // to a member of each, as Slack says now; null lets it go.
-  const notMember = async (
-    input: RowDeliveryInput,
-  ): Promise<DeliveryOutcome | null> => {
-    const asked = input.row.body.member_of;
-    if (asked === undefined) return null;
-    const members = deps.members;
-    const waits: number[] = [];
-    const answers =
-      members === undefined
-        ? ["unconfirmed" as const]
-        : await Promise.all(
-            asked.channels.map((channel) =>
-              members.membership(
-                {
-                  workspaceId: input.row.workspaceId,
-                  agentId: channel.agent_id,
-                  channelId: channel.channel_id,
-                  userId: asked.user_id,
-                },
-                (seconds) => waits.push(seconds),
-              ),
-            ),
-          );
-    if (answers.includes("not_member")) {
-      return { kind: "failed", code: "not_member" };
-    }
-    if (!answers.includes("unconfirmed")) return null;
-    return input.attempts >= SLACK_SEND_MAX_ATTEMPTS
-      ? { kind: "failed", code: "member_unconfirmed" }
-      : {
-          kind: "retry",
-          code: "member_unconfirmed",
-          retryAfterMs:
-            waits.length === 0
-              ? slackInboundBackoffMs(input.attempts)
-              : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
-        };
-  };
+  const approvalCalls = createSlackApprovalCalls({
+    members: deps.members,
+    outbox: deps.outbox,
+    slack: deps.slack,
+    botToken: async (...app) => (await deps.botToken?.(...app)) ?? null,
+  });
   // What could not be told now is asked again, and given up after the last try.
   const untold = (input: RowDeliveryInput, code: string): DeliveryOutcome =>
     input.attempts >= SLACK_SEND_MAX_ATTEMPTS
@@ -701,7 +663,15 @@ export async function drainSlackOutbox(
   };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
-  const deliver = async (input: RowDeliveryInput) => {
+  const deliver = (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
+    const { calls } = input.row.body;
+    return calls === undefined
+      ? deliverRow(input)
+      : approvalCalls.call(input, calls, deliverRow);
+  };
+  const deliverRow = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome> => {
     const held =
       (await sharedHeld(input)) ??
       (await toldHeld(input)) ??
@@ -712,7 +682,10 @@ export async function drainSlackOutbox(
         // An approver's direct message goes only to one still a member.
         if (input.row.kind === "approval_dm") {
           return (
-            (await notMember(input)) ?? deps.delivery.notifiable.notify(input)
+            (await approvalCalls.notMember(input)) ??
+            deps.delivery.notifiable.notify(
+              await approvalCalls.namingChannel(input),
+            )
           );
         }
         return deps.delivery.notifiable.notify(await keptAlone(input));
@@ -918,7 +891,8 @@ export async function drainSlackOutbox(
       }
     }
     const cards = deps.outbox.cards;
-    const { updateMessage, removeMessage, channelPlace } = deps.slack;
+    const { updateMessage, removeMessage, channelPlace, openDirectMessage } =
+      deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
@@ -927,6 +901,7 @@ export async function drainSlackOutbox(
           updateMessage,
           ...(removeMessage && { removeMessage }),
           ...(channelPlace && { channelPlace }),
+          openDirectMessage,
         },
         botToken: botTokenOf,
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),

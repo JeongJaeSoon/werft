@@ -139,7 +139,11 @@ export interface Opened {
   /** What was opened last; it stays picked once closed. */
   readonly id: string | undefined;
   readonly open: boolean;
-  readonly show: (id: string) => void;
+  /** `beside`: what else the address says of it, where it names it. */
+  readonly show: (
+    id: string,
+    beside?: Readonly<Record<string, string>>,
+  ) => void;
   readonly setOpen: (open: boolean) => void;
 }
 
@@ -164,12 +168,19 @@ function idIn(search: Record<string, unknown>, key: string) {
  * The one thing a screen has open to be looked at. On a phone it covers the
  * screen, so it is in the address, under `key`: Back closes it and a link
  * opens it. Elsewhere it stands beside the page and the address is left alone,
- * but for a screen that names its pick there at every width (`always`).
+ * but for a screen that names its pick there at every width (`always`), or one
+ * whose open panel a link opens at every width, as on a phone ("open").
  */
-export function useOpened(key: string, always = false): Opened {
+export function useOpened(
+  key: string,
+  named: boolean | "open" = false,
+): Opened {
   const router = useRouter();
   const steps = useSteps();
   const phone = useMediaQuery(PHONE_QUERY, false);
+  /** The panel is open while the address names what it shows. */
+  const byAddress = phone || named === "open";
+  const always = named === true;
   const addressed = useSearch({
     strict: false,
     select: (search) => idIn(search as Record<string, unknown>, key),
@@ -180,14 +191,14 @@ export function useOpened(key: string, always = false): Opened {
   });
 
   const write = useCallback(
-    (id: string | undefined, replace: boolean) => {
+    (id: string | undefined, replace: boolean, beside = {}) => {
       const at = (router.history.location.state.__TSR_index ?? 0) + 1;
       void router.navigate({
         to: ".",
         // Not a param any route declares, so no route's types hold it.
         search: ((now: Record<string, unknown>) => {
           const { [key]: _, ...rest } = now;
-          return id === undefined ? rest : { ...rest, [key]: id };
+          return id === undefined ? rest : { ...rest, ...beside, [key]: id };
         }) as never,
         hash: true,
         state: (now) =>
@@ -200,13 +211,13 @@ export function useOpened(key: string, always = false): Opened {
   );
 
   const show = useCallback(
-    (id: string) => {
+    (id: string, beside?: Readonly<Record<string, string>>) => {
       setOwn({ id, open: true });
-      if (phone) write(id, addressed !== undefined);
-      else if (always) write(id, false);
+      if (byAddress) write(id, addressed !== undefined, beside);
+      else if (always) write(id, false, beside);
       else if (addressed !== undefined) write(undefined, true);
     },
-    [phone, always, addressed, write],
+    [byAddress, always, addressed, write],
   );
   const setOpen = useCallback(
     (open: boolean) => {
@@ -224,7 +235,7 @@ export function useOpened(key: string, always = false): Opened {
   );
   return {
     id: addressed ?? own.id,
-    open: phone ? addressed !== undefined : own.open,
+    open: byAddress ? addressed !== undefined : own.open,
     show,
     setOpen,
   };

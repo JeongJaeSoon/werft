@@ -10,17 +10,10 @@
 # so its label cannot collide with the live installation's. `!override`
 # replaces the base list instead of merging into it. Compose v2.24.6+: older
 # releases refuse an overlay on services compose.yml includes.
-#
-# The postgres init mounts are dropped too. The base file applies the legacy
-# M0 SQL on first start, which would leave tables the restored dump then
-# tries to create; a dump goes into an empty database, and the dump itself
-# carries the drizzle journal that says which migrations it already has.
 services:
   postgres:
     ports: !override
       - "127.0.0.1:${RESTORE_POSTGRES_PORT:?}:5432"
-    volumes: !override
-      - postgres-data:/var/lib/postgresql/data
 
   localstack:
     ports: !override

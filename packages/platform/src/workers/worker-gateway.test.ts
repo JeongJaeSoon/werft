@@ -9,6 +9,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
+import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepository, SessionCatalog } from "../catalog/catalog.ts";
@@ -38,7 +39,6 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
-import { LIGHT_CHECKPOINTS_OPEN } from "./checkpoint-settings.ts";
 import type {
   ClaimInput,
   EgressAuthorization,
@@ -2565,6 +2565,7 @@ describe("WorkerGateway", () => {
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+      leave_out_remote: true,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2636,7 +2637,6 @@ describe("WorkerGateway", () => {
 
   const readyToSave = (options: {
     checkpointWorkspaceLimitBytes?: () => Promise<number>;
-    checkpointLightWrite?: () => Promise<boolean>;
   }) => {
     const instance = createWorkerGateway({
       work: work({
@@ -2680,34 +2680,25 @@ describe("WorkerGateway", () => {
       });
   };
 
-  test("no ready checkpoint answer asks for a light one while they are closed", async () => {
-    expect(LIGHT_CHECKPOINTS_OPEN).toBe(false);
+  test("a ready checkpoint answer asks for a light one, by the name the releases before do not listen for", async () => {
     const answer = await readyToSave({})();
-    expect(answer).toMatchObject({ status: "ready" });
+    expect(answer).toMatchObject({ status: "ready", leave_out_remote: true });
     expect(answer).not.toHaveProperty("light_checkpoint");
+    expect(answer).not.toHaveProperty("remote_base");
   });
 
   test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
     let workspaceLimit = 10 * 1024 ** 3;
-    let lightWrite = false;
     const ask = readyToSave({
       checkpointWorkspaceLimitBytes: async () => workspaceLimit,
-      checkpointLightWrite: async () => lightWrite,
     });
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
-    expect(await ask()).not.toHaveProperty("light_checkpoint");
     workspaceLimit = 20 * 1024 ** 3;
-    lightWrite = true;
-    const light = await ask();
-    expect(light).toMatchObject({
+    expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
-      light_checkpoint: true,
     });
-    // What a worker of the releases before listens for. It would leave out
-    // what the session pushed, so it is told nothing and saves whole.
-    expect(light).not.toHaveProperty("remote_base");
   });
 
   describe("protectedCommits", () => {
@@ -4797,6 +4788,7 @@ describe("egress and claim through the real GitHub gate", () => {
   function wired({
     repositoryless = false,
     attached = ["docs"] as string[] | null,
+    failure = undefined as Error | undefined,
   } = {}) {
     const own = repositoryless
       ? { repository: null }
@@ -4823,7 +4815,11 @@ describe("egress and claim through the real GitHub gate", () => {
         fresh: true,
       }),
       api: () => ({}) as GitHubGrant["api"],
+      writeApi: () => ({}) as GitHubGrant["api"],
     };
+    if (failure !== undefined) {
+      connection.credential = () => Promise.reject(failure);
+    }
     const gate = createGitHubGate({
       catalog,
       connections: (_id, role) =>
@@ -4912,6 +4908,24 @@ describe("egress and claim through the real GitHub gate", () => {
     };
     return { gateway, receipts, claim, hold };
   }
+
+  test.each(["app", "docs"])(
+    "git of %s is refused once no App may read it, and only asked again when GitHub did not answer",
+    async (repository_id) => {
+      const refusal = (failure: Error) =>
+        wired({ failure }).gateway.authorizeEgress({
+          token: "tok",
+          purpose: "repository",
+          repository_id,
+        });
+      await expect(
+        refusal(new ForgeCredentialError("not installed", null, false, true)),
+      ).rejects.toMatchObject({ status: 409, code: "GITHUB_REFUSED" });
+      await expect(
+        refusal(new ForgeCredentialError("GitHub did not answer")),
+      ).rejects.toMatchObject({ status: 503, code: "BACKEND_UNAVAILABLE" });
+    },
+  );
 
   test("a repository the release lists but the session did not attach is refused with its receipt", async () => {
     const { gateway, receipts } = wired();

@@ -55,6 +55,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
+import { registerSessionCarryRoutes } from "./routes/sessions/session-carry.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
@@ -209,6 +210,7 @@ function app(reached: Record<string, unknown> = {}) {
     },
     registerRoutes: (router) => {
       registerSessionRoutes(router, session);
+      registerSessionCarryRoutes(router, session);
       registerSessionOutputRoutes(
         router,
         createSessionOutputService({
@@ -281,7 +283,12 @@ function app(reached: Record<string, unknown> = {}) {
           authorization,
           store: store("pulls"),
         } as never),
-        createSessionPushList({ authorization, records: store("pushes") }),
+        createSessionPushList({
+          authorization,
+          records: store("pushes"),
+          looks: store("pushLooks"),
+          catalog: { repositories: {} },
+        }),
       );
       registerGitHubWorkRoutes(
         router,
@@ -346,6 +353,7 @@ const ROUTES: Record<string, Call> = {
   getSession: {},
   updateSession: { body: { title: "renamed" } },
   getSessionShare: {},
+  getSessionShareAccess: {},
   setSessionShare: { body: { scope: "private" } },
   auditReadSession: { body: { justification: "incident 42" } },
   auditReadSessionToolCalls: { body: { justification: "incident 42" } },
@@ -355,6 +363,9 @@ const ROUTES: Record<string, Call> = {
   listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
+  carrySession: { body: { message: "go on" } },
+  previewSessionCarry: {},
+  listCarriedTurns: {},
   getSessionTurn: {},
   listSessionTurnToolCalls: {},
   listSessionHandoffs: {},
@@ -365,6 +376,7 @@ const ROUTES: Record<string, Call> = {
     body: { request_id: "req-1", kind: "permission", action: "allow" },
   },
   listSessionPushes: {},
+  endSessionPush: { body: { pushed: true } },
   listPullRequests: {},
   openPullRequest: { body: { head: "fix/it" } },
   updatePullRequest: { body: { title: "hello" } },
@@ -405,6 +417,7 @@ const PARAMS: Record<string, string> = {
   run_id: "1",
   number: "1",
   path: "report.txt",
+  push_id: crypto.randomUUID(),
 };
 
 const declared = API_ROUTE_DECLARATIONS.filter(
@@ -480,6 +493,7 @@ describe("a key on a private channel's session, over HTTP", () => {
 // for an action a view-only share refuses, or is named with what judges it.
 const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
   setSessionShare: "only the session's holder shares it",
+  carrySession: "a read of it: the new session is the reader's own",
   auditReadSession: "a read, the primary owner's with a reason",
   auditReadSessionToolCalls: "a read, the primary owner's with a reason",
   answerPendingRequest: "the approver table says who answers",

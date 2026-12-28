@@ -676,7 +676,7 @@ test("on a phone a server's row is two lines, and names no more than one agent",
 test("on a tablet and a PC windows stand where they did", async () => {
   const middle = { x: 0.5, y: 0.5 };
   const windows = [
-    ["/members/invites", "구성원 초대", middle],
+    ["/members/invites", "초대", middle],
     [agentTab("settings"), "에이전트 삭제", middle],
     // The repositories hang from the right edge, a search from above.
     [settings("integrations/github"), "저장소 관리", { right: 1, y: 0.5 }],

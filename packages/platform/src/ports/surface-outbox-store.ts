@@ -132,8 +132,10 @@ export type SurfacePromptCard = {
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them; and the one telling a channel that a guest
- * paused its agent account, keyed once per pause.
+ * operator run that widened them; the one telling a channel that a guest
+ * paused its agent account, keyed once per pause; and the one telling a
+ * private channel that a person moved memory learned in it out of its folder
+ * or back, keyed once per move and channel.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -408,6 +410,8 @@ export type SurfaceOutboxBody = {
    * name or an address no one else may read, which `text` itself never holds.
    */
   for_members?: string;
+  /** The receipts that count this line as told, set right if it is not sent. */
+  receipt_ids?: string[];
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -581,14 +585,44 @@ export type SurfaceOutboxBody = {
    */
   session_id?: string;
   /**
-   * On an `approval_dm` whose person's membership of the request's private
-   * channels the cached list could not say: the sender asks Slack before it
-   * goes and sends only to a member of every one.
+   * On an `approval_dm` about work of private channels: the sender asks Slack
+   * before it goes and sends only to a member of every one. Without it, no
+   * such message about work of a private channel goes.
    */
   member_of?: {
     user_id: string;
     channels: { agent_id: string; channel_id: string }[];
   };
+  /**
+   * On a thread's line or a direct message calling people to a request: once
+   * the request takes no answer any more, the line goes and the message says so.
+   */
+  called?: true;
+  /**
+   * On a thread's line about a request that never got to its thread: those it
+   * was for were turned to in direct messages.
+   */
+  moved_to_dm?: true;
+  /** On such a line: who it calls (`approvalCallReach`), read as it is sent. */
+  calls?: SurfaceApprovalCalls;
+  /**
+   * On such a direct message: the channel of the work, which it opens with
+   * while Slack says the channel is public.
+   */
+  called_in?: string;
+};
+
+export type SurfaceApprovalCalls = {
+  people: {
+    user_id: string;
+    slack_user_id: string;
+    name: string;
+    as: "requester" | "agent_admin";
+    /** The direct message that calls them where the thread does not. */
+    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
+  }[];
+  /** The private channels the work is kept to; empty for none. */
+  kept_to: { agent_id: string; channel_id: string }[];
 };
 
 /** A row as it is read; `SurfaceOutboxEntry` is one to write. */
@@ -1007,10 +1041,9 @@ export type SurfaceOutboxSettle =
 
 /**
  * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a
- * private channel push's requester gone from the channel
- * (`*_requester_left`), or how it ended (`done` for a turn's notice from
- * before the cards).
+ * that can no longer be approved (`reject_only`), either one with a private
+ * channel push's requester gone from it (`*_requester_left`), or how it ended
+ * (`done` for a turn's notice from before the cards).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1024,6 +1057,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "waitEnded"
+  | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"

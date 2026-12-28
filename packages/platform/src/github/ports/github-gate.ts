@@ -13,7 +13,12 @@ import type {
 } from "@werft-ai/contracts";
 import type { RepositoryReadKind } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
-import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
+import {
+  ForgeCredentialError,
+  type GitCredential,
+  type RepoRef,
+  unansweredStatus,
+} from "../../action/ports/forge.ts";
 import type {
   GitHubApi,
   GitHubRateLimit,
@@ -42,11 +47,16 @@ export type GitHubWork = {
   /** rerun only: the gate finds its workflow and ref in github_workflow_dispatches. */
   runId?: number;
   /**
-   * merge, or a pull_request that closes: the URL of the one merged or
-   * closed. In any repository the gate lets only a pull request the platform
-   * opened for the session through (`ownPullRequest`).
+   * A pull_request that closes the session's own: the URL of the one closed.
+   * In any repository the gate lets only a pull request the platform opened
+   * for the session through (`ownPullRequest`).
    */
   pullRequestUrl?: string;
+  /**
+   * A workspace admin closes the pull request from the console, with a
+   * reason: an admin's end of the session does not refuse it. A stop does.
+   */
+  adminClose?: true;
   /** review only: what a refusal's receipt names. */
   review?: { number: number; commitId: string; event: GitHubReviewEvent };
   /**
@@ -90,6 +100,14 @@ export class GitHubCallError extends OutsideError {
   }
 }
 
+/** Whether a write that failed with `error` may still have been done. */
+export const leftUnanswered = (error: unknown): boolean =>
+  error instanceof ForgeCredentialError
+    ? error.unanswered
+    : error instanceof GitHubCallError &&
+      !error.unsent &&
+      unansweredStatus(error.status);
+
 /**
  * What a granted piece of work may call: one repository, one connection,
  * one credential the gate issued. Nothing here issues a credential.
@@ -121,6 +139,11 @@ export interface GitHubGrant {
    * token holds contents alone, and the App is what lacks Workflows.
    */
   readonly workflowsUngranted?: true;
+  /**
+   * A push of an agent whose pull request merging is off: it brings no open
+   * pull request's commits into the branch that one merges into.
+   */
+  readonly mergeOff?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -143,17 +166,27 @@ export type GitHubWorkContext = {
 export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
+export const SESSION_STOPPED_REFUSAL =
+  "The session is stopped, so this was not done on GitHub. If it is still needed once the session can be used again, ask for it again";
+
 /** The refusals whose message says what happened and who can do it instead. */
 const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
   agent_deleted: AGENT_DELETED_REFUSAL,
+  session_stopped: SESSION_STOPPED_REFUSAL,
   pushed_ref_refused:
     "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
   not_own_pull_request:
-    "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
+    "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
 };
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>
   REFUSAL_MESSAGES[reason] ?? `GitHub work refused: ${reason}`;
+
+/** A stopped session's write answers as its push does. */
+export const githubRefusalCode = (
+  reason: string | null | undefined,
+): "SESSION_STOPPED" | "GITHUB_REFUSED" =>
+  reason === "session_stopped" ? "SESSION_STOPPED" : "GITHUB_REFUSED";
 
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {
@@ -163,6 +196,8 @@ export class GitHubGateError extends Error {
     readonly receiptId: string | null,
     /** `merge_off` only: which side has merging off. */
     readonly offIn?: "agent" | "ceiling" | "both",
+    /** `session_stopped` only: an emergency stop holds the session. */
+    readonly emergencyStopped = false,
   ) {
     super(githubRefusalMessage(reasonCode));
   }
@@ -229,6 +264,19 @@ export type GitHubSessionContext = {
   pushStopped?: boolean;
   /** A post the session was working from is gone; refused as `deleted` is. */
   sourceDeleted?: boolean;
+  /**
+   * An emergency stop (its agent's, a channel's or the workspace's) holds the
+   * session, or its execution was revoked: nothing of it is written, whoever
+   * asks. Reads are judged as before.
+   */
+  writesStopped?: boolean;
+  /** What stops the writes is an emergency stop that holds now. */
+  emergencyStopped?: boolean;
+  /**
+   * An admin ended the session: nothing of it is written but what
+   * `GitHubWork.adminClose` lets through.
+   */
+  adminEnded?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
@@ -519,6 +567,17 @@ export interface GitHubConnection {
    * the user `GET /user` names. Throws when that cannot be told now.
    */
   quotaKey(repo: RepoRef): Promise<string>;
+  /**
+   * `api` for work that writes. `beforeWrite` is asked as the last thing
+   * before each request that changes something on GitHub, after its turn among
+   * the writes came. What it throws is thrown in place of the request, which
+   * is not sent.
+   */
+  writeApi(
+    beforeWrite: () => Promise<void>,
+    repo: RepoRef,
+    issued: GitCredential,
+  ): GitHubApi;
   api(repo: RepoRef, credential: GitCredential): GitHubApi;
 }
 

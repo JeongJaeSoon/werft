@@ -9,8 +9,9 @@ import {
   THREAD_POST_REQUEST_TOOL,
   type ThreadPostHold,
 } from "@werft-ai/platform";
-import { holdsUnseen, REDACTED } from "@werft-ai/system";
+import { holdsUnseen, showsHidden } from "@werft-ai/system";
 import { slackShowsNothing } from "./outbox-delivery.ts";
+import { ownAccountWordAt } from "./slack-account-ask.ts";
 import {
   type SlackTextGuard,
   slackAnswerBlocks,
@@ -51,7 +52,7 @@ function answerBlocks(
   // As the row of a post is rendered: its text guarded, then drawn.
   // The input is the redacted copy: with a part of it hidden, it is not what
   // would be posted, and the post is refused.
-  if (input.text.includes(REDACTED)) return null;
+  if (showsHidden(input.text)) return null;
   // Nor is one refused for what its reader would not see of it.
   if (holdsUnseen(input.text)) return null;
   if (slackShowsNothing(input.text, guard)) return null;
@@ -77,6 +78,8 @@ export function slackThreadPostCard(
   prompt: SlackPrompt,
   options: {
     locale: UserLocale;
+    /** Where an allow posts it. */
+    threadTs: string;
     hold: ThreadPostHold;
     linkUrl?: string;
     guard: SlackTextGuard;
@@ -85,7 +88,10 @@ export function slackThreadPostCard(
   if (prompt.kind !== "permission") return null;
   if (prompt.tool !== THREAD_POST_REQUEST_TOOL) return null;
   const say = (word: SlackOwnAccountWord) =>
-    slackOwnAccountText(options.locale, word);
+    slackOwnAccountText(
+      options.locale,
+      ownAccountWordAt(options.threadTs, word),
+    );
   const link = linkOf(options.linkUrl ?? null);
   const value = slackPromptValue(prompt);
   const answer = answerBlocks(prompt.input, options.guard);

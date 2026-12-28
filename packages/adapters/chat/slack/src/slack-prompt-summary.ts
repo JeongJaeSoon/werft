@@ -83,9 +83,24 @@ export const SLACK_SUMMARY_MESSAGES: Readonly<
 const SLACK_DETAIL_LABELS: Readonly<
   Record<UserLocale, Record<ToolDetailName, string>>
 > = {
-  ko: { change: "바뀌는 것", reason: "이유" },
-  ja: { change: "変わるもの", reason: "理由" },
-  en: { change: "Change", reason: "Why" },
+  ko: {
+    change: "바뀌는 것",
+    reason: "이유",
+    title: "제목",
+    openedBy: "연 사람",
+  },
+  ja: {
+    change: "変わるもの",
+    reason: "理由",
+    title: "タイトル",
+    openedBy: "作成者",
+  },
+  en: {
+    change: "Change",
+    reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
+  },
 };
 
 const SLACK_FOLDER_COPY: Readonly<
@@ -118,7 +133,9 @@ export type ToolSummary = {
   verb: string;
   target: string | null;
   excerpt: string | null;
-  /** The named values with their labels, in the view model's order. */
+  /** The folder the call was made in, with its label, when it depends on it. */
+  folder?: { label: string; value: string };
+  /** The other named values with their labels, in the view model's order. */
   details?: { label: string; value: string }[];
 };
 
@@ -126,6 +143,14 @@ const clip = (value: string, max: number) => {
   const chars = [...value];
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
 };
+
+export const namedValue = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) => `${label} · ${value}`;
 
 /**
  * The card's sections for a request: `line`, then one row per named value.
@@ -137,10 +162,13 @@ export function summaryRows(
   text: (value: string) => unknown,
 ): unknown[] {
   const repeated = summary.details?.some((d) => d.value === summary.target);
-  const rows = summary.details?.map((d) => `${d.label} · ${d.value}`);
+  const rows = [
+    ...(summary.folder === undefined ? [] : [summary.folder]),
+    ...(summary.details ?? []),
+  ].map(namedValue);
   return [
     repeated ? summary.verb : line,
-    ...(rows ? [rows.join("\n")] : []),
+    ...(rows.length > 0 ? [rows.join("\n")] : []),
   ].map((value) => ({ type: "section", text: text(value) }));
 }
 
@@ -163,11 +191,18 @@ export function summarizeToolRequest(
   }
   const { folder } = presented;
   const copy = SLACK_FOLDER_COPY[locale];
-  const details = [
+  const details = (presented.details ?? []).map(({ name, value }) => ({
+    label: SLACK_DETAIL_LABELS[locale][name],
+    value,
+  }));
+  return {
+    verb: clip(verb, VERB_MAX),
+    target: presented.target,
+    excerpt: presented.excerpt,
     ...(folder === undefined
-      ? []
-      : [
-          {
+      ? {}
+      : {
+          folder: {
             label: copy.label,
             value:
               folder === null
@@ -176,16 +211,7 @@ export function summarizeToolRequest(
                   ? copy.root
                   : folder,
           },
-        ]),
-    ...(presented.details ?? []).map(({ name, value }) => ({
-      label: SLACK_DETAIL_LABELS[locale][name],
-      value,
-    })),
-  ];
-  return {
-    verb: clip(verb, VERB_MAX),
-    target: presented.target,
-    excerpt: presented.excerpt,
+        }),
     ...(details.length === 0 ? {} : { details }),
   };
 }

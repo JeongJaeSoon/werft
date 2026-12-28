@@ -55,7 +55,7 @@ import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
-import { withOwnRefusals } from "./own-refusals.ts";
+import { withOwnAccountReason } from "./own-accounts-read.ts";
 import type {
   EventPage,
   ReadBy,
@@ -76,6 +76,8 @@ import {
   targetsHidden,
   withoutNames,
 } from "./receipt-agent-refs.ts";
+import { countsAllMemory, withoutMemoryCount } from "./receipt-memory-count.ts";
+import { memoryFileIn, withMemoryFileShown } from "./receipt-memory-files.ts";
 import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
@@ -401,10 +403,7 @@ export function sessionReads(
     );
     return {
       ...page,
-      items: await shownTurnsOf(
-        actor,
-        items.map((item) => withOwnRefusals(item, actor)),
-      ),
+      items: await shownTurnsOf(actor, items),
     };
   }
   /**
@@ -493,10 +492,14 @@ export function sessionReads(
       });
       const { viewer } = await viewerFor(authorization, actor);
       // Not with `q`: a count of unreadable sessions matching it would tell
-      // whether their titles hold it.
+      // whether their titles hold it. Nor of a day's results: the overview
+      // says nothing of work the reader may not see.
       const outOfView =
         deps.fleet !== undefined &&
         query.q === undefined &&
+        query.finished_since === undefined &&
+        query.failed_since === undefined &&
+        query.long_wait === undefined &&
         (await wouldAllow(authorization, actor, "session.admin_list", {
           kind: "workspace",
           id: actor.ownerId,
@@ -740,10 +743,7 @@ export function sessionReads(
         throw NOT_FOUND();
       }
       const [shown] = await shownTurnsOf(actor, [
-        withOwnRefusals(
-          await withRoutine(turn, routineAgentReader(authorization, actor)),
-          actor,
-        ),
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
       ]);
       if (!shown) throw NOT_FOUND();
       return shown;
@@ -854,7 +854,30 @@ export function sessionReads(
         if (refusalReasonOf(error) === null) throw error;
         return notThere();
       }
-      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const named = await withOwnAccountReason(
+        hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+        actor,
+        (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
+      );
+      const file = memoryFileIn(receipt);
+      const masked =
+        file === null
+          ? named
+          : withMemoryFileShown(
+              named,
+              await reader.memoryFileShown(
+                {
+                  ...(await viewerFor(authorization, actor)),
+                  manages:
+                    agentId !== null &&
+                    (await wouldAllow(authorization, actor, "agent.manage", {
+                      kind: "agent",
+                      id: agentId,
+                    })),
+                },
+                file,
+              ),
+            );
       // As GET /v1/workspace/api-connections: who manages them lists them.
       const shown =
         namesWorkspaceConnection(receipt) &&
@@ -866,6 +889,17 @@ export function sessionReads(
         ))
           ? withoutNames(masked)
           : masked;
+      if (countsAllMemory(receipt)) {
+        return (await wouldAllow(
+          authorization,
+          actor,
+          // The primary owner's alone, as this number is.
+          "audit_retention.manage",
+          onWorkspace,
+        ))
+          ? shown
+          : withoutMemoryCount(shown);
+      }
       return receiptKeepsBudget(receipt) &&
         !(await seesBudgetAmounts(authorization, actor, agentId))
         ? withoutReceiptBudget(shown)

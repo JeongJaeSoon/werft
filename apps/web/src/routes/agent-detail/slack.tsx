@@ -16,6 +16,7 @@ import {
 import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
+import { SlackDayResult } from "./slack/day-result.tsx";
 import { SlackAllJudgments, SlackJudgments } from "./slack/judgments.tsx";
 import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
@@ -133,9 +134,10 @@ export default function SlackTab({
   return (
     <>
       <SectionNavLayout
-        label={t("slack.sectionNav")}
+        label={t("integrations.sectionNav")}
         groups={[{ items: keys.map(item) }]}
       >
+        <SlackDayResult agentId={agentId} notify={notify} />
         <SlackHeader
           agentId={agentId}
           slack={slack}

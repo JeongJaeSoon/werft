@@ -4,7 +4,7 @@ import {
   isRecord,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
-import { redactValue, storable } from "@werft-ai/system";
+import { maskForReader, storable } from "@werft-ai/system";
 
 /**
  * `decides`: what the call acts on and what it does there. `text`: words that
@@ -19,9 +19,17 @@ type ApprovalField = "decides" | "text";
 export const APPROVAL_FIELDS: Readonly<
   Partial<Record<GitHubMcpTool, Readonly<Record<string, ApprovalField>>>>
 > = {
+  close_other_pull_request: {
+    repository_id: "decides",
+    number: "decides",
+    title: "decides",
+    opened_by: "decides",
+  },
   merge_pull_request: {
     repository_id: "decides",
     number: "decides",
+    title: "decides",
+    opened_by: "decides",
     commit_sha: "decides",
     method: "decides",
   },
@@ -67,7 +75,7 @@ export function hiddenFields(
 export function shownInput(
   args: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(redactValue(args)), storable);
+  return JSON.parse(JSON.stringify(maskForReader(args)), storable);
 }
 
 /**

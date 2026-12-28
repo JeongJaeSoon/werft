@@ -316,7 +316,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDeniedMore: "{hosts} 외 {count}곳",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
-    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 기록에서 볼 수 있어요.",
+    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -336,9 +336,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // where the work goes on after it (approvalWaitText). None names the
   // agent or the product.
   approvalWaitParked:
-    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
+    "승인을 기다리다 작업을 일시 정지했어요. 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitReminder:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
+    "이 작업이 승인을 기다리며 멈춰 있어요. 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
   approvalWaitLastDay:
     "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}에 요청이 만료돼도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitContinueThread:
@@ -355,6 +355,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // The same, when it cut off work outside that nobody could confirm.
   approvalWaitCut:
     "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
+  // Calling people to a request: what its line adds of those not in the
+  // channel, and the direct message, which says nothing of the work.
+  approvalCallAbsent: "{names} 님은 이 채널에 없어서 DM으로 알렸어요.",
+  approvalCallInvite:
+    "답할 수 있는 {names} 님이 이 채널에 없어요. 채널에 초대해 주세요.",
+  approvalCallDm:
+    "에이전트의 일이 답을 기다리고 있어요. 요청은 {time}에 만료돼요.",
+  approvalCallOver: "이 요청에는 이제 답하지 않아도 돼요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -762,7 +770,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
     egressDeniedWithheld:
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -772,9 +780,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     requestsCancelledTeamChanged:
       "エージェントの担当チームが変わったため、回答を待っていたリクエストを取り消しました。まだ必要な場合は、もう一度依頼してください。",
     approvalWaitParked:
-      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
+      "承認を待ったまま作業を一時停止しました。リクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitReminder:
-      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
+      "この作業は承認を待って停止しています。リクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
     approvalWaitLastDay:
       "この作業は承認を待って停止しています。明日の{time}にリクエストの期限が切れても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitContinueThread:
@@ -787,6 +795,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "回答がないままリクエストの期限が切れたため、作業を止めました。セッションで続けて話すと再開します。",
     approvalWaitCut:
       "回答を待っていたリクエストの期限が切れたため、作業が途中で止まりました。進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。セッションで続けて話すと再開します。",
+    approvalCallAbsent:
+      "{names}さんはこのチャンネルにいないため、DMで知らせました。",
+    approvalCallInvite:
+      "回答できる{names}さんがこのチャンネルにいません。チャンネルに招待してください。",
+    approvalCallDm:
+      "エージェントの作業が回答を待っています。リクエストは{time}に期限が切れます。",
+    approvalCallOver: "このリクエストには、もう回答しなくて大丈夫です。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -1143,7 +1158,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
     egressDeniedWithheld:
-      "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
+      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
@@ -1153,9 +1168,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     requestsCancelledTeamChanged:
       "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
     approvalWaitParked:
-      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
+      "This task paused while waiting for approval. It continues once the request is answered. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:
-      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused, still waiting for one.",
+      "This task is paused, waiting for approval. It continues once the request is answered. With no answer by {time}, it stays paused, still waiting for one.",
     approvalWaitLastDay:
       "This task is paused, waiting for approval. When the request expires tomorrow, {time}, the task stays paused: an answer still carries it on, and {continue}",
     approvalWaitContinueThread:
@@ -1168,6 +1183,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Nobody answered the request before it expired, so this task stopped. Writing in its session carries it on.",
     approvalWaitCut:
       "A request expired with no answer, which cut off the work in progress. It may already have taken effect outside. I could not confirm whether it finished. Writing in its session carries it on.",
+    approvalCallAbsent:
+      "Not in this channel, so told in a direct message: {names}.",
+    approvalCallInvite:
+      "Able to answer, but not in this channel: {names}. Please invite them.",
+    approvalCallDm:
+      "An agent's work is waiting for an answer. The request expires {time}.",
+    approvalCallOver: "You no longer need to answer this request.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",

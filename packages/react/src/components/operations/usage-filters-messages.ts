@@ -26,7 +26,7 @@ export const USAGE_FILTERS_MESSAGES: Readonly<
   ko: {
     scope: "집계 범위",
     me: "내 사용량",
-    installation: "설치 전체",
+    installation: "워크스페이스 전체",
     period: "기간",
     days: (days) => `${days}일`,
     team: "팀",
@@ -43,7 +43,7 @@ export const USAGE_FILTERS_MESSAGES: Readonly<
   en: {
     scope: "Scope",
     me: "My usage",
-    installation: "Whole installation",
+    installation: "Whole workspace",
     period: "Period",
     days: (days) => `${days} days`,
     team: "Team",
@@ -65,7 +65,7 @@ export const USAGE_FILTERS_MESSAGES: Readonly<
   ja: {
     scope: "集計範囲",
     me: "自分の使用量",
-    installation: "インストール全体",
+    installation: "ワークスペース全体",
     period: "期間",
     days: (days) => `${days}日`,
     team: "チーム",

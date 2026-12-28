@@ -514,7 +514,7 @@ integration("sessions API on PostgreSQL", () => {
     }
   }, 60_000);
 
-  test("a traced api pool draws one span per statement under the request, none for BEGIN or COMMIT, and never a parameter value", async () => {
+  test("a traced api pool draws the slow statements under the request alone, counts them all on it, and never shows a parameter value", async () => {
     const spans: Parameters<
       NonNullable<Parameters<typeof createOtelTracer>[0]["exporter"]>["export"]
     >[0][number][] = [];
@@ -541,13 +541,15 @@ integration("sessions API on PostgreSQL", () => {
       await apiPool.query("SELECT 1 AS outside");
       await tracer.withSpan("request", { kind: "server" }, async () => {
         await apiDb.transaction(async (tx) => {
-          await tx.execute(sql`SELECT ${secret}::text AS v`);
+          await tx.execute(sql`SELECT ${secret}::text AS v, pg_sleep(0.15)`);
         });
         const { rows } = await apiPool.query("SELECT $1::text AS v", [secret]);
         expect(rows).toEqual([{ v: secret }]);
+        await apiPool.query("SELECT $1::text AS v, pg_sleep(0.15)", [secret]);
       });
       await tracer.shutdown();
       const request = spans.find((span) => span.name === "request");
+      expect(request?.attributes["werft.db.query_count"]).toBe(5);
       const statements = spans.filter((span) => span !== request);
       expect(
         statements.map((span) => [
@@ -560,7 +562,7 @@ integration("sessions API on PostgreSQL", () => {
       ]);
       expect(statements[1]?.attributes).toEqual({
         "db.system.name": "postgresql",
-        "db.query.text": "SELECT $1::text AS v",
+        "db.query.text": "SELECT $1::text AS v, pg_sleep(0.15)",
         "db.operation.name": "SELECT",
       });
       expect(

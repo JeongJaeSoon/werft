@@ -251,7 +251,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`、失敗したら `--alive` | `10` 秒 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同一 | なし |
 
-`/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。
+`/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。起動した直後の api は、外部へのリクエストを判定できるようになるまで、長くて 20 秒のあいだ `/readyz` に 503（`config`）を答えます（[詳しい動作](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)）。
 
 `--alive` は `--health` と同じですが、API が[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待っている間も通ります。startup も liveness と同じコマンドを使います。そのため、待っている Pod は `Ready` にならないだけで、再起動しません。
 
@@ -341,7 +341,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 ```
 
 - **ネットワーク経路**: コレクターへ出るのは API だけです。slack、scheduler、reconciler は短命のトークンで、worker は自分の実行のトークンで、API の受信ポート（`TRACE_INGEST_PORT`）へ渡します。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。chart の NetworkPolicy は、これらの役割にそのポート一つだけを開きます。接続したコレクターの host を許可アドレスに入れると `400 trace_collector_host` で拒否します。
-- **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、会話ターンごとに `werft.conversation_turn_id` の付いた `werft.turn`、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。どの span にもプロンプト・回答・ツールの入出力を載せません。モデル呼び出しの span（`werft.llm_request`）にはモデル会社が回答に付けたメッセージ番号（`gen_ai.response.id`）があり、api がその呼び出しの記録を見つけると、`model_calls` の `exchange_id` と同じ `werft.exchange_id` も付けます。- **DB クエリ span**: API 要求内のクエリごとに `SELECT`・`INSERT` などの CLIENT span が生成されます（`BEGIN`・`COMMIT` は失敗時のみ）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。クエリの多い route（`GET /v1/sessions/{id}`、`GET /v1/sessions/{id}/pending-requests`、`POST /v1/sessions`、worker の `append-events`・`finalize`）はクエリ span の代わりに要求 span へ `werft.db.query_count`・`werft.db.duration_ms`（クエリ数・合計 ms）を載せ、失敗したクエリだけが `error.type` 付きの span を出します。
+- **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、会話ターンごとに `werft.conversation_turn_id` の付いた `werft.turn`、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。どの span にもプロンプト・回答・ツールの入出力を載せません。モデル呼び出しの span（`werft.llm_request`）にはモデル会社が回答に付けたメッセージ番号（`gen_ai.response.id`）があり、api がその呼び出しの記録を見つけると、`model_calls` の `exchange_id` と同じ `werft.exchange_id` も付けます。
+- **DB クエリ**: 要求、セッション turn、モデル呼び出し、Slack 処理の span に、その中で実行したクエリの数と合計時間（ms）を `werft.db.query_count`・`werft.db.duration_ms` として載せます。クエリは一つずつ送らず、100 ms 以上かかったか失敗したクエリだけが `SELECT`・`INSERT` などの CLIENT span を別に出します（失敗には `error.type`）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。
 
 ## セッションタイトル生成 [#세션-제목-생성]
 

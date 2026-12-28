@@ -19,6 +19,8 @@ export const MESSAGES: ApprovalRowMessages = {
     tool: "Tool",
     change: "Change",
     reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
@@ -26,6 +28,4 @@ export const MESSAGES: ApprovalRowMessages = {
   deny: "Deny",
   allowName: (tool) => `Allow: ${tool} · 0192f0c4`,
   denyName: (tool) => `Deny: ${tool} · 0192f0c4`,
-  denyReason: "Reason",
-  denyReasonOpen: "Write a reason",
 };

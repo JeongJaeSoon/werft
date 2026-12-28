@@ -34,7 +34,7 @@ const timeouts: WorkerTimeouts = {
 };
 
 // Built at run time so no secret-shaped literal sits in the source.
-const SECRET = ["synthetic", "host", "secret", "0123456789"].join("-");
+const SECRET = crypto.randomUUID();
 
 function setup(config: Partial<RuntimeConfig> = {}) {
   const gateway = new FakeWorkerGateway({
@@ -136,6 +136,34 @@ describe("tool decisions through the worker host", () => {
     ]);
     expect(JSON.stringify(gateway.batches)).not.toContain(SECRET);
     expect(JSON.stringify(decisions)).not.toContain("/work");
+  });
+
+  test("the turn's last call keeps its record when its input is checked after the turn has ended", async () => {
+    const { gateway, launched, run, worker } = setup();
+    const input = { command: "ls" };
+    run.onSend = (sent) => {
+      launched.observer?.observe({
+        toolUseId: "toolu_1",
+        parentToolUseId: undefined,
+        tool: "Bash",
+        input: Bun.sleep(30).then(() => input),
+        decision: "allow",
+        basis: "permission_mode",
+      });
+      turnOf(run, sent, "c1");
+    };
+    gateway.enqueue("go");
+    await worker.runLoop();
+    expect(
+      gateway.batches.flatMap((batch) => batch.tool_decisions ?? []),
+    ).toMatchObject([
+      {
+        tool_use_id: "toolu_1",
+        input_sha256: createHash("sha256")
+          .update(canonicalJson(input))
+          .digest("hex"),
+      },
+    ]);
   });
 
   test.each([

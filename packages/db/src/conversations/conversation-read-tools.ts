@@ -9,6 +9,7 @@ import {
   ENDED_ADMISSION_STATES,
   type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
@@ -17,6 +18,7 @@ import {
   type ConversationToolTurn,
   holdsLease,
   placeSource,
+  type SessionViewer,
   type SourcePlace,
   sourceSetOf,
   storedSourceSet,
@@ -61,6 +63,7 @@ import {
   POST_DELETED,
   TAKEN_BY_SLACK,
 } from "./input-texts.ts";
+import { progressAskers } from "./progress-askers.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { leftItsThread } from "./session-work.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
@@ -124,6 +127,36 @@ type AdmitRow = ToolTurnRow & {
 const seenByNoOne = (s: SQL) =>
   sql`(${shareScopeOf("sessions")} IN ('workspace', 'private_channel') AND NOT ${s}.closed_to_guests)`;
 
+/** The viewer sees it, or no one to see for does, and so does every asker. */
+const seenByAll = (
+  db: Database,
+  s: SQL,
+  viewer: SessionViewer | null,
+  askers: readonly SessionViewer[] = [],
+) =>
+  sql.join(
+    [
+      viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer),
+      ...askers.map((asker) => sessionVisibleTo(db, asker)),
+    ],
+    sql` AND `,
+  );
+
+/** The session the turn's own thread holds. */
+const threadSessionOf = async (
+  db: Database,
+  { workspaceId, agentId, installationId, thread }: ConversationToolTurn,
+) =>
+  thread === null || installationId === null
+    ? null
+    : threadLinkSession(db, {
+        workspaceId,
+        agentId,
+        installationId,
+        channelId: thread.channelId,
+        threadTs: thread.ts,
+      });
+
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
  * other channels, which may name what was read there.
@@ -153,6 +186,12 @@ const allSources = (sources: string) =>
     `jsonb_build_object('direct', COALESCE(${sources} -> 'direct', '[]'::jsonb) || COALESCE(${sources} -> 'inherited', '[]'::jsonb))`,
   );
 
+/** The tools kept by name on a turn's permit as what it read. */
+const NAMED_READS: readonly string[] = [
+  ...CONVERSATION_READ_TOOL_VALUES,
+  SCHEDULED_WORK_TOOL,
+];
+
 /**
  * The read tools' side of the database. A call is admitted, and counted, in
  * one transaction holding the turn's permit, so every API process holds a
@@ -162,6 +201,19 @@ export function createPostgresConversationReadToolStore(
   db: Database,
 ): ConversationReadToolStore {
   return {
+    async toolTurn(turnId) {
+      const [row] = rowsOf<ToolTurnRow>(
+        await db.execute(sql`
+          SELECT ${toolTurnColumns()} FROM ${toolTurnTables}
+          WHERE t.id = ${turnId}::uuid`),
+      );
+      return row === undefined ? null : toolTurnOf(turnId, row);
+    },
+
+    askersOf: (turn) => progressAskers(db, turn),
+
+    threadHoldsTask: async (turn) => (await threadSessionOf(db, turn)) !== null,
+
     admit(input) {
       return db.transaction(async (tx) => {
         const [row] = rowsOf<AdmitRow>(
@@ -214,13 +266,9 @@ export function createPostgresConversationReadToolStore(
         const admitted =
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           (input.tool !== "read_thread" || readsThread);
-        // A decision tool counts the same, but only a read tool's name is
-        // what the turn read.
-        const named =
-          admitted &&
-          (CONVERSATION_READ_TOOL_VALUES as readonly string[]).includes(
-            input.tool,
-          );
+        // A decision tool counts the same, but only the name of a tool that
+        // tells the turn of its agent's own work is what the turn read.
+        const named = admitted && NAMED_READS.includes(input.tool);
         // The call past the limit is counted too, which is how the turn's end
         // knows the server refused one. Only an admitted read's name is kept,
         // once; a permit from before the names were kept stays null.
@@ -594,11 +642,10 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async openTasks({ turn, viewer, limit }) {
+    async openTasks({ turn, viewer, askers, limit }) {
       // Qualified by the table's own name: sessionVisibleTo reads it so.
       const s = sessionAlias("sessions");
-      const visible =
-        viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer);
+      const visible = seenByAll(db, s, viewer, askers);
       // A DM's person also sees their standalone sessions there.
       const person =
         turn.place.kind === "dm" &&
@@ -664,20 +711,12 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async threadTask({ turn, viewer, events }) {
-      if (turn.thread === null || turn.installationId === null) return null;
-      const sessionId = await threadLinkSession(db, {
-        workspaceId: turn.workspaceId,
-        agentId: turn.agentId,
-        installationId: turn.installationId,
-        channelId: turn.thread.channelId,
-        threadTs: turn.thread.ts,
-      });
+    async threadTask({ turn, viewer, askers, events }) {
+      const sessionId = await threadSessionOf(db, turn);
       if (sessionId === null) return null;
       // Seen by the viewer as openTasks sees it, ended or not.
       const s = sessionAlias("sessions");
-      const visible =
-        viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer);
+      const visible = seenByAll(db, s, viewer, askers);
       const [row] = rowsOf<{
         id: string;
         owner_id: string;
@@ -717,6 +756,28 @@ export function createPostgresConversationReadToolStore(
         createdAt: new Date(row.created_at),
         eventsAfter: await newestEventsCursor(db, row.id, events),
       };
+    },
+
+    async unseenTasks({ turn, people: [first = null, ...rest], since }) {
+      const threadSession = await threadSessionOf(db, turn);
+      const s = sessionAlias("sessions");
+      const rows = rowsOf<{ id: string; created_at: Date | string }>(
+        await db.execute(sql`
+          SELECT ${s}.id, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
+            AND (${s}.id = ${threadSession}::uuid
+              OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid
+                AND (${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
+                  OR ${s}.updated_at >= ${since.toISOString()}::timestamptz)))
+            AND (${seenByAll(db, s, first, rest)}
+              ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
+              AND NOT ${sessionCleanedUp(sql`${s}.id`)}) IS NOT TRUE`),
+      );
+      return rows.map((row) => ({
+        sessionId: row.id,
+        createdAt: new Date(row.created_at),
+      }));
     },
 
     async postedReplies({ turn, sessionId, turnIds }) {
@@ -798,11 +859,13 @@ export function createPostgresConversationReadToolStore(
             AND e.attempt < q.attempt
           JOIN conversation_turn_permits p ON p.turn_id = e.turn_id
           WHERE q.turn_id = ${turnId}::uuid
-            AND cardinality(p.read_tools) > 0
+            AND p.read_tools && ARRAY[${sqlLiterals(CONVERSATION_READ_TOOL_VALUES)}]
           ORDER BY e.attempt DESC
           LIMIT 1`),
       );
-      return row?.read_tools ?? [];
+      // Read again with no argument, which the others take.
+      const again: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
+      return (row?.read_tools ?? []).filter((tool) => again.includes(tool));
     },
   };
 }

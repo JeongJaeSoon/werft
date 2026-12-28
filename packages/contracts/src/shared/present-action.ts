@@ -78,6 +78,15 @@ export const WRITES_TO_AGENT: readonly string[] = [
   CONFIRMED_ANSWER_REQUEST_TOOL,
 ];
 
+/**
+ * The built-in `github` server's tool that closes a pull request the session
+ * did not open, as a request about it names it: which one it is, by its title
+ * and who opened it, is what a person decides on.
+ */
+export const CLOSE_OTHER_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__close_other_pull_request`;
+/** Its tool that merges one, whoever opened it: decided on the same way. */
+export const MERGE_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__merge_pull_request`;
+
 /** What such a request sends, and to whom: an agent, or who took a handoff. */
 export type WritingToAgent =
   | { agent_id: string; title: string; request: string }
@@ -106,12 +115,18 @@ export function writingToAgent(
     : null;
 }
 
-export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
+export const TOOL_DETAIL_NAMES = [
+  "change",
+  "reason",
+  "title",
+  "openedBy",
+] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
  * `change`: the file a tool writes. `reason`: what the agent wrote about why
- * it runs a command.
+ * it runs a command. `title` and `openedBy`: of the pull request it closes or
+ * merges.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -259,6 +274,8 @@ function githubPresentation(
     }
     case "comment_pull_request":
       return onNumber("commentPullRequest");
+    case "close_other_pull_request":
+      return onNumber("closePullRequest");
     case "merge_pull_request":
       return onNumber("mergePullRequest");
     case "attach_repository":
@@ -278,20 +295,26 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
   const found: [ToolDetailName, string | null][] = [];
   switch (tool) {
     case "Bash":
+    case "Monitor":
       found.push(["reason", firstLine(field(input, "description"))]);
       break;
     case "Edit":
     case "MultiEdit":
     case "Write":
-      found.push(["change", field(input, "file_path")]);
+      found.push(["change", pathField(input, "file_path")]);
       break;
     case "NotebookEdit":
-      found.push(["change", field(input, "notebook_path")]);
+      found.push(["change", pathField(input, "notebook_path")]);
+      break;
+    case CLOSE_OTHER_PULL_REQUEST_TOOL:
+    case MERGE_PULL_REQUEST_TOOL:
+      found.push(
+        ["title", pathField(input, "title")],
+        ["openedBy", pathField(input, "opened_by")],
+      );
   }
   return found.flatMap(([name, value]) =>
-    value
-      ? [{ name, value: clip(value.replace(/[\r\n]+/g, " "), TARGET_MAX) }]
-      : [],
+    value ? [{ name, value: clip(value, TARGET_MAX) }] : [],
   );
 }
 
@@ -303,10 +326,8 @@ export const WORKSPACE_ROOT = ".";
  * given a whole path does not: a folder beside that path would only mislead.
  */
 export function dependsOnFolder(tool: string, input: unknown): boolean {
+  if (runsCommand(tool)) return true;
   switch (tool) {
-    case "Bash":
-    case "Monitor":
-      return true;
     case "Glob":
     case "Grep":
       return !field(input, "path")?.startsWith("/");
@@ -339,14 +360,60 @@ export function allowCoversFolder(
   );
 }
 
-/** A folder on one line, with what a person would not see spelled out. */
+const inCode = (char: string) => `\\u{${char.codePointAt(0)?.toString(16)}}`;
+
+/** A path or a name on one line, what a person would not see spelled out. */
+const pathLine = (path: string): string =>
+  spelledOut(path).replace(/[\n\t]/g, inCode);
+
 function shownFolder(folder: string): string {
   if (folder === WORKSPACE_ROOT) return folder;
-  const seen = folder.replace(
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    (char) => `\\u{${char.codePointAt(0)?.toString(16)}}`,
-  );
-  return clip(`${seen}/`, TARGET_MAX);
+  return clip(`${pathLine(folder)}/`, TARGET_MAX);
+}
+
+function pathField(input: unknown, key: string): string | null {
+  const path = field(input, key);
+  return path === null ? null : pathLine(path);
+}
+
+/**
+ * What draws nothing, reorders the rest or only looks like a space. A line
+ * break and a tab show as what they are, and emoji are built on the joiner
+ * and the two selectors.
+ */
+const UNSEEN =
+  /(?!\n|\t|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu;
+
+/** A text with what a person would not see spelled out. */
+export const spelledOut = (text: string): string =>
+  text.replace(UNSEEN, inCode);
+
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor"]);
+
+/** Whether the tool runs a shell command: what a person allows is that one. */
+export const runsCommand = (tool: string): boolean => COMMAND_TOOLS.has(tool);
+
+/**
+ * The command a request asks to run, whole and as written, but for the
+ * characters nobody could see: what is read is what runs. Null when the
+ * request runs no command.
+ */
+export function shownCommand(tool: string, input: unknown): string | null {
+  if (!runsCommand(tool)) return null;
+  const command = content(input, "command");
+  return command === null ? null : spelledOut(command);
+}
+
+/** A command on one line, with "…" where the line leaves some of it out. */
+function commandLine(command: string | null): string | null {
+  if (command === null) return null;
+  const whole = command.trim();
+  const end = whole.indexOf("\n");
+  return end === -1
+    ? clip(whole, TARGET_MAX)
+    : `${clip(whole.slice(0, end).trimEnd(), TARGET_MAX - 2)
+        .replace(/…$/, "")
+        .trimEnd()} …`;
 }
 
 /**
@@ -385,29 +452,28 @@ function lineOf(
     target: target === null ? null : clip(target, TARGET_MAX),
     excerpt: excerptOf(excerpt),
   });
+  // What runs, never what the agent says of it: that is a detail beside it.
+  if (runsCommand(tool)) {
+    return of("runCommand", commandLine(shownCommand(tool, input)));
+  }
   switch (tool) {
-    case "Bash":
-      return of(
-        "runCommand",
-        firstLine(field(input, "description") ?? field(input, "command")),
-      );
     case "Edit":
     case "MultiEdit":
-      return of("editFile", field(input, "file_path"), editedText(input));
+      return of("editFile", pathField(input, "file_path"), editedText(input));
     case "NotebookEdit":
       return of(
         "editFile",
-        field(input, "notebook_path"),
+        pathField(input, "notebook_path"),
         content(input, "new_source"),
       );
     case "Write":
       return of(
         "writeFile",
-        field(input, "file_path"),
+        pathField(input, "file_path"),
         content(input, "content"),
       );
     case "Read":
-      return of("readFile", field(input, "file_path"));
+      return of("readFile", pathField(input, "file_path"));
     case "Glob":
       return of("findFiles", field(input, "pattern"));
     case "Grep":

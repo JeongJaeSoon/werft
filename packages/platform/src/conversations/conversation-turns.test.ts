@@ -39,7 +39,7 @@ function queued(sameTopicAs?: QueuedConversationTurn): QueuedConversationTurn {
     provider: {
       kind: "anthropic",
       endpoint: "https://api.anthropic.com",
-      auth: { kind: "egress_token", token: ["wec", "one-call"].join("_") },
+      auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
     },
     call: { max_tokens: 1_024 },
     input: { id: crypto.randomUUID(), text: "hello" },
@@ -576,6 +576,7 @@ describe("conversation turns over the memory queue", () => {
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
           tasks_read_files: true,
+          left_out_tools: ["read_task_progress"],
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -624,6 +625,11 @@ describe("conversation turns over the memory queue", () => {
     expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
       true,
     );
+    // Nor the read tools it is given without.
+    expect(followUpsOnly).not.toHaveProperty("left_out_tools");
+    expect((await taken(["left_out_tools"], tools)).left_out_tools).toEqual([
+      "read_task_progress",
+    ]);
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     const waitsOnly = await taken(["wait_tools"], tools);

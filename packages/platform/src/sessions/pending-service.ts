@@ -22,13 +22,14 @@ import {
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
-import { mcpChoiceReach } from "./mcp-confirm.ts";
+import { mcpChoiceReach, type StoredMcpConfirm } from "./mcp-confirm.ts";
 import {
   type AnswerPost,
   type PendingRequestOutcome,
   type PendingRequestStore,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
@@ -44,7 +45,18 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
   [REQUEST_CANCELLED_BY_HIDING]: "An admin hiding the conversation",
   [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
+  [REQUEST_CANCELLED_BY_DENIAL]: "The denial of another request beside it",
 };
+
+/** How a request a late answer found decided was, for the refusal's reason. */
+function decidedReason(found: PendingRequestOutcome | null) {
+  if (found?.state !== "answered") return null;
+  if (found.kind === "question") return "already_answered";
+  if (found.decision === "deny") return "already_denied";
+  return found.remember === "session"
+    ? "already_allowed_session"
+    : "already_allowed";
+}
 
 // Kept apart from the session service so the answer path owns its own
 // error vocabulary.
@@ -59,34 +71,40 @@ export function createPendingRequestService(deps: {
   const { authorization, store, stoppedWaits, endingNotices } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
-  /** The request as this caller may answer it. */
-  async function answerableItem(
+  // As `actor` is offered it: an allow for the whole session is more to give
+  // than this one call, so whoever may not give it is not told of it. A
+  // server's lasting options stay, marked as not theirs to give.
+  const offeredTo = async (
     actor: Caller,
     sessionId: string,
     request: PendingRequest,
     answerable: boolean,
-  ): Promise<PendingRequest> {
-    if (request.kind !== "permission" || request.confirm === undefined) {
-      return { ...request, answerable };
+  ): Promise<PendingRequest> => {
+    const mayLast = (account?: StoredMcpConfirm["account"]) =>
+      mayAnswerRequest(authorization, actor, sessionId, request.request_id, {
+        lasting: true,
+        ...(account === undefined ? {} : { lasting_account: account }),
+      });
+    if (request.kind !== "permission") return { ...request, answerable };
+    const { session_allow: offered, confirm, ...once } = request;
+    if (confirm !== undefined) {
+      const asked = answerable
+        ? await store.confirmOf(actor.ownerId, sessionId, request.request_id)
+        : undefined;
+      return {
+        ...once,
+        answerable,
+        confirm: {
+          ...confirm,
+          lasting_answerable:
+            asked !== undefined && (await mayLast(asked.account)),
+        },
+      };
     }
-    const asked = answerable
-      ? await store.confirmOf(actor.ownerId, sessionId, request.request_id)
-      : undefined;
-    const lasting =
-      asked !== undefined &&
-      (await mayAnswerRequest(
-        authorization,
-        actor,
-        sessionId,
-        request.request_id,
-        { lasting: true, lasting_account: asked.account },
-      ));
-    return {
-      ...request,
-      answerable,
-      confirm: { ...request.confirm, lasting_answerable: lasting },
-    };
-  }
+    return offered !== undefined && answerable && (await mayLast())
+      ? { ...once, answerable, session_allow: offered }
+      : { ...once, answerable };
+  };
 
   return {
     async listPendingRequests(
@@ -105,16 +123,20 @@ export function createPendingRequestService(deps: {
       // flag; each request is judged as its answer is, by where its turn was
       // asked, so it can say no where the list says yes.
       const answerable = await mayAnswer(actor, sessionId);
-      const each = await Promise.all(
-        items.map((request) => mayAnswer(actor, sessionId, request.request_id)),
-      );
-      const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
-      return {
-        items: await Promise.all(
-          items.map((request, index) =>
-            answerableItem(actor, sessionId, request, each[index] === true),
+      const offered = await Promise.all(
+        items.map(async (request) =>
+          offeredTo(
+            actor,
+            sessionId,
+            request,
+            await mayAnswer(actor, sessionId, request.request_id),
           ),
         ),
+      );
+      const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
+      const settled = await store.listSettled(actor.ownerId, sessionId);
+      return {
+        items: offered,
         answerable,
         ...(cancelled.length === 0
           ? {}
@@ -123,6 +145,21 @@ export function createPendingRequestService(deps: {
                 ...request,
                 answerable: false,
               })),
+            }),
+        ...(settled.length === 0
+          ? {}
+          : {
+              settled: await Promise.all(
+                settled.map(async (item) => ({
+                  ...item,
+                  request: await offeredTo(
+                    actor,
+                    sessionId,
+                    item.request,
+                    false,
+                  ),
+                })),
+              ),
             }),
       };
     },
@@ -188,7 +225,7 @@ export function createPendingRequestService(deps: {
               session_title: item.sessionTitle,
               agent_name: item.agentName,
               ...(item.agentHidden ? { agent_hidden: true as const } : {}),
-              request: await answerableItem(
+              request: await offeredTo(
                 actor,
                 item.sessionId,
                 item.request,
@@ -297,11 +334,21 @@ export function createPendingRequestService(deps: {
           return idempotencyConflict();
         case "not_found":
           throw NOT_FOUND();
-        case "expired":
+        case "expired": {
+          const decided = decidedReason(
+            await store.requestOutcome(
+              actor.ownerId,
+              sessionId,
+              input.body.request_id,
+            ),
+          );
           throw new SessionServiceError(
             "REQUEST_EXPIRED",
             "The request is already answered, expired or closed",
+            undefined,
+            decided === null ? null : { reason_code: decided },
           );
+        }
         case "stale":
           throw new SessionServiceError(
             "REQUEST_STALE",

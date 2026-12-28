@@ -218,7 +218,7 @@ export function ApprovalRow({
               onClick={() => {
                 if (blocked) return;
                 setDenying(true);
-                onDeny("");
+                onDeny();
               }}
             >
               <Busy shown={pending && denying} />

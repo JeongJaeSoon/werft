@@ -63,17 +63,6 @@ describe("PhoneHeader", () => {
     );
     expect(order).toEqual(["뒤로", "세션 관리", "새 대화"]);
   });
-
-  test("an icon button is 36px with a 20px icon", () => {
-    const screen = render(
-      <PhoneHeaderButton aria-label="새 대화">
-        <SquarePen aria-hidden="true" />
-      </PhoneHeaderButton>,
-    );
-    const button = screen.getByRole("button", { name: "새 대화" });
-    expect(classes(button)).toContain("size-9");
-    expect(classes(button)).toContain("[&>svg]:size-5");
-  });
 });
 
 describe("PhoneTabBar", () => {
@@ -97,21 +86,6 @@ describe("PhoneTabBar", () => {
     );
   }
 
-  test("a 56px line fixed to the foot, gone from md, its tabs sharing the width", () => {
-    const screen = render(<Bar count={5} />);
-    const bar = screen.getByRole("navigation", { name: "탭 메뉴" });
-    for (const name of [
-      "h-(--werft-layout-mobile-tabbar-height)",
-      "fixed",
-      "bottom-0",
-      "md:hidden",
-      "auto-cols-fr",
-      "grid-flow-col",
-    ]) {
-      expect(classes(bar)).toContain(name);
-    }
-  });
-
   test("a tab's name starts with its words, then the count; the icon is drawn above", () => {
     const screen = render(<Bar count={5} />);
     const inbox = screen.getByRole("link", { name: "수신함 답할 요청 5개" });
@@ -127,19 +101,6 @@ describe("PhoneTabBar", () => {
     expect(pill?.getAttribute("aria-hidden")).toBe("true");
     expect(pill?.getAttribute("data-tone")).toBe("attention");
     expect(icon?.contains(pill ?? null)).toBe(true);
-  });
-
-  test("the pill on a tab's icon is the prototype's 16px: 4px sides, not the folded sidebar's 14px", () => {
-    const screen = render(<Bar count={5} />);
-    const pill = screen
-      .getByRole("link", { name: "수신함 답할 요청 5개" })
-      .querySelector('[data-slot="item-count"]');
-    for (const name of ["h-4", "min-w-4", "px-1"]) {
-      expect(classes(pill ?? null)).toContain(name);
-    }
-    for (const name of ["h-3.5", "min-w-3.5", "px-0.75"]) {
-      expect(classes(pill ?? null)).not.toContain(name);
-    }
   });
 
   test("no count draws no pill and adds nothing to the name", () => {

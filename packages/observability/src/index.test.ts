@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
   createLogger,
   logLevelFromEnv,
@@ -100,6 +100,11 @@ describe("structured logging", () => {
       // A private key block with no end runs to the end of the text.
       const after = fake.shape === "private_key" ? "" : " (retrying)";
       const afterField = fake.shape === "private_key" ? "" : " twice";
+      const kept = JSON.stringify(sink.records);
+      expect([
+        fake.shape,
+        kept.includes(JSON.stringify(fake.value).slice(1, -1)),
+      ]).toEqual([fake.shape, false]);
       expect([fake.shape, sink.records[0]?.message]).toEqual([
         fake.shape,
         `call failed: ${REDACTED}${after}`,
@@ -111,7 +116,6 @@ describe("structured logging", () => {
           near: fake.nearMisses.join(" "),
         },
       ]);
-      expect(JSON.stringify(sink.records)).not.toContain(fake.value);
     }
   });
 
@@ -135,7 +139,7 @@ describe("structured logging", () => {
   test("a sensitive name hides what follows it, a plain word such as output: hides nothing", () => {
     const { sink, logger } = logged();
     const value = crypto.randomUUID();
-    const slack = fakeSecrets().find((each) => each.shape === "slack")?.value;
+    const slack = fakeSecret("slack-bot-token");
 
     for (const message of [
       "Worker output: none",
@@ -156,6 +160,11 @@ describe("structured logging", () => {
       output: "omitted",
     });
 
+    const kept = JSON.stringify(sink.records);
+    expect([kept.includes(slack), kept.includes(value)]).toEqual([
+      false,
+      false,
+    ]);
     expect(sink.records.slice(0, -1).map((record) => record.message)).toEqual([
       "Worker output: none",
       "Skipped input=3 rows",
@@ -170,26 +179,30 @@ describe("structured logging", () => {
       input_id: "inp_1",
       error_message: "Worker output: none",
     });
-    expect(JSON.stringify(sink.records)).not.toContain(value);
   });
 
   test("a crash's lines stay, each losing only what the rules point at", () => {
     const { sink, logger } = logged();
     const value = crypto.randomUUID();
-    const [slack] = fakeSecrets();
+    const slack = fakeSecret("slack-bot-token");
 
     logger.warn("Execution resource failed; log tail kept", {
       log_tail: [
         '{"level":"info","event":"worker.claimed"}',
         "WorkerGatewayRequestError: POST /bootstrap-claim answered a body this worker cannot read: [",
         '    "message": "Invalid input: expected string, received undefined"',
-        `    sent ${slack?.value} upstream`,
+        `    sent ${slack} upstream`,
         "      at post (/app/apps/worker/src/gateway-client.ts:269:13)",
         `    password: ${value}`,
         "      at processTicksAndRejections (native:7:39)",
       ].join("\n"),
     });
 
+    const kept = JSON.stringify(sink.records);
+    expect([kept.includes(slack), kept.includes(value)]).toEqual([
+      false,
+      false,
+    ]);
     expect(sink.records[0]?.fields).toEqual({
       log_tail: [
         '{"level":"info","event":"worker.claimed"}',
@@ -200,7 +213,6 @@ describe("structured logging", () => {
         `    password: ${REDACTED}`,
       ].join("\n"),
     });
-    expect(JSON.stringify(sink.records)).not.toContain(value);
   });
 
   test("a message made of plain words, URLs, credential shapes and named values shows exactly the words", () => {
@@ -231,8 +243,9 @@ describe("structured logging", () => {
         }),
       ),
       fc
-        .constantFrom(...shaped)
-        .map((fake): Piece => ({ raw: fake.value, shown: REDACTED })),
+        // Named here and filled in below: a failing case prints its pieces.
+        .constantFrom(...shaped.map((fake) => fake.shape))
+        .map((shape): Piece => ({ raw: `<${shape}>`, shown: REDACTED })),
       fc.nat().map(
         (n): Piece => ({
           raw: `Bearer ${canaryOf(n)}`,
@@ -257,12 +270,21 @@ describe("structured logging", () => {
         fc.boolean(),
         (pieces, bodies) => {
           const { sink, logger } = logged(bodies);
-          const message = pieces.map((each) => each.raw).join(" ");
+          const named = pieces.map((each) => each.raw).join(" ");
+          const message = shaped.reduce(
+            (text, fake) => text.replaceAll(`<${fake.shape}>`, fake.value),
+            named,
+          );
           logger.error(message);
+          const written = JSON.stringify(sink.records);
+          expect(
+            shaped
+              .filter((fake) => written.includes(fake.value))
+              .map((fake) => fake.shape),
+          ).toEqual([]);
           expect(sink.records[0]?.message).toBe(
             pieces.map((each) => each.shown).join(" "),
           );
-          const written = JSON.stringify(sink.records);
           for (const planted of message.match(/canary\d+x/g) ?? []) {
             expect(written).not.toContain(planted);
           }

@@ -1,0 +1,97 @@
+import type {
+  ApprovalPlace,
+  RegisterPendingRequest,
+} from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { turnNoApprover } from "../access-control/index.ts";
+import { switchedOff } from "../action/index.ts";
+import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
+import {
+  WorkerGatewayError,
+  type WorkerGatewayStatus,
+} from "./worker-gateway-heartbeat.ts";
+
+/** Asked as a request is registered, before it is put to a person. */
+export type RequestJudges = {
+  // Where a request the turn is about to register was asked, when no one
+  // may answer it there; null when someone may. Absent, every request waits
+  // for an answer or its expiry.
+  noApprover?: (turn: {
+    sessionId: string;
+    attemptId: string;
+    turnId: string;
+  }) => Promise<{ place: ApprovalPlace } | null>;
+  // Why a call of the tool would be refused though a person allowed it: its
+  // switch is off. Absent, every request is put to a person.
+  switchedOff?: (call: {
+    sessionId: string;
+    attemptId: string;
+    tool: string;
+  }) => Promise<string | null>;
+};
+
+export const requestJudges = (
+  switches: Parameters<typeof switchedOff>[0],
+  approvers: Parameters<typeof turnNoApprover>[0],
+): Required<RequestJudges> => ({
+  noApprover: (turn) => turnNoApprover(approvers, turn),
+  switchedOff: (call) => switchedOff(switches, call),
+});
+
+/**
+ * Not retryable: the worker denies the call at once rather than hold the
+ * engine for an answer no one may give.
+ */
+export const noApproverRefusal = () =>
+  new WorkerGatewayError(
+    API_ERROR_DEFINITIONS.NO_APPROVER.status as WorkerGatewayStatus,
+    "NO_APPROVER",
+    "No one may answer this request where its session was asked, so it is refused without waiting",
+  );
+
+/** What the judges say of one request, as its registration takes it. */
+export async function judgedRequest(
+  judges: RequestJudges & {
+    workspaceMcp?: Parameters<typeof mcpConfirmToStore>[0];
+  },
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+  { turn_id: turnId, request }: RegisterPendingRequest,
+) {
+  const asked = request.kind === "permission" ? request.confirm : undefined;
+  const confirm =
+    asked === undefined || request.kind !== "permission"
+      ? undefined
+      : judges.workspaceMcp === undefined
+        ? null
+        : await mcpConfirmToStore(
+            judges.workspaceMcp,
+            { sessionId, attemptId },
+            { ...request, confirm: asked },
+          );
+  // The worker gives the call up at once, as for a request no one may answer.
+  if (confirm === null) throw noApproverRefusal();
+  const noApprover =
+    (await judges.noApprover?.({ sessionId, attemptId, turnId })) ?? null;
+  const off =
+    request.kind === "permission"
+      ? ((await judges.switchedOff?.({
+          sessionId,
+          attemptId,
+          tool: request.tool,
+        })) ?? null)
+      : null;
+  return {
+    judged: {
+      ...(confirm === undefined ? {} : { confirm }),
+      ...(noApprover === null ? {} : { noApprover }),
+      ...(off === null ? {} : { switchedOff: true as const }),
+    },
+    /** The worker hands the model this message, so it is not retryable. */
+    refusedAsOff: () =>
+      new WorkerGatewayError(
+        API_ERROR_DEFINITIONS.GITHUB_REFUSED.status as WorkerGatewayStatus,
+        "GITHUB_REFUSED",
+        off ?? "The tool is off for this agent",
+      ),
+  };
+}

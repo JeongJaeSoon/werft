@@ -19,6 +19,7 @@ import {
   checkpointBundleRefs,
   PEELED_REF_FORMAT,
   peeledCommits,
+  readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 import { Pool } from "pg";
 import { firstOwnerCookie } from "../e2e/client.ts";
@@ -397,6 +398,7 @@ type Manifest = {
     bundle: Ref;
     baseBundles?: Ref[];
     gitCommit: string;
+    remoteBase?: { commits: string[]; needs: string[] };
     untracked: Array<Ref & { executable?: true; path: string }>;
   };
 };
@@ -415,13 +417,13 @@ export type VerifiedCheckpoint = {
   problems: string[];
   rootEntries: Array<Record<string, unknown>>;
   subagentEntries: Record<string, Array<Record<string, unknown>>>;
-  tree: Record<string, string>;
 };
 
 /**
  * Reads a committed checkpoint back the way a restore would — by the
  * versions it pins — and lists every digest that does not match. Also
- * unpacks the workspace bundle to name the commit and files it carries.
+ * opens the workspace bundles, and lists what they lack of what the manifest
+ * says they hold.
  */
 export async function verifyCheckpoint(
   bucket: Bucket,
@@ -494,95 +496,115 @@ export async function verifyCheckpoint(
     bundles.push(await fetchRef("base bundle", base));
   }
   bundles.push(await fetchRef("bundle", manifest.workspace.bundle));
-  const { heads, tree } = await unbundle(
-    bundles,
-    manifest.workspace.gitCommit,
-    problems,
-  );
+  const opened = await openBundles(bundles, manifest.workspace);
+  problems.push(...opened.problems);
   return {
-    bundleHeads: heads,
+    bundleHeads: opened.heads,
     manifest,
     problems,
     rootEntries,
     subagentEntries,
-    tree,
   };
 }
 
 /**
- * What the bundle names and carries: its heads as `git bundle list-heads`
- * prints them, and every file of the manifest's commit. `bundles` is the
- * manifest's chain, base bundles oldest first and its own bundle last: an
- * incremental bundle needs commits only an earlier one carries, so
- * they are fetched in that order into one repository, the way a restore
- * stacks them (scripts/lib/backup-lib.sh `unbundle_chain`).
+ * Opens a manifest's bundles, base bundles oldest first and its own last, the
+ * way `unbundle_checkpoint` (scripts/lib/backup-lib.sh) does with no remote,
+ * and answers the last one's heads and what is wrong. The commits the chain
+ * lacks must be exactly those `remoteBase.needs` lists, none when the manifest
+ * names no remote base.
  */
-async function unbundle(
+export async function openBundles(
   bundles: Uint8Array[],
-  commit: string,
-  problems: string[],
-): Promise<{ heads: string; tree: Record<string, string> }> {
+  workspace: Pick<Manifest["workspace"], "gitCommit" | "remoteBase">,
+): Promise<{ heads: string; problems: string[] }> {
+  const problems: string[] = [];
+  const offered = new Set<string>();
+  const lacking = new Set<string>();
+  let names: string[] = [];
+  let heads = "";
+  for (const [index, bundle] of bundles.entries()) {
+    const header = readGitBundleHeader(bundle);
+    if (header === undefined) {
+      problems.push(`bundle ${index + 1} of ${bundles.length}: no git bundle`);
+      return { heads: "", problems };
+    }
+    for (const oid of header.prerequisites) {
+      if (!offered.has(oid)) lacking.add(oid);
+    }
+    for (const { oid } of header.refs) offered.add(oid);
+    names = header.refs.map(({ name }) => name);
+    heads = header.refs.map(({ name, oid }) => `${oid} ${name}`).join("\n");
+  }
+  const lacked = [...lacking].sort().join(" ");
+  const needs = [...(workspace.remoteBase?.needs ?? [])].sort().join(" ");
+  if (lacked !== needs) {
+    problems.push(
+      `the bundles lack the commits [${lacked}], the manifest needs [${needs}]`,
+    );
+  }
+
   const directory = await mkdtemp(join(tmpdir(), "d2-gate-bundle-"));
   try {
     const repo = join(directory, "repo.git");
     await run(["git", "init", "--quiet", "--bare", repo]);
-    const git = (args: string[], allowFail = false) =>
-      run(["git", "-C", repo, ...args], { allowFail });
-    let heads = "";
+    const manifest = join(directory, "manifest.json");
+    await writeFile(manifest, JSON.stringify({ workspace }));
+    const files: string[] = [];
     for (const [index, bundle] of bundles.entries()) {
       const file = join(directory, `workspace-${index}.bundle`);
       await writeFile(file, bundle);
-      const verified = await git(["bundle", "verify", file], true);
-      if (verified.code !== 0)
-        problems.push(
-          `git bundle verify of bundle ${index + 1}/${bundles.length}: ${verified.stderr.trim()}`,
-        );
-      heads = (await git(["bundle", "list-heads", file])).stdout.trim();
-      // fsckObjects as unbundle_chain and the worker restore fetch: a
-      // malformed object they refuse must fail the gate too.
-      await git([
+      files.push(file);
+    }
+    const opened = await run(
+      [
+        "bash",
         "-c",
-        "fetch.fsckObjects=true",
-        "fetch",
-        "--quiet",
-        "--no-write-fetch-head",
-        file,
-        `refs/*:refs/chain/${index}/*`,
-      ]);
+        'source "$1"; shift; unbundle_checkpoint "$@"',
+        "bash",
+        join(import.meta.dir, "../../scripts/lib/backup-lib.sh"),
+        repo,
+        manifest,
+        ...files,
+      ],
+      { allowFail: true },
+    );
+    if (opened.code !== 0) {
+      problems.push(`${opened.stdout}${opened.stderr}`.trim());
+      return { heads, problems };
     }
     // The rule finalize and a restore apply to the last bundle's refs
     // peeled: a capture that changed nothing tags a commit an
     // earlier bundle carries.
-    const last = `refs/chain/${bundles.length - 1}/`;
+    const last = `refs/chain/${bundles.length}/`;
     const peeled = peeledCommits(
-      (await git(["for-each-ref", `--format=${PEELED_REF_FORMAT}`, last]))
-        .stdout,
+      (
+        await run([
+          "git",
+          "-C",
+          repo,
+          "for-each-ref",
+          `--format=${PEELED_REF_FORMAT}`,
+          last,
+        ])
+      ).stdout,
     );
     const checked = checkpointBundleRefs(
-      heads
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => line.split(" ")[1] ?? "")
-        .map((name): [string, string | null] => [
-          name,
-          name.startsWith("refs/")
-            ? (peeled.get(`${last}${name.slice("refs/".length)}`) ?? null)
-            : null,
-        ]),
-      commit,
+      names.map((name): [string, string | null] => [
+        name,
+        name.startsWith("refs/")
+          ? (peeled.get(`${last}${name.slice("refs/".length)}`) ?? null)
+          : null,
+      ]),
+      workspace.gitCommit,
     );
     if (checked.status === "invalid") problems.push(checked.reason);
-    const tree: Record<string, string> = {};
-    const listing = (await git(["ls-tree", "-r", "--name-only", commit], true))
-      .stdout;
-    for (const name of listing.split("\n").filter(Boolean)) {
-      tree[name] = (await git(["show", `${commit}:${name}`])).stdout;
-    }
-    return { heads, tree };
+    return { heads, problems };
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
 }
+
 // ---------------------------------------------------------------- processes
 
 export async function run(

@@ -5,7 +5,6 @@ import type {
   AllowCheckResponse,
   AppendEventsRequest,
   AppendEventsResponse,
-  ApprovalPlace,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -14,7 +13,6 @@ import type {
   CheckpointRequestResponse,
   ClaimGit,
   ClaimGitAuthor,
-  ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -44,7 +42,6 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
-  TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -171,8 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { registeredInputHash } from "./approval-input.ts";
-import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -184,6 +180,10 @@ import {
   type ClaimSessionDeps,
   claimSessionFields,
 } from "./claim-session-fields.ts";
+import {
+  type ClaimTelemetrySource,
+  telemetryOnWire,
+} from "./claim-telemetry.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -203,6 +203,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { keptRequestOf } from "./kept-request.ts";
 import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
@@ -217,7 +218,6 @@ import {
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
-import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   createMcpEgress,
   type McpEgressRequest,
@@ -265,6 +265,11 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
+import {
+  judgedRequest,
+  noApproverRefusal,
+  type RequestJudges,
+} from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -345,19 +350,6 @@ export type CheckpointProtocol = {
   }): Promise<CheckpointRequestDecision>;
   getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
-
-/**
- * What the gateway needs to say about tracing, owned here so the gateway
- * depends on no tracing package. A workspace's content mode can only lower the
- * installation's ceiling, which is the source's job to enforce.
- */
-export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
-  /** Undefined while tracing is off. */
-  contentMode(
-    workspaceContentMode?: TraceContentMode,
-  ): Promise<TraceContentMode | undefined>;
-}
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -463,14 +455,6 @@ export function createWorkerGateway(
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
-    // Where a request the turn is about to register was asked, when no one
-    // may answer it there; null when someone may. Absent, every request waits
-    // for an answer or its expiry.
-    noApprover?: (turn: {
-      sessionId: string;
-      attemptId: string;
-      turnId: string;
-    }) => Promise<{ place: ApprovalPlace } | null>;
     // Issues the credential of a GitHub repository. Absent, a repository
     // whose credential GitHub issues (`github_app`) is refused.
     github?: GitHubGate;
@@ -619,7 +603,8 @@ export function createWorkerGateway(
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
   } & Parameters<typeof workerReportCalls>[2] &
-    Parameters<typeof workerFolderCalls>[2],
+    Parameters<typeof workerFolderCalls>[2] &
+    RequestJudges,
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
@@ -1267,7 +1252,7 @@ export function createWorkerGateway(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
-      forgeUnavailable();
+      forgeFailed(error);
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
@@ -1905,9 +1890,10 @@ export function createWorkerGateway(
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,
-            ...(deps.telemetry === undefined
-              ? {}
-              : { telemetry: await deps.telemetry.claim() }),
+            ...(await telemetryOnWire(
+              deps.telemetry,
+              binding.spec.runtime.kind,
+            )),
           };
         }
       }
@@ -2305,7 +2291,7 @@ export function createWorkerGateway(
         // gate's) carries the reason for the person reading the session.
         if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
-        forgeUnavailable();
+        forgeFailed(error);
       }
       if (issued === null) {
         forgeUnavailable();
@@ -2721,60 +2707,27 @@ export function createWorkerGateway(
           : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
-      const noApprover =
-        deps.noApprover === undefined
-          ? null
-          : await deps.noApprover({
-              sessionId: fence.sessionId,
-              attemptId: fence.attemptId,
-              turnId: request.turn_id,
-            });
-      const asked =
-        request.request.kind === "permission"
-          ? request.request.confirm
-          : undefined;
-      const confirm =
-        asked === undefined || request.request.kind !== "permission"
-          ? undefined
-          : deps.workspaceMcp === undefined
-            ? null
-            : await mcpConfirmToStore(deps.workspaceMcp, fence, {
-                ...request.request,
-                confirm: asked,
-              });
-      const result =
-        confirm === null
-          ? { outcome: "no_approver" as const }
-          : await requirePending().registerAtomic({
-              fence,
-              turnId: request.turn_id,
-              requestId: request.request_id,
-              inputHash: registeredInputHash(request),
-              request: request.request,
-              ...(confirm === undefined ? {} : { confirm }),
-              ...(request.announce === undefined
-                ? {}
-                : { announce: request.announce }),
-              ttlMs: () => {
-                if ("error" in ttl) throw ttl.error;
-                return ttl.ms;
-              },
-              ...(checkpoint === undefined ? {} : { checkpoint }),
-              ...(request.checkpoint_failure === undefined
-                ? {}
-                : { checkpointFailure: request.checkpoint_failure }),
-              ...(noApprover === null ? {} : { noApprover }),
-              ...(timedPark === null ? {} : { timedPark }),
-            });
-      if (result.outcome === "no_approver") {
-        // Not retryable: the worker denies the call at once rather than
-        // hold the engine for an answer no one may give.
-        throw new WorkerGatewayError(
-          409,
-          "NO_APPROVER",
-          "No one may answer this request where its session was asked, so it is refused without waiting",
-        );
-      }
+      const { judged, refusedAsOff } = await judgedRequest(
+        deps,
+        fence,
+        request,
+      );
+      const result = await requirePending().registerAtomic({
+        fence,
+        ...keptRequestOf(request),
+        ttlMs: () => {
+          if ("error" in ttl) throw ttl.error;
+          return ttl.ms;
+        },
+        ...(checkpoint === undefined ? {} : { checkpoint }),
+        ...(request.checkpoint_failure === undefined
+          ? {}
+          : { checkpointFailure: request.checkpoint_failure }),
+        ...judged,
+        ...(timedPark === null ? {} : { timedPark }),
+      });
+      if (result.outcome === "switched_off") throw refusedAsOff();
+      if (result.outcome === "no_approver") throw noApproverRefusal();
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,
@@ -3159,9 +3112,7 @@ export function createWorkerGateway(
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
-        ...((await saving.lightWrite()) && {
-          light_checkpoint: true as const,
-        }),
+        leave_out_remote: true,
       };
     },
 
@@ -3380,6 +3331,7 @@ export function createWorkerGateway(
               unsaved: {
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
+                budget: await budgetNow().catch(() => null),
               },
             }),
       });

@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresMemoryStore } from "../index.ts";
@@ -39,8 +40,7 @@ import {
 } from "../testing/spec-pins.ts";
 import { refusalKey } from "./folder.ts";
 
-// Built here, so no file holds a value shaped like a credential.
-const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const token = fakeSecret("github-pat");
 const PLACE = { team_id: "T1", channel_id: "C1", ts: "1700000000.000100" };
 
 describe("an agent's memory folder in the database", () => {
@@ -155,6 +155,12 @@ describe("an agent's memory folder in the database", () => {
         handedOut = false,
       ) => {
         sequence += 1;
+        if (handed) {
+          await client.query(
+            "INSERT INTO memory_mounts (attempt_id, document_id, revision, path) SELECT $1, id, current_revision, path FROM memory_documents WHERE agent_id = $2 AND current_revision IS NOT NULL ON CONFLICT DO NOTHING",
+            [attemptId, agentId],
+          );
+        }
         const { rows: written } = await client.query<{ id: string }>(
           "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at, requester_kind, requester_id, memory_folder_ids, memory_write_folder_id) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END, 'user', $7, $8, $9) RETURNING id::text AS id",
           [
@@ -582,7 +588,7 @@ describe("an agent's memory folder in the database", () => {
       { path: "../escape.md", reason: "path", turn_id: "2" },
       { path: "keys.md", reason: "secret", turn_id: "2" },
     ]);
-    expect(JSON.stringify(rows)).not.toContain(token);
+    expect(JSON.stringify(rows).includes(token)).toBe(false);
     const stored = await client.query(
       "SELECT 1 FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1",
       [agentId],
@@ -1850,7 +1856,9 @@ describe("an agent's memory folder in the database", () => {
           [agentId, `The key is ${token}\n`],
         );
       });
-      expect(await memory.harvest(mine, request)).toEqual({
+      const again = await memory.harvest(mine, request);
+      expect(JSON.stringify(again).includes(token)).toBe(false);
+      expect(again).toEqual({
         files: [
           {
             path: "deploys.md",

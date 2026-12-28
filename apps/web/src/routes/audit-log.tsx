@@ -177,7 +177,7 @@ function FilterSelect({
   return (
     <NativeSelect
       aria-label={label}
-      className="max-w-60 truncate"
+      className="truncate md:max-w-60"
       value={value ?? ""}
       onChange={(event) => onPick(event.target.value || undefined)}
     >
@@ -336,7 +336,10 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   const filters = useRef<HTMLDivElement>(null);
   return (
     <div className="flex flex-col gap-4">
-      <div ref={filters} className="flex flex-wrap items-center gap-2">
+      <div
+        ref={filters}
+        className="flex flex-wrap items-center gap-2 max-md:[&>[data-slot=native-select-wrapper]]:flex-auto"
+      >
         <FilterSelect
           label={t("auditLog.period.label")}
           value={filter.period}

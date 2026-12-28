@@ -23,7 +23,11 @@ import { Box, Value } from "./placeholders.tsx";
 import {
   averageOf,
   costMeasure,
+  groupRows,
   hatchNote,
+  pickIn,
+  pickOf,
+  pieceSize,
   USAGE_SERIES,
   UsageBars,
   type UsageRow,
@@ -115,6 +119,8 @@ export interface UsageCostTrendProps {
   readonly days: number;
   /** Opens the period's details; no button without it. */
   readonly onDetails?: (() => void) | undefined;
+  /** Opens the details at the pressed bar, as `UsageDetails` takes it. */
+  readonly onPick?: ((pick: string) => void) | undefined;
   /** Over the buckets' table: every name with its sessions and tokens. */
   readonly names?: ReactNode;
   /** In place of the figure and chart when the series failed. */
@@ -134,6 +140,7 @@ export function UsageCostTrend({
   restCount,
   days,
   onDetails,
+  onPick,
   names,
   error,
   messages: override,
@@ -165,6 +172,8 @@ export function UsageCostTrend({
   const withRest = columns.at(-1)?.id === "rest";
   const chart = view === "chart";
   const unit = series?.bucket ?? "day";
+  // A phone's table puts together what its chart does; a week stays a week.
+  const pieces = phone && unit !== "week" ? pieceSize(unit, rows.length) : 1;
   const costs = usageCosts(series);
   // Nothing priced: a $0.00 would read as free.
   const usd = (amount: number) =>
@@ -308,6 +317,7 @@ export function UsageCostTrend({
               names={columns.map((column) => column.name)}
               picked={picked?.series}
               average={average}
+              onPick={onPick}
             />
           )}
           {phone && columns.length > 1 ? (
@@ -341,10 +351,17 @@ export function UsageCostTrend({
           {names}
           <CostTable
             label={label}
-            rows={rows.map((row) => ({ ...row, partial: row.unreported }))}
+            rows={groupRows(rows, pieces).map((row) => ({
+              ...row,
+              partial: row.unreported,
+              inside:
+                pieces > 1
+                  ? pickIn(rows, pieces, pickOf(row, pieces))?.inside
+                  : undefined,
+            }))}
             columns={columns}
             valuesOf={(row) => [...row.parts, ...(withRest ? [row.rest] : [])]}
-            week={unit === "week"}
+            week={unit === "week" || (unit === "day" && pieces > 1)}
             loading={series === undefined}
             messages={messages}
             usd={format.usd}

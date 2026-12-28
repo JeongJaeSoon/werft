@@ -40,6 +40,10 @@ const NOT_READERS =
 const BUILT = [
   "achievementRules.evidence.*",
   "action.tool.*",
+  "agent.memory.files.back.*",
+  "agent.memory.files.changes.*",
+  "agent.memory.files.place.*",
+  "agent.memory.files.where.*",
   "agent.tabs.*",
   "agentGitHub.activity.**",
   "agentGitHub.feature.*",
@@ -50,6 +54,8 @@ const BUILT = [
   "agentGitHub.refusalNext.*",
   "agentGitHub.repositoryReason.*",
   "agentWorkspaceMcp.error.*",
+  "character.color.*",
+  "character.kind.*",
   "error.*",
   "github.feature.*",
   "github.feature.*Hint",
@@ -73,7 +79,7 @@ const BUILT = [
   "loginProviders.result.entry.*",
   "loginProviders.state.*",
   "loginProviders.stateHint.*",
-  "memoryAccess.help.*",
+  "monitoring.content.*",
   "monitoring.credential.*",
   "monitoring.destination.*",
   "monitoring.failure.*",
@@ -276,11 +282,7 @@ describe("message keys", () => {
   // knownCodeLabel takes its prefix as a plain string, so the compiler no
   // longer notices a missing per-action key; this does.
   test("every Slack action value has its key under each action prefix in ko, en and ja", () => {
-    const prefixes = [
-      "agents.slackAction",
-      "home.todo.cta",
-      "home.todo.effect",
-    ];
+    const prefixes = ["agents.slackAction", "home.todo.effect"];
     const catalogs = { ko, en, ja } as Record<string, Record<string, string>>;
     const missing = Object.entries(catalogs).flatMap(([locale, catalog]) =>
       prefixes.flatMap((prefix) =>

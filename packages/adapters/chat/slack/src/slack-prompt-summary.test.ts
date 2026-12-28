@@ -7,6 +7,7 @@ import {
 import {
   SLACK_SUMMARY_MESSAGES,
   summarizeToolRequest,
+  summaryRows,
 } from "./slack-prompt-summary.ts";
 
 const REPO = "JeongJaeSoon/werft-sandbox";
@@ -34,7 +35,7 @@ describe("summarizeToolRequest", () => {
       ),
     ).toEqual({
       verb: "명령 실행",
-      target: "Run the tests",
+      target: "npm test",
       excerpt: null,
       details: [{ label: "이유", value: "Run the tests" }],
     });
@@ -81,9 +82,6 @@ describe("summarizeToolRequest", () => {
       target: `${REPO} #7`,
     });
     expect(
-      said("merge_pull_request", { number, commit_sha: "a".repeat(40) }),
-    ).toEqual({ verb: "PR 병합", target: `${REPO} #7` });
-    expect(
       ko(
         "mcp__github__attach_repository",
         githubInput("attach_repository", { repository_id: "repo-2" }),
@@ -91,6 +89,49 @@ describe("summarizeToolRequest", () => {
       ),
     ).toEqual({ verb: "저장소 붙이기", target: "JeongJaeSoon/other" });
   });
+
+  test.each([
+    ["close_other_pull_request", {}, ["PR 닫기", "Close a PR", "PRをクローズ"]],
+    [
+      "merge_pull_request",
+      { commit_sha: "a".repeat(40) },
+      ["PR 병합", "Merge a PR", "PRをマージ"],
+    ],
+  ] as const)(
+    "%s says which one: repository, number, title and who opened it",
+    (tool, more, [ko, en, ja]) => {
+      const said = (locale: "ko" | "en" | "ja") => {
+        const summary = summarizeToolRequest(
+          `mcp__github__${tool}`,
+          githubInput(tool, {
+            number: 7,
+            title: "Try it",
+            opened_by: "octocat",
+            ...more,
+          }),
+          { repository: REPO },
+          locale,
+        );
+        return summaryRows(
+          summary,
+          `${summary.verb}: ${summary.target}`,
+          (value) => value,
+        ).map((row) => (row as { text: string }).text);
+      };
+      expect(said("ko")).toEqual([
+        `${ko}: ${REPO} #7`,
+        "제목 · Try it\n연 사람 · octocat",
+      ]);
+      expect(said("en")).toEqual([
+        `${en}: ${REPO} #7`,
+        "Title · Try it\nOpened by · octocat",
+      ]);
+      expect(said("ja")).toEqual([
+        `${ja}: ${REPO} #7`,
+        "タイトル · Try it\n作成者 · octocat",
+      ]);
+    },
+  );
 
   test("opening a PR with no title is still summarized, not a generic line", () => {
     const input = githubInput("open_pull_request", { head: BRANCH });

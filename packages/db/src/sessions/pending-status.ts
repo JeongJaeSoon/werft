@@ -201,6 +201,7 @@ export function answerable(at: Date | typeof DB_NOW) {
 export function actionableOfSession(
   db: Database,
   kind?: "permission" | "question",
+  also?: SQL,
 ) {
   return db
     .select({ one: sql`1` })
@@ -212,6 +213,7 @@ export function actionableOfSession(
         eq(pendingRequests.sessionId, sessions.id),
         actionable(STATEMENT_NOW),
         kind === undefined ? undefined : eq(pendingRequests.kind, kind),
+        also,
       ),
     );
 }
@@ -384,6 +386,35 @@ export function answerableRequest(
         sql`${pendingRequests.requestId} = ${requestId}`,
         sql`${pendingRequests.sessionId} = ${sessionId}`,
         answerable(STATEMENT_NOW),
+      ),
+    );
+}
+
+/**
+ * The same, for any request of the parked turn the outer statement names. A
+ * parked request outlives its asker, so no attempt is read.
+ */
+export function answerableInParkedTurn(
+  db: Database,
+  turnRowId: SQL,
+  sessionId: SQL,
+) {
+  return db
+    .select({ one: sql`1` })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(
+      and(
+        sql`${pendingRequests.sessionId} = ${sessionId}`,
+        sql`${pendingRequests.turnId} = ${turnRowId}`,
+        isNotNull(pendingRequests.parkedAt),
+        or(
+          and(
+            isNull(pendingRequests.resolvedAt),
+            gt(pendingRequests.expiresAt, STATEMENT_NOW),
+          ),
+          heldAfterExpiry(STATEMENT_NOW),
+        ),
       ),
     );
 }

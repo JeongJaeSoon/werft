@@ -133,7 +133,9 @@ describe("the Werft app in the Slack settings", () => {
     const app = await section();
     expect(await app.findByText("설치 전")).toBeTruthy();
     expect(app.getByText("Slack 워크스페이스 T0MOCK")).toBeTruthy();
-    expect(app.getByText(/chat:write\).*chat:write\.customize/)).toBeTruthy();
+    expect(
+      app.getByText(/요청하는 권한은 메시지 보내기\(chat:write\) 하나입니다/),
+    ).toBeTruthy();
     expect(app.queryByRole("button", { name: "나에게 시험 알림" })).toBeNull();
     expect(screen.queryByRole("button", { name: "알림 연결 해제" })).toBeNull();
 
@@ -391,7 +393,7 @@ describe("the Werft app in the Slack settings", () => {
         api.calls.filter((call) => call.method === "DELETE").length;
       const dialog = within(await screen.findByRole("dialog"));
       expect(deletes()).toBe(0);
-      await user.click(dialog.getByRole("button", { name: "해제" }));
+      await user.click(dialog.getByRole("button", { name: "연결 해제" }));
       expect(await screen.findByText(said)).toBeTruthy();
       expect(deletes()).toBe(1);
       expect(await (await section()).findByText("설치 전")).toBeTruthy();

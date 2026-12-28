@@ -1223,14 +1223,8 @@ describe("the account a running turn's calls are held on", () => {
         subject: "user",
         subjectId: person,
         costUsd: 0,
-        tokens: 0,
       },
-      {
-        workspaceId: WORKSPACE,
-        subject: "person_default",
-        costUsd: 0,
-        tokens: 0,
-      },
+      { workspaceId: WORKSPACE, subject: "person_default", costUsd: 0 },
     ]);
     await who.run(web(person));
     expect((await open(who)).opened).toEqual({ outcome: "created" });

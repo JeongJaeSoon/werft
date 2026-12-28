@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type JSX,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   useEffect,
   useLayoutEffect,
@@ -10,19 +11,9 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { type BarChartSeries, SERIES_FILL } from "../foundations/series.ts";
 
-/** A hue of a chart split by name: the five largest, then the grey rest. */
-export type BarChartSeries = 1 | 2 | 3 | 4 | 5 | "rest";
-
-/** Each hue's fill, for a swatch beside a name. */
-export const SERIES_FILL: Record<BarChartSeries, string> = {
-  1: "bg-series-1",
-  2: "bg-series-2",
-  3: "bg-series-3",
-  4: "bg-series-4",
-  5: "bg-series-5",
-  rest: "bg-series-rest",
-};
+export { type BarChartSeries, SERIES_FILL };
 
 export interface BarChartSegment {
   readonly value: number;
@@ -119,6 +110,13 @@ export interface BarChartProps {
    * the period, the total and the busiest day.
    */
   readonly compact?: boolean | undefined;
+  /** Presses a bar, by its `x`: a pointer anywhere over it, or Enter and Space. */
+  readonly onPick?: ((x: string) => void) | undefined;
+  /**
+   * The pressed bar's `x`, null while none is. Left out, a press opens a
+   * dialog about the bar rather than holding it down.
+   */
+  readonly pickedBar?: string | null | undefined;
   readonly className?: string | undefined;
 }
 
@@ -323,6 +321,8 @@ export function BarChart({
   picked,
   formatValue,
   compact = false,
+  onPick,
+  pickedBar,
   className,
 }: BarChartProps): JSX.Element {
   const peak = Math.max(0, ...data.map((datum) => datum.y));
@@ -414,6 +414,8 @@ export function BarChart({
       picked={picked}
       formatValue={formatValue}
       formatTip={formatTip}
+      onPick={onPick}
+      pickedBar={pickedBar}
       className={className}
     />
   );
@@ -430,6 +432,8 @@ function FullChart({
   picked,
   formatValue,
   formatTip,
+  onPick,
+  pickedBar,
   className,
 }: {
   readonly data: readonly BarChartDatum[];
@@ -442,6 +446,8 @@ function FullChart({
   readonly picked: BarChartSeries | undefined;
   readonly formatValue: ((y: number) => string) | undefined;
   readonly formatTip: (datum: BarChartDatum) => string;
+  readonly onPick: ((x: string) => void) | undefined;
+  readonly pickedBar: string | null | undefined;
   readonly className?: string | undefined;
 }): JSX.Element {
   const small = size === "small";
@@ -488,6 +494,17 @@ function FullChart({
     );
     setTipIndex(Math.min(Math.max(0, at), data.length - 1));
   };
+  // A pointer presses the bar whose tip it brought up. The tip may lie over
+  // the bars by the time the pointer is let go, so the whole figure listens.
+  const press = (event: MouseEvent<HTMLElement>) => {
+    // A bar's own button, by key or assistive tech, has its own press.
+    if ((event.target as Element).closest("button, [data-axis]")) return;
+    if (tipIndex === null || !tipDatum) return;
+    // Where the keyboard goes on from, and what a dialog gives focus back to.
+    setFocusIndex(tipIndex);
+    bars.current[tipIndex]?.focus();
+    onPick?.(tipDatum.x);
+  };
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const to = {
@@ -510,6 +527,8 @@ function FullChart({
       // Leaving the chart, not the plot, hides the tip, so the pointer can
       // move onto the tip without losing it (WCAG 1.4.13).
       onPointerLeave={() => setTipIndex(null)}
+      onClick={onPick ? press : undefined}
+      onKeyDown={move}
       className={cn(
         "relative m-0 grid gap-x-2",
         labelled
@@ -547,10 +566,8 @@ function FullChart({
           ))}
         </div>
       )}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the bars inside; the bars are the controls. */}
       <div
         data-slot="bar-chart-plot"
-        onKeyDown={move}
         // Bars on a phone are narrower than a 24px target (WCAG 2.5.8), so the
         // whole plot is the one pointer target and the pointer's x picks the
         // bar, as on a slider track; the bar buttons are for the keyboard and
@@ -592,6 +609,15 @@ function FullChart({
               tabIndex={index === current ? 0 : -1}
               data-active={index === tipIndex || undefined}
               data-partial={datum.partial || undefined}
+              aria-haspopup={
+                onPick && pickedBar === undefined ? "dialog" : undefined
+              }
+              aria-pressed={
+                onPick && pickedBar !== undefined
+                  ? datum.x === pickedBar
+                  : undefined
+              }
+              onClick={onPick ? () => onPick(datum.x) : undefined}
               onFocus={() => {
                 setFocusIndex(index);
                 setTipIndex(index);
@@ -616,6 +642,7 @@ function FullChart({
                   "relative mx-auto flex flex-col-reverse overflow-hidden",
                   labelled ? "w-full rounded-t-[6px]" : BAR_WIDTH,
                   datum.y > 0 && "min-h-0.5",
+                  pickedBar && datum.x !== pickedBar && "opacity-35",
                   datum.segments
                     ? // The hues name the parts, so the bar pointed at only fades.
                       "group-data-active:opacity-80"

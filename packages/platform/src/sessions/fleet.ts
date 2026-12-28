@@ -16,7 +16,10 @@ import type {
 } from "./ports/session-fleet.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 
-/** Whether `actor` may answer: what a screen offers, so nothing is recorded. */
+/**
+ * Whether `actor` may answer, as far as `reach` goes past this one call: what a
+ * screen offers, so nothing is recorded.
+ */
 export function mayAnswerRequest(
   authorization: AuthorizationPolicy,
   actor: Caller,

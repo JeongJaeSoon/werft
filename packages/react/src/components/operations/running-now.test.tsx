@@ -101,9 +101,9 @@ function flow(over: Partial<ExecutionQueueFlow> = {}): ExecutionQueueFlow {
 }
 
 const clock = (iso: string) =>
-  new Intl.DateTimeFormat("ko", { hour: "numeric", minute: "2-digit" }).format(
-    new Date(iso),
-  );
+  [new Date(iso).getHours(), new Date(iso).getMinutes()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
 
 describe("QueueLineCard", () => {
   test("names the span's longest line and when, the wait, the work ended and the seats' basis", () => {

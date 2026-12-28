@@ -26,11 +26,13 @@
     "./fakes/model-calls": "./src/fakes/model-calls.ts",
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
     "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",
+    "./fakes/restarting-api": "./src/fakes/restarting-api.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
     "./git": "./src/git.ts",
     "./git-bundle": "./src/git-bundle.ts",
     "./git-http": "./src/git-http.ts",
     "./localstack": "./src/localstack.ts",
+    "./fakes/telemetry-relay": "./src/fakes/telemetry-relay.ts",
     "./fakes/slack-oidc": "./src/fakes/slack-oidc.ts",
     "./fakes/oidc": "./src/fakes/oidc.ts",
     "./pglite": "./src/pglite.ts",
@@ -46,6 +48,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@94soon/secret-filter": "0.4.0",
     "@werft-ai/contracts": "workspace:*",
     "@werft-ai/db": "workspace:*",
     "@werft-ai/runtime-core": "workspace:*",

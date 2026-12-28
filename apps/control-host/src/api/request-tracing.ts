@@ -1,7 +1,6 @@
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
-  countQueries,
   noopTracer,
   parseTraceparent,
   SPAN_ATTRIBUTES,
@@ -66,29 +65,6 @@ function spanName(context: Context): string {
   return `${context.req.method} ${routeTemplate(context)}`;
 }
 
-/**
- * Routes whose statements are summed onto their span (`countQueries`)
- * instead of a span each: the most statements per request when measured,
- * the two GETs being what a client polls a session with.
- */
-const QUERY_COUNTED_ROUTES: ReadonlySet<string> = new Set([
-  "GET /v1/sessions/:id",
-  "GET /v1/sessions/:id/pending-requests",
-  "POST /v1/sessions",
-  "POST /internal/worker/append-events",
-  "POST /internal/worker/finalize",
-]);
-
-function underSpan<T>(
-  context: Context,
-  span: Span,
-  work: () => Promise<T>,
-): Promise<T> {
-  return QUERY_COUNTED_ROUTES.has(spanName(context))
-    ? countQueries(span, work)
-    : work();
-}
-
 // ApiHttpError lives in app.ts, which imports this module.
 function httpStatusOf(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
@@ -150,7 +126,7 @@ export class RequestTracing {
       },
       async (span) => {
         try {
-          return await underSpan(context, span, work);
+          return await work();
         } finally {
           const status = context.res.status;
           span.setAttribute("http.response.status_code", status);
@@ -197,7 +173,7 @@ export class RequestTracing {
       },
       async (span) => {
         try {
-          const response = await underSpan(context, span, work);
+          const response = await work();
           span.setAttribute("http.response.status_code", response.status);
           return { response };
         } catch (error) {

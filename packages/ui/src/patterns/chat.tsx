@@ -106,7 +106,9 @@ export function ChatMessage({
         className={
           headed
             ? "flex max-w-full flex-wrap items-baseline gap-x-2 text-caption text-subtle-foreground leading-6"
-            : "sr-only"
+            : // Past the end of a line of one's own it would widen the chat by a
+              // pixel, and give it a bar at the bottom.
+              "sr-only left-0"
         }
       >
         <span

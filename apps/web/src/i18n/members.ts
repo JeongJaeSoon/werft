@@ -32,8 +32,6 @@ export const membersKo = {
     "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
   "members.primaryOwnerKept": "먼저 프라이머리 오너를 넘기세요.",
-  "members.primaryOwnerRole":
-    "프라이머리 오너는 어드민이 하는 일에 더해 감사 보기와 로그인 방법을 맡습니다. 한 명입니다.",
   "members.noPrimaryOwner":
     "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
   "members.disableLastAdmin":
@@ -86,9 +84,12 @@ export const membersKo = {
   "members.frozen.result.merged": "이미 병합됨",
   "members.frozen.result.open": "닫지 못함",
   "members.frozen.result.none": "닫을 pull request가 없습니다.",
+  "members.frozen.stopped":
+    "긴급 정지 중이라 여기서는 PR을 닫을 수 없습니다. GitHub에서 직접 닫을 수 있습니다.",
+  "members.frozen.released":
+    "PR을 닫는 동안 얼린 세션이 풀려서 나머지 PR은 닫지 않았습니다.",
   "members.frozen.newTab": "(새 탭에서 열림)",
-  "members.frozen.retry": "실패한 것 다시 시도",
-  "members.frozen.done": "닫기",
+  "members.frozen.done": "확인",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
   "members.leftWithoutAdmin":
     "{name} 계정을 비활성화했습니다. 관리자가 없어진 에이전트가 {count}개 있습니다: {agents}.",
@@ -167,7 +168,7 @@ export const membersKo = {
   "members.keys.revokeFailed":
     "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
   "members.keys.revoked": "{key} 키를 폐기했습니다.",
-  "members.invite.open": "구성원 초대",
+  "members.invite.open": "초대",
   "members.tabs": "구성원 보기",
   "members.tab.members": "구성원",
   "members.tab.teams": "팀",
@@ -209,8 +210,6 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.roleDisabled": "Re-enable this member before changing their role.",
   "members.disableSelf": "You cannot disable yourself.",
   "members.primaryOwnerKept": "Transfer primary owner first.",
-  "members.primaryOwnerRole":
-    "The primary owner does everything an admin does, plus audit views and how people sign in. One person.",
   "members.noPrimaryOwner":
     "This workspace has no primary owner. Name one with the operator command.",
   "members.disableLastAdmin":
@@ -265,9 +264,12 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.merged": "Already merged",
   "members.frozen.result.open": "Could not close",
   "members.frozen.result.none": "There was no pull request to close.",
+  "members.frozen.stopped":
+    "Pull requests can't be closed here during an emergency stop. You can close them on GitHub.",
+  "members.frozen.released":
+    "The frozen session was released while its PRs were being closed, so the rest were not closed.",
   "members.frozen.newTab": "(opens in a new tab)",
-  "members.frozen.retry": "Retry the failed ones",
-  "members.frozen.done": "Done",
+  "members.frozen.done": "OK",
   "members.disabled": "{name} is disabled.",
   "members.leftWithoutAdmin":
     "{name} is disabled. Agents that now have no admin ({count}): {agents}.",
@@ -345,7 +347,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.keys.revokeFailed":
     "Could not confirm whether the key was revoked. Reload the list and check.",
   "members.keys.revoked": "Revoked the key {key}.",
-  "members.invite.open": "Invite member",
+  "members.invite.open": "Invite",
   "members.tabs": "Members views",
   "members.tab.members": "Members",
   "members.tab.teams": "Teams",
@@ -388,8 +390,6 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "無効のメンバーのロールは、再有効化してから変更できます。",
   "members.disableSelf": "自分自身は無効化できません。",
   "members.primaryOwnerKept": "先にプライマリーオーナーを移してください。",
-  "members.primaryOwnerRole":
-    "プライマリーオーナーは、管理者の操作に加えて、監査閲覧とログイン方法を担当します。1名です。",
   "members.noPrimaryOwner":
     "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
   "members.disableLastAdmin":
@@ -444,9 +444,12 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.merged": "マージ済み",
   "members.frozen.result.open": "クローズできませんでした",
   "members.frozen.result.none": "クローズする pull request はありません。",
+  "members.frozen.stopped":
+    "緊急停止中のため、ここでは PR をクローズできません。GitHub で直接クローズできます。",
+  "members.frozen.released":
+    "PR をクローズしている間にセッションの凍結が解除されたため、残りの PR はクローズしていません。",
   "members.frozen.newTab": "(新しいタブで開きます)",
-  "members.frozen.retry": "失敗したものを再試行",
-  "members.frozen.done": "閉じる",
+  "members.frozen.done": "OK",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.leftWithoutAdmin":
     "{name}のアカウントを無効化しました。管理者がいなくなったエージェントが{count}件あります: {agents}。",
@@ -528,7 +531,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.keys.revokeFailed":
     "失効できたか確認できませんでした。一覧を読み込み直して確認してください。",
   "members.keys.revoked": "{key}を失効させました。",
-  "members.invite.open": "メンバーを招待",
+  "members.invite.open": "招待",
   "members.tabs": "メンバーの表示",
   "members.tab.members": "メンバー",
   "members.tab.teams": "チーム",

@@ -45,6 +45,7 @@ import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
+import { ownTurn } from "./turn-projections.ts";
 
 /** Who past closes by the removed `admin close-session` command name. */
 const OPERATOR_CLI = "operator_cli";
@@ -184,7 +185,7 @@ const TIME_RULE_MAY_BE_DUE = sql`(
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
  * its creation, a turn queued, started, ended or decided on by a person
- * after its execution went, a request of it answered,
+ * after its execution went (none a rest set aside), a request of it answered,
  * and what its surface counts of its threads of `threads` (threadActivityAt:
  * the open ones for the time rules, any for the cleanup). Turns and
  * answers are written under the session's lock; what comes into a thread is
@@ -208,7 +209,7 @@ export const turnClock = (
           )}) AS at,
       count(t.id) AS turns,
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
-    FROM turns t WHERE t.session_id = s.id) a`;
+    FROM turns t WHERE t.session_id = s.id AND ${ownTurn(sql.raw("t"))}) a`;
 
 /**
  * A task left to a recovery decision its time rules, read under its lock,

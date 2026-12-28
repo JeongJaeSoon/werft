@@ -107,7 +107,7 @@ export function MoreScreen() {
 
 /** The overview's to-do count, the same rows it lists. */
 function TodoCount() {
-  const list = useHomeTodos(useMinute(true), false);
+  const list = useHomeTodos(useMinute(true));
   return (
     <ItemCount
       count={todoCount(list)}

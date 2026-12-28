@@ -137,7 +137,7 @@ CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Estab
 
 公開パッケージレジストリは forward リストではなく credential route の `GET`・`HEAD /packages/<registry>/<パス>` で開きます（`PUT`・`POST`・`DELETE` や `.`・`..` セグメントは `404`）。対応 `<registry>` は `npm`（`https://registry.npmjs.org`）・`rubygems`（`https://rubygems.org`）・`go`（`https://proxy.golang.org`）・`gosum`（`https://sum.golang.org`）・`pypi`（`https://pypi.org`）・`pypi-files`（`https://files.pythonhosted.org`）・`crates`（`https://index.crates.io`）・`crates-files`（`https://static.crates.io`）・`maven`（`https://repo.maven.apache.org/maven2`）の九つです。これらのホストと、同じレジストリの別の名前（`registry.yarnpkg.com`、`index.rubygems.org`、`repo1.maven.org` など）には、この経路でだけ到達できます。セッションが forward proxy から直接呼ぶと `443` も `80` も `403` になり、許可アドレスに入れても、公開ウェブの読み取りをオンにしても同じです。proxy は `pypi` 応答のファイルリンク（`https://files.pythonhosted.org/` で始まる HTML `href`・JSON `url` の値）を `/packages/pypi-files/…` のパスに書き換えるため、pip はファイルも index と同じアドレスから取得します。ほかのホストのアドレスは書き換えません。書き換えた応答は `ETag` を新しく作り、部分応答（`206`）や `64` MiB を超える応答は `502` で拒否します。
 
-セッションのツールは worker のローカル中継（`127.0.0.1`）に token なしで要求を送ります。中継は `GET`・`HEAD /packages/…` だけを受け付け（ほかは `404`）、worker メモリにある attempt 専用の `wek_` token を `Authorization: Bearer` として付けて proxy に送ります。レジストリの許可とセッションの確認は要求ごとに proxy と API が行います。proxy は以前の worker が使う URL userinfo（Basic）とパスセグメント `/packages/<registry>/_token/<token>/<パス>`（proxy が除去して転送しログ未記録）も受け付けます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy はそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。エージェント単位の切替はエージェントの **設定** タブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`）で行います。新しいエージェントの最初の値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
+セッションのツールは worker のローカル中継（`127.0.0.1`）に token なしで要求を送ります。中継は `GET`・`HEAD /packages/…` だけを受け付け（ほかは `404`）、worker メモリにある attempt 専用の `wek_` token を `Authorization: Bearer` として付けて proxy に送ります。レジストリの許可とセッションの確認は要求ごとに proxy と API が行います。proxy は以前の worker が使う URL userinfo（Basic）とパスセグメント `/packages/<registry>/_token/<token>/<パス>`（proxy が除去して転送しログ未記録）も受け付けます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy はそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。エージェント単位の切替はエージェントの **設定** タブの「パッケージの取得」（`PATCH /v1/agents/{id}` の `packages_enabled`）で行います。新しいエージェントの最初の値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
 
 redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージファイルの追加の取得先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。proxy は自分の一覧を持たないため、一覧を載せない grant ではどこにも追跡しません。
 
@@ -214,8 +214,13 @@ credential route で枠を待つ要求は、エンジンが `60` 秒以内に再
 <a id="로그와-이벤트의-가림" />
 ### ログとイベントのマスキング
 
-- **イベントと承認リクエスト**: worker は tool event と承認リクエストの `input` にある `authorization`・`cookie`・`secret`・`password`・`api_key` 等の値と `Bearer …`・`sk-ant-…` パターンを `[REDACTED]` に置換します（`api_key=値` は終端が明確なら値のみ、そうでなければ文字列全体。承認判断のためファイルパスは維持）。worker が保持する秘密（launch nonce・session credential・egress token）もそのまま検索して `<redacted>` に置換します（base64 再エンコード等は対象外）。
-- **プロセスログ**: API・worker・egress proxy の stdout ログは `authorization`・`token`・`secret`・`password`・`credential`・`api_key` の値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…`・`ASIA…`・`AIza…`・`npm_…`、`token=` を含む文字列を `[REDACTED]` に、URL ログイン（`https://user:pass@host`）は資格部分のみを行単位で隠します（連続マスク行は結合。ログ専用で保存イベントには非適用）。
+- **人が読む文章**: 回答、進捗の投稿、ツールの呼び出しと結果、承認カードでは、キーと秘密の値だけを伏せ、残りの文章はそのまま残します。
+  - 伏せた場所には `[伏せたキー: AWS]` のように種類を書きます。種類が分からなければ `[伏せた値]` と書きます。文章の言語に合わせて、韓国語や英語でも書きます。
+  - `password`、`access_token`、`api-key` のように秘密を表す名前の付いた値も伏せます。`max_tokens`、`token_count` のように秘密を表さない名前の値と、ファイルパスはそのまま表示します。
+  - ルールが知らない形の値は見つけられず、そのまま表示されます。
+  - worker が持つ秘密（launch nonce・session credential・egress token）は、その値で探します。base64 や URL エンコードで書かれたものも見つけます。
+  - 秘密の値がないか確認できなかった文章は外に出しません。セッションの文章は確認できなかったという文に替え、Slack の投稿は送らずにもう一度試し、承認が必要な呼び出しは人に尋ねず、実行もしません。
+- **プロセスログ**: API・worker・egress proxy の stdout ログは `authorization`・`token`・`secret`・`password`・`credential`・`api_key` の値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…`・`ASIA…`・`AIza…`・`npm_…`、`token=` を含む文字列を `[REDACTED]` に、URL ログイン（`https://user:pass@host`）は資格部分のみを行単位で隠します（連続マスク行は結合）。確認できなかった行は、文章を除いて残します。人が読む文章より広く伏せます。監査記録の書き出しとテレメトリーも同じ規則を使い、保存イベントには適用しません。
 
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）

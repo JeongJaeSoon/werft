@@ -116,6 +116,8 @@ function service(
   const uses: unknown[] = [];
   const logged: Record<string, unknown>[] = [];
   const sent: OutboundRequest[] = [];
+  /** The outcomes the audit log keeps, one for each row. */
+  const decided: string[] = [];
   let rereads = 0;
   const result = options.result ?? { outcome: "done", receiptId: RECEIPT };
   const record =
@@ -156,7 +158,9 @@ function service(
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({
       agents: { agentOf: async () => null, isAdmin: async () => false },
-      decisions: { record: async () => {} },
+      decisions: {
+        record: async ({ decision }) => void decided.push(decision.outcome),
+      },
     }),
     store,
     leftOut: () => (options.leftOut ?? []).map((entry) => ({ entry })),
@@ -199,6 +203,7 @@ function service(
     rereads: () => rereads,
     logged,
     sent,
+    decided,
   };
 }
 
@@ -1211,7 +1216,7 @@ describe("a new connection's network", () => {
   });
 
   test("an endpoint on the internal network is refused until an admin acknowledges it", async () => {
-    const { settings, writes, registered } = service(
+    const { settings, writes, registered, decided } = service(
       judging({ network: "private" }),
     );
     for (const acknowledge_private of [undefined, false]) {
@@ -1230,6 +1235,8 @@ describe("a new connection's network", () => {
       expect(unacknowledged.message).toContain("acknowledge_private");
     }
     expect(writes).toEqual([]);
+    // Only asked: the audit log has no allow to read as a change.
+    expect(decided).toEqual([]);
     const made = await settings.createConnection(caller("admin"), {
       ...INSIDE,
       billing: "none",
@@ -1237,6 +1244,7 @@ describe("a new connection's network", () => {
     });
     expect(made).toEqual({ id: "console", receipt_id: RECEIPT });
     expect(writes).toHaveLength(1);
+    expect(decided).toEqual(["allow"]);
     // Plain http and billing none are a private row's alone.
     expect(writes[0]?.[1]).toMatchObject({
       entry: { endpoint: "http://llm.corp:4000", billing: "none" },

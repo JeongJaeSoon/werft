@@ -39,7 +39,7 @@ import {
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import {
-  launchFailedCause,
+  LAUNCH_FAILED_CAUSE,
   quarantineLaunch,
 } from "./scheduler/launch-quarantine.ts";
 import * as schema from "./schema.ts";
@@ -101,6 +101,34 @@ async function until(
 
 function permission(command = "ls"): RegisterPendingRequest["request"] {
   return { kind: "permission", tool: "Bash", input: { command } };
+}
+
+function openQuestion(): RegisterPendingRequest["request"] {
+  return {
+    kind: "question",
+    questions: [
+      {
+        question_id: "next",
+        prompt: "What next?",
+        options: [
+          { option_id: "next-wait", label: "wait" },
+          { option_id: "next-go", label: "go" },
+        ],
+        multi_select: false,
+        allow_free_text: true,
+      },
+    ],
+  };
+}
+
+function inWords(requestId: string, text: string): PostSessionAnswerRequest {
+  return {
+    request_id: requestId,
+    kind: "question",
+    answers: [
+      { question_id: "next", selected_option_ids: [], free_text: text },
+    ],
+  };
 }
 
 // A park as the worker will commit it: the turn ends interrupted
@@ -188,13 +216,17 @@ integration("parked pending requests on PostgreSQL", () => {
     return { principal, scope, executionId, claimed };
   }
 
-  async function register(worker: Worker, inputHash = HASH_A) {
+  async function register(
+    worker: Worker,
+    inputHash = HASH_A,
+    request = permission(),
+  ) {
     const requestId = `req_${crypto.randomUUID()}`;
     await gateway.registerPending(worker.principal, {
       ...worker.scope,
       request_id: requestId,
       input_hash: inputHash,
-      request: permission(),
+      request,
     });
     return requestId;
   }
@@ -302,11 +334,13 @@ integration("parked pending requests on PostgreSQL", () => {
   }
 
   // The whole park, ending paused as confirmExecutionGone will leave it.
-  async function parked(count = 1) {
+  async function parked(count = 1, asks = (_index: number) => permission()) {
     const running = await runningSession();
     const requestIds: string[] = [];
     for (let i = 0; i < count; i += 1) {
-      requestIds.push(await register(running.worker, String(i).repeat(64)));
+      requestIds.push(
+        await register(running.worker, String(i).repeat(64), asks(i)),
+      );
     }
     const [requestId = ""] = requestIds;
     const turnRowId = await parkRows(running.worker, requestIds);
@@ -1771,27 +1805,32 @@ integration("parked pending requests on PostgreSQL", () => {
   });
 
   test("answers that would not fit the turn carrying them on are refused", async () => {
-    // Each reason at its own cap: three fit one message, a fourth does not.
-    const { owner, sessionId, requestIds, turnRowId } = await parked(4);
+    // Each text at its own cap: three fit one message, a fourth does not.
+    const { owner, sessionId, requestIds, turnRowId } = await parked(
+      4,
+      openQuestion,
+    );
     const last = requestIds.at(-1) ?? "";
-    const deny = (requestId: string) =>
-      answerWith(owner, sessionId, {
-        request_id: requestId,
-        kind: "permission",
-        decision: "deny",
-        reason: "x".repeat(ANSWER_TEXT_MAX_BYTES),
-      });
+    const long = (requestId: string) =>
+      answerWith(
+        owner,
+        sessionId,
+        inWords(requestId, "x".repeat(ANSWER_TEXT_MAX_BYTES)),
+      );
     for (const requestId of requestIds.slice(0, -1)) {
-      expect((await deny(requestId)).receipt_status).toBe("accepted");
+      expect((await long(requestId)).receipt_status).toBe("accepted");
     }
-    expect(await failure(deny(last))).toBe("BAD_REQUEST");
+    expect(await failure(long(last))).toBe("BAD_REQUEST");
     expect((await request(last)).answeredAt).toBeNull();
     expect(await continuations(turnRowId)).toEqual([]);
   });
 
   test("the last answer of a paused park resumes it, its allows granted to the turn that carries it on", async () => {
-    const { owner, sessionId, requestIds, turnRowId } = await parked(2);
-    const [allowed = "", denied = ""] = requestIds;
+    const { owner, sessionId, requestIds, turnRowId } = await parked(
+      2,
+      (index) => (index === 0 ? permission() : openQuestion()),
+    );
+    const [allowed = "", asked = ""] = requestIds;
     const first = await answerWith(owner, sessionId, {
       request_id: allowed,
       kind: "permission",
@@ -1832,19 +1871,16 @@ integration("parked pending requests on PostgreSQL", () => {
       .from(turns)
       .where(eq(turns.id, turnRowId));
 
-    const last = await answerWith(owner, sessionId, {
-      request_id: denied,
-      kind: "permission",
-      decision: "deny",
-      reason: "not that one",
-    });
+    const last = await answerWith(
+      owner,
+      sessionId,
+      inWords(asked, "not that one"),
+    );
     expect(last).toMatchObject({ resumed: true, waiting_for: 0 });
     const [carried] = await continuations(turnRowId);
     expect(carried?.message).toContain("Bash call: allowed");
     expect(carried?.message).not.toContain("The approver's instruction");
-    expect(carried?.message).toContain(
-      'Bash call: denied. Reason: "not that one"',
-    );
+    expect(carried?.message).toContain('- What next?: "not that one"');
     // The admin answered, yet the turn that carries the parked one on stays
     // the requester's.
     expect(carried?.actorId).toBe(requester?.id ?? null);
@@ -1892,7 +1928,7 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toEqual([{ requestId: allowed, turnId: carried?.id ?? -1 }]);
 
     // The new worker gets the grant and the carrying turn first. Handing
-    // that turn over delivers the denial; the allow waits on its grant.
+    // that turn over delivers the words; the allow waits on its grant.
     const next = await claim(sessionId);
     expect(next.input.turn_id).toBe(String(carried?.sequence));
     expect(next.claimed.grants).toEqual([
@@ -2009,15 +2045,16 @@ integration("parked pending requests on PostgreSQL", () => {
     const { owner, sessionId, worker } = await runningSession();
     const requestIds: string[] = [];
     for (let i = 0; i < 4; i += 1) {
-      requestIds.push(await register(worker, String(i).repeat(64)));
+      requestIds.push(
+        await register(worker, String(i).repeat(64), openQuestion()),
+      );
     }
     for (const requestId of requestIds) {
-      await answerWith(owner, sessionId, {
-        request_id: requestId,
-        kind: "permission",
-        decision: "deny",
-        reason: "x".repeat(ANSWER_TEXT_MAX_BYTES),
-      });
+      await answerWith(
+        owner,
+        sessionId,
+        inWords(requestId, "x".repeat(ANSWER_TEXT_MAX_BYTES)),
+      );
     }
     const turnRowId = await parkRows(worker, requestIds);
     await executionGone(worker);
@@ -2031,13 +2068,8 @@ integration("parked pending requests on PostgreSQL", () => {
 
   test("a group of thousands of answers still carries on, the lines past one message counted", async () => {
     const { owner, sessionId, worker } = await runningSession();
-    const first = await register(worker);
-    await answerWith(owner, sessionId, {
-      request_id: first,
-      kind: "permission",
-      decision: "deny",
-      reason: "r",
-    });
+    const first = await register(worker, HASH_A, openQuestion());
+    await answerWith(owner, sessionId, inWords(first, "r"));
     // Copies of the answered request, as many as no equal share could fit.
     await db.execute(sql`
       INSERT INTO pending_requests (
@@ -2071,7 +2103,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(message).not.toContain("[cut to fit]");
     const lines = message.split("\n");
     const shown = lines.filter((line) =>
-      line.startsWith('- Your Bash call: denied. Reason: "r"'),
+      line.startsWith('- What next?: "r"'),
     ).length;
     expect(shown).toBeGreaterThan(0);
     expect(lines.at(-1)).toBe(`… ${3001 - shown} more answers cut`);
@@ -2171,7 +2203,7 @@ integration("parked pending requests on PostgreSQL", () => {
         tx,
         { executionId: launch.executionId, generation: launch.generation },
         sessionId,
-        launchFailedCause("no worker could start"),
+        LAUNCH_FAILED_CAUSE,
       ),
     );
     const [execution] = await db

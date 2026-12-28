@@ -7,7 +7,7 @@ import {
 import { isRetryable } from "@werft-ai/runtime-core";
 import { type FetchLike, HttpConversationTurnSource } from "./turn-source.ts";
 
-const BEARER = ["runtime", "bearer", "0123456789abcdef0123456789"].join("-");
+const BEARER = crypto.randomUUID();
 const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 const turn: ConversationRuntimeTurn = conversationRuntimeTurnSchema.parse({
@@ -24,7 +24,7 @@ const turn: ConversationRuntimeTurn = conversationRuntimeTurnSchema.parse({
   provider: {
     kind: "anthropic",
     endpoint: "https://api.anthropic.com",
-    auth: { kind: "egress_token", token: ["wec", "one-call"].join("_") },
+    auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
   },
   call: { max_tokens: 1_024 },
   input: { id: crypto.randomUUID(), text: "hello" },
@@ -137,6 +137,8 @@ describe("HttpConversationTurnSource", () => {
           "beats_at_once",
           "memory_folders",
           "telemetry",
+          "left_out_tools",
+          "engine_telemetry",
         ],
       },
     });

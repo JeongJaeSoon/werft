@@ -1245,13 +1245,109 @@ describe("사용량", () => {
       expect(within(panel).getByText("기간 합계")).toBeTruthy();
       expect(within(panel).getByText("하루 평균")).toBeTruthy();
       expect(
-        within(panel).getByText("설치 전체 · 2026-09-25 – 2026-10-24 (UTC)"),
+        within(panel).getByText(
+          "워크스페이스 전체 · 2026-09-25 – 2026-10-24 (UTC)",
+        ),
       ).toBeTruthy();
       if (title === "실행 시간") await user.keyboard("{Escape}");
       else
         await user.click(within(panel).getByRole("button", { name: "닫기" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
+  });
+
+  test("사용량 탭: 비용 막대를 누르면 그날의 값으로 나뉘고, 다시 누르면 돌아오며, 주소로도 같은 화면이 열린다", async () => {
+    setSystemTime(NOW);
+    const routes = {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    };
+    const { history } = renderAt("/operations/usage", routes);
+    const user = await setupUser();
+    const details = () =>
+      new URLSearchParams(history.location.search).get("details");
+    const page = await screen.findByRole("figure", {
+      name: "비용 추이 · 에이전트별, 30일",
+    });
+    within(page)
+      .getByRole("button", { name: /^10\/20 · / })
+      .focus();
+    await user.keyboard("{Enter}");
+    let panel = within(
+      await screen.findByRole("dialog", { name: "비용 추이" }),
+    );
+    const day = within(await panel.findByRole("region", { name: "10/20" }));
+    expect(details()).toBe("cost.2026-10-20");
+    expect(
+      day.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual([
+      "triage-bot$17.4350%",
+      "deploy-bot$8.7125%",
+      expect.stringMatching(/^나머지.*\$8\.7125%$/),
+    ]);
+    // Each name's bar is its share of the day.
+    expect(
+      day
+        .getAllByRole("meter")
+        .map((bar) =>
+          Math.round(
+            (Number(bar.getAttribute("aria-valuenow")) /
+              Number(bar.getAttribute("aria-valuemax"))) *
+              100,
+          ),
+        ),
+    ).toEqual([50, 25, 25]);
+
+    // The same day again: back to the seven days its bar holds, then to none.
+    await user.click(day.getByRole("button", { pressed: true }));
+    const week = await panel.findByRole("region", { name: "10/18–10/24" });
+    expect(within(week).getByText("$243.95")).toBeTruthy();
+    expect(details()).toBe("cost.2026-10-18~");
+    await user.click(panel.getByRole("button", { pressed: true }));
+    await waitFor(() => expect(panel.queryAllByRole("region")).toEqual([]));
+    expect(details()).toBe("cost");
+    await user.click(panel.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(details()).toBeNull();
+
+    cleanup();
+    renderAt("/operations/usage?details=cost.2026-10-20", routes);
+    panel = within(await screen.findByRole("dialog", { name: "비용 추이" }));
+    expect(await panel.findByRole("region", { name: "10/20" })).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "날짜 선택 해제" }));
+    await waitFor(() => expect(panel.queryAllByRole("region")).toEqual([]));
+  });
+
+  test("사용량 탭: 비용의 자세히는 비용이 큰 세션 넷을 카드와 한 번에 읽어 보인다", async () => {
+    setSystemTime(NOW);
+    const sessions = Array.from({ length: 6 }, (_, i) => ({
+      ...TOP_SESSION,
+      session_id: crypto.randomUUID(),
+      title: `세션 ${i + 1}`,
+    }));
+    const { api } = renderAt("/operations/usage?details=cost", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+      "GET /v1/usage/sessions": () => json(200, topSessions(...sessions)),
+    });
+    const panel = within(
+      await screen.findByRole("dialog", { name: "비용 추이" }),
+    );
+    await panel.findByRole("heading", { name: "비용이 큰 세션" });
+    const links = await panel.findAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "세션 1",
+      "세션 2",
+      "세션 3",
+      "세션 4",
+    ]);
+    expect(links[0]?.closest("li")?.textContent).toContain("$14.82");
+    expect(links[0]?.closest("li")?.textContent).toContain("slack-helper");
+    expect(
+      api.calls.filter((call) => call.path === "/v1/usage/sessions"),
+    ).toHaveLength(1);
   });
 
   test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '보고 안 된 비용 있음'이 붙는다", async () => {
@@ -1722,11 +1818,11 @@ describe("사용량", () => {
       ).toHaveLength(5),
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-09-25/)).toBeTruthy();
     expect(await alice()).toEqual(["Alice", "$0.05", "50%"]);
     release();
     await waitFor(() =>
-      expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy(),
+      expect(screen.getByText(/^워크스페이스 전체 · 2026-10-18/)).toBeTruthy(),
     );
     expect(await alice()).toEqual(["Alice", "$0.02", "20%"]);
   });
@@ -2105,7 +2201,7 @@ describe("사용량", () => {
       ...usageRoutes,
     });
     const rule = await screen.findByText(
-      "설치 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
     );
     const readAt = await screen.findByText("10월 24일 12:40 기준 · UTC");
     expect(
@@ -2157,11 +2253,11 @@ describe("사용량", () => {
           el?.textContent ===
           `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다`,
       );
-    await waitFor(() => basis("설치 전체", "2026-09-25"));
+    await waitFor(() => basis("워크스페이스 전체", "2026-09-25"));
     const user = await setupUser();
     // 7 days of the installation, then my own, which the API holds back.
     await user.click(screen.getByRole("button", { name: "7일" }));
-    await waitFor(() => basis("설치 전체", "2026-10-18"));
+    await waitFor(() => basis("워크스페이스 전체", "2026-10-18"));
     await user.click(screen.getByRole("button", { name: "내 사용량" }));
     await waitFor(() =>
       expect(
@@ -2170,9 +2266,9 @@ describe("사용량", () => {
           .getAttribute("aria-pressed"),
       ).toBe("true"),
     );
-    expect(basis("설치 전체", "2026-10-18")).toBeTruthy();
+    expect(basis("워크스페이스 전체", "2026-10-18")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "30일" }));
-    expect(basis("설치 전체", "2026-10-18")).toBeTruthy();
+    expect(basis("워크스페이스 전체", "2026-10-18")).toBeTruthy();
     expect(
       screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 7일" }),
     ).toBeTruthy();
@@ -2209,7 +2305,7 @@ describe("사용량", () => {
     // series for "me" answers at once; the breakdowns are held.
     await user.click(screen.getByRole("button", { name: "내 사용량" }));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-09-25/)).toBeTruthy();
     expect(
       within(
         screen.getByRole("table", { name: "에이전트 나눠 보기" }),
@@ -2270,7 +2366,7 @@ describe("사용량", () => {
     expect(
       screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
-    expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-09-25/)).toBeTruthy();
     breakdowns.open();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
     // The retry is held: the failure stays, busy, not a skeleton.
@@ -2283,7 +2379,7 @@ describe("사용량", () => {
         name: "비용 추이 · 에이전트별, 7일",
       }),
     ).toBeTruthy();
-    expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-10-18/)).toBeTruthy();
   });
 
   test("사용량 탭: 모델별 읽기를 다시 시도하는 동안 다른 수치와 그 오류가 그대로다", async () => {
@@ -2397,14 +2493,14 @@ describe("사용량", () => {
     expect(
       screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
-    expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-09-25/)).toBeTruthy();
     expect(within(await nameTable()).getByText("triage-bot")).toBeTruthy();
     // A switch where the models fail again: the basis is the new period's,
     // the one the error card belongs to.
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
     await screen.findByRole("table", { name: "비용 추이 · 에이전트별, 7일" });
-    expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
+    expect(screen.getByText(/^워크스페이스 전체 · 2026-10-18/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     expect(
       api.calls.filter(

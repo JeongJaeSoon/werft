@@ -237,7 +237,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(
       document.getElementById(resume.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("보기만 할 수 있습니다. 새 세션을 시작하세요.");
+    ).toContain("이 세션을 바꿀 수 없습니다.");
   });
 
   test("the emergency stop band holds a disabled restart and its long note sits under the composer", async () => {

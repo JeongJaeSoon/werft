@@ -1,7 +1,7 @@
 /**
- * What the worker's two loopback relays (credential-relay.ts and
- * conversation/permit-relay.ts) share when the way to the egress proxy
- * fails: the line they log and the body they pass on.
+ * What the worker's loopback relays (credential-relay.ts,
+ * conversation/permit-relay.ts and telemetry/engine-relay.ts) share when the
+ * way on fails: the line they log and the body they pass on.
  */
 import { createConsoleLogger } from "./console-logger.ts";
 
@@ -21,7 +21,7 @@ export type RelayFailed = (
  * of what was asked for.
  */
 export function relayFailed(
-  relay: "credential" | "permit",
+  relay: "credential" | "permit" | "telemetry",
   warn: RelayWarn = (message, fields) =>
     createConsoleLogger().warn(message, fields),
 ): RelayFailed {

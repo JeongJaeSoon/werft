@@ -4,6 +4,7 @@ import {
   canonicalJsonOfJson,
   type ExportSettingsResponse,
   type ImportSettingsResponse,
+  type SettingsExportCounts,
   type SettingsPlan,
   type SettingsTodo,
 } from "@werft-ai/contracts";
@@ -266,12 +267,26 @@ export function createSettingsTransferService(deps: {
     };
   };
 
+  async function fileFor(caller: Caller): Promise<Record<string, unknown>> {
+    const actor = await operator(caller);
+    const allows = await allowance(caller);
+    const now = await store.read(actor, new Map());
+    return settingsFileOf(now, definitions, allows);
+  }
+
   return {
+    async exportCounts(caller: Caller): Promise<SettingsExportCounts> {
+      const { version: _, ...parts } = await fileFor(caller);
+      return Object.fromEntries(
+        Object.entries(parts).map(([part, held]) => [
+          part,
+          Object.keys(held as object).length,
+        ]),
+      );
+    },
+
     async export(caller: Caller): Promise<ExportSettingsResponse> {
-      const actor = await operator(caller);
-      const allows = await allowance(caller);
-      const now = await store.read(actor, new Map());
-      const document = settingsFileOf(now, definitions, allows);
+      const document = await fileFor(caller);
       return {
         document: document as ExportSettingsResponse["document"],
         digest: `sha256:${createHash("sha256").update(canonicalJsonOfJson(document)).digest("hex")}`,

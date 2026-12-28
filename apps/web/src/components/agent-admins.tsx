@@ -574,12 +574,7 @@ function AdminList({
  * The agents the viewer was named admin of. Admins hold the right
  * on every agent, so a list of some would mislead them and they get nothing.
  */
-export function AdministeredAgents({
-  showEmpty,
-}: {
-  /** Off where an empty section would only be noise (home). */
-  readonly showEmpty: boolean;
-}) {
+export function AdministeredAgents() {
   const { t } = useI18n();
   const { client } = useWerft();
   const everywhere = useHasPermission("agent.admin.manage");
@@ -589,7 +584,6 @@ export function AdministeredAgents({
   });
   if (everywhere || administered.isPending) return null;
   const items = administered.data?.items ?? [];
-  if (!administered.error && items.length === 0 && !showEmpty) return null;
 
   return (
     <Section title={t("agentAdmins.mine.title")}>

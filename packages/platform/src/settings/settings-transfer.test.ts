@@ -220,6 +220,44 @@ describe("a settings file's plan", () => {
     });
   });
 
+  test("an API connection is taken only with a place a key is attached in", () => {
+    const planWith = (placement: string, param_name: string | null) =>
+      planned({
+        api_connections: {
+          Pay: {
+            hosts: [{ host: "pay.example.com", port: 443 }],
+            fields: [
+              {
+                field_no: 1,
+                env_name: "PAY",
+                placement,
+                param_name,
+                fake_prefix: "",
+                fake_length: null,
+              },
+            ],
+          },
+        },
+      });
+    for (const [placement, name] of [
+      ["bearer", null],
+      ["header", "x-pay-key"],
+    ] as const) {
+      expect(planWith(placement, name).plan.add).toHaveLength(1);
+    }
+    for (const [placement, name] of [
+      ["bearer", "x-pay-key"],
+      ["header", null],
+      ["header", "host"],
+      ["query", "key"],
+      ["basic_password", null],
+    ] as const) {
+      expect(() => planWith(placement, name)).toThrow(
+        "api_connections.Pay.fields",
+      );
+    }
+  });
+
   test("a repository tells the API address its App signs in at, in every part of the plan and while it waits", () => {
     const at = (api_base?: string, url = "https://github.com/acme/app") => {
       const one = repository(url);

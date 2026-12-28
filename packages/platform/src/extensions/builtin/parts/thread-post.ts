@@ -38,7 +38,7 @@ const SAID: Record<ThreadPostOutcome, string> = {
   unsure:
     "This text was sent to the thread before, and Slack never confirmed it, so whether it is there is not known. It is not sent again. The requester is told to look.",
   masked:
-    "Not posted: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part and post that.",
+    "Not posted: part of this text is hidden from people, as a password, key or token is. Write it again without that part and post that.",
   unseen:
     "Not posted: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them and post that.",
   unapproved:

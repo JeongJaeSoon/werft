@@ -251,7 +251,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`, 실패하면 `--alive` | `10`초 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 동일 | 없음 |
 
-`/healthz`는 HTTP 응답만 확인하고 `/readyz`는 DB·schema·설정을 확인하므로 DB 일시 장애 시 `api` Pod는 재시작 없이 트래픽에서만 빠진다.
+`/healthz`는 HTTP 응답만 확인하고 `/readyz`는 DB·schema·설정을 확인하므로 DB 일시 장애 시 `api` Pod는 재시작 없이 트래픽에서만 빠진다. 막 뜬 api는 바깥 요청을 판정할 수 있을 때까지, 길어야 20초 동안 `/readyz`에 503(`config`)을 답한다([자세한 동작](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)).
 
 `--alive`는 `--health`와 같되, API가 [기록된 삭제를 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다리는 동안에도 통과한다. startup도 liveness와 같은 명령을 쓴다. 그래서 기다리는 Pod는 `Ready`가 아닐 뿐 다시 시작하지 않는다.
 
@@ -342,7 +342,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 - **네트워크 경로**: 수집기로 나가는 것은 API뿐이다. slack, scheduler, reconciler는 짧게 사는 토큰으로, worker는 자기 실행의 토큰으로 API의 수신 포트(`TRACE_INGEST_PORT`)에 넘긴다. egress proxy는 `TRACE_INGEST_URL`의 host와 포트를 API에 묻지 않고 연다. chart의 NetworkPolicy는 이 역할들에 그 포트 하나만 연다. 연결한 수집기의 host를 허용 주소에 넣으면 `400 trace_collector_host`로 거절한다.
 - **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, 대화 턴마다 `werft.conversation_turn_id`가 붙은 `werft.turn`이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 어느 span에도 프롬프트·답변·도구 입출력을 싣지 않는다. 모델 호출의 span(`werft.llm_request`)에는 모델 회사가 답에 붙인 메시지 번호(`gen_ai.response.id`)가 있고, api가 그 호출의 기록을 찾으면 `model_calls`의 `exchange_id`와 같은 `werft.exchange_id`도 붙인다.
-- **DB 쿼리 span**: API 요청 안의 쿼리마다 `SELECT`·`INSERT` 같은 CLIENT span이 생긴다(`BEGIN`·`COMMIT`은 실패할 때만). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. SQL 글에 적힌 상수는 따옴표로 묶인 것만 `?`로 가리고 숫자 상수는 가리지 않는다. 쿼리가 많은 route(`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events`·`finalize`)는 쿼리 span 대신 요청 span에 `werft.db.query_count`·`werft.db.duration_ms`(쿼리 수·합계 ms)를 싣고, 실패한 쿼리만 `error.type`이 든 제 span을 낸다.
+- **DB 쿼리**: 요청, 세션 turn, 모델 호출, Slack 처리의 span에 그 안에서 돈 쿼리의 수와 합계 시간(ms)을 `werft.db.query_count`·`werft.db.duration_ms`로 싣는다. 쿼리는 하나씩 보내지 않고, 100ms 이상 걸리거나 실패한 쿼리만 `SELECT`·`INSERT` 같은 CLIENT span을 따로 낸다(실패는 `error.type`). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. SQL 글에 적힌 상수는 따옴표로 묶인 것만 `?`로 가리고 숫자 상수는 가리지 않는다.
 
 ## 세션 제목 생성
 

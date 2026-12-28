@@ -769,6 +769,76 @@ describe("GitHub pull requests", () => {
     }
   });
 
+  test.each([
+    [502, true],
+    [422, false],
+  ])(
+    "a write the forge answered %d tells whether it may have been done",
+    async (status, unanswered) => {
+      const stub = Bun.serve({
+        port: 0,
+        fetch(request) {
+          return request.method === "GET"
+            ? Response.json(
+                request.url.includes("/pulls/")
+                  ? { number: 1, title: "t", body: "b", state: "open" }
+                  : [],
+              )
+            : Response.json({ message: "no" }, { status });
+        },
+      });
+      try {
+        const forge = await appForgeAt(stub.port);
+        const pull = { head: "h", base: "main", title: "t", body: "b" };
+        for (const write of [
+          () => forge.createPullRequest(pull),
+          () => forge.updatePullRequest(1, { title: "new" }),
+          () => forge.upsertComment(1, null, "Hi"),
+          () => forge.upsertComment(1, "<!-- werft:s:y -->", "Hi"),
+        ]) {
+          const failed = await write().catch((error: unknown) => error);
+          expect(failed).toBeInstanceOf(ForgeCredentialError);
+          expect((failed as ForgeCredentialError).unanswered).toBe(unanswered);
+        }
+      } finally {
+        await stub.stop(true);
+      }
+    },
+    30_000,
+  );
+
+  test.each([
+    ["left one request without an answer", [502, 422], true],
+    ["answered every request", [422], false],
+  ])(
+    "a pull request that may be open already and cannot be looked up may have been opened only where the forge %s",
+    async (_, statuses, unanswered) => {
+      const answers = [...statuses];
+      const stub = Bun.serve({
+        port: 0,
+        fetch: (request) =>
+          Response.json(
+            { message: "no" },
+            {
+              status: request.method === "GET" ? 404 : (answers.shift() ?? 500),
+            },
+          ),
+      });
+      try {
+        const forge = await appForgeAt(stub.port);
+        const failed = await forge
+          .createPullRequest({ head: "h", base: "main", title: "t", body: "b" })
+          .catch((error: unknown) => error);
+        expect(answers).toEqual([]);
+        expect(failed).toBeInstanceOf(ForgeCredentialError);
+        expect((failed as ForgeCredentialError).unanswered).toBe(unanswered);
+      } finally {
+        await stub.stop(true);
+      }
+    },
+    30_000,
+  );
+
   test("waits out a secondary rate limit by retry-after and a primary one by x-ratelimit-reset", async () => {
     const { forge, warnings } = await appForge();
     await forge.findPullRequestForBranch(head);
@@ -841,6 +911,7 @@ describe("reading a pull request for the outcome refresher", () => {
           headSha,
           mergedAt: null,
           closedAt: null,
+          openedBy: "werft[bot]",
           mergeCommitSha: null,
           additions: 3,
           deletions: 1,
@@ -1020,6 +1091,48 @@ describe("reading a pull request for the outcome refresher", () => {
 });
 
 describe("the rate-limit unit of a connection", () => {
+  test("a failed close or lookup keeps whether asking again may mend it", async () => {
+    const limited = { "retry-after": "1" };
+    const secondary = "You have exceeded a secondary rate limit.";
+    for (const [what, status, message, headers, retryable] of [
+      ["no answer", null, "", {}, true],
+      ["502", 502, "Bad Gateway", {}, true],
+      ["429", 429, "Too many", limited, true],
+      ["403 with retry-after", 403, "Forbidden", limited, true],
+      ["403 secondary, no time named", 403, secondary, {}, true],
+      ["403", 403, "Forbidden", {}, false],
+      ["401", 401, "Bad credentials", {}, false],
+      ["404", 404, "Not Found", {}, false],
+      ["422", 422, "Validation Failed", {}, false],
+    ] as const) {
+      const connection = createGitHubConnection({
+        apiBase: "https://api.github.test",
+        credentials: { kind: "app", appId: 101, privateKey },
+        retryAfterBaseMs: 1,
+        paced: false,
+        fetch: (async () => {
+          if (status === null) throw new TypeError("fetch failed");
+          return Response.json({ message }, { status, headers });
+        }) as unknown as typeof fetch,
+      });
+      const api = connection.api(repo, {
+        username: "x-access-token",
+        password: crypto.randomUUID(),
+      });
+      const caught = (error: unknown) =>
+        error instanceof ForgeCredentialError ? error.retryable : error;
+      expect([
+        what,
+        await api.updatePullRequest(7, { state: "closed" }).catch(caught),
+      ]).toEqual([what, retryable]);
+      // A 404 of the lookup is the App not installed there.
+      expect([what, await connection.installed(repo).catch(caught)]).toEqual([
+        what,
+        retryable,
+      ]);
+    }
+  });
+
   test("an App's unit is its installation", async () => {
     const { connection } = await appForge();
     expect(await connection.quotaKey(repo)).toBe(`app:${github.origin}:202`);
