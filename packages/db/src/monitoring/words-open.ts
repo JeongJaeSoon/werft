@@ -35,13 +35,17 @@ const sessionOpen: SQL = sql`(${shareScope} = 'workspace'
 
 /**
  * Whether a row of `of` names a Slack channel that is not known to be public
- * now. A search finds posts of public channels alone, in some no binding
- * knows: one it `searched` is closed once a binding says so.
+ * now, by a live binding whose bot is in it; one a search found posts in too.
  */
 const closedChannelIn = (of: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM (${of}) ch
-  WHERE CASE WHEN ch.searched THEN ${channelKindOf(sql`ch`)} = 'private_channel'
-    ELSE ${channelKindOf(sql`ch`)} IS DISTINCT FROM 'public_channel' END)`;
+  WHERE ${channelKindOf(sql`ch`)} IS DISTINCT FROM 'public_channel'
+    OR NOT EXISTS (SELECT 1 FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.workspace_id = ch.workspace_id AND i.team_id = ch.team_id
+        AND b.external_surface_id = ch.channel_id
+        AND b.surface_kind = 'public_channel'
+        AND b.revoked_at IS NULL AND b.membership = 'joined'))`;
 
 /** The ids of the channels a search found posts in, of a `found_by_search`. */
 const searchedIn = (found: SQL): SQL => sql`(
@@ -54,8 +58,7 @@ const searchedIn = (found: SQL): SQL => sql`(
 const sessionGivenClosed = sql`(
   (s.closed_to_guests AND s.told_channel_ids IS NULL)
   OR ${closedChannelIn(sql`
-    SELECT s.workspace_id, sc.team_id, told.id AS channel_id,
-      told.id IN ${searchedIn(sql`s.found_by_search`)} IS TRUE AS searched
+    SELECT s.workspace_id, sc.team_id, told.id AS channel_id
     FROM (SELECT unnest(s.told_channel_ids) AS id
       UNION SELECT hits.id FROM ${searchedIn(sql`s.found_by_search`)} hits(id)
     ) told
@@ -110,12 +113,11 @@ const turnGivenClosed = sql`(
   OR EXISTS (SELECT 1 FROM agent_handoffs h
     WHERE h.giver_topic_id = t.topic_id AND h.created_at <= ${OVER})
   OR ${closedChannelIn(sql`
-    SELECT t.workspace_id, cr.team_id, cr.channel_id,
-      cr.method = 'search' AS searched
+    SELECT t.workspace_id, cr.team_id, cr.channel_id
     FROM conversation_turn_channel_reads cr
     WHERE cr.turn_id = t.id AND ${wasRead(sql`cr.refused`)}
     UNION ALL
-    SELECT t.workspace_id, fc.team_id, hits.id, true
+    SELECT t.workspace_id, fc.team_id, hits.id
     FROM ${searchedIn(sql`t.found_by_search`)} hits(id)
     JOIN conversations fc ON fc.id = t.conversation_id`)}
   OR EXISTS (SELECT 1 FROM conversations mc
@@ -174,7 +176,11 @@ type Read = { closed: boolean; from: WordsPlace[] };
 const CLOSED: Read = { closed: true, from: [] };
 const turn = (id: string): WordsPlace => ({ kind: "turn", id });
 
-/** The earlier turns of its topic a turn names; each of them names more. */
+/**
+ * The turns of its topic a turn names at once, of those begun before its end
+ * and again of those begun before itself. The last of the first and the one
+ * next before each lead to every one of them, whatever this is.
+ */
 const EARLIER_AT_ONCE = 50;
 
 /** What conversations' turns read, each with its topic's turns before it. */
@@ -187,10 +193,15 @@ async function turnReads(
       SELECT t.id::text AS id, NOT (
           ${channelKindOf(sql`oc`)} IS NOT DISTINCT FROM 'public_channel'
           AND NOT ${topicHidden("tp")}) OR ${turnGivenClosed} AS closed,
-        ARRAY(SELECT p.id::text FROM conversation_turns p
+        ARRAY((SELECT p.id::text FROM conversation_turns p
           WHERE p.topic_id = t.topic_id AND p.id <> t.id
             AND p.created_at <= ${OVER}
-          ORDER BY p.created_at DESC, p.id LIMIT ${EARLIER_AT_ONCE}) AS earlier
+          ORDER BY p.created_at DESC, p.id DESC LIMIT ${EARLIER_AT_ONCE})
+          UNION (SELECT p.id::text FROM conversation_turns p
+          WHERE p.topic_id = t.topic_id
+            AND (p.created_at, p.id) < (t.created_at, t.id)
+          ORDER BY p.created_at DESC, p.id DESC LIMIT ${EARLIER_AT_ONCE})
+        ) AS earlier
       FROM conversation_turns t
       JOIN conversation_topics tp ON tp.id = t.topic_id
       JOIN conversations oc ON oc.id = t.conversation_id

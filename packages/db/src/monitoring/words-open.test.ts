@@ -154,20 +154,37 @@ describe("[보안] the words of a conversation's turn may leave Werft", () => {
 describe("[보안] the words of what read only what every admin may open leave Werft", () => {
   const PRIVATE_CHANNEL = "C0CLOSED";
   const PUBLIC_CHANNEL = "C0OPEN";
+  const ALSO_PUBLIC_CHANNEL = "C0OPEN2";
   const UNBOUND_CHANNEL = "C0ELSE";
+  // Public when a bot was last in it, or it was last bound.
+  const LEFT_CHANNEL = "C0LEFT";
+  const REVOKED_CHANNEL = "C0GONE";
+
+  const bound = (
+    channelId: string,
+    kind: string | null,
+    membership: string,
+    status = "ready",
+    by = world,
+  ) =>
+    db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, listen,
+        ceiling_actions, ceiling_disclosure, membership, status, revoked_at)
+      VALUES (gen_random_uuid(), ${by.workspaceId}::uuid,
+        ${by.agentId}::uuid, 'slack', ${by.installationId}::uuid,
+        ${channelId}, ${kind}, 'on', 'mention', '{}', 'full', ${membership},
+        ${status}, ${status === "revoked" ? sql`now()` : null})`);
 
   beforeEach(async () => {
-    for (const [channelId, kind] of [
-      [PRIVATE_CHANNEL, "private_channel"],
-      [PUBLIC_CHANNEL, "public_channel"],
-    ]) {
-      await db.execute(sql`
-        INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-          installation_id, external_surface_id, surface_kind, mode, listen,
-          ceiling_actions, ceiling_disclosure, status)
-        VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
-          ${world.agentId}::uuid, 'slack', ${world.installationId}::uuid,
-          ${channelId}, ${kind}, 'on', 'mention', '{}', 'full', 'ready')`);
+    for (const [channelId, kind, membership, status] of [
+      [PRIVATE_CHANNEL, "private_channel", "joined", "ready"],
+      [PUBLIC_CHANNEL, "public_channel", "joined", "ready"],
+      [ALSO_PUBLIC_CHANNEL, "public_channel", "joined", "ready"],
+      [LEFT_CHANNEL, "public_channel", "awaiting_invite", "ready"],
+      [REVOKED_CHANNEL, "public_channel", "joined", "revoked"],
+    ] as const) {
+      await bound(channelId, kind, membership, status);
     }
   });
 
@@ -387,7 +404,7 @@ describe("[보안] the words of what read only what every admin may open leave W
     expect(await open(await turnOf(topic, null))).toEqual([false]);
   });
 
-  test("of a turn that read other channels, while they are public", async () => {
+  test("of a turn that read other channels, while they are known to be public now", async () => {
     const topic = await hidingThread(db, world, thread());
     const read = async (
       channelId: string | null,
@@ -411,16 +428,48 @@ describe("[보안] the words of what read only what every admin may open leave W
         await read(PRIVATE_CHANNEL, "history", "withheld"),
         await read(PRIVATE_CHANNEL, "history", "channel_off"),
         await read(null, "history", "private_elsewhere"),
-        await read(UNBOUND_CHANNEL, "history"),
-        // A search finds posts of public channels alone.
-        await read(UNBOUND_CHANNEL, "search"),
-        await read(PRIVATE_CHANNEL, "search"),
         topic.turnId,
       ),
-    ).toEqual([true, false, false, true, true, false, true, false, true]);
+    ).toEqual([true, false, false, true, true, true]);
+    expect(await open(await read(PUBLIC_CHANNEL, "search"))).toEqual([true]);
+    for (const channelId of [
+      PRIVATE_CHANNEL,
+      UNBOUND_CHANNEL,
+      LEFT_CHANNEL,
+      REVOKED_CHANNEL,
+    ]) {
+      expect(
+        await open(
+          await read(channelId, "history"),
+          await read(channelId, "search"),
+        ),
+      ).toEqual([false, false]);
+    }
   });
 
-  test("of a turn woken by what a search found, while those channels are not private", async () => {
+  test("not of a turn that read a channel one bot knows to be private, or none knows the kind of now", async () => {
+    const beside = await besideAgent(db, world);
+    const read = async () => {
+      const id = await called(await hidingThread(db, world, thread()), [
+        "read_channel",
+      ]);
+      await db.execute(sql`
+        INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+          channel_id, method, posts)
+        VALUES (${id}::uuid, ${HIDING_TEAM}, ${PUBLIC_CHANNEL}, 'history', 1)`);
+      return open(id);
+    };
+    expect(await read()).toEqual([true]);
+    await bound(PUBLIC_CHANNEL, "private_channel", "joined", "ready", beside);
+    expect(await read()).toEqual([false]);
+    await db.execute(sql`DELETE FROM surface_bindings
+      WHERE external_surface_id = ${PUBLIC_CHANNEL}`);
+    await bound(PUBLIC_CHANNEL, "public_channel", "joined", "revoked");
+    await bound(PUBLIC_CHANNEL, null, "joined", "failed");
+    expect(await read()).toEqual([false]);
+  });
+
+  test("of a turn woken by what a search found, while those channels are known to be public now", async () => {
     const topic = await hidingThread(db, world, thread());
     const woken = async (channelId: string) => {
       const id = await turnOf(await hidingThread(db, world, thread()));
@@ -433,11 +482,13 @@ describe("[보안] the words of what read only what every admin may open leave W
     };
     expect(
       await open(
-        await woken(UNBOUND_CHANNEL),
+        await woken(PUBLIC_CHANNEL),
         await woken(PRIVATE_CHANNEL),
+        await woken(UNBOUND_CHANNEL),
+        await woken(LEFT_CHANNEL),
         topic.turnId,
       ),
-    ).toEqual([true, false, true]);
+    ).toEqual([true, false, false, false, true]);
   });
 
   /** So many turns of the topic, a minute apart, the last one long over. */
@@ -462,6 +513,79 @@ describe("[보안] the words of what read only what every admin may open leave W
     expect(await open(topic.turnId, beside.turnId)).toEqual([true, true]);
     await manyTurns(topic, 1);
     expect(await open(topic.turnId, beside.turnId)).toEqual([false, true]);
+  });
+
+  /**
+   * So many turns that waited in the thread's line together, each begun before
+   * any of them ended: the id of the last.
+   */
+  async function waitedTogether(topic: HidingTopic, count: number) {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        created_at, ended_at, decision, answer_text)
+      SELECT CASE n WHEN ${count} THEN ${id}::uuid ELSE gen_random_uuid() END,
+        ${world.workspaceId}::uuid, ${world.agentId}::uuid,
+        ${topic.conversationId}::uuid, ${topic.topicId}::uuid, 'm2', 'decided',
+        'user', ${idOf(world.member)},
+        now() + interval '1 minute' + n * interval '1 millisecond',
+        now() + interval '2 minutes' + n * interval '1 second', 'reply',
+        'an answer'
+      FROM generate_series(1, ${count}) n`);
+    return id;
+  }
+
+  // The most is as many as are gone through, with the two turns before them and
+  // the session the last began.
+  test.each([2, 50, 51, 52, WORDS_FROM_AT_MOST - 3])(
+    "of the last of %d turns that waited together, while all before them are open",
+    async (count) => {
+      const after = async (tools: string[]) => {
+        const topic = await hidingThread(db, world, thread());
+        await turnOf(topic, tools);
+        const last = await waitedTogether(topic, count);
+        const task = await taskBeside(topic, last);
+        return [...(await open(last)), await session(task)];
+      };
+      expect(await after([])).toEqual([true, true]);
+      expect(await after(["read_turns"])).toEqual([false, false]);
+    },
+    60_000,
+  );
+
+  test("of a turn, while all that began in its thread before its end are open", async () => {
+    const during = async (tools: string[]) => {
+      const topic = await hidingThread(db, world, thread());
+      const id = await turnOf(topic);
+      await turnOf(topic, tools, sql`now() + interval '30 seconds'`);
+      await waitedTogether(topic, 60);
+      await db.execute(sql`UPDATE conversation_turns
+        SET ended_at = now() + interval '1 hour' WHERE id = ${id}::uuid`);
+      return open(id);
+    };
+    expect(await during([])).toEqual([true]);
+    expect(await during(["read_turns"])).toEqual([false]);
+  });
+
+  test("not of a turn with a call no name accounts for, however many channels its one search found", async () => {
+    const searched = async (calls: number) => {
+      const id = await turnOf(await hidingThread(db, world, thread()));
+      await db.execute(sql`UPDATE conversation_turn_permits
+        SET tool_calls = ${calls} WHERE turn_id = ${id}::uuid`);
+      for (const channelId of [PUBLIC_CHANNEL, ALSO_PUBLIC_CHANNEL]) {
+        await db.execute(sql`
+          INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+            channel_id, method, posts)
+          VALUES (${id}::uuid, ${HIDING_TEAM}, ${channelId}, 'search', 1)`);
+      }
+      return id;
+    };
+    // The search and the decision, then one more.
+    expect(await open(await searched(2), await searched(3))).toEqual([
+      true,
+      false,
+    ]);
   });
 
   test.each(["channel", "shared_channel"])(
@@ -512,8 +636,11 @@ describe("[보안] the words of what read only what every admin may open leave W
     expect(await told([PUBLIC_CHANNEL])).toBe(true);
     expect(await told([PUBLIC_CHANNEL, PRIVATE_CHANNEL])).toBe(false);
     expect(await told([UNBOUND_CHANNEL])).toBe(false);
-    expect(await told([UNBOUND_CHANNEL], [UNBOUND_CHANNEL])).toBe(true);
+    expect(await told([PUBLIC_CHANNEL], [PUBLIC_CHANNEL])).toBe(true);
+    expect(await told([UNBOUND_CHANNEL], [UNBOUND_CHANNEL])).toBe(false);
+    expect(await told([], [UNBOUND_CHANNEL])).toBe(false);
     expect(await told([], [PRIVATE_CHANNEL])).toBe(false);
+    expect(await told([LEFT_CHANNEL])).toBe(false);
     expect(await told(null)).toBe(false);
   });
 
