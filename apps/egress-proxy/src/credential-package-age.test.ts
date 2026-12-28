@@ -204,7 +204,7 @@ describe("the packages route's wait on new releases", () => {
       const response = await get(path);
       expect(response.status).toBe(403);
       const { error } = (await response.json()) as { error: string };
-      expect(error).toStartWith("left-pad@2.0.0 was published ");
+      expect(error).toContain("left-pad 2.0.0 out: it was published on ");
     }
     expect(held.map((hold) => hold.version)).toEqual(["2.0.0", "2.0.0"]);
     const old = await get("/left-pad/1.0.0");
@@ -228,7 +228,7 @@ describe("the packages route's wait on new releases", () => {
       const response = await get(path);
       const { error } = (await response.json()) as { error: string };
       expect({ path, status: response.status }).toEqual({ path, status: 403 });
-      expect(error).toStartWith("left-pad@2.0.0 was published ");
+      expect(error).toContain("left-pad 2.0.0 out: it was published on ");
     }
     const twice = await get("/left-pad/-/left%252Dpad-2.0.0.tgz");
     await twice.body?.cancel();
@@ -268,9 +268,9 @@ describe("the packages route's wait on new releases", () => {
     const response = await get("/left-pad/-/left-pad-2.0.0.tgz");
     expect(response.status).toBe(403);
     const { error } = (await response.json()) as { error: string };
-    expect(error).toStartWith("left-pad@2.0.0 was published ");
+    expect(error).toContain("left-pad 2.0.0 out: it was published on ");
     expect(error).toContain(
-      "this installation takes a release once it is 7 days old",
+      "this installation uses a release once it is 7 days old",
     );
     expect(held).toEqual([
       {
@@ -388,7 +388,7 @@ describe("the packages route's wait on new releases", () => {
     const refused = await get("/left-pad/-/left-pad-2.0.0.tgz", BUN);
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: string }).error).toContain(
-      "left-pad@2.0.0 was published",
+      "left-pad 2.0.0 out: it was published",
     );
     expect(held.map((hold) => hold.version)).toEqual(["2.0.0"]);
   });

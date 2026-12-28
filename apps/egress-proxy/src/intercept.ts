@@ -1,10 +1,18 @@
 import { isIP } from "node:net";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import {
   type EntryRule,
   judgeEntryRequest,
   READ_ONLY_METHODS,
 } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
+import {
+  agentReply,
+  isGitHubGraphql,
+  SOON,
+  toldHost,
+  uncheckedReply,
+} from "./agent-reply.ts";
 import { withDeadline } from "./deadline.ts";
 import {
   denialHintOf,
@@ -13,13 +21,11 @@ import {
   egressTraceIdOf,
   reportedMethodOf,
 } from "./denial-report.ts";
-import { isGitHubGraphql, readableByGitHubClients } from "./github-reply.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { INSPECTED_BYTES, TUNNEL_BYTES } from "./open-files.ts";
 import type { ClientState, Inspected, UpstreamDialer } from "./proxy-state.ts";
 import { clearHelloTimer } from "./proxy-state.ts";
-import { describe } from "./proxy-words.ts";
 import type { ProxyRequest } from "./request.ts";
 import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
 import type {
@@ -177,7 +183,7 @@ export function refuseRead(
   const asked = { host: target.host, path };
   const refuse = (
     reason: EgressDenialReason,
-    message: string,
+    error: AgentError,
     method = methods[0],
   ): UnlistedReply => {
     deps.logger.info("Egress denied", {
@@ -196,16 +202,13 @@ export function refuseRead(
       ...reportedMethodOf(method),
       ...(hint === undefined ? {} : { hint }),
     });
-    return readableByGitHubClients(asked, {
-      kind: "reply",
-      status: 403,
-      message: `egress denied: ${message} (${describe(target)})`,
-    });
+    return agentReply(403, error, { asked });
   };
+  const host = toldHost(target);
   if (request.upgrade === true) {
     return refuse(
       "websocket",
-      "a connection upgrade is not carried on an address whose requests are read",
+      agentError("CONNECTION_UPGRADE_REFUSED", { fill: { host } }),
     );
   }
   const verdict = judgeEntryRequest(rules, { methods, path, rawPath });
@@ -217,8 +220,8 @@ export function refuseRead(
     return refuse(
       "look_around",
       isGitHubGraphql(asked)
-        ? "a look-around run reads GitHub only through its REST API, and `gh issue`, `gh pr` and `gh api graphql` use GraphQL; read with `gh api repos/OWNER/REPO/...` instead, such as `gh api repos/OWNER/REPO/issues/1`"
-        : `a look-around run only reads, and method ${writing} may write`,
+        ? agentError("GRAPHQL_LOOK_AROUND")
+        : agentError("ADDRESS_LOOK_AROUND", { fill: { host } }),
       writing,
     );
   }
@@ -227,28 +230,25 @@ export function refuseRead(
       (method) =>
         !judgeEntryRequest(rules, { methods: [method], path, rawPath }).pass,
     ) ?? methods[0];
+  const notAllowed = agentError("REQUEST_NOT_ALLOWED", {
+    fill: { method: failing ?? "", host },
+  });
   switch (verdict.reason) {
     case "method":
-      return refuse(
-        verdict.reason,
-        `method ${failing} is not allowed`,
-        failing,
-      );
     case "blocked":
-      return refuse(
-        verdict.reason,
-        `method ${failing} is blocked on this path`,
-        failing,
-      );
+      return refuse(verdict.reason, notAllowed, failing);
     case "path":
-      return refuse(verdict.reason, "the path is not allowed");
+      return refuse(verdict.reason, notAllowed);
     case "traversal":
       return refuse(
         verdict.reason,
-        "the path has a dot or empty segment, a backslash or an encoded separator",
+        agentError("REQUEST_PATH_UNCLEAR", { fill: { host } }),
       );
     case "rule_error":
-      return refuse(verdict.reason, "an entry's rule could not be read");
+      return refuse(
+        verdict.reason,
+        agentError("ADDRESS_NOT_READABLE", { fill: { host } }),
+      );
   }
 }
 
@@ -301,7 +301,7 @@ export type InterceptDeps = ReadDeps & {
 
 let inspectedCount = 0;
 
-const UNVERIFIED = "the upstream's certificate could not be verified";
+export const UNVERIFIED = "the upstream's certificate could not be verified";
 
 /**
  * Dials an inspected connection's upstream with TLS and hands it over only
@@ -394,11 +394,6 @@ export function createInterceptor(deps: InterceptDeps) {
     const state = socket.data;
     const closed = (): boolean => socket.data.phase === "closed";
     const { host, port } = request;
-    const later = {
-      kind: "reply",
-      status: 503,
-      head: "retry-after: 1\r\n",
-    } as const;
     const gone = new AbortController();
     state.wait = gone;
     const timer = setTimeout(() => gone.abort(), Math.max(0, left()));
@@ -411,7 +406,7 @@ export function createInterceptor(deps: InterceptDeps) {
       return null;
     }
     if (extra === null) {
-      return { ...later, message: "proxy is at its connection limit" };
+      return agentReply(503, agentError("WERFT_BUSY"), { head: SOON });
     }
     const leaf = await withDeadline(
       deps.leaves.get(host),
@@ -432,16 +427,13 @@ export function createInterceptor(deps: InterceptDeps) {
         list: "workspace",
       });
       return leaf === null
-        ? {
-            ...later,
-            message: "this address's certificate could not be had",
-            unanswered: true,
-          }
-        : {
-            kind: "reply",
-            status: 403,
-            message: `egress denied: this address's entries name methods or paths, and no certificate is made for it (${describe({ host, port })})`,
-          };
+        ? uncheckedReply(request, { unanswered: true })
+        : agentReply(
+            403,
+            agentError("ADDRESS_NOT_READABLE", {
+              fill: { host: toldHost(request) },
+            }),
+          );
     }
     state.slot = () => {
       extra();

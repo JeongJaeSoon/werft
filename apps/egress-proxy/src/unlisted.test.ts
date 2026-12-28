@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { ForwardAllow } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { NOT_ALLOWLISTED } from "./policy.ts";
@@ -30,7 +31,7 @@ function unlistedAsking() {
       },
       { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
       `egress-trace-${crypto.randomUUID()}`,
-      "destination is not allowlisted (api.example.com:443)",
+      agentError("ADDRESS_NOT_ALLOWED", { fill: { host: "api.example.com" } }),
       client,
       () => 1_000,
     );

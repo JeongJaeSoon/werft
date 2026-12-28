@@ -7,6 +7,7 @@ import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
 import type { Reply } from "../credential-replies.ts";
+import { packageUnchecked } from "../credential-told.ts";
 import type { ProxyLogger } from "../logger.ts";
 import type { DefaultBranchVersions } from "./default-branch.ts";
 import {
@@ -97,8 +98,6 @@ type Judged = Exclude<Verdict, { kind: "take" }>;
 /** A package's name to record: a Go module's in one case, however asked. */
 const packageNameOf = ({ registry, name }: AgedRead) =>
   registry === "go" ? packageNameKey("Go", name) : name;
-
-const UNCHECKED = "the registry's package document could not be checked";
 
 /**
  * A registry's answers as the worker gets them: no version known to be
@@ -207,7 +206,10 @@ export function createPackageReads(
       });
       return reply(
         403,
-        "the packages route cannot tell which version this path reads",
+        packageUnchecked(
+          "which version this path reads cannot be told",
+          "fix_call",
+        ),
         "packages",
       );
     }
@@ -222,7 +224,9 @@ export function createPackageReads(
           gem === null
             ? reply(
                 502,
-                "the registry's index could not tell which gem this file is",
+                packageUnchecked(
+                  "the registry's index could not tell which gem this file is",
+                ),
                 "packages",
               )
             : judging(gem, about);
@@ -408,7 +412,12 @@ export function createPackageReads(
       package: read.name,
       too_large: tooLarge,
     });
-    return reply(502, UNCHECKED, "packages");
+    const why = "the registry's document of it could not be read";
+    return reply(
+      502,
+      packageUnchecked(why, "retry_later", read.name),
+      "packages",
+    );
   }
 
   function refuse(
@@ -437,7 +446,11 @@ export function createPackageReads(
       return reply(
         // PyPI's index was read, and gives this file no time.
         registry === "pypi" ? 403 : 502,
-        `the release age of ${name}@${version} could not be confirmed`,
+        packageUnchecked(
+          "when it was published could not be confirmed",
+          "retry_later",
+          `${name}@${version}`,
+        ),
         "packages",
       );
     }
@@ -487,7 +500,11 @@ export function createPackageReads(
         return {
           refused: reply(
             403,
-            `PyPI's index of ${read.name} does not list this file`,
+            packageUnchecked(
+              "PyPI's index of it does not list this file",
+              "fix_call",
+              read.name,
+            ),
             "packages",
           ),
         };
@@ -772,7 +789,7 @@ export function createPackageReads(
       // go asks `@latest` when the list it got is empty: say how to go on.
       const note =
         read.version === null
-          ? `; a version that has waited is still taken when named, as in go get ${read.name}@<version>`
+          ? ` A version that has waited is still taken when named, as in go get ${read.name}@<version>.`
           : "";
       refused =
         verdict.kind === "take"
@@ -815,7 +832,11 @@ export function createPackageReads(
       });
       return reply(
         403,
-        `the packages route reads PyPI's release ages from its JSON index alone (Accept: ${PYPI_JSON})`,
+        packageUnchecked(
+          `release dates are read from PyPI's JSON index alone (Accept: ${PYPI_JSON})`,
+          "fix_call",
+          read.name,
+        ),
         "packages",
       );
     }
@@ -858,7 +879,7 @@ export function createPackageReads(
     });
     return reply(
       502,
-      "the registry's answer could not be pointed at the packages route",
+      packageUnchecked("the registry's answer could not be read"),
       "packages",
     );
   }

@@ -9,6 +9,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CallToolRequestSchema,
   type CallToolResult,
+  ErrorCode,
   GetPromptRequestSchema,
   InitializeRequestSchema,
   type InitializeResult,
@@ -17,10 +18,16 @@ import {
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
+  McpError,
   ReadResourceRequestSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
+import {
+  agentError,
+  agentErrorJson,
+  readAgentError,
+} from "@werft-ai/contracts/agent-error";
 import {
   builtinWerft,
   messageOf,
@@ -204,7 +211,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     CallToolRequestSchema,
     async (request, extra): Promise<CallToolResult> => {
       const { name } = request.params;
-      if (!pinned.has(name)) return failed(`Tool ${name} is not allowed`);
+      if (!pinned.has(name)) {
+        return failed(agentErrorJson(agentError("MCP_TOOL_NOT_ALLOWED")));
+      }
       try {
         const { client } = await connected();
         return (await client.callTool(request.params, undefined, {
@@ -212,7 +221,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
           timeout: CALL_TIMEOUT_MS,
         })) as CallToolResult;
       } catch (error) {
-        return failed(messageOf(error));
+        return failed(toldOf(error));
       }
     },
   );
@@ -300,6 +309,30 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     );
   }
   return { type: "sdk", name: server.name, instance: relay };
+}
+
+/**
+ * What the agent reads of a call that failed: the egress proxy's own error
+ * without what the SDK writes before it, else the words as they came. No
+ * answer at all has no words of the server's.
+ */
+function toldOf(error: unknown): string {
+  const words = messageOf(error);
+  if (error instanceof StreamableHTTPError) {
+    const at = words.indexOf('{"error":');
+    if (at === -1) return words;
+    try {
+      const told = readAgentError(JSON.parse(words.slice(at)).error);
+      return told === null ? words : agentErrorJson(told);
+    } catch {
+      return words;
+    }
+  }
+  return error instanceof McpError &&
+    (error.code === ErrorCode.RequestTimeout ||
+      error.code === ErrorCode.ConnectionClosed)
+    ? agentErrorJson(agentError("MCP_UNANSWERED"))
+    : words;
 }
 
 function failed(text: string): CallToolResult {

@@ -650,9 +650,7 @@ describe("request body bytes in flight", () => {
     between(performance.now() - startedAt, lineHoldMs.second, 2_000);
     expect(ended.status).toBe(503);
     expect(ended.headers.get("retry-after")).toBe("1");
-    expect(await ended.text()).toBe(
-      "no slot came free while the exchange waited its turn; retry in a few seconds\n",
-    );
+    expect(await ended.text()).toContain('"code":"werft_busy"');
     expect(auth.asked).toHaveLength(1);
     up.letAllGo();
     expect((await held).status).toBe(200);
@@ -704,7 +702,7 @@ describe("request body bytes in flight", () => {
     expect(over.status).toBe(503);
     expect(over.headers.get("retry-after")).toBe("1");
     expect(over.headers.get("connection")).toBe("close");
-    expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(await over.text()).toContain('"code":"werft_busy"');
     expect(performance.now() - startedAt).toBeLessThan(1_000);
     expect(auth.asked).toHaveLength(1);
     up.letAllGo();

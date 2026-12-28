@@ -234,9 +234,14 @@ describe("the rest of the wait", () => {
       { id: "MAL-2026-1", everyVersion: false },
     );
     expect(some.status).toBe(403);
-    expect(await some.json()).toEqual({
-      error:
-        "p@1.0.1 is known to be malicious (MAL-2026-1) and is not installed here. Use another version, or another package",
+    const { error } = (await some.json()) as { error: string };
+    expect(JSON.parse(error)).toEqual({
+      error: {
+        code: "package_malicious",
+        message:
+          "Werft did not download p@1.0.1: it is known to be malicious (MAL-2026-1). Other versions of it are not.",
+        next: "fix_call",
+      },
     });
     const every = { id: "MAL-2026-2", everyVersion: true };
     expect(
@@ -244,28 +249,35 @@ describe("the rest of the wait", () => {
         { registry: "go", name: "example.com/m", version: "v1.0.0" },
         every,
       ).text(),
-    ).toBe(
-      "example.com/m@v1.0.0 is known to be malicious (MAL-2026-2) and is not installed here. Every version of it is, so use another package\n",
+    ).toContain(
+      "example.com/m@v1.0.0: it is known to be malicious (MAL-2026-2). Every version of it is.",
     );
     expect(
       await maliciousReply({ registry: "crates", name: "p" }, every).text(),
-    ).toBe(
-      "Every version of p is known to be malicious (MAL-2026-2) and is not installed here. Use another package\n",
+    ).toContain(
+      "p: it is known to be malicious (MAL-2026-2). Every version of it is.",
     );
   });
 
   test("the refusal names the release, its date and when it is taken", async () => {
     const reply = heldReply("p", "2.0.0", NOW - 2 * DAY, 7);
     expect(reply.status).toBe(403);
-    expect(await reply.json()).toEqual({
-      error: `p@2.0.0 was published ${ago(2)}; this installation takes a release once it is 7 days old (from ${new Date(NOW + 5 * DAY).toISOString()})`,
+    const from = new Date(NOW + 5 * DAY).toISOString();
+    const told = (name: string) =>
+      `Werft left ${name} out: it was published on ${ago(2)}, and this installation uses a release once it is 7 days old. It can be installed from ${from}.`;
+    const { error } = (await reply.json()) as { error: string };
+    expect(JSON.parse(error)).toEqual({
+      error: {
+        code: "release_too_new",
+        message: told("p 2.0.0"),
+        next: "retry_later",
+        retry_after: from,
+      },
     });
     const go = heldReply("example.com/m", "v1.2.0", NOW - 2 * DAY, 7, "go");
     expect(go.status).toBe(403);
     expect(go.headers.get("content-type")).toStartWith("text/plain");
-    expect(await go.text()).toBe(
-      `example.com/m@v1.2.0 was published ${ago(2)}; this installation takes a release once it is 7 days old (from ${new Date(NOW + 5 * DAY).toISOString()})\n`,
-    );
+    expect(await go.text()).toContain(told("example.com/m v1.2.0"));
   });
 
   test("the validator follows the bytes", () => {

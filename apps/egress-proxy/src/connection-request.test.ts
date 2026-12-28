@@ -41,27 +41,33 @@ describe("a refusal by an API connection", () => {
     return { status, type: headers.get("content-type"), headers, body };
   }
 
-  test("tells GitHub's clients why in the JSON they read, and any other in plain words", async () => {
+  test("tells every client the error, and GitHub's its message where they read one", async () => {
     answer = () =>
       Response.json({ decision: "deny", reason: "github_read_only" });
     const github = await told("api.github.com");
     expect(github.status).toBe("HTTP/1.1 403 Forbidden");
     expect(github.type).toBe("application/json; charset=utf-8");
-    expect(JSON.parse(github.body)).toEqual({
-      message:
-        "egress denied: this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+    const said = JSON.parse(github.body);
+    expect(said.message).toContain("this session's GitHub token only reads");
+    expect(said.error).toMatchObject({
+      code: "connection_key_not_used",
+      message: said.message,
     });
     for (const path of ["/api/v3/repos/acme/app/issues", "/api/graphql"]) {
       const enterprise = await told("github.example.com", path);
-      expect(JSON.parse(enterprise.body)).toEqual(JSON.parse(github.body));
+      expect(JSON.parse(enterprise.body)).toEqual(
+        JSON.parse(
+          github.body.replaceAll("api.github.com", "github.example.com"),
+        ),
+      );
     }
 
     answer = () => Response.json({ decision: "deny", reason: "method" });
     const other = await told("api.example.com");
-    expect(other.type).toBe("text/plain; charset=utf-8");
-    expect(other.body).toBe(
-      "egress denied: this method is not allowed for this address\n",
-    );
+    expect(other.type).toBe("application/json; charset=utf-8");
+    expect(JSON.parse(other.body)).toEqual({
+      error: expect.objectContaining({ code: "request_not_allowed" }),
+    });
   });
 
   test.each([
@@ -75,9 +81,11 @@ describe("a refusal by an API connection", () => {
     const github = await told("api.github.com");
     expect(github.status).toBe("HTTP/1.1 503 Service Unavailable");
     expect(github.headers.get("retry-after")).toBe("1");
-    expect(JSON.parse(github.body)).toEqual({
-      message:
-        "the connection could not be checked, so the request was not sent",
+    const said = JSON.parse(github.body);
+    expect(said.error).toMatchObject({
+      code: "address_not_checked",
+      message: said.message,
+      next: "retry_later",
     });
   });
 });

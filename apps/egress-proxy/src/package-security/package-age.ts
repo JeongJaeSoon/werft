@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { packageHashes } from "@werft-ai/system/package-advisories";
 import type { LockfileMiss, Release } from "./judge.ts";
 
@@ -276,14 +281,15 @@ const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A packages route's refusal: a JSON `error`, which npm appends to the line
- * it prints, or plain text.
+ * A packages route's refusal: as the string of a JSON `error`, which npm
+ * appends to the line it prints, or as the body itself.
  */
 export function packageRefusal(
-  error: string,
+  told: AgentError,
   registry = "npm",
   status = 403,
 ): Response {
+  const error = agentErrorJson(told);
   return PLAIN_REFUSALS.has(registry)
     ? new Response(`${error}\n`, {
         status,
@@ -301,16 +307,18 @@ export function maliciousReply(
   advisory: { id: string; everyVersion: boolean },
 ): Response {
   const { registry, name, version } = read;
-  const what =
-    version === undefined ? `Every version of ${name}` : `${name}@${version}`;
-  const next =
-    version === undefined
-      ? "Use another package"
-      : advisory.everyVersion
-        ? "Every version of it is, so use another package"
-        : "Use another version, or another package";
+  const other =
+    version === undefined || advisory.everyVersion
+      ? "Every version of it is"
+      : "Other versions of it are not";
   return packageRefusal(
-    `${what} is known to be malicious (${advisory.id}) and is not installed here. ${next}`,
+    agentError("PACKAGE_MALICIOUS", {
+      fill: {
+        package: version === undefined ? name : `${name}@${version}`,
+        advisory: advisory.id,
+        other,
+      },
+    }),
     registry,
   );
 }
@@ -325,7 +333,7 @@ const LOCKFILE_MISSES: Readonly<Record<LockfileMiss, string>> = {
 export function lockfileNote(miss: LockfileMiss | undefined): string {
   return miss === undefined
     ? ""
-    : `; the default branch's lockfile ${LOCKFILE_MISSES[miss]}, so it waits as any new release does`;
+    : ` The default branch's lockfile ${LOCKFILE_MISSES[miss]}, so it waits as any new release does.`;
 }
 
 /** The refusal a download of a young release gets. */
@@ -338,6 +346,12 @@ export function heldReply(
   note = "",
 ): Response {
   const from = new Date(publishedAt + days * DAY_MS).toISOString();
-  const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})${note}`;
-  return packageRefusal(error, registry);
+  const date = new Date(publishedAt).toISOString();
+  return packageRefusal(
+    agentError("RELEASE_TOO_NEW", {
+      fill: { package: name, version, date, days, from, note },
+      retryAfter: from,
+    }),
+    registry,
+  );
 }

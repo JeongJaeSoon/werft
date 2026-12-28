@@ -1,7 +1,16 @@
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
+import {
+  agentReply,
+  cutReply,
+  refusedDestination,
+  SOON,
+  unconnectedReply,
+  unresolvedReply,
+} from "./agent-reply.ts";
 import { createClientHolds } from "./authorizer-outage.ts";
 import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
@@ -14,6 +23,7 @@ import {
   createInterceptor,
   dialVerified,
   INSPECTED_EXTRA_BYTES,
+  UNVERIFIED,
 } from "./intercept.ts";
 import { createListedMark } from "./listed-mark.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -68,13 +78,7 @@ import {
   requestDelivered,
   resendable,
 } from "./proxy-state.ts";
-import {
-  describe,
-  loggedHost,
-  plainReply,
-  refusalWords,
-  reportable,
-} from "./proxy-words.ts";
+import { describe, loggedHost, plainReply, reportable } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
@@ -375,7 +379,7 @@ export async function startEgressProxy(
     } finally {
       if (phase === "closed") socket.end();
       else if (["waiting", "head", "connecting"].includes(phase)) {
-        reply(socket, 502, "the proxy failed on this request");
+        told(socket, agentReply(502, agentError("INTERNAL_ERROR")));
       } else drop(socket);
     }
   }
@@ -409,8 +413,7 @@ export async function startEgressProxy(
       max_connections: maxConnections,
       lane: socket.data.lane,
     });
-    const again = "retry-after: 1\r\n";
-    reply(socket, 503, "proxy is at its connection limit", again);
+    told(socket, agentReply(503, agentError("WERFT_BUSY"), { head: SOON }));
   }
 
   /**
@@ -666,7 +669,7 @@ export async function startEgressProxy(
       closed,
     )(() => serveOnce(socket, request, tried++ > 0));
     if (last !== null && !closed()) {
-      reply(socket, last.status, last.message, last.head);
+      told(socket, last);
     }
   }
 
@@ -716,13 +719,13 @@ export async function startEgressProxy(
           left(),
           `looking up ${request.host} timed out`,
         ));
-    } catch (error) {
+    } catch {
       if (closed()) return null;
       logger.warn("Egress lookup timed out", {
         ...loggedHost(request.host),
         port: request.port,
       });
-      return { kind: "reply", status: 504, message: messageOf(error) };
+      return unresolvedReply(504, request);
     }
     if (closed()) return null;
     const listed =
@@ -750,7 +753,7 @@ export async function startEgressProxy(
         request,
         refused,
         token,
-        refusalWords(request, refused.reason, unlisted),
+        refusedDestination(request, refused.reason),
         state.remote,
         left,
       );
@@ -822,15 +825,15 @@ export async function startEgressProxy(
         const taken = ownRefusal(request, [address]);
         if (taken !== null) {
           state.exchange?.end("upstream_failed");
-          reply(socket, taken.status, taken.message, taken.head);
+          told(socket, taken);
           return null;
         }
         let attempt: UpstreamAttempt;
         try {
           attempt = await connectUpstream(
             socket,
+            request,
             address,
-            request.port,
             budget,
             request.kind === "forward"
               ? createResponseRewriter(MAX_HEAD_BYTES, {
@@ -862,7 +865,7 @@ export async function startEgressProxy(
         return attempt;
       }
       state.exchange?.end("upstream_failed");
-      reply(socket, 502, `upstream connection failed: ${lastError}`);
+      told(socket, unconnectedReply(request, lastError === UNVERIFIED));
       return null;
     };
     /**
@@ -1068,8 +1071,8 @@ export async function startEgressProxy(
    */
   function connectUpstream(
     client: Socket<ClientState>,
+    asked: { host: string; port: number; path?: string },
     address: string,
-    port: number,
     timeoutMs: number,
     answer: ResponseRewriter | null,
     resend: (() => boolean) | null,
@@ -1085,6 +1088,7 @@ export async function startEgressProxy(
     // `adopt`: bytes are held, a close or error is remembered, and a hold
     // past the cap pauses this socket alone. The connect deadline bounds how
     // long any of it can sit.
+    const { port } = asked;
     let phase: "pending" | "adopted" | "abandoned" | "finished" = "pending";
     const held: Queue = { bytes: 0, chunks: [] };
     let closedEarly = false;
@@ -1125,8 +1129,11 @@ export async function startEgressProxy(
       client.data.exchange?.end(
         reason === ECHOED_KEY ? "echo_cut" : "upstream_failed",
       );
-      if (answer?.started) drop(client);
-      else reply(client, 502, `upstream ${reason}`);
+      if (answer?.started) {
+        drop(client);
+        return;
+      }
+      told(client, cutReply(asked, reason === ECHOED_KEY));
     };
     /** false once the client's queue is past its cap. */
     const deliver = (chunk: Uint8Array): boolean => {
@@ -1444,6 +1451,10 @@ export async function startEgressProxy(
     socket.data.phase = "closed";
     clearHeadTimer(socket.data);
     socket.end(plainReply(status, message, head));
+  }
+
+  function told(socket: Socket<ClientState>, answer: UnlistedReply): void {
+    reply(socket, answer.status, answer.message, answer.head);
   }
 
   logger.info("Egress proxy listening", {
