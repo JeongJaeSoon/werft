@@ -67,14 +67,19 @@ export const KEPT_FROM_CHARS = 2_000;
 // What one connection keeps, in characters of statement text: the server holds
 // about 130 bytes for each, so some 26 MB. At most 100 statements, and a text
 // that differs by its values pushes older ones out instead of piling up.
-export const KEPT_CHARS = 200_000;
+export let KEPT_CHARS = 200_000;
+// Throwaway: the measure compares other limits.
+export const measureWith = (chars: number, connections: number) => {
+  KEPT_CHARS = chars;
+  KEEPING_CONNECTIONS = connections;
+};
 
 // How many connections of one pool keep statements at a time, so a process
 // takes some 210 MB of the server at most however large its pool grows. The
 // others send theirs as before. Not a smaller share for each instead: one that
 // does not hold what a request sends pushes out each statement before its next
 // use.
-export const KEEPING_CONNECTIONS = 8;
+export let KEEPING_CONNECTIONS = 8;
 
 // "cached plan must not change result type"
 const RESULT_TYPE_CHANGED = "0A000";

@@ -14,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scene: small, round: 4, size: 1 }
-          - { scene: small, round: 5, size: 1 }
-          - { scene: skewed, round: 3, size: 0.2 }
+          - { scene: wide, round: 1, size: 33 }
+          - { scene: wide, round: 2, size: 33 }
+          - { scene: wide, round: 1, size: 100 }
     env:
       IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
     steps:
@@ -25,7 +25,7 @@ jobs:
       - run: scripts/bun-install.sh --frozen-lockfile
       - name: PostgreSQL
         run: |
-          docker run --detach --name pg --network host --shm-size 1g -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=sessions "$IMAGE" -c fsync=off -c shared_buffers=1GB
+          docker run --detach --name pg --network host --shm-size 1g -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=sessions "$IMAGE" -c fsync=off -c shared_buffers=1GB -c max_connections=300
           for _ in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -d sessions && break; sleep 1; done
           docker exec pg psql -h 127.0.0.1 -U postgres -d sessions -c 'SELECT version()'
           nproc
@@ -51,5 +51,9 @@ jobs:
           INI
           pgbouncer --version
           pgbouncer -d "$RUNNER_TEMP/pooler/pgbouncer.ini"
+      - name: The new tests on this server
+        env:
+          QUEUE_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+        run: bun test --timeout=60000 packages/db/src/kept-statements.integration.test.ts
       - name: Measure
         run: bun apps/control-host/src/zz-bench.ts ${{ matrix.scene }} postgresql://postgres@127.0.0.1:5432/sessions postgresql://postgres@127.0.0.1:6432/sessions ${{ matrix.size }}

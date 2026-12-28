@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
 import { migrateDatabase } from "@werft-ai/db/migrate";
-import { createEnforcedPool } from "@werft-ai/db/pool";
+import { createEnforcedPool, measureWith } from "@werft-ai/db/pool";
 import {
   fixtureTeam,
   joinFixtureTeam,
@@ -657,6 +657,102 @@ if (scene === "skewed") {
     report();
     for (const s of sides) await s.pool.end();
   }
+}
+
+if (scene === "wide") {
+  // Many requests at once on a pool past eight: who keeps statements, and how many.
+  const max = size;
+  const ways = {
+    "none kept": [false, 200_000, 8],
+    "8 connections keep": [true, 200_000, 8],
+    "all keep a share": [true, Math.floor(1_600_000 / max), 1_000],
+    "all keep 200,000": [true, 200_000, 1_000],
+  } as const;
+  const names = Object.keys(ways) as (keyof typeof ways)[];
+  const totals = new Map<string, any[]>();
+  for (let round = 0; round < 3; round++)
+    for (const atOnce of [4, 12, max]) {
+      const order = names.map((_, k) => names[(k + round) % names.length]!);
+      for (const name of order) {
+        const [keep, chars, connections] = ways[name];
+        measureWith(chars, connections);
+        const ids: string[] = [];
+        for (let i = 0; i < atOnce; i++)
+          ids.push(await start(seed, user, release));
+        const s = side(`${name}, asked once`, keep, url, max);
+        const took = { GET: [] as number[], POST: [] as number[] };
+        let counting = false;
+        const began = performance.now();
+        let from = 0;
+        const load = Promise.all(
+          ids.map(async (id, k) => {
+            for (let i = k; performance.now() - began < 6_000; i++) {
+              const what = i % 4 === 3 ? "POST" : "GET";
+              const t = performance.now();
+              if (what === "GET")
+                await s.service.getSession(callerOf(user), id);
+              else
+                await s.service.appendMessage(callerOf(user), id, {
+                  idempotencyKey: randomUUID(),
+                  body: { message: "again" },
+                });
+              if (counting) took[what].push(performance.now() - t);
+            }
+          }),
+        );
+        await Bun.sleep(2_500);
+        counting = true;
+        from = performance.now();
+        await load;
+        const seconds = (performance.now() - from) / 1000;
+        const open = await Promise.all(
+          Array.from({ length: s.pool.totalCount }, () => s.pool.connect()),
+        );
+        let mb = 0;
+        let keeping = 0;
+        for (const c of open) {
+          const { rows } = await c.query(
+            "SELECT coalesce(sum(total_bytes), 0)::float / 1048576 AS mb, (SELECT count(*) FROM pg_prepared_statements)::int AS n FROM pg_backend_memory_contexts WHERE name LIKE 'CachedPlan%'",
+          );
+          mb += rows[0].mb;
+          keeping += rows[0].n > 0 ? 1 : 0;
+        }
+        for (const c of open) c.release();
+        const place = `${atOnce} | ${name}`;
+        totals.set(place, [
+          ...(totals.get(place) ?? []),
+          {
+            rate: (took.GET.length + took.POST.length) / seconds,
+            get50: at(took.GET, 0.5),
+            get95: at(took.GET, 0.95),
+            post50: at(took.POST, 0.5),
+            post95: at(took.POST, 0.95),
+            open: open.length,
+            keeping,
+            mb,
+          },
+        ]);
+        await s.pool.end();
+      }
+    }
+  console.log(`pool of ${max}; each cell is the three rounds`);
+  const columns = [
+    "rate",
+    "get50",
+    "get95",
+    "post50",
+    "post95",
+    "open",
+    "keeping",
+    "mb",
+  ];
+  console.log(
+    `| at once | who keeps | ${columns.join(" | ")} |\n|${"---|".repeat(columns.length + 2)}`,
+  );
+  for (const [place, runs] of totals)
+    console.log(
+      `| ${place} | ${columns.map((c) => runs.map((r) => r[c].toFixed(0)).join(" ")).join(" | ")} |`,
+    );
 }
 
 if (scene === "pooler") {
