@@ -1393,10 +1393,19 @@ describe("the access log", () => {
     await refused(sessionsOf.a1First, { minute: 4 }, { minute: 9 });
     await asked("returned", { minute: 5, reason: "Use the mirror" });
     await cameToItsTeam(db, agentsOf.a1, new Date(at(7)));
+    // Turns that went on through the change.
+    await pool.query(
+      "UPDATE egress_accesses SET first_allowed_at = '2026-12-01T00:00:00Z' WHERE agent_id = $1 AND host = 'api.example.com'",
+      [agentsOf.a1],
+    );
+    await pool.query(
+      "UPDATE egress_denials SET first_at = '2026-12-01T00:00:00Z', last_at = created_at",
+    );
     const read = async (reader: Caller) => {
       const { items } = await ofAgent(reader);
       return items.map((line) => [
         line.host,
+        line.first_on,
         line.turns,
         line.sessions.map((session) => session.id),
         line.result === "denied" ? line.request?.state : line.requests,
@@ -1404,15 +1413,29 @@ describe("the access log", () => {
     };
     const { a1First, a1Second } = sessionsOf;
     expect(await read(agentAdmin())).toEqual([
-      ["api.example.com", 1, [a1Second], 3],
-      [HOST, 1, [a1First], undefined],
+      ["api.example.com", "2026-12-08", 1, [a1Second], 3],
+      [HOST, "2026-12-08", 1, [a1First], undefined],
     ]);
     expect(await read(admin())).toEqual([
-      ["api.example.com", 3, [a1Second, a1First], 6],
-      ["github.com", 0, [a1First], 1],
-      [HOST, 2, [a1First], "returned"],
-      ["registry.npmjs.org", 1, [a1First], 1],
+      ["api.example.com", "2026-12-01", 3, [a1Second, a1First], 6],
+      ["github.com", "2026-12-08", 0, [a1First], 1],
+      [HOST, "2026-12-01", 2, [a1First], "returned"],
+      ["registry.npmjs.org", "2026-12-08", 1, [a1First], 1],
     ]);
+  });
+
+  test("a deleted agent's lines stay in the workspace's list without its name", async () => {
+    await pool.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [agentsOf.a2, people.admin],
+    );
+    const { items } = await log.listWorkspaceEgressLog(admin(), { limit: 50 });
+    const named = (agentId: string | undefined) =>
+      items
+        .filter((line) => line.agent_id === agentId)
+        .map((line) => line.agent_name);
+    expect(named(agentsOf.a2)).toEqual([null]);
+    expect(named(agentsOf.a1)).not.toContain(null);
   });
 
   test("the filters keep one result, a UTC date on and an address's part", async () => {
@@ -1560,7 +1583,26 @@ describe("the access log", () => {
       reason: "Not this one",
       agentId: agentsOf.a2,
     });
+    await asked("returned", { minute: 6, reason: "Nor this", in: ws.b });
     expect(await state()).toEqual([null, null, "request"]);
+    await refused(sessionsOf.a2, { minute: 4 });
+    const beside = await log.listWorkspaceEgressLog(admin(), {
+      limit: 50,
+      result: "denied",
+    });
+    expect(
+      new Map(
+        beside.items.map((line) => [
+          line.agent_id,
+          line.result === "denied" ? line.request?.reason : null,
+        ]),
+      ),
+    ).toEqual(
+      new Map([
+        [agentsOf.a1, undefined],
+        [agentsOf.a2, "Not this one"],
+      ]),
+    );
     await asked("returned", { minute: 6, reason: "Use the mirror" });
     expect(await state()).toEqual(["returned", "Use the mirror", "request"]);
     await asked("cancelled", { minute: 7 });
@@ -1631,7 +1673,7 @@ describe("the access log", () => {
   /** An agent's request for the refused address, as it was closed. */
   async function asked(
     state: "open" | "allowed" | "returned" | "cancelled",
-    of: { minute: number; reason?: string; agentId?: string },
+    of: { minute: number; reason?: string; agentId?: string; in?: string },
   ) {
     const id = crypto.randomUUID();
     const when = at(of.minute);
@@ -1639,7 +1681,7 @@ describe("the access log", () => {
       "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state, reason, decided_at, created_at) VALUES ($1, $2, $3, 443, $4, $5, $6, $7)",
       [
         id,
-        ws.a,
+        of.in ?? ws.a,
         HOST,
         state,
         of.reason ?? null,

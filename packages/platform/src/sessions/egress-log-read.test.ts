@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
-import { EGRESS_DENIAL_REASONS } from "@werft-ai/contracts";
-import { egressLogActionOf } from "./egress-log-read.ts";
+import {
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  EGRESS_DENIAL_REASONS,
+} from "@werft-ai/contracts";
+import { testCaller } from "@werft-ai/testkit/callers";
+import {
+  createEgressLogReadService,
+  egressLogActionOf,
+} from "./egress-log-read.ts";
 
 type Line = Parameters<typeof egressLogActionOf>[0];
 
@@ -64,4 +72,45 @@ test("who may only ask is offered to, once more when the last ask was returned o
     egressLogActionOf({ ...LINE, agent_id: null }, AGENT_ADMIN),
   ).toBeNull();
   expect(egressLogActionOf(LINE, { allow: false, request: false })).toBeNull();
+});
+
+test("[보안] each kind of line asks its own permission, and both without a filter; a refused one reads nothing", async () => {
+  const listed: unknown[] = [];
+  const reading = (refused: string) =>
+    createEgressLogReadService({
+      authorization: {
+        authorize: async (request: AuthorizationRequest) =>
+          ({
+            outcome: request.action === refused ? "deny" : "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          }) as unknown as AuthorizationDecision,
+      },
+      store: {
+        list: async ({ result }) => {
+          listed.push(result);
+          return { items: [], nextCursor: null };
+        },
+      },
+    });
+  const caller = testCaller(crypto.randomUUID());
+  const agent = crypto.randomUUID();
+  for (const [refused, other] of [
+    ["egress_access.read", "denied"],
+    ["egress_denial.read", "reached"],
+  ] as const) {
+    const log = reading(refused);
+    const refusedResult = other === "denied" ? "reached" : "denied";
+    for (const query of [{ limit: 5 }, { limit: 5, result: refusedResult }]) {
+      for (const read of [
+        () => log.listWorkspaceEgressLog(caller, query),
+        () => log.listAgentEgressLog(caller, agent, query),
+      ]) {
+        await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+    }
+    expect(listed.splice(0)).toEqual([]);
+    await log.listWorkspaceEgressLog(caller, { limit: 5, result: other });
+    expect(listed.splice(0)).toEqual([other]);
+  }
 });
