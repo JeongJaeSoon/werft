@@ -966,7 +966,7 @@ describe("backup → restore re-pin", () => {
       } = {},
     ) {
       const store = createMemoryCheckpointObjectStore({ versioned: true });
-      const { manifest, row } = await seed(
+      const { manifest, row: seeded } = await seed(
         store,
         [{ path: "notes.txt", text: "n" }],
         undefined,
@@ -975,12 +975,16 @@ describe("backup → restore re-pin", () => {
       );
       const pinned = refsOf(manifest) as (ObjectRef & { version: string })[];
       const bytes = change.sealed?.(manifest);
+      let row = seeded;
       if (bytes !== undefined) {
         const manifestRef = `${row.manifestRef}.other`;
-        const put = await store.putImmutable(manifestRef, bytes);
-        row.manifestRef = manifestRef;
-        row.manifestSha256 = sha256Hex(bytes);
-        row.manifestVersion = put.version ?? null;
+        await store.putImmutable(manifestRef, bytes);
+        row = {
+          ...row,
+          manifestRef,
+          manifestSha256: sha256Hex(bytes),
+          manifestVersion: (await store.head(manifestRef))?.version ?? null,
+        };
       }
       await store.hold?.(row.manifestRef, row.manifestVersion as string);
       for (const { key, version } of pinned) await store.hold?.(key, version);
