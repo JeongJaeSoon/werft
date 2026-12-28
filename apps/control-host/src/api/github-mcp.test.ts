@@ -220,6 +220,10 @@ beforeEach(async () => {
         sharing: { sharingOf: async () => null },
         guests: { guestsIn: async () => "unknown" },
       },
+      webPages: {
+        readsFor: async () => false,
+        read: async () => ({ outcome: "unavailable" }),
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -1489,7 +1493,9 @@ describe("the built-in werft MCP server on stored rows", () => {
           // This session answers in no channel's thread, and has none to move
           // from.
           name !== "needs_own_account" &&
-          name !== WERFT_CODE_CHANNEL_TOOL,
+          name !== WERFT_CODE_CHANNEL_TOOL &&
+          // The assistant's alone.
+          name !== "read_web_page",
       ),
     );
     const called = await relay(

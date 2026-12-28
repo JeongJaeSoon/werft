@@ -105,6 +105,7 @@ const TOOL_WAYS: Record<string, string> = {
   get_status: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
+  read_web_page: "reads",
   thread_files: "reads",
   open_thread_file: "reads",
 };

@@ -55,7 +55,7 @@ const narrowed = (entry: {
 }): boolean => entry.methods !== null || entry.pathPatterns.length > 0;
 
 /** Whether the session's workspace or its agent has public web read on. */
-const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
+export const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
   sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
 
 /** What is set for one address, for one agent. */
@@ -91,7 +91,7 @@ type AddressSettings = {
  * holding. Whether the name's addresses are public is the proxy's to judge,
  * as for any public row.
  */
-async function findForEntryRules(
+export async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;

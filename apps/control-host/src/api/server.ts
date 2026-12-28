@@ -203,6 +203,7 @@ import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { wireTalkFolding } from "../wiring/talk-folding.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
+import { wireWebReads } from "../wiring/web-read.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpFaultLog,
@@ -1590,10 +1591,17 @@ const slackFiles = wireSlackTurns(
   checkpoints.outputs,
   skillObjects,
 );
+const webReads = wireWebReads({
+  db,
+  logger,
+  objectStoreUrl,
+  installationHosts,
+  proxy: proxyAddresses,
+});
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access },
+    { ...slackReads, slack: slackBotApi, access, webPages: webReads.reader },
     installationConfig,
     github,
     tools,
@@ -1903,6 +1911,7 @@ const authorizerListener =
                       storagePressure,
                       // Asked before a proxy writes to a private upstream.
                       privateDeny: () => installationHosts(),
+                      webReads: webReads.grants,
                       packagesRedirectHosts: () =>
                         installationConfig.get("packages_redirect_hosts"),
                       ...wireEgressLedgers(

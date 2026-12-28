@@ -12,6 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import type { ObjectRouteSigner } from "@werft-ai/storage";
 import type { StoragePressure } from "../app.ts";
+import type { WebReadGrants } from "./web-read.ts";
 
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
@@ -78,6 +79,8 @@ export type EgressAuthorizerDeps = {
   };
   /** Absent, the web addresses route answers 404 as an older API does. */
   webAddresses?: Pick<AssistantWebAddresses, "keepFound">;
+  /** The pages the assistant's web reads let out; absent, none is granted. */
+  webReads?: WebReadGrants;
   /** The provider answered the call: a refusal from before it is over. */
   providerCallWorked?: (call: EndedProviderCall) => Promise<unknown>;
   /** A conversation call its provider answered was too large for it (413). */

@@ -198,6 +198,39 @@ export function openedByOwnRow(
   );
 }
 
+/**
+ * What opens an address that is listed: an admin's own row, with none of our
+ * keys, or null when a credential is carried there and nothing opens it.
+ */
+export async function openedAddress(
+  deps: Pick<EgressForwardServiceDeps, "credentialRoute" | "modelEndpoint">,
+  found: Extract<EgressForwardFinding, { outcome: "listed" }>,
+  host: string,
+  port: number,
+) {
+  const own = openedByOwnRow(found);
+  const direct =
+    own !== undefined &&
+    (await deps.modelEndpoint(found.workspaceId, host, port));
+  const asCredentialHost = direct || found.enterpriseApi === true;
+  if (
+    !asCredentialHost &&
+    (await deps.credentialRoute(found.workspaceId, host, port))
+  ) {
+    return null;
+  }
+  return {
+    ...(direct
+      ? { network: own.network, rules: own.rules, allowedBy: undefined }
+      : {
+          network: found.network,
+          rules: found.rules,
+          allowedBy: found.allowedBy,
+        }),
+    asCredentialHost,
+  };
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -312,20 +345,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           found.outcome === "unlisted" && found.blocked === true,
         );
       }
-      const own = openedByOwnRow(found);
-      const direct =
-        own !== undefined &&
-        (await deps.modelEndpoint(found.workspaceId, host, port));
-      const judged = direct
-        ? { network: own.network, rules: own.rules, allowedBy: undefined }
-        : found;
-      const asCredentialHost = direct || found.enterpriseApi === true;
-      if (
-        !asCredentialHost &&
-        (await deps.credentialRoute(found.workspaceId, host, port))
-      ) {
+      const judged = await openedAddress(deps, found, host, port);
+      if (judged === null) {
         return refuse(tokenHash, host, port, "credential_route");
       }
+      const { asCredentialHost } = judged;
       const [deny, routedHosts] = await Promise.all([
         deps.installationHosts(),
         deps.credentialHosts(found.workspaceId, port),

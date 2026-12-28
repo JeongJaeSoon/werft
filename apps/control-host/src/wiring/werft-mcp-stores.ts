@@ -45,6 +45,7 @@ export function werftMcpStores(
     access: Pick<WerftMcpPartDeps, "authorization"> & {
       channelGuests: WerftMcpPartDeps["channels"]["guests"];
     };
+    webPages: WerftMcpPartDeps["webPages"];
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
@@ -72,6 +73,7 @@ export function werftMcpStores(
       apps: (workspaceId) => workspaceGitHubApps(db, workspaceId),
       timeoutMs: LOOK_AROUND_TARGET_READ_MS,
     }),
+    webPages: reads.webPages,
     logger,
   };
 }

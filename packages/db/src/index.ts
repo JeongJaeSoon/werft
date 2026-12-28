@@ -7,6 +7,7 @@ import type {
   SecretBox,
   SessionReader,
   TurnRecord,
+  WebReadServiceDeps,
 } from "@werft-ai/platform";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
@@ -413,6 +414,7 @@ export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
+export { isAssistantSession } from "./sessions/assistant-session.ts";
 export { attachmentConfigurationDelivery } from "./sessions/attachment-configuration.ts";
 export {
   AUDIT_EXPORT_KEY_FILE,
@@ -512,6 +514,7 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 export { createPostgresAssistantWebAddresses } from "./sessions/web-addresses.ts";
+export { createPostgresWebReadStore } from "./sessions/web-read.ts";
 export * from "./slack-wake.ts";
 export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 
@@ -954,6 +957,26 @@ export const createPostgresApiConnectionRequests = (
     );
   },
 });
+
+/** Keeps a refused web read on its session's list, which only it writes. */
+export const keepWebReadRefusal = (
+  db: Database,
+  { reason, ...refusal }: Parameters<WebReadServiceDeps["refused"]>[0],
+  logger?: SignalTelling["logger"],
+) =>
+  keepOwnRefusal(
+    db,
+    {
+      ...refusal.caller,
+      turnId: refusal.turnId,
+      host: refusal.host,
+      port: refusal.port,
+      credentialRoute: refusal.credentialRoute,
+      method: "GET",
+      ...(reason === "not_listed" ? {} : { reason }),
+    },
+    { notices: slackSessionThreadNotices, logger },
+  );
 
 /** The agents' memory, judging who reads a turn's answers by its Slack channels. */
 export const createPostgresMemoryStore = (

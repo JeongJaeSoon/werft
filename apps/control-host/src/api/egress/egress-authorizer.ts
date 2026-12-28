@@ -54,6 +54,7 @@ import {
   givenSchema,
   MAX_DIGESTS_BODY_BYTES,
 } from "./web-addresses.ts";
+import { grantWebRead, webReadRequestSchema } from "./web-read.ts";
 
 export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
@@ -210,6 +211,8 @@ const authorizeRequestSchema = z.union([
       push: z.literal(true).optional(),
     })
     .strict(),
+  // One page of the assistant's: the token stands for its address.
+  webReadRequestSchema,
   // The judge's own calls: a judgment token, never a session's.
   z
     .object({ token: tokenSchema, purpose: z.literal("judgment") })
@@ -517,6 +520,8 @@ export function createEgressAuthorizer(
                 ),
               })
               .then((grant) => withRedirectHosts(deps, request, grant));
+          case "web_read":
+            return grantWebRead(deps.webReads, body.token);
           case "judgment":
             return deps.gateway.authorizeJudgmentEgress({
               ...body,

@@ -28,10 +28,12 @@ import {
   type WaitArmStore,
   type WaitEndText,
   type WaitGitHubReader,
+  type WebPageReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftStatusStore,
   waitPart,
+  webReadPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
 
@@ -57,6 +59,7 @@ export type WerftMcpPartDeps = {
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
+  webPages: WebPageReader;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
@@ -122,5 +125,8 @@ export function werftMcpParts(
 
     // Posts of a personal session to the thread it is attached to.
     threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
+
+    // The web, for the assistant alone.
+    webReadPart(deps.webPages),
   ];
 }

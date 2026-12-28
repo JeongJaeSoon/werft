@@ -65,6 +65,7 @@ export {
   threadPostPart,
 } from "./parts/thread-post.ts";
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
+export { webReadPart } from "./parts/web-read.ts";
 export {
   createWerftMcpServer,
   USER_INTERACTION_MARK,
