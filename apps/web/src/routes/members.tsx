@@ -32,7 +32,6 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { Shield } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 import {
   firstMembersQuery,
@@ -387,10 +386,6 @@ export function MembersScreen() {
           />
           <CursorListFailure list={members} />
           <ListPagination list={listed} />
-          <Text variant="meta" className="flex items-start gap-1.5">
-            <Shield aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {t("members.primaryOwnerRole")}
-          </Text>
           {/* While the list has its own failure on screen, that alert speaks
               for the outage. */}
           {probe.error &&

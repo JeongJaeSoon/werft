@@ -58,6 +58,7 @@ import {
   Fragment,
   type ReactElement,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -70,6 +71,7 @@ import {
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -256,6 +258,7 @@ export function LoginProvidersScreen() {
   const { client } = useWerft();
   const owns = useHasPermission(PERMISSION);
   const withheld = useWithheldReason("login_method.manage");
+  const withheldId = useId();
   const list = useQuery(loginProvidersQuery(client, owns));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -308,6 +311,11 @@ export function LoginProvidersScreen() {
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           <>
+            {/* The lifetimes further down are any admin's to change. */}
+            <LockedNote
+              id={withheldId}
+              reason={withheld && t("loginProviders.primaryOwnerOnly")}
+            />
             <LoginJoinSettings
               providers={list.data.providers}
               withheld={withheld}
