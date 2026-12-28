@@ -1,8 +1,6 @@
-**From `v0.6.20` or earlier, upgrade to `v0.6.21` first, and roll this release back only to `vPREVIOUS`.** Without `v0.6.21` in between, [migrate stops](#migration-기록을-파일-하나로-합친-릴리스).
-
 #### The release that puts the migrations into one file [#migration-기록을-파일-하나로-합친-릴리스]
 
-The 607 migrations up to `v0.6.21` are now one file (`20261226193415_baseline`). A new installation starts with that file; an upgrade from `v0.6.21` does not run it. Your tables, rows and migration record stay as they are.
+Only an installation on `v0.6.20` or earlier has something to do: upgrade to `v0.6.21` first. The 607 migrations up to `v0.6.21` are now one file (`20261226193415_baseline`). A new installation starts with that file; an upgrade from `v0.6.21` does not run it. Your tables, rows and migration record stay as they are.
 
 - **Only a database that reached `v0.6.21` is accepted.** `v0.6.21` is both the upgrade floor and the rollback floor. From an earlier release, `scripts/test-ops.sh upgrade` refuses with exit code `3` before it stops any service, and prints the name of the missing migration and `upgrade it to v0.6.21 first, then to this version`. The installation keeps running as it was: check out the `source_commit` of `v0.6.21`, upgrade to `v0.6.21`, then upgrade again. If you run migrate yourself, it stops with `Refusing to migrate, nothing was changed`, and the database is untouched there too.
 - If the services are stopped, `pending.json` remains, and the refusal says to upgrade to `v0.6.21` first, the same release cannot finish. Check out the `source_commit` of `v0.6.21`, run `bun install --frozen-lockfile`, replace `pending.json` with the release file of `v0.6.21`, and upgrade. The installation stays stopped until that finishes.

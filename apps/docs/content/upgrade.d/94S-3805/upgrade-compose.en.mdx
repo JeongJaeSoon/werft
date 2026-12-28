@@ -1,6 +1,6 @@
 #### The release that divides an agent's memory into folders [#에이전트의-기억을-폴더로-나누는-릴리스]
 
-From this release on, an agent's memory is divided into folders by who may read it. A turn reads only the folders that everyone who sees its answer may read. The rules are under [Folders](/agents/memory#folders). Nothing changes if no agent has memory on.
+If any agent has memory on, admins move what is under **Needs a folder** after the upgrade. If none has, there is nothing to do. From this release on, an agent's memory is divided into folders by who may read it, and a turn reads only the folders that everyone who sees its answer may read. The rules are under [Folders](/agents/memory#folders).
 
 - **No existing memory is deleted or changed.** A file confirmed to come from one place is put in that place's folder when the API starts. The rest are put in no folder and not used in answers, so after the upgrade an agent may no longer mention something it knew. Files that could not be confirmed are looked at again the next time the API starts.
 - **The api log has the counts.** In the line `Sorted agents' memory into folders`, `sorted` is the number of files put in a folder this time and `left` the number that remain. The contents file an agent kept, `MEMORY.md`, is shown on the screen but not counted. The SQL below shows what remains for each agent. It only reads.

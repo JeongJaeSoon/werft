@@ -1,0 +1,45 @@
+**From `v0.6.20` or earlier, upgrade to `v0.6.21` first, and roll this release back only to `vPREVIOUS`.** Without `v0.6.21` in between, [migrate stops](#migration-기록을-파일-하나로-합친-릴리스). If the database owner's password, `POSTGRES_PASSWORD`, is blank or the default, change it before the upgrade: [in the database first, in the setting second](#db-소유자-암호의-기본값을-거절하는-릴리스).
+
+Before you roll back, see what changes in the sections on [monitoring](#모니터링-연동을-콘솔로-옮기는-릴리스), [channels shared with another organization](#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스), [memory folders](#에이전트의-기억을-폴더로-나누는-릴리스), [sessions carried on](#세션을-새-세션에서-이어-하는-릴리스) and [ended reminders](#끝난-리마인드-목록과-되돌리기).
+
+#### Before you upgrade to `v0.7.0` [#v070으로-올리기-전에-할-일]
+
+Do only what applies to you. Without the first two, the upgrade does not go through.
+
+1. **An installation on `v0.6.20` or earlier**: [upgrade to `v0.6.21` first](#migration-기록을-파일-하나로-합친-릴리스).
+2. **An installation whose database owner password is blank or the default**: [change the password](#db-소유자-암호의-기본값을-거절하는-릴리스). Installations made with `init-config` and installations on an outside database have nothing to do.
+3. **An installation with programs that call the Werft API**: fix [the agent API's former names](#api의-옛-이름과-env-두-개를-빼는-릴리스) and [the markers of hidden values](#비밀-값을-찾는-규칙을-하나로-합치는-릴리스). `GET /v1/receipts/{id}` answers `404` instead of `403` for a receipt you may not see. Tell errors apart by `code`, not by the text of `message`.
+4. **An installation with environment variables that start with `OTEL_` on an API connection or in a repository settings file**: [give them other names](#claude-code의-모니터링-자료를-보낼-수-있는-릴리스).
+5. **An installation that has deleted agents before**: see whether there is memory to keep and [back it up](#삭제한-에이전트의-기억을-지우는-릴리스). The upgrade deletes it, and it cannot be brought back.
+6. **An installation with agents that may merge pull requests**: check that GitHub's required reviews are on in every repository where a person must look. From this release such an agent merges a pull request that a person asks for in the conversation, whoever opened it.
+7. **An installation that used public package registries as allowed addresses, or that narrows outbound addresses**: [turn on "Package registries" and open the new address](#패키지를-검사해서-받는-릴리스).
+8. **An installation with a Compose file you changed yourself**: [add `TRACE_INGEST_URL`](#모니터링-연동을-콘솔로-옮기는-릴리스) and [change `depends_on`](#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스).
+9. **An installation where a routine with no person present opens or writes secret settings files**: rename the file so that it ends in a word for a sample, such as `web.env.example`, or have a person do that work. Names such as `.env.acme-qa` and `.envrc`, and names that start with `.env-` or `.env_`, wait for a person's answer. Names such as `web.env` are refused.
+10. **An installation with a script that calls `gitleaks` inside the control-host image**: install gitleaks yourself. The image no longer has it.
+
+#### The order to upgrade to `v0.7.0` in [#v070으로-올리는-순서]
+
+Follow [Steps](#단계) 1 to 4 as they are. For this release, pass `scripts/test-ops.sh upgrade` release files that change one at a time, in the [order control-host → egress proxy → worker](#2-control-host--egress-proxy--worker-순서). Replace the next one only after the one before it is ready on the new release.
+
+- **Upgrade when no turn, or few, are running.** During this upgrade itself [turns may be cut off](#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스). If you replace everything at once with `docker compose up -d`, the api and `egress-proxy` are down together, and a turn whose worker cannot say it is alive may fail. A turn that failed can be continued from its session.
+- **The console is not upgraded separately.** It is in the same image as the api. Once every api is on the new release, reload any console left open.
+- **The upgrade is done only when the worker is on it too.** Until then routines' time zones and reminders work as in the earlier release, and [installs with some package tools are refused](#패키지를-검사해서-받는-릴리스).
+
+If the upgrade stops, find what to do by the text in the log.
+
+| Text in the log | What to do |
+| --- | --- |
+| `upgrade it to v0.6.21 first, then to this version` | [Go through `v0.6.21` first](#migration-기록을-파일-하나로-합친-릴리스) |
+| `restore a backup of a database that only releases migrated` | [Restore a backup of a database that only releases have used](#migration-기록을-파일-하나로-합친-릴리스) |
+| `the database owner's password (POSTGRES_PASSWORD) is blank`, `the database does not take the owner's password` | [Finish changing the password](#db-소유자-암호의-기본값을-거절하는-릴리스) |
+| `Slack session links still have no report mode` | [Start the earlier release once more](#옛-push-승인과-slack-연결-설정을-정리하는-릴리스) |
+
+#### After you upgrade to `v0.7.0` [#v070으로-올린-뒤에-할-일]
+
+Do only what applies to you.
+
+1. **An installation that uses connected tools or file uploads in Slack channels shared with another organization**: [turn them on](#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스). They start off.
+2. **An installation with agents that have memory on**: [move what is under "Needs a folder"](#에이전트의-기억을-폴더로-나누는-릴리스). Until it is moved, it is not used in answers.
+3. **An installation with alerts or dashboards built on logs or traces**: change them to the fields and texts listed in the `v0.7.0` section of the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md). If you use `infra/datadog/definitions`, load it again.
+4. **An installation with a repository whose `.gitleaksignore` has lines for the `kubernetes-secret-yaml` rule**: [fix the line numbers](#비밀-값을-찾는-규칙을-하나로-합치는-릴리스).
+5. **An installation still using old invite links whose address starts with `/invite/`**: [make new links and send them](#옛-모양의-초대-링크를-받지-않는-릴리스).
