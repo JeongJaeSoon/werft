@@ -336,6 +336,28 @@ const SEEN: [string, (turn: HeldTurn) => Promise<unknown>][] = [
         [w.world.workspaceId, w.world.agentId, w.nextTs(), turnId],
       ),
   ],
+  [
+    "another topic of its DM, written in Slack",
+    ({ turnId }) =>
+      w.client.query(
+        `WITH topic AS (
+           INSERT INTO conversation_topics (id, workspace_id, agent_id,
+             conversation_id, conversation_kind)
+           SELECT gen_random_uuid(), t.workspace_id, t.agent_id,
+             t.conversation_id, t.conversation_kind
+           FROM conversation_turns ct
+           JOIN conversation_topics t ON t.id = ct.topic_id
+           WHERE ct.id = $1
+           RETURNING *
+         )
+         INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+           requester_id)
+         SELECT gen_random_uuid(), workspace_id, agent_id, id, 1, 'T0TEAM',
+           'D0PERSON', $2, 'user', $3 FROM topic`,
+        [turnId, w.nextTs(), me],
+      ),
+  ],
 ];
 test.each(SEEN)(
   "a session holds the person's own words alone once a turn of the topic saw %s",

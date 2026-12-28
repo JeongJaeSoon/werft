@@ -58,7 +58,6 @@ async function sawTheirsAlone(
             ct.origin = 'm2' AND ct.requester_kind = 'user'
             AND ct.slack_installation_id IS NULL
             AND COALESCE(jsonb_array_length(ct.sources -> 'direct') > 0
-              AND NOT ct.sources ? 'overflow'
               AND NOT jsonb_path_exists(ct.sources,
                 '$.*[*] ? (!exists(@.input_id) || exists(@.ts))'), false)
             -- One that ended before it called its model saw nothing.
