@@ -330,6 +330,11 @@ for _ in $(seq 60); do
   ! curl -sf -o /dev/null "${E2E_API_URL}/readyz" || break
   sleep 2
 done
+# The fake GitHub made its App a new key: the source's went with its volume.
+# GitHub's own would still take the one the database carried over.
+seed_credentials owner_cookie repositories:sample-app -- \
+  dst exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
+  >"$out/seed-restored.log" 2>&1 || { cat "$out/seed-restored.log" >&2; fail "storing the restored fake GitHub's key"; }
 moved_calls "$out/calls-restored.json"
 diff "$out/calls-moved.json" "$out/calls-restored.json" >&2 || fail "the moved model calls read otherwise once restored"
 pass "the $(jq '.items | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"
