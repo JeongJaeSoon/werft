@@ -60,6 +60,7 @@ import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
+import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
@@ -434,7 +435,7 @@ export const slackKo = {
   "slack.emergencyStop.badge": "긴급 정지됨",
   "slack.emergencyStop.by": "{who}님이 {at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
-  "slack.emergencyStop.title": "{channel}에서 긴급 정지",
+  "slack.emergencyStop.title": "이 채널 긴급 정지: {channel}",
   "slack.emergencyStop.description":
     "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 어드민이 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
@@ -446,12 +447,12 @@ export const slackKo = {
   "slack.emergencyStop.submitting": "멈추는 중",
   "slack.emergencyStop.done":
     "{channel}: 세션 {sessions}개와 작업 {turns}개를 멈추고, 보내지 않은 글 {posts}개를 취소했습니다.",
-  "slack.emergencyStop.resumeTitle": "{channel} 다시 켜기",
+  "slack.emergencyStop.resumeTitle": "이 채널 긴급 정지 풀기: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "다시 켜면 이 채널에서 에이전트가 다시 답합니다. 멈춘 세션은 저절로 이어지지 않습니다. 세션에 쓸 수 있는 사람이 재개해야 합니다.",
-  "slack.emergencyStop.resumeSubmit": "다시 켜기",
-  "slack.emergencyStop.resumeSubmitting": "켜는 중",
-  "slack.emergencyStop.resumed": "{channel} 사용을 다시 켰습니다.",
+    "풀면 이 채널에서 에이전트가 다시 답합니다. 멈춘 세션은 저절로 이어지지 않습니다. 세션에 쓸 수 있는 사람이 재개해야 합니다.",
+  "slack.emergencyStop.resumeSubmit": "풀기",
+  "slack.emergencyStop.resumeSubmitting": "푸는 중",
+  "slack.emergencyStop.resumed": "{channel}의 긴급 정지를 풀었습니다.",
   "slack.gone": "삭제됨",
   "slack.add": "연결",
   "slack.noChannels":
@@ -528,6 +529,7 @@ export const ko = {
   ...outputsKo,
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
+  ...sessionEmergencyStopKo,
   ...sessionCleanupsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,

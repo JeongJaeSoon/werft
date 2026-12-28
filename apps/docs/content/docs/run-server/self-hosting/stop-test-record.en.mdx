@@ -21,9 +21,9 @@ Check that the receipt is `succeeded`. If it stays `accepted`, the execution has
 
 ### Agent emergency stop [#emergency-stop]
 
-Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the agent is turned on again, it takes no new session or message. Personal API keys keep working.
+Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the stop is lifted, the agent takes no new session or message. Personal API keys keep working.
 
-Fix the cause, then turn the agent back on. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you turn the agent on ([Agent emergency stop](/agents/create#emergency-stop)).
+Fix the cause, then lift the stop. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you lift it ([Agent emergency stop](/agents/create#emergency-stop)).
 
 ### Member disable [#member-disable]
 
@@ -35,9 +35,9 @@ If the session itself has to stop, terminate it too. If the person knows the val
 
 ### Execution revocation [#execution-revocation]
 
-All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
+In the console this is [one session's emergency stop](/sessions/lifecycle#session-emergency-stop). All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
 
-When the investigation is over, lift it with `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the owner resumes it, or an admin sends a recovery decision.
+When the investigation is over, lift it with **Lift stop** in the console or `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the owner resumes it, or an admin sends a recovery decision.
 
 ### What the four have in common [#common]
 

@@ -37,7 +37,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 실행 권한 회수
 
-1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 긴급 정지로 멈춘 세션은 다시 켜면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 워크스페이스 어드민이 로그인 세션으로 실행 권한을 회수한다(`reason` 필수). 회수하는 화면은 아직 없어 API를 부른다. 세션 id만 있으면 되고, 공유 범위와 비공개 채널에 상관없이 된다. API key로는 부를 수 없다.
+1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 에이전트 긴급 정지로 멈춘 세션은 정지를 풀면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 워크스페이스 어드민이 콘솔에서 [그 세션 하나를 긴급 정지](/sessions/lifecycle#session-emergency-stop)해 실행 권한을 회수한다. 세션 id만 있으면 되고, 공유 범위와 비공개 채널에 상관없이 된다. 아래는 그 화면이 부르는 API다(`reason` 필수). API key로는 부를 수 없다.
 
 ```sh
 # WERFT_COOKIE: the cookie of a signed-in workspace admin

@@ -14,6 +14,8 @@ import {
   cn,
   formatTimestamp,
   RequestStack,
+  RowMenu,
+  RowMenuItem,
   Text,
   Tooltip,
   TooltipContent,
@@ -1015,11 +1017,23 @@ export interface SessionControlsProps extends SessionActionProps {
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
   /**
-   * `head`: the one of pause and resume it takes now, in the session's head.
-   * `tab`: the others, at the details tab's foot. Absent, all of them.
+   * In the session's head: the one of pause and resume it takes now is a
+   * button, and the others are in the ⋯ menu with the host's. Absent, all of
+   * them are buttons.
    */
-  readonly at?: "head" | "tab" | undefined;
+  readonly head?: { readonly menu: SessionHostMenu | undefined } | undefined;
 }
+
+/**
+ * The host's items in the ⋯ menu of a session's head. `close` closes the menu
+ * and returns its button, for a dialog the item opens to focus on close.
+ */
+export interface SessionHostMenu {
+  readonly items?: SessionMenuItems | undefined;
+  /** An admin's, under a line of their own. */
+  readonly adminItems?: SessionMenuItems | undefined;
+}
+type SessionMenuItems = (close: () => HTMLButtonElement | null) => ReactNode;
 
 const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 
@@ -1027,7 +1041,7 @@ const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 export function SessionControls({
   session,
   lead,
-  at,
+  head,
   unavailable,
   refusal,
   onRestarted,
@@ -1049,10 +1063,11 @@ export function SessionControls({
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
   const reason = unavailable?.control;
-  const actions = actionsFor(session).filter(
-    (action) =>
-      at === undefined || HEAD_ACTIONS.includes(action) === (at === "head"),
-  );
+  const taken = actionsFor(session);
+  const actions = head
+    ? taken.filter((action) => HEAD_ACTIONS.includes(action))
+    : taken;
+  const inMenu = taken.filter((action) => !actions.includes(action));
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
@@ -1186,6 +1201,34 @@ export function SessionControls({
       {buttons}
     </div>
   );
+  const { items, adminItems } = head?.menu ?? {};
+  const menu =
+    head && (inMenu.length > 0 || items || adminItems) ? (
+      <RowMenu label={t("session.menu")} disabled={control.isPending}>
+        {(close) => (
+          <>
+            {inMenu.map((action) => (
+              <RowMenuItem
+                key={action}
+                tone={action === "terminate" ? "danger" : undefined}
+                reason={unavailable?.[action] ?? reason}
+                onSelect={() => {
+                  close()?.focus();
+                  choose(action);
+                }}
+              >
+                {t(`session.control.${action}`)}
+              </RowMenuItem>
+            ))}
+            {items?.(close)}
+            {adminItems && (inMenu.length > 0 || items) ? (
+              <hr className="-mx-1 my-1 border-t" />
+            ) : null}
+            {adminItems?.(close)}
+          </>
+        )}
+      </RowMenu>
+    ) : null;
 
   return (
     <>
@@ -1193,6 +1236,7 @@ export function SessionControls({
         <div className="flex flex-wrap items-center gap-2 self-stretch">
           {lead}
           {actions.length === 0 ? null : group}
+          {menu}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a
@@ -1201,7 +1245,7 @@ export function SessionControls({
           ref={outcomeRef}
           outcome={outcome}
           className={
-            at !== "head"
+            head === undefined
               ? "w-0 min-w-full"
               : outcome?.kind === "error"
                 ? "max-w-64"

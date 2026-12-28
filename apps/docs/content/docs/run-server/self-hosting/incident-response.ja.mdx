@@ -37,7 +37,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
-手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。緊急停止で止まったセッションは再びオンにすると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースの管理者がログインセッションで実行権限を取り消します（`reason` 必須）。取り消しの画面はまだないため API を呼びます。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。API key からは呼べません。
+手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。エージェントの緊急停止で止まったセッションは停止を解除すると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースの管理者がコンソールで[そのセッションだけを緊急停止](/sessions/lifecycle#session-emergency-stop)し、実行権限を取り消します。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。下はその画面が呼ぶ API です（`reason` 必須）。API key からは呼べません。
 
 ```sh
 # WERFT_COOKIE: the cookie of a signed-in workspace admin

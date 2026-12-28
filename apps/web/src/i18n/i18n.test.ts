@@ -199,6 +199,11 @@ import {
   sessionCleanupsJa,
   sessionCleanupsKo,
 } from "./session-cleanups.ts";
+import {
+  sessionEmergencyStopEn,
+  sessionEmergencyStopJa,
+  sessionEmergencyStopKo,
+} from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -911,6 +916,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionEmergencyStopKo,
         sessionListKo,
         flowKo,
         linkedKo,
@@ -999,6 +1005,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionEmergencyStopJa,
         sessionListJa,
         flowJa,
         linkedJa,
@@ -1087,6 +1094,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionEmergencyStopEn,
         sessionListEn,
         flowEn,
         linkedEn,

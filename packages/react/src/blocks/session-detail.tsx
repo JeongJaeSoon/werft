@@ -91,6 +91,7 @@ import {
   type SessionActionProps,
   SessionComposer,
   SessionControls,
+  type SessionHostMenu,
 } from "./session-actions.tsx";
 import {
   SessionChat,
@@ -172,8 +173,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
-  /** The host's menu at the end of the head. */
-  readonly menu?: ReactNode;
+  /** The host's items in the ⋯ menu at the end of the head. */
+  readonly menu?: SessionHostMenu | undefined;
   /**
    * The host's whole screen for a session an admin hid, which the API says
    * only to one who could see it. It is given the words for one not found.
@@ -685,15 +686,22 @@ export function SessionDetail({
       under={under && !phone}
       actions={
         <>
-          {stopped ? null : (
-            <SessionControls
-              at="head"
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-            />
-          )}
-          {menu}
+          <SessionControls
+            head={{ menu }}
+            session={detail}
+            unavailable={unavailable}
+            refusal={refusal}
+            endsToo={
+              goesOn(given)
+                ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
+                : undefined
+            }
+            onRestarted={() => {
+              void restarts
+                .refetch()
+                .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
+            }}
+          />
           <DetailPanelTrigger
             asChild={true}
             className={phoneHeaderSlot ? "max-md:hidden" : undefined}
@@ -1099,37 +1107,17 @@ export function SessionDetail({
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
+          more={(open) => (
+            <>
+              <SessionBriefs turns={turns.data?.items} />
+              {/* Read only when looked at: a record list nobody opened is not. */}
+              {detail.launch_records_readable && open && current === "info" ? (
+                <LaunchRecords sessionId={id} renderError={renderError} />
+              ) : null}
+            </>
+          )}
         />
-        <SessionBriefs turns={turns.data?.items} />
         {info?.(detail)}
-        {/* Read only when looked at: a record list nobody opened is not. */}
-        {detail.launch_records_readable && current === "info" ? (
-          <LaunchRecords sessionId={id} renderError={renderError} />
-        ) : null}
-        {/* Start over and end stand apart at the tab's foot, pause in the
-            head; a session stopped before its first answer has its two in the
-            chat. */}
-        {stopped ? null : (
-          <div className="border-t pt-3">
-            <SessionControls
-              at="tab"
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-              endsToo={
-                goesOn(given)
-                  ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
-                  : undefined
-              }
-              onRestarted={() => {
-                setSheetOpen(false);
-                void restarts
-                  .refetch()
-                  .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
-              }}
-            />
-          </div>
-        )}
       </TabsContent>
     </Tabs>
   );

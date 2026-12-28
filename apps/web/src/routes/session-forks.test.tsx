@@ -5,6 +5,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { unfoldDetails } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -158,6 +159,7 @@ describe("세션 화면: 갈라진 세션", () => {
     expect(follows(line, screen.getByRole("tablist"))).toBe(true);
 
     await (await setupUser()).click(screen.getByRole("tab", { name: "상세" }));
+    await unfoldDetails();
     const info = document.querySelector<HTMLElement>(
       "[data-slot=session-info]",
     ) as HTMLElement;

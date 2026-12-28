@@ -91,8 +91,6 @@ const SCREEN_PENDING_AUTH =
 const SCREEN_PENDING_OPERATIONS = [
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/admin/sessions/{id}/execution-restore",
-  "post /v1/admin/sessions/{id}/execution-revocation",
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/mcp-servers/{id}/default-install",

@@ -15,6 +15,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { sessionCommand, sessionMenu } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -71,27 +72,30 @@ describe("세션 머리의 [⋯] 메뉴", () => {
       [`GET /v1/sessions/${session.id}`]: () => json(200, session),
       ...routes,
     });
-  const menu = { name: "세션 메뉴" };
+  /** The session's own commands, before what hiding adds. */
+  const own = ["새로 시작", "세션 끝내기"];
+  const items = async () =>
+    within(await sessionMenu())
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
 
   test("대화를 시작한 구성원은 이유 없이도 부탁하고, 숨겨지기 전까지 취소한다", async () => {
     const { api } = at(requestServer());
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", menu));
-    expect(
-      screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["숨기기 부탁"]);
-    await user.click(screen.getByRole("menuitem"));
+    expect(await items()).toEqual([...own, "숨기기 부탁"]);
+    await user.click(await sessionCommand("숨기기 부탁"));
     const dialog = within(await screen.findByRole("dialog"));
     dialog.getByRole("radio", { name: "고르지 않음", checked: true });
     await user.click(dialog.getByRole("button", { name: "부탁하기" }));
 
     await screen.findByText(/^숨기기를 부탁했습니다 · /);
     await gone(() => screen.queryByRole("dialog"));
-    // Asked once: the menu has nothing left for them.
-    expect(screen.queryByRole("button", menu) === null).toBe(true);
+    // Asked once: the menu no longer offers it.
+    expect(await items()).toEqual(own);
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "부탁 취소" }));
-    await screen.findByRole("button", menu);
-    expect(screen.queryByText(/^숨기기를 부탁했습니다/) === null).toBe(true);
+    await gone(() => screen.queryByText(/^숨기기를 부탁했습니다/));
+    expect(await items()).toEqual([...own, "숨기기 부탁"]);
     expect(sent(api.calls)).toEqual([
       ["POST", { conversation_id: session.id, reason: null }],
       ["DELETE", null],
@@ -105,11 +109,8 @@ describe("세션 머리의 [⋯] 메뉴", () => {
       permissions: [...who.permissions, "conversation.hide"],
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", menu));
-    expect(
-      screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["대화 숨기기"]);
-    await user.click(screen.getByRole("menuitem"));
+    expect(await items()).toEqual([...own, "대화 숨기기"]);
+    await user.click(await sessionCommand("대화 숨기기"));
     await waitFor(() =>
       expect(history.location.href).toBe(
         `/sessions/hidden/new?conversation=${session.id}`,
@@ -117,7 +118,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     );
   });
 
-  test("시작하지 않은 구성원에게는 메뉴가 없다", async () => {
+  test("시작하지 않은 구성원에게는 숨기는 말이 없다", async () => {
     const { api } = at({ [HIDING]: () => json(200, told()) });
     await screen.findByRole("heading", { name: /웹훅 고치기/ });
     await waitFor(() =>
@@ -125,7 +126,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
         api.calls.some(({ path }) => path === "/v1/conversation-hiding"),
       ).toBe(true),
     );
-    expect(screen.queryByRole("button", menu) === null).toBe(true);
+    expect(await items()).toEqual(own);
   });
 });
 

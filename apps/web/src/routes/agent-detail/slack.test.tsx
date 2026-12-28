@@ -5464,7 +5464,7 @@ describe("Slack emergency stop", () => {
     ).toEqual(["채널 설정", "긴급 정지"]);
     await user.click(screen.getByRole("menuitem", { name: "긴급 정지" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "#general에서 긴급 정지",
+      name: "이 채널 긴급 정지: #general",
     });
     await user.click(within(dialog).getByRole("button", { name: "긴급 정지" }));
     expect(within(dialog).getByText("이유를 입력하세요.")).toBeDefined();
@@ -5508,7 +5508,7 @@ describe("Slack emergency stop", () => {
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(document.activeElement).toBe(stop));
     await user.keyboard("{Enter}");
-    await screen.findByRole("dialog", { name: "#general에서 긴급 정지" });
+    await screen.findByRole("dialog", { name: "이 채널 긴급 정지: #general" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(menu));
@@ -5541,7 +5541,7 @@ describe("Slack emergency stop", () => {
     expect(screen.queryByRole("menuitem", { name: "긴급 정지" })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: "긴급 정지 풀기" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "#general 다시 켜기",
+      name: "이 채널 긴급 정지 풀기: #general",
     });
     expect(dialog.textContent).toContain("이유: 유출 의심");
   });
@@ -5641,19 +5641,19 @@ describe("Slack emergency stop", () => {
       await screen.findByRole("switch", { name: "#general에서 사용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "#general 다시 켜기",
+      name: "이 채널 긴급 정지 풀기: #general",
     });
     expect(dialog.textContent).toContain("관리자님이");
     expect(dialog.textContent).toContain("이유: 유출 의심");
     // Nothing is written by the switch itself.
     expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "다시 켜기" }));
+    await user.click(within(dialog).getByRole("button", { name: "풀기" }));
     expect(within(dialog).getByText("이유를 입력하세요.")).toBeDefined();
     expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
     await user.type(within(dialog).getByLabelText("이유"), "확인 끝");
-    await user.click(within(dialog).getByRole("button", { name: "다시 켜기" }));
+    await user.click(within(dialog).getByRole("button", { name: "풀기" }));
     expect(
-      await screen.findByText("#general 사용을 다시 켰습니다."),
+      await screen.findByText("#general의 긴급 정지를 풀었습니다."),
     ).toBeDefined();
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       channel_id: "C123",

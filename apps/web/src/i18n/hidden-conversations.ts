@@ -246,7 +246,6 @@ export const hiddenConversationsKo = {
   "hiddenConversations.domain":
     "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
 
-  "hiddenConversations.menu": "세션 메뉴",
   "hiddenConversations.ask": "숨기기 부탁",
   "hiddenConversations.ask.title": "이 대화를 숨겨 달라고 부탁할까요?",
   "hiddenConversations.ask.seen":
@@ -552,7 +551,6 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.domain":
     "This workspace does not allow the domain of the account you signed in again with. If it was a different account, try again with the one you are using.",
 
-  "hiddenConversations.menu": "Session menu",
   "hiddenConversations.ask": "Ask to hide",
   "hiddenConversations.ask.title": "Ask to have this conversation hidden?",
   "hiddenConversations.ask.seen":
@@ -854,7 +852,6 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.domain":
     "再ログインしたアカウントのドメインはワークスペースで許可されていません。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
 
-  "hiddenConversations.menu": "セッションのメニュー",
   "hiddenConversations.ask": "非表示を依頼",
   "hiddenConversations.ask.title": "この会話を非表示にするよう依頼しますか？",
   "hiddenConversations.ask.seen":

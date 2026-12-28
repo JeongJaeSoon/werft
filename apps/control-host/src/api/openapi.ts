@@ -6916,7 +6916,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/admin/sessions/{id}/execution-revocation",
     operationId: "adminRevokeSessionExecution",
-    screenPending: true,
     tag: "Admin",
     summary: "Emergency-stop one session, with a reason",
     description:
@@ -6944,7 +6943,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/admin/sessions/{id}/execution-restore",
     operationId: "adminRestoreSessionExecution",
-    screenPending: true,
     tag: "Admin",
     summary: "Lift the emergency stop of one session, with a reason",
     description:

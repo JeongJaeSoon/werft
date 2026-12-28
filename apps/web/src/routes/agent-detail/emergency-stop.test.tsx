@@ -79,7 +79,7 @@ describe("긴급 정지 단추가 보이는 사람", () => {
     expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지");
   });
 
-  test("관리하지 않는 구성원: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
+  test("관리하지 않는 구성원: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[풀기]는 0개다", async () => {
     const { container, api } = renderAt(SETTINGS, {
       ...agentServer({ emergencyStop: STOPPED }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -94,7 +94,7 @@ describe("긴급 정지 단추가 보이는 사람", () => {
       expect(api.calls.some((call) => call.path === "/v1/my-teams")).toBe(true),
     );
     expect(
-      page.queryAllByRole("button", { name: /긴급 정지|다시 켜기/ }).length,
+      page.queryAllByRole("button", { name: /긴급 정지|풀기/ }).length,
     ).toBe(0);
   });
 });
@@ -110,12 +110,14 @@ describe("긴급 정지 대화상자", () => {
     await zoneButtons(container);
     await user.click(page.getByRole("button", { name: "에이전트 긴급 정지" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
-    expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
+    expect(dialog.getByRole("heading").textContent).toBe(
+      "이 에이전트 긴급 정지: 결제 담당",
+    );
     await dialog.findByText(
       "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 1개는 실패로 끝납니다.",
     );
     dialog.getByText(
-      "되돌리기: [다시 켜기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
+      "되돌리기: [풀기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
     );
     dialog.getByText(
       "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
@@ -141,10 +143,7 @@ describe("긴급 정지 대화상자", () => {
     expect((await stopBand(container)).textContent).toMatch(
       /Owner님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
     );
-    expect(await zoneButtons(container)).toEqual([
-      "다시 켜기",
-      "에이전트 삭제",
-    ]);
+    expect(await zoneButtons(container)).toEqual(["풀기", "에이전트 삭제"]);
   });
 
   test.each([
@@ -253,7 +252,7 @@ describe("긴급 정지 대화상자", () => {
     },
   );
 
-  test("폰에서 [긴급 정지], [다시 켜기], [삭제]는 글 아래에 있고, 멈추기 전 설명은 열린 세션이 멈춘다고 적는다", async () => {
+  test("폰에서 [긴급 정지], [풀기], [삭제]는 글 아래에 있고, 멈추기 전 설명은 열린 세션이 멈춘다고 적는다", async () => {
     for (const emergencyStop of [null, STOPPED]) {
       const { container } = renderAt(SETTINGS, {
         ...agentServer({ emergencyStop }).routes,
@@ -269,14 +268,14 @@ describe("긴급 정지 대화상자", () => {
       }
       expect(
         zone.textContent?.includes(
-          "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다.",
+          "열린 세션을 모두 바로 멈추고, 풀 때까지 새 세션과 대화를 받지 않습니다.",
         ),
       ).toBe(emergencyStop === null);
       cleanup();
     }
   });
 
-  test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
+  test("위험 구역 안 [풀기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
     const { container } = renderAt(SETTINGS, {
       ...agentServer({ emergencyStop: STOPPED }).routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -284,7 +283,7 @@ describe("긴급 정지 대화상자", () => {
     const zone = await within(container).findByRole("region", {
       name: "위험 구역",
     });
-    const resume = within(zone).getByRole("button", { name: "다시 켜기" });
+    const resume = within(zone).getByRole("button", { name: "풀기" });
     expect(resume.className.split(" ")).toContain("border");
     expect(resume.className.split(" ")).toContain("bg-card");
     expect(resume.className.split(" ")).toContain("border-border-strong");
@@ -308,17 +307,19 @@ describe("긴급 정지 대화상자", () => {
     // The name and the reason are each isolated from the sentence around them.
     expect(within(alert).getByText("정서윤").tagName).toBe("BDI");
     expect(within(alert).getByText("키 유출 의심").tagName).toBe("BDI");
-    await user.click(within(alert).getByRole("button", { name: "다시 켜기" }));
+    await user.click(within(alert).getByRole("button", { name: "풀기" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     dialog.getByText(
-      "다시 켜면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
+      "풀면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
     );
     dialog.getByText("키 유출 의심");
-    await user.click(dialog.getByRole("button", { name: "다시 켜기" }));
+    await user.click(dialog.getByRole("button", { name: "풀기" }));
     dialog.getByText("이유를 입력하세요.");
     await user.type(dialog.getByRole("textbox"), "원인을 막음");
-    await user.click(dialog.getByRole("button", { name: "다시 켜기" }));
-    await page.findByText("다시 켰습니다. 새 세션과 대화를 다시 받습니다.");
+    await user.click(dialog.getByRole("button", { name: "풀기" }));
+    await page.findByText(
+      "긴급 정지를 풀었습니다. 새 세션과 대화를 다시 받습니다.",
+    );
     expect(
       api.calls
         .filter((call) => call.path === REENABLE)
@@ -354,11 +355,11 @@ describe("긴급 정지 대화상자", () => {
 
     await press("에이전트 긴급 정지", "긴급 정지", "키 유출 의심");
     await waitFor(async () =>
-      expect((await zoneButtons(container))[0]).toBe("다시 켜기"),
+      expect((await zoneButtons(container))[0]).toBe("풀기"),
     );
     expect(document.activeElement).toBe(zone);
 
-    await press("다시 켜기", "다시 켜기", "원인을 막음");
+    await press("풀기", "풀기", "원인을 막음");
     await waitFor(async () =>
       expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지"),
     );
@@ -399,7 +400,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       await within(container).findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
-      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 쓰입니다.",
+      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 풀면 쓰입니다.",
     );
     expect(section.textContent).not.toContain("일시 정지");
   });

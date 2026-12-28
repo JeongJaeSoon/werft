@@ -61,6 +61,7 @@ import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
+import { sessionEmergencyStopJa } from "./session-emergency-stop.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -431,7 +432,7 @@ export const slackJa = {
   "slack.emergencyStop.badge": "緊急停止中",
   "slack.emergencyStop.by": "{who} が {at} に停止しました。理由: {reason}",
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
-  "slack.emergencyStop.title": "{channel} で緊急停止",
+  "slack.emergencyStop.title": "このチャンネルを緊急停止: {channel}",
   "slack.emergencyStop.description":
     "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者か管理者がエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
@@ -444,12 +445,13 @@ export const slackJa = {
   "slack.emergencyStop.submitting": "停止中",
   "slack.emergencyStop.done":
     "{channel}: セッション {sessions} 件と作業 {turns} 件を止め、未送信の投稿 {posts} 件を取り消しました。",
-  "slack.emergencyStop.resumeTitle": "{channel} を再びオンにする",
+  "slack.emergencyStop.resumeTitle":
+    "このチャンネルの緊急停止を解除: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "オンにすると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
-  "slack.emergencyStop.resumeSubmit": "オンにする",
-  "slack.emergencyStop.resumeSubmitting": "オンにしています",
-  "slack.emergencyStop.resumed": "{channel} を再びオンにしました。",
+    "解除すると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
+  "slack.emergencyStop.resumeSubmit": "解除",
+  "slack.emergencyStop.resumeSubmitting": "解除中",
+  "slack.emergencyStop.resumed": "{channel} の緊急停止を解除しました。",
   "slack.gone": "削除済み",
   "slack.add": "接続",
   "slack.noChannels":
@@ -527,6 +529,7 @@ export const ja: Record<MessageKey, string> = {
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
+  ...sessionEmergencyStopJa,
   ...sessionCleanupsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,

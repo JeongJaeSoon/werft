@@ -19,7 +19,7 @@ import {
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { Copy, Globe, KeyRound, UsersRound } from "lucide-react";
+import { ChevronRight, Copy, Globe, KeyRound, UsersRound } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -262,10 +262,9 @@ function SessionIdCopy({ id }: { readonly id: string }) {
 }
 
 /**
- * The details tab's values: the title with its rename, the id to copy, the
- * agent and its settings, who asked and where, the first message, when it
- * started, who sees it with the owner's way to change that, how isolated it
- * runs, what tools can read when it runs Docker, and its tokens and cost.
+ * The details tab's values: the title with its rename, who sees it with the
+ * owner's way to change that, when it started and what it cost. The rest is
+ * folded under them, with what the caller adds there.
  */
 export function SessionInfo({
   session,
@@ -280,8 +279,11 @@ export function SessionInfo({
   tokens,
   cost,
   received,
+  more,
 }: ShareProps & {
   readonly session: SessionDetailData;
+  /** What the fold holds after its values, given whether it is open. */
+  readonly more: (open: boolean) => ReactNode;
   /** The work it was opened to do, when another agent handed it over. */
   readonly received: HandoffView | undefined;
   readonly title: ReactNode;
@@ -297,6 +299,7 @@ export function SessionInfo({
 }) {
   const { t, locale } = useBlockText();
   const { renderLink } = useWerft();
+  const [open, setOpen] = useState(false);
   const person = session.created_by?.display_name;
   const channel = session.channel;
   const ChannelIcon = channel ? CHANNEL_ICON[channel] : null;
@@ -312,6 +315,36 @@ export function SessionInfo({
         </>
       ),
     },
+    ...(received
+      ? handedRows(t, renderLink, received)
+      : [
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: (
+              <>
+                <SessionShare
+                  share={share}
+                  failure={shareFailure}
+                  onRetry={retryShare}
+                  mine={startedBy(session, viewerUserId)}
+                  labelled
+                />
+                {share && !shareFailure && shareAction
+                  ? shareAction(session, share)
+                  : null}
+              </>
+            ),
+          },
+        ]),
+    {
+      id: "started",
+      label: t("session.info.started"),
+      value: <TableTime value={session.created_at} locale={locale} />,
+    },
+    { id: "cost", label: t("session.info.cost"), value: cost ?? none },
+  ];
+  const folded: KeyValueItem[] = [
     {
       id: "id",
       label: t("session.info.id"),
@@ -360,33 +393,6 @@ export function SessionInfo({
             ),
           },
         ]),
-    {
-      id: "started",
-      label: t("session.info.started"),
-      value: <TableTime value={session.created_at} locale={locale} />,
-    },
-    ...(received
-      ? handedRows(t, renderLink, received)
-      : [
-          {
-            id: "share",
-            label: t("session.info.share"),
-            value: (
-              <>
-                <SessionShare
-                  share={share}
-                  failure={shareFailure}
-                  onRetry={retryShare}
-                  mine={startedBy(session, viewerUserId)}
-                  labelled
-                />
-                {share && !shareFailure && shareAction
-                  ? shareAction(session, share)
-                  : null}
-              </>
-            ),
-          },
-        ]),
     ...(session.isolation_level
       ? [
           {
@@ -429,18 +435,38 @@ export function SessionInfo({
             ),
           },
         ]),
-    { id: "cost", label: t("session.info.cost"), value: cost ?? none },
     ...retention(session, t, locale),
   ];
   return (
-    <KeyValueList
-      variant="grid"
-      items={items}
-      data-slot="session-info"
-      className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
-    />
+    <div data-slot="session-info" className="flex min-w-0 flex-col gap-6">
+      <KeyValueList variant="grid" items={items} className={INFO_GRID} />
+      <details
+        data-slot="session-info-more"
+        className="group/more min-w-0"
+        onToggle={(event) => {
+          // A fold inside it opening says so here too.
+          if (event.target === event.currentTarget)
+            setOpen(event.currentTarget.open);
+        }}
+      >
+        <summary className="flex w-fit cursor-pointer max-md:min-h-11 list-none items-center gap-1 rounded-control font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            className="size-4 text-muted-foreground transition-transform group-open/more:rotate-90 motion-reduce:transition-none"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          {t("session.info.more")}
+        </summary>
+        <div className="mt-3 flex min-w-0 flex-col gap-6">
+          <KeyValueList variant="grid" items={folded} className={INFO_GRID} />
+          {more(open)}
+        </div>
+      </details>
+    </div>
   );
 }
+
+const INFO_GRID = "grid-cols-[max-content_minmax(0,1fr)] gap-x-6";
 
 /**
  * Until when a closed session's workspace is kept: a details row, none once

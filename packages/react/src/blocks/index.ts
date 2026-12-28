@@ -12,6 +12,7 @@ export type {
   ApprovalLayout,
   SessionAction,
   SessionActionProps,
+  SessionHostMenu,
 } from "./session-actions.tsx";
 export {
   type ChatItem,

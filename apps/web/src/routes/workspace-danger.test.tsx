@@ -44,7 +44,7 @@ const gone = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("모든 에이전트 긴급 정지", () => {
-  test("[보안] 이유를 적어야 멈추고, 멈추면 줄이 [다시 켜기]가 되며 초점은 구역에 남는다", async () => {
+  test("[보안] 이유를 적어야 멈추고, 멈추면 줄이 [풀기]가 되며 초점은 구역에 남는다", async () => {
     let stopped = false;
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(stopped)),
@@ -81,13 +81,13 @@ describe("모든 에이전트 긴급 정지", () => {
     await screen.findByText(
       "모든 에이전트를 긴급 정지했습니다. 세션 4개와 턴 5개를 멈추고, 보내지 않은 게시물 1개를 취소했습니다.",
     );
-    await waitFor(() => expect(buttons(region)).toEqual(["다시 켜기"]));
+    await waitFor(() => expect(buttons(region)).toEqual(["풀기"]));
     expect(document.activeElement === region).toBe(true);
 
-    await user.click(within(region).getByRole("button", { name: "다시 켜기" }));
+    await user.click(within(region).getByRole("button", { name: "풀기" }));
     form = await dialog();
     await user.type(form.getByRole("textbox"), "원인을 막음");
-    await user.click(form.getByRole("button", { name: "다시 켜기" }));
+    await user.click(form.getByRole("button", { name: "풀기" }));
     await gone();
     await waitFor(() =>
       expect(buttons(region)).toEqual(["모든 에이전트 긴급 정지"]),
@@ -97,7 +97,7 @@ describe("모든 에이전트 긴급 정지", () => {
     ).toEqual([{ reason: "키 유출 의심" }, { reason: "원인을 막음" }]);
   });
 
-  test("다른 어드민이 먼저 멈췄으면 그렇다고 말하고, 닫으면 [다시 켜기]와 초점이 구역에 있다", async () => {
+  test("다른 어드민이 먼저 멈췄으면 그렇다고 말하고, 닫으면 [풀기]와 초점이 구역에 있다", async () => {
     let stopped = false;
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(stopped)),
@@ -115,7 +115,7 @@ describe("모든 에이전트 긴급 정지", () => {
     await user.type(form.getByRole("textbox"), "키 유출 의심");
     await user.click(form.getByRole("button", { name: "긴급 정지" }));
     await form.findByText("이미 긴급 정지되어 있습니다.");
-    await waitFor(() => expect(region.textContent).toContain("다시 켜기"));
+    await waitFor(() => expect(region.textContent).toContain("풀기"));
     await user.click(form.getByRole("button", { name: "취소" }));
     await gone();
     expect(document.activeElement === region).toBe(true);

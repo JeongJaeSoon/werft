@@ -12,6 +12,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand } from "../test-support/session-parts.ts";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -492,11 +493,9 @@ describe("the session that handed work on", () => {
   });
 
   test("ending the session says that the work it handed on stops too", async () => {
-    open({ given: [docs()] }, { path: "?tab=info" });
+    open({ given: [docs()] });
     await line();
-    await (await setupUser()).click(
-      await screen.findByRole("button", { name: "세션 끝내기" }),
-    );
+    await (await setupUser()).click(await sessionCommand("세션 끝내기"));
     expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "맡긴 일도 함께 멈춥니다.",
     );

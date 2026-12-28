@@ -5,11 +5,12 @@ import { agentEmergencyStopKo } from "../i18n/agent-emergency-stop.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 const { agentStopOnSession } = await import("./session-agent-stop.tsx");
 
-const restartButton = () => screen.findByRole("button", { name: "새로 시작" });
+const restartItem = () => sessionCommand("새로 시작");
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000b4";
 const AT = "2026-12-16T05:20:00.000Z";
@@ -202,7 +203,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     expect(screen.getByText("정서윤").tagName).toBe("BDI");
     screen.getByText(
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     );
     const resumes = await screen.findAllByRole("button", { name: /다시 시작/ });
     for (const resume of resumes) {
@@ -275,7 +276,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(why?.textContent).toBe("에이전트가 긴급 정지됨");
     expect(band.contains(why)).toBe(true);
     const long =
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
     expect(band.textContent).not.toContain(long);
     const field = screen.getByRole("textbox", { name: "다음 지시" });
     expect(field.hasAttribute("disabled")).toBe(true);
@@ -313,7 +314,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       ),
     );
     await screen.findByText(
-      "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켜면 바로 다시 받습니다.",
+      "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 긴급 정지를 풀면 바로 다시 받습니다.",
     );
     expect(screen.queryByText(/\[다시 시작\]을 누르면/)).toBeNull();
   });
@@ -321,7 +322,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
   test("다시 켠 뒤: 저절로 이어지지 않는다는 띠로 바뀐다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, routes(agentServer().routes));
     await screen.findByText(
-      "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+      "에이전트의 긴급 정지가 풀렸습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
     );
     expect(
       screen.queryByText(
@@ -370,7 +371,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
         .split(" ")
         .map((ref) => document.getElementById(ref)?.textContent);
       expect(described).toContain(
-        "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+        "에이전트의 긴급 정지가 풀렸습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
       );
       const resume = within(band).getByRole("button", { name: "다시 시작" });
       expect(resume.hasAttribute("disabled")).toBe(false);
@@ -448,12 +449,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
+    expect((await restartItem()).getAttribute("aria-disabled")).toBe("true");
     expect(
-      screen
-        .getByRole("button", { name: "세션 끝내기" })
-        .getAttribute("aria-disabled"),
+      (await sessionCommand("세션 끝내기")).getAttribute("aria-disabled"),
     ).toBeNull();
+    await (await setupUser()).keyboard("{Escape}");
     // An active session would take a message; only the stop turns the field off.
     expect(
       screen
@@ -481,9 +481,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       await screen.findByText(
         "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
-      const terminate = await screen.findByRole("button", {
-        name: "세션 끝내기",
-      });
+      const terminate = await sessionCommand("세션 끝내기");
       expect(terminate.getAttribute("aria-disabled")).toBeNull();
       // The band's own [다시 시작] is off too; this is the controls' one.
       const control = screen
@@ -494,11 +492,13 @@ describe("세션 화면의 긴급 정지 띠", () => {
       expect(control?.getAttribute("aria-disabled")).toBe("true");
       // A pausing session offers no restart; a paused one offers it, off.
       if (admission_state === "paused") {
-        expect((await restartButton()).getAttribute("aria-disabled")).toBe(
+        expect((await restartItem()).getAttribute("aria-disabled")).toBe(
           "true",
         );
       } else {
-        expect(screen.queryByRole("button", { name: "새로 시작" })).toBeNull();
+        expect(
+          screen.queryByRole("menuitem", { name: "새로 시작" }),
+        ).toBeNull();
       }
     },
   );
@@ -518,7 +518,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
+    expect((await restartItem()).getAttribute("aria-disabled")).toBe("true");
     // Nothing says it is the agent's stop: it may be the channel's.
     expect(
       screen.queryByText(agentEmergencyStopKo["agent.estop.sessionOffOpen"]),
@@ -539,7 +539,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBeNull();
-    const restart = await restartButton();
+    const restart = await restartItem();
     expect(restart).toBeTruthy();
     expect(restart?.getAttribute("aria-disabled")).toBeNull();
   });
@@ -562,7 +562,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(document.querySelector("[data-status=agent-on-again]")).toBeNull();
     expect(
       screen.queryByText(
-        "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+        "에이전트의 긴급 정지가 풀렸습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
       ),
     ).toBeNull();
   });
@@ -606,9 +606,10 @@ describe("세션 화면의 긴급 정지 띠", () => {
         return found;
       });
       expect(band.textContent).toBe(`${title}${way}`);
-      for (const button of screen.queryAllByRole("button", {
-        name: /다시 시작|새로 시작/,
-      })) {
+      for (const button of [
+        ...screen.queryAllByRole("button", { name: /다시 시작/ }),
+        await restartItem(),
+      ]) {
         expect(button.getAttribute("aria-disabled")).toBe("true");
       }
       expect(screen.queryByText("에이전트가 긴급 정지됨")).toBeNull();
@@ -783,12 +784,12 @@ describe("세션 화면의 긴급 정지 띠", () => {
       "켜기 전",
       true,
       "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     ],
     [
       "켠 뒤",
       false,
-      "에이전트가 다시 켜졌습니다.",
+      "에이전트의 긴급 정지가 풀렸습니다.",
       "이 세션은 멈춰 있습니다. 다시 시작할 수 있는 사람이 [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
     ],
   ] as const)(

@@ -144,6 +144,12 @@ export async function setupDom({
     await GlobalRegistrator.unregister();
   });
 
+  return liveTesting();
+}
+
+/** Testing Library on the window `setupDom` put up, for a helper outside the test file. */
+export async function liveTesting(): Promise<TestingLibrary> {
+  const testingLibrary = await import("@testing-library/react");
   // Testing Library's own `screen` is bound to the document that existed when
   // it first loaded, which an earlier file's window took with it.
   const screen = new Proxy(testingLibrary.screen, {

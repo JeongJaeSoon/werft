@@ -25,7 +25,7 @@ export const dmKo = {
   "dm.composer.newTopic": "다음 글은 새 주제로 보냅니다.",
   "dm.composer.newTopicCancel": "새 주제 취소",
   "dm.composer.stopped":
-    "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 이어서 쓸 수 있습니다.",
+    "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 풀면 이어서 쓸 수 있습니다.",
   "dm.composer.label": "에이전트에게 보낼 글",
   "dm.composer.placeholder": "메시지 쓰기",
   "dm.composer.send": "보내기",
@@ -143,7 +143,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.composer.newTopic": "Your next message starts a new topic.",
   "dm.composer.newTopicCancel": "Cancel the new topic",
   "dm.composer.stopped":
-    "This agent is emergency-stopped and takes no new messages. You can write again once an agent admin or an admin turns it on.",
+    "This agent is emergency-stopped and takes no new messages. You can write again once an agent admin or an admin lifts the stop.",
   "dm.composer.label": "Message to the agent",
   "dm.composer.placeholder": "Write a message",
   "dm.composer.send": "Send",
@@ -265,7 +265,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.composer.newTopic": "次のメッセージは新しいトピックとして送ります。",
   "dm.composer.newTopicCancel": "新しいトピックをやめる",
   "dm.composer.stopped":
-    "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者か管理者がオンにすると再び書けます。",
+    "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者か管理者が解除すると再び書けます。",
   "dm.composer.label": "エージェントへのメッセージ",
   "dm.composer.placeholder": "メッセージを書く",
   "dm.composer.send": "送信",

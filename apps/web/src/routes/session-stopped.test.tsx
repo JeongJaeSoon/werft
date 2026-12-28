@@ -3,6 +3,7 @@ import type { SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionMenu } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -394,6 +395,11 @@ describe("a session cut off after its last save", () => {
 });
 
 describe("the controls a session is shown", () => {
+  const commands = async () =>
+    within(await sessionMenu())
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+
   test("only what the server lists is drawn", async () => {
     show(
       session({
@@ -404,13 +410,17 @@ describe("the controls a session is shown", () => {
         available_actions: ["message", "restart"],
       }),
     );
-    expect(
-      await screen.findByRole("button", { name: "새로 시작" }),
-    ).toBeTruthy();
+    expect(await commands()).toEqual(["새로 시작"]);
     expect(field()?.disabled).toBe(false);
-    for (const name of ["일시 정지", "세션 끝내기"]) {
-      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
-    }
+    expect(screen.queryAllByRole("button", { name: "일시 정지" })).toHaveLength(
+      0,
+    );
+  });
+
+  test("one that stopped before its first answer is only ended from the menu", async () => {
+    show(session());
+    await notice();
+    expect(await commands()).toEqual(["세션 끝내기"]);
   });
 });
 
