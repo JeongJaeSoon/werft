@@ -46,6 +46,7 @@ export const assistantSchema = agentSchema
     character: true,
     status: true,
     emergency_stop: true,
+    awaiting_budget: true,
   })
   .extend({
     /** Whether the caller may use it. */

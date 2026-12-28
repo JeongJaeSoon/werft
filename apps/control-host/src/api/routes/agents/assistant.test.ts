@@ -109,7 +109,7 @@ const remove = async () => {
 };
 
 beforeAll(async () => {
-  client = await migratedPGlite();
+  client = await migratedPGlite({ agentBudgets: false });
   db = drizzle(client, { schema }) as unknown as schema.Database;
   await db
     .insert(schema.workspaces)
@@ -219,7 +219,18 @@ test("an admin turns on the one assistant, and nobody turns on a second", async 
     dockerPolicy: "blocked",
   });
   const read = await ask("member", "GET");
-  expect(read.body.assistant).toMatchObject({ usable: true, settings: null });
+  expect(read.body.assistant).toMatchObject({
+    usable: true,
+    settings: null,
+    awaiting_budget: null,
+  });
+  await remove();
+});
+
+test("whoever uses it reads that it has no budget, and whom to ask", async () => {
+  await ask("admin", "POST", { ...turnOn, monthly_budget_usd: 0 });
+  const read = await ask("member", "GET");
+  expect(read.body.assistant.awaiting_budget.admins).toHaveLength(2);
   await remove();
 });
 

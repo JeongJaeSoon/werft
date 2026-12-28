@@ -59899,6 +59899,35 @@
                       }
                     ]
                   },
+                  "awaiting_budget": {
+                    "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "admins": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "more_admins": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "admins",
+                          "more_admins"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "usable": {
                     "type": "boolean"
                   },
@@ -60095,6 +60124,35 @@
                       "stopped_at",
                       "stopped_by",
                       "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "awaiting_budget": {
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "admins": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "more_admins": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "admins",
+                      "more_admins"
                     ],
                     "additionalProperties": false
                   },
@@ -161644,11 +161702,12 @@
                     "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                     "name": "Werft Assistant",
                     "character": {
-                      "kind": "lighthouse",
-                      "color": "slate"
+                      "kind": "lifebuoy",
+                      "color": "orange"
                     },
                     "status": "active",
                     "emergency_stop": null,
+                    "awaiting_budget": null,
                     "usable": true,
                     "ready": true,
                     "settings": {
@@ -162013,11 +162072,12 @@
                     "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                     "name": "Werft Assistant",
                     "character": {
-                      "kind": "lighthouse",
-                      "color": "slate"
+                      "kind": "lifebuoy",
+                      "color": "orange"
                     },
                     "status": "active",
                     "emergency_stop": null,
+                    "awaiting_budget": null,
                     "usable": true,
                     "ready": true,
                     "settings": {

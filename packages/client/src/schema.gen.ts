@@ -22609,6 +22609,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 usable: boolean;
                 ready: boolean;
                 settings: {
@@ -22644,6 +22649,11 @@ export interface components {
                         photo_url?: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
                 } | null;
                 usable: boolean;
                 ready: boolean;
@@ -61262,11 +61272,12 @@ export interface operations {
                      *         "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Werft Assistant",
                      *         "character": {
-                     *           "kind": "lighthouse",
-                     *           "color": "slate"
+                     *           "kind": "lifebuoy",
+                     *           "color": "orange"
                      *         },
                      *         "status": "active",
                      *         "emergency_stop": null,
+                     *         "awaiting_budget": null,
                      *         "usable": true,
                      *         "ready": true,
                      *         "settings": {
@@ -61445,11 +61456,12 @@ export interface operations {
                      *         "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Werft Assistant",
                      *         "character": {
-                     *           "kind": "lighthouse",
-                     *           "color": "slate"
+                     *           "kind": "lifebuoy",
+                     *           "color": "orange"
                      *         },
                      *         "status": "active",
                      *         "emergency_stop": null,
+                     *         "awaiting_budget": null,
                      *         "usable": true,
                      *         "ready": true,
                      *         "settings": {

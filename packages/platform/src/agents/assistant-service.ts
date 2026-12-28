@@ -102,15 +102,16 @@ export function createAssistantService(deps: {
     const record =
       found && (await deps.agents.get(caller.ownerId, found.agentId));
     if (!found || !record) return null;
-    const { id, name, character, status, emergency_stop, active_settings_id } =
+    const { id, name, character, status, emergency_stop, awaiting_budget } =
       record.agent;
-    const ready = active_settings_id !== null;
+    const ready = record.agent.active_settings_id !== null;
     return {
       id,
       name,
       character,
       status,
       emergency_stop,
+      awaiting_budget,
       usable: ready && found.usable,
       ready,
       settings: manages ? settingsOf(record) : null,

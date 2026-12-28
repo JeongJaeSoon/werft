@@ -1779,9 +1779,10 @@ const ASSISTANT_SAVED_EXAMPLE = {
   assistant: {
     id: EXAMPLE_AGENT_ID,
     name: "Werft Assistant",
-    character: { kind: "lighthouse", color: "slate" },
+    character: { kind: "lifebuoy", color: "orange" },
     status: "active",
     emergency_stop: null,
+    awaiting_budget: null,
     usable: true,
     ready: true,
     settings: {

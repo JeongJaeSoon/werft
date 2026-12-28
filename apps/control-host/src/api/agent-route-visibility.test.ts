@@ -317,6 +317,13 @@ describe("an agent the caller may not see", () => {
     }
   }, 60_000);
 
+  test("a person's own talk with the assistant has every route an agent's has", () => {
+    const talk = [...JUDGED_BY_ITSELF].filter(
+      (operation) => operation !== "reenableSlackBinding",
+    );
+    expect(talk.filter((id) => !ASSISTANT_OPERATIONS.has(id))).toEqual([]);
+  });
+
   test("a stopped channel of it is turned on by no one who sees neither, as if it were not there", async () => {
     let reached = 0;
     const bindings = createSurfaceBindingService({
