@@ -196,6 +196,7 @@ function harness(
     };
     codec?: CheckpointCodec;
     uploadBytesInFlight?: number;
+    mayName?: (path: string) => boolean;
   } = {},
 ) {
   const gateway = options.gateway ?? new FakeWorkerGateway();
@@ -252,6 +253,7 @@ function harness(
     ...(options.uploadBytesInFlight === undefined
       ? {}
       : { uploadBytesInFlight: options.uploadBytesInFlight }),
+    ...(options.mayName === undefined ? {} : { mayName: options.mayName }),
   });
   return { errors, gateway, infos, logger, objects, port, warnings };
 }
@@ -1377,6 +1379,82 @@ describe("a publish that fails for a reason other than the mirror", () => {
     publishFails,
     30_000,
   );
+
+  describe("what people are told of a failed save", () => {
+    const refusal = async (
+      options: Parameters<typeof harness>[0],
+      { takesCause = true, failWrites = 0 } = {},
+    ) => {
+      const h = harness({
+        gateway: new FakeWorkerGateway({
+          checkpoints: {
+            commit: async () => {},
+            requestCheckpoint: async ({ preparation }) =>
+              preparation.status === "rejected"
+                ? {
+                    status: "blocked",
+                    reason: preparation.reason,
+                    detail: preparation.detail,
+                  }
+                : {
+                    status: "ready",
+                    revision: 0,
+                    manifest_ref: manifestRef,
+                    ...(takesCause && { takes_cause: true as const }),
+                  },
+            restorePlan: async () => ({ status: "none" }),
+          },
+        }),
+        ...options,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      if (failWrites > 0) h.objects.failWrites(failWrites);
+      await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
+      return h.gateway.checkpointRequests
+        .map(({ preparation }) => preparation)
+        .filter(({ status }) => status === "rejected");
+    };
+    const named = {
+      captureWorkspace: async () => ({
+        status: "refused" as const,
+        reason: "why, for the log",
+        cause: { kind: "submodule_changed" as const, path: "vendor/lib" },
+      }),
+    };
+
+    test("is the cause the capture named, once the server says it takes one", async () => {
+      expect(await refusal(named)).toMatchObject([
+        { cause: { kind: "submodule_changed", path: "vendor/lib" } },
+      ]);
+      const [untaken] = await refusal(named, { takesCause: false });
+      expect(untaken).not.toHaveProperty("cause");
+    });
+
+    test("leaves out a name that may not be shown", async () => {
+      expect(
+        await refusal({ ...named, mayName: (path) => path !== "vendor/lib" }),
+      ).toEqual([
+        expect.objectContaining({ cause: { kind: "submodule_changed" } }),
+      ]);
+    });
+
+    test("is the store for an upload it did not take, and nothing for a cause unknown", async () => {
+      expect(
+        await refusal({ captureWorkspace: captured() }, { failWrites: 1 }),
+      ).toMatchObject([{ cause: { kind: "storage" } }]);
+      const [unknown] = await refusal({
+        captureWorkspace: async () => {
+          throw new Error("git ls-files failed (exit 128)");
+        },
+      });
+      expect(unknown).toMatchObject({ reason: "publish_failed" });
+      expect(unknown).not.toHaveProperty("cause");
+    });
+  });
 
   test("a manifest the gateway refuses at finalize is recorded the same way", async () => {
     const h = harness();

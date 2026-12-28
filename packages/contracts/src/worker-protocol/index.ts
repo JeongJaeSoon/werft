@@ -38,6 +38,7 @@ import {
   memoryAccessSchema,
   memoryFolderNameSchema,
 } from "../domain/memory.ts";
+import { saveCauseSchema } from "../domain/save-block.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -1098,7 +1099,12 @@ export const checkpointRequestSchema = workerScopeSchema
     preparation: z.discriminatedUnion("status", [
       z.object({ status: z.literal("ready") }).strict(),
       z
-        .object({ status: z.literal("rejected"), ...checkpointRefusalShape })
+        .object({
+          status: z.literal("rejected"),
+          ...checkpointRefusalShape,
+          // Only to a server that said `takes_cause`: an older one refuses it.
+          cause: saveCauseSchema.optional(),
+        })
         .strict(),
     ]),
   })
@@ -1115,6 +1121,8 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     // `remote_base` or `light_checkpoint` and cannot save every workspace that
     // way: never send those names, so that they go on writing whole ones.
     leave_out_remote: z.literal(true).optional(),
+    // A refusal may name its `cause`.
+    takes_cause: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);

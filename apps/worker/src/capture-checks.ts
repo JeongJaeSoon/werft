@@ -6,16 +6,18 @@ import {
   UNRESTORED_PATH_PATTERN,
 } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
+import { because, type Refusal } from "./capture-refusal.ts";
 import { type Git, GitOutputLimitError, type GitResult } from "./workspace.ts";
 
 /** Why `add -u` against this repository would not stage what is on disk. */
 export async function unrepresentable(
   git: Git,
   gitDirectory: string,
-): Promise<string | undefined> {
+): Promise<Refusal | undefined> {
+  const setup = (reason: string) => because("git_setup", reason);
   const shallow = await git(["rev-parse", "--is-shallow-repository"]);
   if (shallow.code !== 0 || shallow.stdout.trim() !== "false") {
-    return "the workspace is a shallow clone";
+    return setup("the workspace is a shallow clone");
   }
   const flags: Array<[string, string]> = [
     ["core.sparseCheckout", "uses sparse checkout"],
@@ -24,7 +26,7 @@ export async function unrepresentable(
   for (const [key, what] of flags) {
     const value = await git(["config", "--bool", "--get", key]);
     if (value.code === 0 && value.stdout.trim() === "true") {
-      return `the workspace ${what}`;
+      return setup(`the workspace ${what}`);
     }
   }
   const partial = await git([
@@ -33,26 +35,31 @@ export async function unrepresentable(
     "^(extensions\\.partialclone|remote\\..*\\.promisor)$",
   ]);
   if (partial.code === 0 && partial.stdout.trim() !== "") {
-    return "the workspace is a partial clone";
+    return setup("the workspace is a partial clone");
   }
   const shared = (await readdir(gitDirectory)).find((name) =>
     name.startsWith("sharedindex."),
   );
-  if (shared !== undefined) return "the workspace uses a split index";
+  if (shared !== undefined) return setup("the workspace uses a split index");
   const staged = await required(git(["ls-files", "-z", "--stage"]), "ls-files");
   for (const entry of staged.split("\0")) {
     if (entry === "") continue;
     const [meta = "", path = ""] = entry.split("\t");
     const [, , stageNumber] = meta.split(" ");
-    if (stageNumber !== "0") return `${path} has unresolved merge conflicts`;
+    if (stageNumber !== "0") {
+      const reason = `${path} has unresolved merge conflicts`;
+      return because("merge_conflict", reason, path);
+    }
   }
   const tagged = await required(git(["ls-files", "-z", "-v"]), "ls-files");
   for (const entry of tagged.split("\0")) {
     if (entry === "") continue;
     const tag = entry.slice(0, 1);
     const path = entry.slice(2);
-    if (tag === "S") return `${path} is marked skip-worktree`;
-    if (tag !== tag.toUpperCase()) return `${path} is marked assume-unchanged`;
+    if (tag === "S") return setup(`${path} is marked skip-worktree`);
+    if (tag !== tag.toUpperCase()) {
+      return setup(`${path} is marked assume-unchanged`);
+    }
   }
   return undefined;
 }
@@ -67,7 +74,8 @@ export async function copyIndex(
   gitDirectory: string,
   destination: string,
   limit: number,
-): Promise<string | undefined> {
+): Promise<Refusal | undefined> {
+  const setup = (reason: string) => because("git_setup", reason);
   let handle: Awaited<ReturnType<typeof open>>;
   try {
     handle = await open(
@@ -76,15 +84,20 @@ export async function copyIndex(
     );
   } catch (error) {
     const code = (error as { code?: unknown }).code;
-    if (code === "ENOENT") return "the workspace has no index";
-    if (code === "ELOOP") return "the workspace index is a symlink";
+    if (code === "ENOENT") return setup("the workspace has no index");
+    if (code === "ELOOP") return setup("the workspace index is a symlink");
     throw error;
   }
   try {
     const info = await handle.stat();
-    if (!info.isFile()) return "the workspace index is not a regular file";
+    if (!info.isFile()) {
+      return setup("the workspace index is not a regular file");
+    }
     if (info.size > limit) {
-      return `the workspace index is ${info.size} bytes, over the ${limit} a checkpoint reads`;
+      return because(
+        "git_limit",
+        `the workspace index is ${info.size} bytes, over the ${limit} a checkpoint reads`,
+      );
     }
     // One byte past what fstat said, so an index still growing is noticed.
     const buffer = new Uint8Array(info.size + 1);
@@ -98,8 +111,10 @@ export async function copyIndex(
       if (bytesRead === 0) break;
       filled += bytesRead;
     }
-    if (filled !== info.size)
-      return "the workspace index changed while it was read";
+    if (filled !== info.size) {
+      const reason = "the workspace index changed while it was read";
+      return because("changing", reason);
+    }
     await writeFile(destination, buffer.subarray(0, filled));
     return undefined;
   } finally {
@@ -118,6 +133,11 @@ export async function required(
   return stdout;
 }
 
+const TRACKED_NAME = because(
+  "file_name",
+  "a tracked file's name is not valid UTF-8",
+);
+
 /**
  * A tracked file whose line endings on disk are not what checking out its
  * staged blob writes under `CHECKPOINT_GIT_CONFIG`, which is how a restore writes
@@ -131,7 +151,7 @@ export async function lineEndingProblem(
   git: (
     args: string[],
   ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<string | undefined> {
+): Promise<Refusal | undefined> {
   const listed = await git(["ls-files", "--eol", "-z"]);
   if (listed.code !== 0) {
     throw new OutsideError(
@@ -140,7 +160,7 @@ export async function lineEndingProblem(
     );
   }
   const entries = namesOf(listed.stdout);
-  if (entries === undefined) return "a tracked file's name is not valid UTF-8";
+  if (entries === undefined) return TRACKED_NAME;
   for (const entry of entries.split("\0")) {
     if (entry === "") continue;
     const tab = entry.indexOf("\t");
@@ -168,7 +188,12 @@ export async function lineEndingProblem(
         ? disk === "crlf" || disk === "mixed"
         : disk === "lf" || disk === "mixed";
     if (differs) {
-      return `${entry.slice(tab + 1)} has ${disk} line endings on disk, and a restore would write ${written}`;
+      const path = entry.slice(tab + 1);
+      return because(
+        "file_rewritten",
+        `${path} has ${disk} line endings on disk, and a restore would write ${written}`,
+        path,
+      );
     }
   }
   return undefined;
@@ -250,7 +275,7 @@ export async function trackedSizes(
   root: string,
   limits: { maxFileBytes: number; maxStagedBytes: number },
   signal: AbortSignal,
-): Promise<{ overLimit: boolean; reason: string } | undefined> {
+): Promise<(Refusal & { overLimit?: true }) | undefined> {
   const listing = async (args: string[]) => {
     const listed = await git(["ls-files", "-z", ...args]);
     if (listed.code !== 0) {
@@ -274,10 +299,7 @@ export async function trackedSizes(
   const modified =
     rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
   if (tracked === undefined || modified === undefined) {
-    return {
-      overLimit: false,
-      reason: "a tracked file's name is not valid UTF-8",
-    };
+    return TRACKED_NAME;
   }
   const changed = new Set(modified.split("\0"));
   let total = 0;

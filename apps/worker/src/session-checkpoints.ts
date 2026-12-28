@@ -63,6 +63,7 @@ import {
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
+import type { Refusal } from "./capture-refusal.ts";
 import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
@@ -137,6 +138,7 @@ import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
+  unreadable,
   type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
@@ -171,6 +173,8 @@ export type SessionCheckpointsOptions = {
   repairTool?: string;
   home?: string;
   logger: WorkerLogger;
+  /** Whether people may be shown a file's name: false for one with a secret. */
+  mayName?: (path: string) => boolean;
   /** Scoped to the session: every key it takes starts with `objectPrefix`. */
   objects: CheckpointObjectStore;
   /** `sessions/<id>/`; known once the claim is in. */
@@ -274,10 +278,14 @@ class PublishFailure extends Error {
   constructor(
     readonly stage: string,
     reason: string,
+    readonly why?: Refusal["cause"],
   ) {
     super(reason);
   }
 }
+
+const TOO_LARGE = { kind: "too_large" } as const;
+const CHANGING = { kind: "changing" } as const;
 
 /**
  * The transcript is missing entries nobody can name. Unlike the other
@@ -347,6 +355,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
   #lastCaptureMs: number | undefined;
+  #takesCause = false;
+  /** What an upload to the store failed with. */
+  readonly #notStored = new WeakSet<Error>();
   readonly #remoteWaits: RemoteWaits;
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
@@ -1011,6 +1022,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     let limit: TranscriptLimitReached | undefined;
     let over: WorkspaceLimitReached | undefined;
     let failed: string | undefined;
+    let cause: Refusal["cause"];
     const timer = new StageTimer();
     let outcome = "failed";
     let reasonCode = "internal_error";
@@ -1056,6 +1068,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             detail: answer.detail,
           });
         } else {
+          this.#takesCause = answer.takes_cause === true;
           revision = answer.revision;
           manifestRef = answer.manifest_ref;
           stage = "publish";
@@ -1089,7 +1102,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         if (error instanceof MirrorLost) lost = error.message;
         else if (error instanceof TranscriptLimitReached) limit = error;
         else if (error instanceof WorkspaceLimitReached) over = error;
-        else failed = `${failedAt}: ${describe(error)}`;
+        else {
+          failed = `${failedAt}: ${describe(error)}`;
+          cause = this.#causeOf(error);
+        }
         context.refused?.(
           error instanceof MirrorLost
             ? { reason: "mirror_error", infrastructure: false }
@@ -1132,7 +1148,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // already says more, and outranks it.
       if (failed !== undefined && !mirrorLost && limit === undefined) {
         await this.#report(
-          { status: "rejected", reason: "publish_failed", detail: failed },
+          {
+            status: "rejected",
+            reason: "publish_failed",
+            detail: failed,
+            ...(this.#takesCause && cause && { cause }),
+          },
           context.scope,
           log,
         );
@@ -1300,7 +1321,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * ahead of the heartbeat that would have recorded it.
    */
   async #report(
-    preparation: RejectedCheckpoint,
+    preparation: RejectedCheckpoint & Pick<Refusal, "cause">,
     scope: WorkerScope,
     log: WorkerLogger = this.#options.logger,
   ): Promise<void> {
@@ -1311,6 +1332,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           status: "rejected",
           reason: preparation.reason,
           detail: preparation.detail,
+          ...(preparation.cause && { cause: preparation.cause }),
         },
       });
     } catch (error) {
@@ -1392,7 +1414,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       try {
         return await objects.putImmutable(key, body, options);
       } catch (caught) {
-        if (!answeredBusy(caught) || given.aborted) throw caught;
+        if (!answeredBusy(caught) || given.aborted) {
+          // A read of the workspace that failed under the put says so itself.
+          if (caught instanceof Error && !(caught instanceof PublishFailure)) {
+            this.#notStored.add(caught);
+          }
+          throw caught;
+        }
         const retryInMs =
           retryAfterMs(caught, this.#options.random ?? Math.random) ??
           Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, LONGEST_RETRY_WAIT_MS);
@@ -1402,9 +1430,29 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           retry_in_ms: retryInMs,
         });
         await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, given);
-        if (given.aborted) throw caught;
+        if (given.aborted) {
+          if (caught instanceof Error) this.#notStored.add(caught);
+          throw caught;
+        }
       }
     }
+  }
+
+  /** What people are told of a failed publish; undefined for a cause unknown. */
+  #causeOf(error: unknown): Refusal["cause"] {
+    if (!(error instanceof PublishFailure)) {
+      return error instanceof Error && this.#notStored.has(error)
+        ? { kind: "storage" }
+        : undefined;
+    }
+    const { why } = error;
+    if (
+      why?.path === undefined ||
+      this.#options.mayName?.(why.path) !== false
+    ) {
+      return why;
+    }
+    return { kind: why.kind };
   }
 
   async #publish(
@@ -1538,7 +1586,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       if (captured.status === "refused") {
         throw captured.overLimit === true
           ? new WorkspaceLimitReached(captured.reason)
-          : new PublishFailure("workspace", captured.reason);
+          : new PublishFailure("workspace", captured.reason, captured.cause);
       }
       const { fingerprint } = captured.capture;
       stillReads = async () => {
@@ -1782,6 +1830,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       throw new PublishFailure(
         "manifest",
         `the manifest would name ${referenced} objects, over the ${DEFAULT_MAX_MANIFEST_OBJECTS} the control plane reads`,
+        TOO_LARGE,
       );
     }
     const createdAt = (this.#options.now?.() ?? new Date()).toISOString();
@@ -1845,6 +1894,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       throw new PublishFailure(
         "manifest",
         `the manifest is ${encoded.bytes.byteLength} bytes, over the ${DEFAULT_MAX_MANIFEST_BYTES} the control plane reads`,
+        TOO_LARGE,
       );
     }
     await storeLeftOut(capture, {
@@ -1967,13 +2017,15 @@ async function* untrackedPart(
 ): AsyncGenerator<Uint8Array> {
   const opened = await openWorkspaceFile({ path: file.path, workspaceRoot });
   if (opened.status === "refused") {
-    throw new PublishFailure("workspace", opened.reason);
+    const { cause, reason } = unreadable(file.path, opened);
+    throw new PublishFailure("workspace", reason, cause);
   }
   try {
     if (opened.size !== file.bytes) {
       throw new PublishFailure(
         "workspace",
         `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
+        CHANGING,
       );
     }
     let position = offset;
@@ -1990,6 +2042,7 @@ async function* untrackedPart(
         throw new PublishFailure(
           "workspace",
           `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
+          CHANGING,
         );
       }
       position += bytesRead;

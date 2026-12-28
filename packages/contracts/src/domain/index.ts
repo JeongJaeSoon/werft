@@ -17,6 +17,7 @@ export * from "./model-call.ts";
 export * from "./progress-note.ts";
 export * from "./recovery-labels.ts";
 export * from "./routine-schedule.ts";
+export * from "./save-block.ts";
 export * from "./sent-file.ts";
 export * from "./settings-file.ts";
 export * from "./slack-budget-notices.ts";

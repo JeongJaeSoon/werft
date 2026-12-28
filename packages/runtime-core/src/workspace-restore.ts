@@ -329,7 +329,12 @@ export type WorkspaceFileOpen =
       size: number;
       status: "opened";
     }
-  | { reason: string; status: "refused" };
+  | {
+      reason: string;
+      status: "refused";
+      /** Set where the file itself is why, and not how it can be read. */
+      found?: "gone" | "no_regular_file";
+    };
 
 /**
  * Opens the regular file at `path` under `workspaceRoot` for reading, by the
@@ -344,9 +349,13 @@ export async function openWorkspaceFile(input: {
   const { path, workspaceRoot } = input;
   const fdDirectory = input.fdDirectory ?? "/proc/self/fd";
   assertWorkspaceRoot(workspaceRoot);
-  const refused = (reason: string): WorkspaceFileOpen => ({
+  const refused = (
+    reason: string,
+    found?: "gone" | "no_regular_file",
+  ): WorkspaceFileOpen => ({
     status: "refused",
     reason: `untracked file ${JSON.stringify(path)} ${reason}`,
+    ...(found && { found }),
   });
   const problem = workspacePathProblem(path);
   if (problem !== undefined) return refused(problem);
@@ -367,7 +376,10 @@ export async function openWorkspaceFile(input: {
     for (const name of names) {
       const child = await openDirectory(`${fdDirectory}/${parent.fd}/${name}`);
       if (child === "missing" || child === "refused") {
-        return refused("is not under directories inside the workspace");
+        return refused(
+          "is not under directories inside the workspace",
+          child === "missing" ? "gone" : "no_regular_file",
+        );
       }
       await closeDirectory(parent);
       parent = child;
@@ -377,14 +389,16 @@ export async function openWorkspaceFile(input: {
       file = await open(`${fdDirectory}/${parent.fd}/${leaf}`, EXISTING_FILE);
     } catch (error) {
       const code = errorCode(error);
-      if (code === "ENOENT") return refused("is gone");
+      if (code === "ENOENT") return refused("is gone", "gone");
       if (!CONFINEMENT_ERRORS.has(code ?? "")) throw error;
-      return refused(`is not a regular file (${code})`);
+      return refused(`is not a regular file (${code})`, "no_regular_file");
     }
     let kept = false;
     try {
       const info = await file.stat();
-      if (!info.isFile()) return refused("is not a regular file");
+      if (!info.isFile()) {
+        return refused("is not a regular file", "no_regular_file");
+      }
       kept = true;
       return {
         status: "opened",

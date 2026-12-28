@@ -36,6 +36,7 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
+import { because, type Refusal } from "./capture-refusal.ts";
 import {
   AS_STORED,
   remotesOf,
@@ -131,8 +132,7 @@ export type UntrackedCapture = {
 
 export type WorkspaceCaptureResult =
   | { capture: WorkspaceCapture; status: "captured" }
-  | {
-      reason: string;
+  | (Refusal & {
       status: "refused";
       /**
        * Set when what the workspace holds is too large to pin: the untracked
@@ -142,11 +142,9 @@ export type WorkspaceCaptureResult =
        * removing files, never by trying again.
        */
       overLimit?: true;
-    };
+    });
 
-type WorkspaceMarker =
-  | { digest: string; status: "marked" }
-  | { reason: string; status: "refused" };
+type WorkspaceMarker = { digest: string; status: "marked" } | CaptureRefused;
 
 export type WorkspaceCaptureLimits = {
   /**
@@ -481,10 +479,12 @@ export async function captureWorkspace(
     }
     await rm(input.bundlePath, { force: true });
   }
-  return {
-    status: "refused",
-    reason: "the workspace changed during both checkpoint capture attempts",
-  };
+  return refused(
+    because(
+      "changing",
+      "the workspace changed during both checkpoint capture attempts",
+    ),
+  );
 }
 
 /**
@@ -576,9 +576,7 @@ async function captureWorkspaceOnce(
   const tooLarge = (reason: string) => refused(reason, true);
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
-  if (scratch === undefined) {
-    return refused("the workspace .git is not a directory");
-  }
+  if (scratch === undefined) return refused(NO_REPOSITORY);
   try {
     const repository = join(scratch, "checkpoint.git");
     const neutralized: Array<[string, string]> = [];
@@ -675,7 +673,11 @@ async function captureWorkspaceOnce(
     const identFile = expanded.split("\n").find((path) => path !== "");
     if (identFile !== undefined) {
       return refused(
-        `${identFile} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+        because(
+          "file_rewritten",
+          `${identFile} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+          identFile,
+        ),
       );
     }
     const tree = (await required(stage(["write-tree"]), "write-tree")).trim();
@@ -730,7 +732,8 @@ async function captureWorkspaceOnce(
       const name = branch.stdout.trim();
       const valid = await workspace(["check-ref-format", name]);
       if (!name.startsWith("refs/heads/") || valid.code !== 0) {
-        return refused(`HEAD is on a ref git would not restore: ${name}`);
+        const reason = `HEAD is on a ref git would not restore: ${name}`;
+        return refused(because("git_setup", reason));
       }
       refs.push([name, headCommit]);
       const upstream = await originUpstream(
@@ -1025,7 +1028,7 @@ async function captureWorkspaceOnce(
           ? {}
           : { fdDirectory: input.fdDirectory }),
       });
-      if (opened.status === "refused") return refused(opened.reason);
+      if (opened.status === "refused") return refused(unreadable(path, opened));
       const over = () => ({
         status: "refused" as const,
         reason: `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
@@ -1048,7 +1051,10 @@ async function captureWorkspaceOnce(
         );
         if (parts === undefined) {
           return refused(
-            `untracked file ${JSON.stringify(path)} changed while it was read`,
+            because(
+              "changing",
+              `untracked file ${JSON.stringify(path)} changed while it was read`,
+            ),
           );
         }
         for (const part of parts) {
@@ -1148,7 +1154,7 @@ async function captureWorkspaceOnce(
       error instanceof GitResourceLimitError ||
       error instanceof GitOutputLimitError
     ) {
-      return refused(error.message);
+      return refused(because("git_limit", error.message));
     }
     throw error;
   } finally {
@@ -1165,10 +1171,27 @@ type Written = {
 
 type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
-const refused = (reason: string, overLimit = false): CaptureRefused =>
-  overLimit
-    ? { status: "refused", reason, overLimit: true }
-    : { status: "refused", reason };
+/** A bare reason is one with no words for people: its cause is unknown. */
+const refused = (why: string | Refusal, overLimit = false): CaptureRefused => ({
+  status: "refused",
+  ...(typeof why === "string" ? { reason: why } : why),
+  ...(overLimit ? { overLimit: true } : {}),
+});
+
+const NO_REPOSITORY = because(
+  "git_setup",
+  "the workspace .git is not a directory",
+);
+const NO_COMMIT = because("git_setup", "HEAD has no commit yet");
+
+const FOUND = { gone: "changing", no_regular_file: "file_type" } as const;
+
+/** Why an untracked file `openWorkspaceFile` would not open is not stored. */
+export const unreadable = (
+  path: string,
+  { found, reason }: { found?: keyof typeof FOUND; reason: string },
+): Refusal =>
+  found === undefined ? { reason } : because(FOUND[found], reason, path);
 
 type CaptureGit = (
   args: string[],
@@ -1233,7 +1256,7 @@ async function beforeStaging(
     ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
     env,
   );
-  if (head.code !== 0) return refused("HEAD has no commit yet");
+  if (head.code !== 0) return refused(NO_COMMIT);
   // Copied, bounded, before any git command reads it: an index a previous
   // engine grew to gigabytes would otherwise be loaded whole by the checks.
   const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
@@ -1246,7 +1269,7 @@ async function beforeStaging(
   }, gitDirectory);
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
-  if (staged !== undefined) return refused(staged.reason, staged.overLimit);
+  if (staged !== undefined) return refused(staged);
   const headCommit = new TextDecoder().decode(head.stdout).trim();
   const text =
     (run: CaptureGit, env: Record<string, string>): SubmoduleGit =>
@@ -1282,7 +1305,7 @@ async function beforeStaging(
     },
   });
   return checked.status === "refused"
-    ? refused(checked.reason)
+    ? checked
     : { headCommit, submodules: checked.submodules };
 }
 
@@ -1326,13 +1349,19 @@ async function untrackedPaths(
   }
   const others = namesOf(listed);
   if (others === undefined) {
-    return refused("an untracked file's name is not valid UTF-8");
+    return refused(
+      because("file_name", "an untracked file's name is not valid UTF-8"),
+    );
   }
   const paths = others.split("\0").filter((path) => path !== "");
   const nested = paths.find((path) => path.endsWith("/"));
   if (nested !== undefined) {
     return refused(
-      `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+      because(
+        "nested_repository",
+        `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+        nested,
+      ),
     );
   }
   if (paths.length > limits.maxUntrackedFiles) {
@@ -1410,10 +1439,7 @@ async function workspaceMarker(
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "marker");
   if (scratch === undefined) {
-    return {
-      status: "refused",
-      reason: "the workspace .git is not a directory",
-    };
+    return refused(NO_REPOSITORY);
   }
   const run = (args: string[], index?: string) =>
     runGitBytes(args, {
@@ -1437,12 +1463,10 @@ async function workspaceMarker(
       "--quiet",
       "HEAD^{commit}",
     ]);
-    if (head.code !== 0) {
-      return { status: "refused", reason: "HEAD has no commit yet" };
-    }
+    if (head.code !== 0) return refused(NO_COMMIT);
     const index = join(scratch, "index");
     const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
-    if (copied !== undefined) return { status: "refused", reason: copied };
+    if (copied !== undefined) return refused(copied);
     const result = await run(
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       index,
