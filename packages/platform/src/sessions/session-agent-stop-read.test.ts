@@ -24,14 +24,14 @@ const PEOPLE = {
 
 const STOP = {
   stopped_at: "2026-12-22T01:00:00.000Z",
-  stopped_by: { user_id: PEOPLE.admin[1], name: "the admin" },
+  stopped_by: { user_id: PEOPLE.admin[1], name: "the owner" },
   reason: "a leak",
 };
 
 function service() {
   const authorization = createAuthorizationPolicy({
     identity: {
-      // The key is the admin's own: even so, no key reads an agent.
+      // The key is the owner's own: even so, no key reads an agent.
       reread: async (subject) => ({
         status: "ok",
         principal: subject.principal,
@@ -162,7 +162,7 @@ const key = callerFor(
 );
 
 test.each([
-  ["a workspace admin", person("admin"), STOP],
+  ["a workspace owner", person("admin"), STOP],
   ["a member of the agent's managing team", person("team"), STOP],
   [
     "a member who reads the session by a share but not its agent",

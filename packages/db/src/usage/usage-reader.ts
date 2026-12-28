@@ -433,6 +433,7 @@ type OutcomeRow = {
   merged_pr_file_changes: UsageOutcomeFiguresRecord["mergedPrFileChanges"];
   cost_of_merged_sessions_usd: string;
   cost_per_merged_pr_usd: string | null;
+  pull_requests_ever: boolean;
   conversation_cost_usd: string;
   conversation_incomplete: number;
 };
@@ -1082,7 +1083,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                coalesce(c.incomplete, 0)::int AS conversation_incomplete,
                CASE WHEN g.merged_pr_count > 0
                  THEN round((g.cost_usd + coalesce(c.cost_usd, 0)) / g.merged_pr_count, 6)::text
-               END AS cost_per_merged_pr_usd
+               END AS cost_per_merged_pr_usd,
+               EXISTS (SELECT 1 FROM ${sessionOutcomes}
+                 WHERE ${sessionOutcomes.type} = 'github_pull_request') AS pull_requests_ever
         FROM g
         LEFT JOIN c ON c.total = g.total
           AND (g.total OR c.agent_id = g.agent_id)
@@ -1111,6 +1114,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         readAt: new Date(total.read_at),
         until: new Date(total.until),
         ...figures(total),
+        pullRequestsEver: total.pull_requests_ever,
         groups: rows
           .filter((row) => !row.total)
           .map((row) => ({ id: row.key, name: row.name, ...figures(row) })),

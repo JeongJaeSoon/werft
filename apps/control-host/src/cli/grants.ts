@@ -9,7 +9,7 @@ import { runParsedDatabaseCommand } from "./database-command.ts";
 import { removedCommand } from "./removed-command.ts";
 
 // Lifts a revocation an operator made with this command's earlier `revoke`,
-// or one from before who revoked was kept: the API refuses an admin's restore
+// or one from before who revoked was kept: the API refuses an owner's restore
 // of those.
 const USAGE = `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`;
 
@@ -21,7 +21,7 @@ export function parseGrantsCommand(argv: string[]): GrantsCommand {
   if (argv[0] === "revoke") {
     throw new Error(
       removedCommand(
-        "The session goes on. A workspace admin stops it with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
+        "The session goes on. A workspace owner stops it with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
       ),
     );
   }
@@ -58,7 +58,7 @@ export function describeGrantsResult(
       return { ok: true, line: `not_revoked ${sessionId}` };
     case "not_found":
       return { ok: false, line: `session ${sessionId} not found` };
-    // Only an admin's restore is refused this way; the command acts as the
+    // Only an owner's restore is refused this way; the command acts as the
     // operator.
     case "operator_revoked":
       return { ok: false, line: `session ${sessionId}: operator_revoked` };

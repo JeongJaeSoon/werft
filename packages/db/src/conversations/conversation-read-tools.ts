@@ -9,6 +9,7 @@ import {
   ENDED_ADMISSION_STATES,
   type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
@@ -87,7 +88,9 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
-  ...(decision.tool === "propose_task" ? { changes: decision.changes } : {}),
+  ...(decision.tool === "propose_task"
+    ? { changes: decision.changes }
+    : decision.unclear && { unclear: true }),
 });
 
 const routineDraftOf = (
@@ -185,6 +188,12 @@ const allSources = (sources: string) =>
     `jsonb_build_object('direct', COALESCE(${sources} -> 'direct', '[]'::jsonb) || COALESCE(${sources} -> 'inherited', '[]'::jsonb))`,
   );
 
+/** The tools kept by name on a turn's permit as what it read. */
+const NAMED_READS: readonly string[] = [
+  ...CONVERSATION_READ_TOOL_VALUES,
+  SCHEDULED_WORK_TOOL,
+];
+
 /**
  * The read tools' side of the database. A call is admitted, and counted, in
  * one transaction holding the turn's permit, so every API process holds a
@@ -259,13 +268,9 @@ export function createPostgresConversationReadToolStore(
         const admitted =
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           (input.tool !== "read_thread" || readsThread);
-        // A decision tool counts the same, but only a read tool's name is
-        // what the turn read.
-        const named =
-          admitted &&
-          (CONVERSATION_READ_TOOL_VALUES as readonly string[]).includes(
-            input.tool,
-          );
+        // A decision tool counts the same, but only the name of a tool that
+        // tells the turn of its agent's own work is what the turn read.
+        const named = admitted && NAMED_READS.includes(input.tool);
         // The call past the limit is counted too, which is how the turn's end
         // knows the server refused one. Only an admitted read's name is kept,
         // once; a permit from before the names were kept stays null.
@@ -856,11 +861,13 @@ export function createPostgresConversationReadToolStore(
             AND e.attempt < q.attempt
           JOIN conversation_turn_permits p ON p.turn_id = e.turn_id
           WHERE q.turn_id = ${turnId}::uuid
-            AND cardinality(p.read_tools) > 0
+            AND p.read_tools && ARRAY[${sqlLiterals(CONVERSATION_READ_TOOL_VALUES)}]
           ORDER BY e.attempt DESC
           LIMIT 1`),
       );
-      return row?.read_tools ?? [];
+      // Read again with no argument, which the others take.
+      const again: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
+      return (row?.read_tools ?? []).filter((tool) => again.includes(tool));
     },
   };
 }

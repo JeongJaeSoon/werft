@@ -70,7 +70,11 @@ describe("clockOfSessionTurn", () => {
   });
 
   /** The session's next turn, asked by `kind`, and the clock it is on. */
-  async function clockOf(kind: string | null, id: string | null) {
+  async function clockOf(
+    kind: string | null,
+    id: string | null,
+    more: Partial<typeof turns.$inferInsert> = {},
+  ) {
     sequence += 1;
     await db.insert(turns).values({
       sessionId: place.sessionId,
@@ -79,6 +83,7 @@ describe("clockOfSessionTurn", () => {
       status: "queued",
       requesterKind: kind,
       requesterId: id,
+      ...more,
     });
     return clockOfSessionTurn(db, {
       sessionId: place.sessionId,
@@ -109,6 +114,46 @@ describe("clockOfSessionTurn", () => {
     expect(await clockOf("slack_user", "U0ASKER")).toEqual(
       person("slack_user", "U0ASKER"),
     );
+  });
+
+  test("a word sent from a browser is on that browser's zone, each person's on their own", async () => {
+    const [here, there] = [randomUUID(), randomUUID()];
+    const seoul = { timeZone: "Asia/Seoul" };
+    const newYork = { timeZone: "America/New_York" };
+    expect(await clockOf("user", here, seoul)).toEqual(seoul);
+    expect(await clockOf("user", there, newYork)).toEqual(newYork);
+    // The agent's own turn goes on with the last of them.
+    expect(await clockOf("agent", place.agentId)).toEqual(newYork);
+    expect(await clockOf("user", here, seoul)).toEqual(seoul);
+    // They travelled.
+    expect(await clockOf("user", here, newYork)).toEqual(newYork);
+  });
+
+  test("a word of theirs with no zone beside it is on the person's, whatever a browser of theirs sent before", async () => {
+    const userId = randomUUID();
+    await clockOf("user", userId, { timeZone: "Asia/Seoul" });
+    expect(await clockOf("user", userId)).toEqual(person("user", userId));
+    expect(await clockOf("agent", place.agentId)).toEqual(
+      person("user", userId),
+    );
+  });
+
+  test("a turn that goes on with a word, or a wait it left wakes, is on the zone sent with it", async () => {
+    const userId = randomUUID();
+    const seoul = { timeZone: "Asia/Seoul" };
+    await clockOf("user", userId, seoul);
+    const askedSequence = sequence;
+    expect(await clockOf("user", userId, { askedSequence })).toEqual(seoul);
+    // Someone else wrote since.
+    await clockOf("user", randomUUID(), { timeZone: "America/New_York" });
+    expect(
+      await clockOf("agent", place.agentId, {
+        requesterAuth: {
+          method: "wait",
+          root: { requester_kind: "user", requester_id: userId },
+        },
+      }),
+    ).toEqual(seoul);
   });
 
   test("a key's turn, a routine that is gone and the agent's own with nobody's before it are on no one's; a turn that is not there is told apart", async () => {

@@ -85,7 +85,7 @@ describe("a routine's pause line", () => {
       routineInput(world, { createdByUserId }),
     );
 
-  test("calls the maker and every admin of the agent, its managing team's members among them, once each", async () => {
+  test("calls the maker and every manager of the agent, the people in its managing team among them, once each", async () => {
     const maker = await member("U0MAKER");
     await admin(maker);
     await inManagingTeam(maker);
@@ -120,7 +120,7 @@ describe("a routine's pause line", () => {
     expect(await routinePauseMentions(db, routine)).toEqual(["U0KEPT"]);
   });
 
-  test("a routine with no maker left calls its agent's admins", async () => {
+  test("a routine with no maker left calls its agent's managers", async () => {
     await admin(await member("U0ADMIN"));
     const routine = await routineMadeBy(null);
     expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);

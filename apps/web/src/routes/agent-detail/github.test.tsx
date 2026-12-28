@@ -645,7 +645,7 @@ describe("에이전트 GitHub 쪽", () => {
     ).toBe(true);
   });
 
-  test("막힌 까닭 뒤에 어드민에게는 설정 화면 링크가, 어드민이 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
+  test("막힌 까닭 뒤에 오너에게는 설정 화면 링크가, 오너가 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
     const { server } = await activeAgent();
     const reason = <R,>(r: R) => ({ available: false, reason: r });
     const [sandbox] = TAB.options.repositories;
@@ -731,7 +731,7 @@ describe("에이전트 GitHub 쪽", () => {
       ],
     ] as const) {
       show(manager, unavailable);
-      await screen.findByText(`${why} 어드민에게 요청하세요.`);
+      await screen.findByText(`${why} 오너에게 요청하세요.`);
       cleanup();
     }
 
@@ -744,15 +744,11 @@ describe("에이전트 GitHub 쪽", () => {
     show(manager, "no_author_app");
     await screen.findByText(/^GitHub가 아직 연결되지 않았습니다\. /);
     expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "App에 이 권한이 없습니다. 어드민에게 요청하세요.",
+      "App에 이 권한이 없습니다. 오너에게 요청하세요.",
     );
-    expect(rowNamed("리뷰 승인").textContent).toContain(
-      "어드민에게 요청하세요.",
-    );
+    expect(rowNamed("리뷰 승인").textContent).toContain("오너에게 요청하세요.");
     expect(links()).toBe(0);
-    expect(await activity()).toContain(
-      "App 선택 필요 · 어드민에게 요청하세요.",
-    );
+    expect(await activity()).toContain("App 선택 필요 · 오너에게 요청하세요.");
     cleanup();
 
     show(me(), "no_author_app");
@@ -760,7 +756,7 @@ describe("에이전트 GitHub 쪽", () => {
     expect(rowNamed(WORKFLOWS).textContent).toContain(
       "설치를 다시 승인하세요. 앱 연동 > GitHub",
     );
-    expect(document.body.textContent).not.toContain("어드민에게 요청하세요");
+    expect(document.body.textContent).not.toContain("오너에게 요청하세요");
     // The three locked features and the note under them.
     expect(links()).toBe(4);
     expect(await activity()).toContain("저장소 관리에서");
@@ -1857,7 +1853,7 @@ describe("에이전트 GitHub 쪽", () => {
     expect(rows.find((row) => row.key === "werft-sandbox")?.on).toBe(true);
   });
 
-  test("에이전트를 맡지 않은 구성원에게는 저장소 스위치, 허용 목록의 빼기 칸, 막음 풀기가 없다", async () => {
+  test("에이전트를 맡지 않은 멤버에게는 저장소 스위치, 허용 목록의 빼기 칸, 막음 풀기가 없다", async () => {
     const { server } = await activeAgent();
     renderAt(
       DETAIL,
@@ -2036,7 +2032,7 @@ describe("에이전트 GitHub 쪽", () => {
     );
   });
 
-  test("[보안] 머리의 GitHub App 이름은 어드민에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
+  test("[보안] 머리의 GitHub App 이름은 오너에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
     const { server } = await activeAgent();
     const AT = "2026-10-30T00:00:00.000Z";
     const app = (role: "author" | "reviewer", name: string) => ({
@@ -2077,7 +2073,7 @@ describe("에이전트 GitHub 쪽", () => {
     }
   });
 
-  test("[보안] 화면을 보는 중에 어드민에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
+  test("[보안] 화면을 보는 중에 오너에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
     const { server } = await activeAgent();
     const AT = "2026-10-30T00:00:00.000Z";
     let who = me();

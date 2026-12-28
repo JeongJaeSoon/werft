@@ -890,7 +890,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // Not the managing team's lead: no binding.manage on this agent.
+      // Not the managing team's manager: no binding.manage on this agent.
       ...holding([]),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
@@ -934,7 +934,7 @@ describe("Slack management", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     };
 
-    test("an admin turns it on and off per channel, and each save names it", async () => {
+    test("an owner turns it on and off per channel, and each save names it", async () => {
       let row: typeof BINDING = {
         ...BINDING,
         agent_account: false,
@@ -2380,7 +2380,7 @@ describe("Slack management", () => {
     ).toBeDefined();
   });
 
-  test("blocks creating the app without a config token and links an admin to the workspace Slack settings", async () => {
+  test("blocks creating the app without a config token and links an owner to the workspace Slack settings", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
@@ -2407,7 +2407,7 @@ describe("Slack management", () => {
     );
   });
 
-  test("asks a member to request the config token from an admin, with no settings link", async () => {
+  test("asks a member to request the config token from an owner, with no settings link", async () => {
     renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2433,7 +2433,7 @@ describe("Slack management", () => {
     const reason = screen.getByText(
       "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
     ).parentElement;
-    expect(reason?.textContent).toContain("어드민에게 토큰 등록을 요청하세요.");
+    expect(reason?.textContent).toContain("오너에게 토큰 등록을 요청하세요.");
     expect(create.getAttribute("aria-describedby")).toBe(reason?.id ?? "");
     expect(
       screen.queryByRole("link", { name: "앱 연동 > Slack에서 토큰 등록" }),
@@ -2476,7 +2476,7 @@ describe("Slack management", () => {
     // The token's state is unknown, so nobody is told to register one.
     const token = screen.getByRole("region", { name: "Slack 앱 생성" });
     expect(
-      within(token).queryByText("어드민에게 토큰 등록을 요청하세요."),
+      within(token).queryByText("오너에게 토큰 등록을 요청하세요."),
     ).toBeNull();
     down = false;
     await user.click(within(app).getByRole("button", { name: "새로고침" }));
@@ -2883,7 +2883,7 @@ describe("Slack management", () => {
       expect(within(box).queryByRole("switch") === null).toBe(true);
     });
 
-    test("a workspace admin turns it off for this agent alone", async () => {
+    test("a workspace owner turns it off for this agent alone", async () => {
       const saving = Promise.withResolvers<void>();
       let off = false;
       const { api, toggle } = await shown({
@@ -2961,7 +2961,7 @@ describe("Slack management", () => {
       const why = document.getElementById(
         toggle.getAttribute("aria-describedby") ?? "",
       );
-      expect(why?.textContent).toContain("워크스페이스 어드민만 바꿉니다.");
+      expect(why?.textContent).toContain("워크스페이스 오너만 바꿉니다.");
       expect(
         within(box)
           .getByRole("link", { name: "워크스페이스 설정" })
@@ -3744,7 +3744,7 @@ describe("Slack management", () => {
       name: "names the missing secret store in English too",
       error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
       lang: "en",
-      text: "The secret store is unavailable. Ask an administrator to check its configuration.",
+      text: "The secret store is unavailable. Ask the server's operator to check its configuration.",
       absent: [],
     },
     {
@@ -3756,7 +3756,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "slack_refused", slack_error: "invalid_manifest" },
       ],
-      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 어드민에게 알려 주세요.",
+      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 오너에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -3769,7 +3769,7 @@ describe("Slack management", () => {
         { reason_code: "console_origin_unset" },
       ],
       lang: "en",
-      text: "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
+      text: "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an owner to configure it.",
       absent: [],
     },
     {
@@ -3781,7 +3781,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
       absent: [],
     },
     {
@@ -3793,7 +3793,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "something_new" },
       ],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 어드민에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 오너에게 알려 주세요.",
       absent: ["비밀 저장소", "잠시 뒤 다시 시도"],
     },
     {
@@ -3827,7 +3827,7 @@ describe("Slack management", () => {
     {
       name: "shows the error code when a non-retryable 503 names no reason",
       error: [503, "BACKEND_UNAVAILABLE", "unavailable"],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 어드민에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 오너에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -3840,7 +3840,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
       absent: [],
     },
     {
@@ -4254,8 +4254,8 @@ describe("Slack private channel states", () => {
     membership: { state: "awaiting_invite", error: null },
     revision: 4,
   };
-  // The default viewer administers the agent as its managing team's lead;
-  // this one is a workspace admin in no team and on no admin row.
+  // The default viewer administers the agent as its managing team's manager;
+  // this one is a workspace owner in no team and on no manager row.
   // What an owner may do on an agent they do not manage.
   const notAdmin = holding(
     MANAGER_ACTIONS.filter((action) => action !== "binding.approve"),
@@ -4338,7 +4338,7 @@ describe("Slack private channel states", () => {
     );
   });
 
-  test("offers neither answer to a workspace admin who is not one of the agent's admins", async () => {
+  test("offers neither answer to a workspace owner who is not one of the agent's managers", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       ...notAdmin,
@@ -4346,7 +4346,7 @@ describe("Slack private channel states", () => {
         json(200, { items: [BINDING, pending] }),
     });
     const band = await screen.findByRole("list", { name: "승인 대기" });
-    // An owner still manages the channels; only the approval is the admins'.
+    // An owner still manages the channels; only the approval is the owners'.
     expect(
       await within(
         screen.getByRole("list", { name: "연결된 채널" }),
@@ -4790,7 +4790,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     await screen.findByRole("table", { name: "채널별 판단" });
     const text = document.body.textContent ?? "";
     expect(text).toContain(
-      "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
+      "판단이 너무 잦거나 드물면 먼저 제안하기 설정이나 에이전트 지침으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
     );
     expect(text).not.toContain("시간당 판단 상한");
   });
@@ -5211,7 +5211,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     ).toBeDefined();
     expect(screen.queryByRole("table", { name: "채널별 판단" })).toBeNull();
     expect(document.body.textContent).toContain(
-      "판단 지침은 저장소의 AGENTS.md로 정합니다.",
+      "판단에는 에이전트 지침을 씁니다. 저장소를 연결하면 저장소의 AGENTS.md도 함께 씁니다.",
     );
   });
 
@@ -5358,12 +5358,12 @@ describe("M1 judgment records behind the Slack tab", () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      // Not the managing team's lead: not this agent's admin.
+      // Not the managing team's manager: not this agent's manager.
       ...holding([]),
     });
     expect(
       await screen.findByText(
-        "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+        "판단 기록은 워크스페이스 오너와 이 에이전트의 관리자만 봅니다.",
       ),
     ).toBeDefined();
     expect(

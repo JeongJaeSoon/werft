@@ -15,7 +15,7 @@ const PAGE = "/settings/workspace/network-access";
 const API = `POST /v1/workspaces/${WORKSPACE_ID}/new-agent-packages`;
 const LABEL = "새 에이전트가 공개 레지스트리에서 받기";
 
-/** The console as an admin whose workspace holds `on`, saving with `save`. */
+/** The console as an owner whose workspace holds `on`, saving with `save`. */
 function openPage(on: boolean, save?: (next: boolean) => Response) {
   const signedIn = me();
   const settings = signedIn.workspace?.settings;
@@ -44,7 +44,7 @@ describe("the default for new agents' package registries", () => {
   test.each([
     [false, "앞으로 만드는 에이전트는 공개 레지스트리에서 패키지를 받습니다."],
     [true, "앞으로 만드는 에이전트는 공개 레지스트리가 꺼진 채 시작합니다."],
-  ])("an admin flips it from %p and reads what changed", async (on, said) => {
+  ])("an owner flips it from %p and reads what changed", async (on, said) => {
     const { api } = openPage(on);
     const toggle = await theSwitch();
     expect(toggle.getAttribute("aria-checked")).toBe(String(on));

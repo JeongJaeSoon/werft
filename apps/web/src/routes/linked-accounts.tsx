@@ -373,7 +373,7 @@ const noreplyOf = (account: LinkedAccount) =>
 
 /**
  * GitHub, linked through the workspace's author App: the commits of sessions
- * the person starts name them as co-author. Until an admin finishes
+ * the person starts name them as co-author. Until an owner finishes
  * user linking in App integrations > GitHub, the row says so and offers nothing.
  */
 function GitHubService({
@@ -385,7 +385,7 @@ function GitHubService({
 }: {
   /** Undefined until the list has loaded; its failure shows under Slack. */
   readonly accounts: readonly LinkedAccount[] | undefined;
-  /** An admin has not finished user linking. */
+  /** An owner has not finished user linking. */
   readonly unset: boolean;
   readonly unlinking: string | undefined;
   readonly onUnlink: (account: LinkedAccount) => void;

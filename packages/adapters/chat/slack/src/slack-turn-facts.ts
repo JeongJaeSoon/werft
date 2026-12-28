@@ -27,7 +27,7 @@ const ownAccountsUrl = (consoleOrigin: string | null) =>
     ? undefined
     : new URL("/account#linked-accounts", consoleOrigin).toString();
 
-// The agent's access log, where its admin sees blocked addresses and asks for
+// The agent's access log, where its owner sees blocked addresses and asks for
 // them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
   consoleOrigin === null

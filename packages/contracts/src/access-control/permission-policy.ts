@@ -92,7 +92,7 @@ export const permissionMatrixRowSchema = z.strictObject({
   }),
   team_member: z.boolean().meta({
     description:
-      "Whether the members of the team may do it too. Never true where `team_manager` is false.",
+      "Whether its team members may do it too. Never true where `team_manager` is false.",
   }),
   primary_owner: z.boolean(),
   outside_share: z.boolean(),

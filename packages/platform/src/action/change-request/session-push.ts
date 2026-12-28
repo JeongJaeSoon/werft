@@ -7,6 +7,11 @@ import type {
   SessionToolsGate,
 } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
+import {
+  createSpoolDirectories,
+  readToEnd,
+  spoolBody,
+} from "../../disk-spool.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
@@ -20,7 +25,6 @@ import { gitHubCallRefusal } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
 import type { SessionPushPolicy } from "./push-policy.ts";
 import type { PushLogger, PushSender, PushTarget } from "./push-sender.ts";
-import { createPushDirectories, readToEnd, storePack } from "./pushed-pack.ts";
 import {
   pushAdvertisement,
   pushRefusedAtOnce,
@@ -38,9 +42,11 @@ const GIT_PUSH = "git_push";
 const PUSHES_AT_ONCE = 2;
 /** Asking a remote for its refs is one short git with no objects. */
 const LISTINGS_AT_ONCE = 4;
+/** Many times over in what push-state.ts gives a sender to be heard of again. */
+const SENDING_EVERY_MS = 30_000;
 
 export const PUSH_NOT_LENT =
-  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An administrator changes that in the agent's GitHub tab; tell the requester.";
+  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An owner changes that in the agent's GitHub tab; tell the requester.";
 
 const LEND_REFUSALS = {
   not_lent: PUSH_NOT_LENT,
@@ -73,9 +79,14 @@ export function createSessionPush(deps: {
   tempRoot?: string;
   /** What a directory has room for; the disk's, unless told otherwise. */
   roomOf?: (directory: string) => Promise<number>;
+  /** Shorter only in tests. */
+  sendingEveryMs?: number;
 }) {
   const { store, sender, receiver, logger } = deps;
-  const withDirectory = createPushDirectories(deps.tempRoot ?? tmpdir());
+  const withDirectory = createSpoolDirectories(
+    deps.tempRoot ?? tmpdir(),
+    "session-push",
+  );
   const pushing = createSessionLine(PUSHES_AT_ONCE);
   const listing = createSessionLine(LISTINGS_AT_ONCE);
 
@@ -230,7 +241,7 @@ export function createSessionPush(deps: {
     };
 
     const path = join(directory, "pushed.pack");
-    if (!(await storePack(pack, { directory, path }, deps.roomOf))) {
+    if (!(await spoolBody(pack, { directory, path }, deps.roomOf))) {
       logger.warn("The disk has no room for a session's push", {
         session_id: attempt.sessionId,
       });
@@ -286,6 +297,20 @@ export function createSessionPush(deps: {
     for (const command of commands) {
       const { ref } = command;
       let id: string | null = null;
+      let beat: ReturnType<typeof setInterval> | undefined;
+      const begin = async () => {
+        const begun = await deps.records.begin({ ...record, command });
+        id = begun;
+        beat = setInterval(() => {
+          deps.records.sending(begun).catch((error: unknown) =>
+            logger.warn("A push still being sent was not recorded as such", {
+              session_id: record.sessionId,
+              push_id: begun,
+              error,
+            }),
+          );
+        }, deps.sendingEveryMs ?? SENDING_EVERY_MS);
+      };
       const end = async (
         outcome: PushOutcome,
         reason?: string,
@@ -315,13 +340,13 @@ export function createSessionPush(deps: {
                   object: command.commit,
                   expected: command.previous,
                   stillAllowed,
-                  begin: async () => {
-                    id = await deps.records.begin({ ...record, command });
-                  },
+                  begin,
                 },
                 { session_id: attempt.sessionId, ref },
               ),
-            ).catch(unread(attempt, ref));
+            )
+              .catch(unread(attempt, ref))
+              .finally(() => clearInterval(beat));
       // GitHub's own refusal says the ref did not move; an answer that broke
       // off, or none, says nothing.
       const unknown =
@@ -399,7 +424,7 @@ const SETTINGS_CHANGED = "the repository's settings have changed; push again";
 const NOT_SENT = { id: null, unknown: false };
 const CUT_OFF = "the push was cut off before this was sent; push it again";
 const NO_ROOM =
-  "the server's disk has no room left for this push, so nothing was sent; push fewer commits at a time, or tell the requester that whoever runs the installation has to make room";
+  "the server's disk has no room left for this push, so nothing was sent; push fewer commits at a time, or tell the requester that the server's operator has to make room";
 
 const bindingOf = (target: PushTarget) =>
   repositoryBinding(target.repositoryId, target.repository);
@@ -424,7 +449,7 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
     return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;
   }
   if (refusal === "push_failed" && reasonCode !== undefined) {
-    return `GitHub refused a change under .github/workflows, because this push has no workflows permission (${reasonCode}); an administrator turns it on`;
+    return `GitHub refused a change under .github/workflows, because this push has no workflows permission (${reasonCode}); an owner turns it on`;
   }
   const { message } = pushRefusalError(refusal, reasonCode);
   return [

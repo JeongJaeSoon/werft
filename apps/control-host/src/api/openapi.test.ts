@@ -87,7 +87,7 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 
 // Cookie-only operations no console screen calls yet.
 const SCREEN_PENDING_AUTH =
-  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+  "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
   "get /v1/workspace/sessions",
   "get /v1/agents/{id}/caller-limits",
@@ -336,7 +336,7 @@ describe("OpenAPI document", () => {
           "Achievements",
         ],
       },
-      { name: "Administration", tags: ["Admin", "Recovery"] },
+      { name: "Administration", tags: ["Owner", "Recovery"] },
       {
         name: "Operations",
         tags: ["Installation settings", "Health", "Limits & receipts"],
@@ -366,7 +366,7 @@ describe("OpenAPI document", () => {
       ["get", "/v1/workspace/frozen-sessions"],
       ["post", "/v1/workspace/sessions/{id}/pull-requests/close"],
     ] as const) {
-      expect(tagOf(method, path), `${method} ${path}`).toBe("Admin");
+      expect(tagOf(method, path), `${method} ${path}`).toBe("Owner");
     }
     expect(
       tagOf("post", "/v1/workspaces/{id}/members/{userId}/password-reset"),
@@ -527,6 +527,7 @@ describe("OpenAPI document", () => {
         "/v1/credential-lifetimes/existing-keys/apply",
         "/v1/connections",
         "/v1/execution-queue",
+        "/v1/files",
         "/v1/github/webhook",
         "/v1/installation/settings/connections",
         "/v1/installation/settings/connections/{id}/credential",
@@ -574,6 +575,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/egress-accesses",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",
+        "/v1/sessions/{id}/files/{file_id}",
         "/v1/sessions/{id}/github/attribution",
         "/v1/sessions/{id}/github/pull-requests/{number}/reviews",
         "/v1/sessions/{id}/github/refusals",
@@ -590,6 +592,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/pause",
         "/v1/sessions/{id}/pending-requests",
         "/v1/sessions/{id}/pushes",
+        "/v1/sessions/{id}/pushes/{push_id}/end",
         "/v1/sessions/{id}/pull-requests",
         "/v1/sessions/{id}/pull-requests/{number}",
         "/v1/sessions/{id}/pull-requests/{number}/comments",
@@ -636,6 +639,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/github-settings/oauth-client-secret",
         "/v1/workspaces/{id}/github-settings/pull-request",
         "/v1/workspaces/{id}/github-settings/user-link-app",
+        "/v1/workspaces/{id}/github-setup-skip",
         "/v1/workspaces/{id}/github-packages",
         "/v1/workspaces/{id}/github-packages/token",
         "/v1/workspaces/{id}/github-packages/allowlist",
@@ -762,6 +766,7 @@ describe("OpenAPI document", () => {
         "/v1/teams/{team_id}/slack-channels",
         "/v1/agents/{id}/activate",
         "/v1/agents/{id}/dm/settings",
+        "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
         "/v1/agents/{id}/emergency-stop",
         "/v1/agents/{id}/reenable",
         "/v1/workspaces/{id}/emergency-stop",
@@ -998,7 +1003,7 @@ describe("OpenAPI document", () => {
     expect(bootstrap?.responses["409"]).toEqual(
       expect.objectContaining({
         description: expect.stringMatching(
-          /^- `BOOTSTRAP_DONE`: An admin already exists/,
+          /^- `BOOTSTRAP_DONE`: An owner already exists/,
         ),
       }),
     );
@@ -1060,7 +1065,7 @@ describe("OpenAPI document", () => {
 
   test("a cookie-only operation's scope is one the member role's session holds", () => {
     // The 403 text omits the scope of a cookie-only operation on that premise.
-    // Admin holds every scope, so only a narrower role can fail this.
+    // Owner holds every scope, so only a narrower role can fail this.
     const memberScopes: readonly string[] = scopesForRole("member");
     for (const route of ROUTES) {
       const scope = operation(route.method, route.path)["x-scope"];

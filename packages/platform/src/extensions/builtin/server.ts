@@ -1,4 +1,5 @@
 import { isRecord, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { checkedAside } from "@werft-ai/system";
 import { maskSecretsIn } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import type {
@@ -150,11 +151,12 @@ export function createWerftMcpServer(deps: {
     }
     const { method } = message;
     // Everything a part answers goes out masked: no secret-shaped value
-    // leaves, whatever a part read.
-    const answer = (result: unknown): WerftMcpResponse => ({
+    // leaves, whatever a part read. By then a tool may have acted, so a check
+    // that runs out of time here is finished aside, not answered as a failure.
+    const answer = async (result: unknown): Promise<WerftMcpResponse> => ({
       jsonrpc: "2.0",
       id,
-      result: maskSecretsIn(result),
+      result: await checkedAside(() => maskSecretsIn(result)),
     });
     const fail = (code: number, text: string): WerftMcpResponse => ({
       jsonrpc: "2.0",
@@ -246,7 +248,7 @@ export function createWerftMcpServer(deps: {
           ) {
             return fail(INVALID_PARAMS, "Unknown tool");
           }
-          return answer(await tool.call(params.arguments, call));
+          return await answer(await tool.call(params.arguments, call));
         } catch (error) {
           fault(tool.name, error);
           return answer({
@@ -263,7 +265,7 @@ export function createWerftMcpServer(deps: {
       case "resources/list":
         if (resources.length === 0) break;
         try {
-          return answer({
+          return await answer({
             resources: (
               await Promise.all(resources.map((part) => part.list(call)))
             ).flat(),
@@ -285,7 +287,7 @@ export function createWerftMcpServer(deps: {
         try {
           for (const part of resources) {
             const contents = await part.read(uri, call);
-            if (contents !== null) return answer({ contents });
+            if (contents !== null) return await answer({ contents });
           }
         } catch (error) {
           return faulted("resources", error);
@@ -323,7 +325,7 @@ export function createWerftMcpServer(deps: {
           return fail(INVALID_PARAMS, `Missing argument ${missing.name}`);
         }
         try {
-          return answer(await prompt.get(args, call));
+          return await answer(await prompt.get(args, call));
         } catch (error) {
           return faulted(prompt.name, error);
         }

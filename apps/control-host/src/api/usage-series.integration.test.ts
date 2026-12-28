@@ -436,7 +436,7 @@ integration("usage series on PostgreSQL", () => {
     });
   });
 
-  test("scope=installation is the signed-in owner's and admins' alone", async () => {
+  test("scope=installation is the signed-in owners' alone", async () => {
     const query = usageSeriesQuerySchema.parse({
       scope: "installation",
       since: "2005-01-01",

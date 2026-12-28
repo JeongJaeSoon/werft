@@ -36,7 +36,7 @@ describe("관리자 없는 에이전트: 목록", () => {
     "GET /v1/assigned-agents": () => json(200, { items: [] }),
   };
 
-  test("워크스페이스 관리자는 알림을 보고, 모아 보기로 관리자 없는 에이전트만 읽는다", async () => {
+  test("워크스페이스 오너는 알림을 보고, 모아 보기로 관리자 없는 에이전트만 읽는다", async () => {
     const user = await setupUser();
     const { api } = renderAt("/agents", { ...meAs(me()), ...routes });
     // The sidebar's badge has the same words.
@@ -77,7 +77,7 @@ describe("관리자 없는 에이전트: 목록", () => {
     expect(main.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
   });
 
-  test("관리자가 아닌 구성원에게는 알림이 없다", async () => {
+  test("관리자가 아닌 멤버에게는 알림이 없다", async () => {
     renderAt("/agents", { ...meAs(memberMe()), ...routes });
     await screen.findByRole("link", { name: "주인 없는 봇" });
     expect(screen.queryByText("관리자가 없는 에이전트 1개")).toBeNull();

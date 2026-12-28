@@ -104,7 +104,7 @@ export type MentionTurnStart =
   | { outcome: "source_deleted" }
   | { outcome: "unknown_agent" }
   | { outcome: "unknown_conversation" }
-  // An admin emergency-stopped the agent in the channel.
+  // An owner emergency-stopped the agent in the channel.
   | { outcome: "channel_stopped" }
   // A try again whose agent's rollout went off since its first try.
   | { outcome: "rollout_off" }
@@ -554,6 +554,8 @@ export async function endMentionTurns(deps: {
   /** The effects of a spawn_task and a route_to_task decision. */
   tasks: {
     spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
+    /** A web input's turn's. */
+    spawnWeb(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
     route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
   };
   calls: {
@@ -657,7 +659,7 @@ export async function endMentionTurns(deps: {
       queuing: () => Promise<void>,
     ) => Promise<MentionTurnRetryStart | WebInputTurnRetryStart>,
   ): Promise<"retried" | "wait" | "told" | "none"> {
-    // Never queued, decided, voided by a delete, stopped by an admin, or
+    // Never queued, decided, voided by a delete, stopped by an owner, or
     // cancelled as the rollout left on or one-to-one conversations were turned
     // off: nothing is said (an unasked judgment's failure, M1, never comes
     // here).
@@ -949,8 +951,8 @@ export async function endMentionTurns(deps: {
         await deps.statuses.confirmReset(turn.turnId);
         continue;
       }
-      // A web input's turn answers or keeps quiet, and is tried again as a
-      // mention's is, with nothing told in Slack: no 👀, no task, no thread
+      // A web input's turn answers, starts a task or keeps quiet, and is tried
+      // again as a mention's is, with nothing told in Slack: no 👀, no thread
       // status. Its answer goes where the reply store puts it, nowhere when
       // its topic has no Slack thread and no mirror is on its way to place
       // one. Marked ended once nothing of it is
@@ -958,7 +960,8 @@ export async function endMentionTurns(deps: {
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
       // and the next pass runs it again under the same key.
-      if (!web && (await deps.tasks.spawn(turn.turnId)) === "opened") {
+      const spawn = web ? deps.tasks.spawnWeb : deps.tasks.spawn;
+      if ((await spawn(turn.turnId)) === "opened") {
         result.spawned += 1;
       }
       if (!web && (await deps.tasks.route(turn.turnId)) === "routed") {
@@ -1156,7 +1159,7 @@ export function createConversationRuntimeTurns(deps: {
 
   // Called before the caller looks at the queue, so a change right after the
   // look still ends the wait.
-  const watch = (stop?: AbortSignal) => {
+  const watch = (looked: Date, stop?: AbortSignal) => {
     if (deps.wakeup === undefined || !deps.wakeup.listening) {
       return {
         wait: (until: number) =>
@@ -1181,7 +1184,7 @@ export function createConversationRuntimeTurns(deps: {
         // The lookup only ever ends the wait sooner: however long it takes,
         // the wait is over by the cap, a notice or a stop.
         const timed = (
-          deps.queue.nextTimedChange?.() ?? Promise.resolve(null)
+          deps.queue.nextTimedChange?.(looked) ?? Promise.resolve(null)
         ).then((at) => {
           if (at === null) return capped;
           const due = at.getTime() - now().getTime();
@@ -1253,6 +1256,7 @@ export function createConversationRuntimeTurns(deps: {
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
+      draft_unclear_tasks: draftUnclearTasks,
       left_out_tools: leftOutTools,
       ...checked
     } = deps.topicSessions === undefined
@@ -1285,6 +1289,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesTasksReadFiles && tasksReadFiles !== undefined
         ? { tasks_read_files: tasksReadFiles }
+        : {}),
+      ...(takes("draft_unclear_tasks") && draftUnclearTasks !== undefined
+        ? { draft_unclear_tasks: draftUnclearTasks }
         : {}),
       // An older runtime keeps the tools, and reads nothing with them.
       ...(takes("left_out_tools") && leftOutTools !== undefined
@@ -1408,7 +1415,7 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        const change = watch(input.stop);
+        const change = watch(at, input.stop);
         try {
           const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,

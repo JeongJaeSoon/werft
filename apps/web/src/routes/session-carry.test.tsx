@@ -351,6 +351,30 @@ describe("이어 하는 새 세션", () => {
     ]);
   });
 
+  test("에이전트 설정을 볼 수 없는 사람도 화면이 한 번 열린 뒤 그대로 있고, 글을 써서 새 세션을 연다", async () => {
+    const { api, history } = renderAt(`/sessions/${SESSION_ID}/carry`, {
+      ...(await routes(viewer)),
+      [`GET /v1/agents/${AGENT_ID}`]: () => apiError(404, "NOT_FOUND", "x"),
+    });
+    const reads = (path: string) =>
+      api.calls.filter((call) => call.method === "GET" && call.path === path)
+        .length;
+    const write = await box();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(reads(`/v1/agents/${AGENT_ID}`)).toBeLessThanOrEqual(2);
+    expect(reads(`${PATH}/carry`)).toBe(1);
+    expect(write.isConnected).toBe(true);
+    const user = await setupUser();
+    await user.type(write, "이어서 봐 줘");
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${OPENED}`),
+    );
+    expect(posts(api).map((call) => call.body)).toEqual([
+      { message: "이어서 봐 줘", share_scope: "private" },
+    ]);
+  });
+
   test("옆 칸에 새 세션의 에이전트, 이어받은 세션, 공개 범위가 있고, 이어받은 사람의 말에는 이름이 보인다", async () => {
     renderAt(`/sessions/${SESSION_ID}/carry`, await routes(viewer));
     const asked = await screen.findByText(turn.asked);
@@ -379,7 +403,7 @@ describe("이어 하는 새 세션", () => {
     );
     await screen.findByText(turn.asked);
     expect(document.body.textContent).toMatch(
-      /첫 메시지를 보내면 .+ 구성원이 이 대화를 볼 수 있습니다\./,
+      /첫 메시지를 보내면 .+의 사람이 이 대화를 볼 수 있습니다\./,
     );
     const user = await setupUser();
     await user.type(await box(), "팀과 보자");

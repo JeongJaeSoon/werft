@@ -55,7 +55,7 @@ export const auditEventSchema = z
     }),
     reason_code: z.string().nullable().meta({
       description:
-        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
+        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing.",
     }),
     // Optional, so a newer client still reads an older server.
     justification: z.string().nullable().optional().meta({
@@ -99,7 +99,7 @@ export const auditEventSchema = z
       .optional()
       .meta({
         description:
-          "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys.",
+          "Only on the `revoke_api_key` receipt of an owner revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys.",
       }),
     egress_block: z.literal(true).optional().meta({
       description:

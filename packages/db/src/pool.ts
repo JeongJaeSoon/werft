@@ -71,7 +71,7 @@ export class EvictOnReadTimeoutClient extends Client {
     super(...args);
     // pg-pool takes its idle listener off at checkout, so a backend that dies
     // while a caller holds the client between statements — a DB restart, an
-    // admin kill — would be an uncaught "error" that takes the process down.
+    // owner kill — would be an uncaught "error" that takes the process down.
     // Nothing is lost by swallowing it: pg marks the client not queryable, the
     // holder's next statement fails with a connection error (503 in the API),
     // and pg-pool discards the client on release. Not logged here: the
@@ -611,6 +611,17 @@ export function createEnforcedPool(
 // the server ends that session and its row locks go with it.
 export const IDLE_IN_TRANSACTION_MS = 30_000;
 
+/**
+ * Ends the name of every connection of a release that reads model calls moved
+ * to object storage. No call is moved while a connection without it is there
+ * (movedCallsUnread), so it stays for as long as a release from before it may
+ * be rolled back to.
+ */
+export const READS_MOVED_CALLS = "+moved-calls";
+
+/** The connection each api has for as long as it runs. */
+export const API_LISTENER = "werft:api-listen";
+
 // pg parses connectionString last, so `?statement_timeout=0&query_timeout=0`
 // in DATABASE_URL would silently switch the limits off. Parse the URL here
 // and lay the limits over it instead.
@@ -629,7 +640,7 @@ export function enforcedConfig(
     statement_timeout: timeouts.statementMs,
     query_timeout: timeouts.queryMs,
     idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
-    application_name: parsed.application_name ?? `werft:${name}`,
+    application_name: `${parsed.application_name ?? `werft:${name}`}${READS_MOVED_CALLS}`,
   };
 }
 

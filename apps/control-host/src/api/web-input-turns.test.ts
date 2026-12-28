@@ -121,7 +121,7 @@ function doubles(
 }
 
 describe("a web input's turn start", () => {
-  test("a web input's turn is queued as called under its input id, attempt 1, for the person, with reply and no_reply alone", async () => {
+  test("a web input's turn is queued as called under its input id, attempt 1, for the person, with reply, spawn_task and no_reply, and may name the task's files", async () => {
     const d = doubles();
     const asked = request();
     const started = await d.turns.start(asked);
@@ -146,7 +146,8 @@ describe("a web input's turn start", () => {
       },
       provider: { auth: { kind: "egress_token", token: PERMIT } },
       input: { id: asked.inputId, text: asked.text },
-      decision_tools: ["reply", "no_reply"],
+      decision_tools: ["reply", "spawn_task", "no_reply"],
+      tasks_read_files: true,
     });
     expect(entry).toEqual({
       inputId: asked.inputId,
@@ -274,7 +275,7 @@ describe("a web input's turn start", () => {
     // The engine skips a message id it has seen: the next try's is new.
     expect(turn?.input.text).toBe(asked.text);
     expect(turn?.input.id).not.toBe(asked.inputId);
-    expect(turn?.decision_tools).toEqual(["reply", "no_reply"]);
+    expect(turn?.decision_tools).toEqual(["reply", "spawn_task", "no_reply"]);
     expect(turn?.channel_read_tools).toEqual(["read_channel"]);
     expect(turn).not.toHaveProperty("repository_read_tools");
   });

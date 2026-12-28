@@ -279,7 +279,7 @@ describe("관리자 탭의 담당 팀", () => {
       ["담당 팀", false],
       [expect.stringContaining("지우"), "재무의 팀 관리자", "", false],
       [
-        expect.stringContaining("이름 없는 구성원"),
+        expect.stringContaining("이름 없는 멤버"),
         "재무의 팀 관리자",
         "",
         false,
@@ -335,8 +335,8 @@ describe("관리자 탭의 담당 팀", () => {
     });
 });
 
-describe("담당 팀 구성원과 바깥 구성원", () => {
-  test("담당 팀 밖에서 에이전트를 읽는 구성원은 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
+describe("담당 팀의 사람과 바깥 멤버", () => {
+  test("담당 팀 밖에서 에이전트를 읽는 멤버는 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
     const server = await managedServer();
     const routes = {
       ...meAs(memberMe()),
@@ -433,7 +433,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     ).toBeDefined();
   });
 
-  test("바깥 구성원에게는 에이전트가 없는 것처럼 찾을 수 없음 화면만 보인다", async () => {
+  test("바깥 멤버에게는 에이전트가 없는 것처럼 찾을 수 없음 화면만 보인다", async () => {
     const server = await managedServer();
     const { api } = renderAt(DETAIL, {
       ...meAs(memberMe()),
@@ -460,7 +460,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
 describe("새 에이전트의 담당 팀", () => {
   beforeEach(() => sessionStorage.clear());
 
-  test("속한 팀이 없는 구성원은 만들 수 없다는 안내만 본다", async () => {
+  test("속한 팀이 없는 멤버는 만들 수 없다는 안내만 본다", async () => {
     renderAt("/agents/new", {
       ...meAs(memberMe()),
       ...agentServer().routes,
@@ -490,6 +490,7 @@ describe("새 에이전트의 담당 팀", () => {
     });
     const user = await setupUser();
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
+    await user.clear(screen.getByLabelText("식별자"));
     await user.type(screen.getByLabelText("식별자"), "billing");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("담당 팀을 고르세요.")).toBeDefined();

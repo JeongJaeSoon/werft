@@ -40,7 +40,7 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
     return id;
   }
 
-  /** A workspace with two live admins and nobody named yet. */
+  /** A workspace with two live owners and nobody named yet. */
   async function workspace(): Promise<{ id: string; admin: string }> {
     const id = randomUUID();
     await pool.query(
@@ -144,7 +144,7 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
 
   for (const [what, turnOff] of turnOffs) {
     for (const nameFirst of [true, false]) {
-      test(`naming a person and having them ${what} at once, ${nameFirst ? "the naming" : "the turning off"} first: one of the two takes effect, and nobody is named who is no live admin`, async () => {
+      test(`naming a person and having them ${what} at once, ${nameFirst ? "the naming" : "the turning off"} first: one of the two takes effect, and nobody is named who is no live owner`, async () => {
         const ws = await workspace();
         const [first, second] = nameFirst
           ? [name(ws.id, ws.admin), turnOff(ws.id, ws.admin)]

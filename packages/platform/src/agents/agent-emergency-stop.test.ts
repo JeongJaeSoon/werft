@@ -30,9 +30,9 @@ const user = (id: string, role: WorkspaceRole, workspaceId = WORKSPACE) =>
 const agentAdmin = user(AGENT_ADMIN, "member");
 const workspaceAdmin = user(WORKSPACE_ADMIN, "owner");
 const member = user(MEMBER, "member");
-// The admin of another workspace, whose own agent shares nothing with this one.
+// The owner of another workspace, whose own agent shares nothing with this one.
 const stranger = user(STRANGER, "owner", ELSEWHERE);
-// A key the agent's admin made, holding every scope a member has.
+// A key the agent's manager made, holding every scope a member has.
 const adminKey = callerFor(
   {
     kind: "api_key",
@@ -46,7 +46,7 @@ const adminKey = callerFor(
   { creatorId: AGENT_ADMIN },
 );
 
-// The agent is the workspace's only, and only its one admin administers it.
+// The agent is the workspace's only, and only its one owner administers it.
 const agents: AgentAuthority = {
   async agentOf(workspaceId, resource) {
     return workspaceId === WORKSPACE &&
@@ -130,10 +130,10 @@ const both = (caller: Caller, agentId = AGENT) => {
 
 describe("the agent's emergency stop service", () => {
   for (const [who, caller] of [
-    ["the agent's admin", agentAdmin],
-    ["a workspace admin who does not administer the agent", workspaceAdmin],
+    ["the agent's manager", agentAdmin],
+    ["a workspace owner who does not administer the agent", workspaceAdmin],
   ] as const) {
-    test(`${who} stops it and turns it on, the store asked to let workspace admins in`, async () => {
+    test(`${who} stops it and turns it on, the store asked to let workspace owners in`, async () => {
       const { answers, calls } = await both(caller);
       expect(JSON.parse(answers[0] ?? "")).toMatchObject({
         agent_id: AGENT,
@@ -160,7 +160,7 @@ describe("the agent's emergency stop service", () => {
   });
 
   // Their role is their own workspace's; the store finds the agent only there.
-  test("an admin of another workspace asks the store only of their own workspace", async () => {
+  test("an owner of another workspace asks the store only of their own workspace", async () => {
     const { calls } = await both(stranger);
     expect(calls).toEqual([
       "stop:false:true:leak",
@@ -168,7 +168,7 @@ describe("the agent's emergency stop service", () => {
     ]);
   });
 
-  test("an API key of the agent's admin is refused", async () => {
+  test("an API key of the agent's manager is refused", async () => {
     const { answers, calls } = await both(adminKey);
     expect(answers).toEqual([
       'FORBIDDEN {"reason_code":"role"}',

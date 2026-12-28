@@ -109,7 +109,7 @@ const outboxLines = async (stage: ProposalPressStage) =>
   ).rows[0]?.n;
 
 describe("the mention-only button through its changer", () => {
-  test("a linked workspace admin changes the channel once and the line is queued", async () => {
+  test("a linked workspace owner changes the channel once and the line is queued", async () => {
     const stage = await proposalPressStage(db);
     const { userId, slackUserId } = await stage.member();
     await client.query(

@@ -142,6 +142,19 @@ describe("clockNote", () => {
     expect(said(at, null)).toBe("Saturday, 2026-12-26 21:04 (UTC)");
     expect(said(at, "Nowhere/Land")).toBe("Saturday, 2026-12-26 21:04 (UTC)");
   });
+
+  test("has its reader say a date is in UTC only where nobody's zone is known", () => {
+    const told = (zone: string | null) =>
+      clockNote(new Date("2026-12-26T21:04:00Z"), zone).includes(
+        "whenever you answer with a day, a date or a time, say that it is in UTC",
+      );
+    expect([null, "Nowhere/Land", "UTC", "Asia/Tokyo"].map(told)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
 });
 
 describe("localDateTimeAt", () => {

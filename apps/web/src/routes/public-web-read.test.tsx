@@ -55,7 +55,7 @@ const puts = (calls: readonly { method: string; body?: unknown }[]) =>
     .map((call) => call.body);
 
 describe("[보안] public web reading in the console", () => {
-  test("an admin turns it on for an agent only after reading what it opens", async () => {
+  test("an owner turns it on for an agent only after reading what it opens", async () => {
     const { api } = renderAt(
       AGENT_TAB,
       agentRoutes({
@@ -94,7 +94,7 @@ describe("[보안] public web reading in the console", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("an agent manager who is no workspace admin gets no working switch", async () => {
+  test("an agent manager who is no workspace owner gets no working switch", async () => {
     renderAt(
       AGENT_TAB,
       agentRoutes(
@@ -106,7 +106,7 @@ describe("[보안] public web reading in the console", () => {
     const toggle = await within(box).findByRole("switch");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     expect(described(toggle)).toContain(
-      "워크스페이스 어드민만 바꿀 수 있습니다.",
+      "워크스페이스 오너만 바꿀 수 있습니다.",
     );
   });
 

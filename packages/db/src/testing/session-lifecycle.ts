@@ -122,7 +122,7 @@ const TURN_ENDED = "turn_ended";
 const hasCode = (error: unknown, code: string) =>
   (error as { code?: unknown }).code === code;
 
-/** The sessions of a workspace admin, started on its agent from the web. */
+/** The sessions of a workspace owner, started on its agent from the web. */
 export async function sessionLifecycle(client: PGlite) {
   const setup = drizzle(client, { schema }) as unknown as Database;
   const workspaceId = crypto.randomUUID();
@@ -138,7 +138,7 @@ export async function sessionLifecycle(client: PGlite) {
     .onConflictDoNothing();
   const admin = await person(setup, workspaceId, "owner");
   await joinFixtureTeam(setup, workspaceId, idOf(admin));
-  if (!admin.actor) throw new Error("the admin names no one");
+  if (!admin.actor) throw new Error("the owner names no one");
   const principal: Caller = {
     ...admin,
     actor: {

@@ -188,7 +188,7 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(confirm);
 }
 
-/** An admin who is not the primary owner, told who is (null: no one). */
+/** An owner who is not the primary owner, told who is (null: no one). */
 function anotherAdmin(workspace_primary_owner: object | null) {
   const who = me();
   return {
@@ -199,7 +199,7 @@ function anotherAdmin(workspace_primary_owner: object | null) {
   } as never;
 }
 
-test("another admin is told who may read, and no one is listed", async () => {
+test("another owner is told who may read, and no one is listed", async () => {
   // Someone the first page of the member list would not hold.
   const { api } = open(
     anotherAdmin({ user_id: crypto.randomUUID(), display_name: "Far" }),
@@ -216,7 +216,7 @@ test("another admin is told who may read, and no one is listed", async () => {
   );
 });
 
-test("with no primary owner, an admin is told how to name one", async () => {
+test("with no primary owner, an owner is told how to name one", async () => {
   open(anotherAdmin(null));
   await screen.findByText("프라이머리 오너만 볼 수 있습니다.");
   await screen.findByText(/운영자 명령으로 프라이머리 오너를 정하세요/);

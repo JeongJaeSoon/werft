@@ -146,6 +146,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "refreshPersonalMcpTools.name",
     "refreshWorkspaceMcpTools.name",
     "server.name",
+    "session_allow.tool_name",
     "tools.name",
   ],
   "a skill or what holds one": [
@@ -214,6 +215,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "getMemoryFile.name",
     "getMemoryUnplacedFile.name",
     "unread_files.name",
+    "uploadFile.name",
   ],
   "the product name of an engine": ["engines.name"],
   "a model, a figure or a choice": [
@@ -535,7 +537,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
     await client.close();
   });
 
-  test("an admin: everyone of the workspace, in the member list and in a team", async () => {
+  test("an owner: everyone of the workspace, in the member list and in a team", async () => {
     const members = await read("owner", "/v1/members");
     expect(members.photosOf).toEqual([
       "owner",

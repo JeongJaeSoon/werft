@@ -297,7 +297,7 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
 
   type Stop = { stop(on: Database): Promise<unknown>; end(): Promise<unknown> };
 
-  /** Each emergency stop that covers the thread, by an admin. */
+  /** Each emergency stop that covers the thread, by an owner. */
   async function stopOf(kind: string): Promise<Stop> {
     const principal = await person(db, workspaceId, "owner");
     const by = { principal, workspaceId, reason: "a leak" };

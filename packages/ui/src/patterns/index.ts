@@ -127,6 +127,7 @@ export {
 } from "./disabled-reason.tsx";
 export { EmptyState, type EmptyStateProps } from "./empty-state.tsx";
 export { ErrorState, type ErrorStateProps } from "./error-state.tsx";
+export { FileCard, type FileCardProps, FileCards } from "./file-card.tsx";
 export {
   FilterMenu,
   type FilterMenuOption,
@@ -197,6 +198,16 @@ export {
   RequestCard,
   type RequestCardProps,
 } from "./request-card.tsx";
+export {
+  RequestAnswer,
+  RequestAnswers,
+  RequestCommand,
+  RequestLine,
+  type RequestLineProps,
+  RequestMark,
+  RequestPages,
+  RequestSplitAnswer,
+} from "./request-row.tsx";
 export { RequestStack, type RequestStackProps } from "./request-stack.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {

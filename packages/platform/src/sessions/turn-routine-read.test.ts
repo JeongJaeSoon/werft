@@ -37,6 +37,7 @@ function readsOf(starting: typeof routines) {
   const asked: string[] = [];
   const items = starting.map((startingRoutine, index) => ({
     turn_id: String(index + 1),
+    message: "build it",
     ...(startingRoutine !== undefined && { startingRoutine }),
   }));
   const reads = sessionReads(

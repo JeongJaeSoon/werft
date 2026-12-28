@@ -462,7 +462,7 @@ test("a Slack person nobody linked is held by the latest word of the workspace's
   }
 });
 
-test("a person of another organization is told apart from a guest, and an admin is held as a guest alone", async () => {
+test("a person of another organization is told apart from a guest, and an owner is held as a guest alone", async () => {
   const { id } = await install(1);
   const held = () => heldRequesterKind(db, ws, { kind: "user", id: userId });
   await told(id, "external");

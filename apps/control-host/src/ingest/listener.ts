@@ -430,7 +430,7 @@ export function createIngestHandler(
     // None can be told from words while they cannot be read.
     const models: ReadonlySet<string> =
       (await engine?.models().catch(() => null)) ?? new Set();
-    // Asked again after the body: an admin's change holds at once.
+    // Asked again after the body: an owner's change holds at once.
     if (!engine?.wanted(signal) || grant.engine === null)
       return new Response(null, { status: 204 });
     const rewritten = engineRecords(engine, models, grant.engine);

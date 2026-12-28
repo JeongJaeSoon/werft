@@ -3,7 +3,7 @@ title: "Install on Kubernetes"
 description: "Install a production server from the published chart"
 pageId: "P03"
 docType: "Installation"
-audience: "Cluster installation operators"
+audience: "Cluster installers"
 outcome: "Install a production server from the published chart"
 ---
 
@@ -157,7 +157,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Installing and signing in work without it. You cannot, however, start Slack app creation, Slack or GitHub account linking, GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, or MCP OAuth connect and re-auth. Slack event URLs are also derived from this value, so use an https origin if events arrive at the console address. If they arrive at another public entrance, an admin saves its https address under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). To change the value after install, rerun the step 4 command with the same `VERSION`.
+Installing and signing in work without it. You cannot, however, start Slack app creation, Slack or GitHub account linking, GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, or MCP OAuth connect and re-auth. Slack event URLs are also derived from this value, so use an https origin if events arrive at the console address. If they arrive at another public entrance, an owner saves its https address under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). To change the value after install, rerun the step 4 command with the same `VERSION`.
 
 #### Availability settings (optional) [#가용성-설정선택]
 
@@ -586,7 +586,7 @@ Do not automatically roll back to a previous revision. After a failed first inst
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+[Access](/run-server/self-hosting/access) → [First owner and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
 ## Previous URLs [#이전-주소-안내]
 
@@ -626,7 +626,7 @@ Do not automatically roll back to a previous revision. After a failed first inst
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

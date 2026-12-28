@@ -62,7 +62,7 @@ export const listedTurns = (workspaceId: string) => sql`
     AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
 
 /**
- * When an admin hid what row `t` of the audit list names, its session or its
+ * When an owner hid what row `t` of the audit list names, its session or its
  * thread or topic; null while it is not hidden, and for what is in none.
  */
 export const auditRowHiddenAt = sql`CASE WHEN t.conversation_kind IS NULL
@@ -329,7 +329,7 @@ export function createPostgresConversationTurnListStore(
           WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
             AND ct.routed_session_id IS NOT NULL
         ) found
-        -- The audit view alone reads this, one an admin hid as well.
+        -- The audit view alone reads this, one an owner hid as well.
         WHERE NOT ${sessionCleanupHid(sql`found.session_id`)}
         ORDER BY found.turn_id, found.session_id`),
     );

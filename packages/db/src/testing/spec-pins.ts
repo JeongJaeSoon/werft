@@ -209,7 +209,7 @@ export async function makeFixtureRelease(
 
 /**
  * Another release of the agent `earlier` belongs to, made active: what an
- * admin's save does. `columns` replace what the spec gives the row.
+ * owner's save does. `columns` replace what the spec gives the row.
  */
 export async function activatedRelease(
   db: Database,

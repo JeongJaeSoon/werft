@@ -231,7 +231,7 @@ test("only the current primary owner can reach the audit justification check", a
   expect(await audit(admin)).toBe("unset");
 });
 
-test("the directory gives an admin their own workspace's people alone", async () => {
+test("the directory gives an owner their own workspace's people alone", async () => {
   await insertInstallationManager(db, otherId, id());
   expect((await service.get(manager)).users.map((u) => u.email).sort()).toEqual(
     [`${managerId}@example.invalid`, "member@example.invalid"].sort(),

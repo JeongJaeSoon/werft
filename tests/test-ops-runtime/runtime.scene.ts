@@ -185,7 +185,7 @@ beforeAll(async () => {
       headers: { ...headers, "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify(body),
     });
-  // The model connection, as an admin makes it; any key will do for the fake.
+  // The model connection, as an owner makes it; any key will do for the fake.
   const CONNECTIONS = "/v1/installation/settings/connections";
   const connection = { id: "scene", model: "claude-sonnet-5" };
   await post(CONNECTIONS, {

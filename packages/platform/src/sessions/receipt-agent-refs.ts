@@ -79,7 +79,8 @@ export function onAnothersKey(
     unknown
   >;
   if (typeof agentId === "string") return false;
-  // An admin's revoke names the owner; every other act on one is its owner's.
+  // A workspace owner's revoke names whose key it was; any other act on a key
+  // is by the one whose it is.
   return userId === null || (owner ?? actor?.actor_user_id) !== userId;
 }
 

@@ -7,7 +7,7 @@ export const preferencesKo = {
   "preferences.time.absolute": "12월 16일 14:20",
   "preferences.account": "계정",
   "preferences.name": "표시 이름",
-  "preferences.nameHint": "다른 구성원에게 보이는 이름입니다.",
+  "preferences.nameHint": "다른 멤버에게 보이는 이름입니다.",
   "preferences.nameChange": "변경",
   "preferences.nameChangeLabel": "표시 이름 변경",
   "preferences.nameRequired": "이름을 입력하세요.",

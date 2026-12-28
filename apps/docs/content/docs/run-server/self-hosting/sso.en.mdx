@@ -3,7 +3,7 @@ title: "Configure SSO sign-in"
 description: "Let people sign in with an OIDC provider and set the sign-up rules"
 pageId: "P34"
 docType: "Task"
-audience: "Installation admins"
+audience: "Primary owners"
 outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 ---
 
@@ -25,7 +25,7 @@ If your installation previously used environment-variable Google sign-in, read [
 
 | Requirement | Details |
 | --- | --- |
-| Admin account | Access to provider screens (members cannot view them) |
+| Owner account | Access to provider screens (members cannot view them) |
 | `CONSOLE_ORIGIN` | Public browser origin for the console (`scheme://host[:port]`) |
 | `PLATFORM_SECRET_KEY` | Key sealing client secrets (already configured on your installation) |
 | `https` IdP | Issuer and all endpoints on `https` (`http` allowed only when both IdP and origin are `localhost` or `127.0.0.1`) |
@@ -141,7 +141,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
-- Unlinking your password deletes it. An account without a password makes one with **Create** on the same screen: enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
+- Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -159,6 +159,8 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, the primary owner can sign in with a password in case providers fail. This is the **emergency login**.
 
+While it is on, someone with a password still signs in with it after losing their provider account. To allow company login alone, turn password login off, and [disable](/members) people who left in Werft too.
+
 Nobody is chosen for the emergency login: it always goes with the primary owner, and moves when that role is transferred. While password sign-in is closed, the primary owner's password cannot be unlinked (`409`, `emergency_login`).
 
 Closing password sign-in requires both conditions below (with no provider enabled, the button is disabled and shows the reason).
@@ -172,14 +174,14 @@ A primary owner who signs in only with SSO and has no password makes one first, 
 
 To transfer the primary owner role while password sign-in is closed, the person receiving it must have a password too (otherwise `409`, `no_password`). The transfer ends the previous primary owner's password sessions, and they can no longer sign in with a password. Before transferring, connect an enabled provider in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too).
 
-On an installation upgraded from before this rule, when the primary owner has no password, whoever was chosen as emergency admin keeps signing in with their password. The moment the primary owner makes a password, the emergency login moves to them and the earlier person's password sessions end. Until then that earlier person cannot be disabled, demoted, or have their password unlinked (`409`, `emergency_login`).
+On an installation upgraded from before this rule, when the primary owner has no password, whoever was chosen as emergency login holder (earlier setting) keeps signing in with their password. The moment the primary owner makes a password, the emergency login moves to them and the earlier person's password sessions end. Until then that earlier person cannot be disabled, demoted, or have their password unlinked (`409`, `emergency_login`).
 
 | Action | Result while password sign-in is closed |
 | --- | --- |
 | Password sign-in by anyone but the primary owner | `401` even with the right password |
 | Sign-in screen | Provider buttons first; password form opens via **Emergency login** |
 | Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
-| Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an admin issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
+| Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an owner issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
 
 ## Verify [#확인]
@@ -229,4 +231,4 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 
 ## Next steps [#다음에-읽을-곳]
 
-[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).
+[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).

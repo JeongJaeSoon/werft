@@ -391,7 +391,7 @@ describe("ahead of the other handlers", () => {
     ]);
   });
 
-  test("of work an admin hid, over or not, whoever asks there is heard by what says so", async () => {
+  test("of work an owner hid, over or not, whoever asks there is heard by what says so", async () => {
     const asks = [
       said({ text: "<@U0BOT> one more" }),
       {

@@ -58,7 +58,7 @@ describe("agent list by managing team", () => {
     await db
       .insert(memberTeams)
       .values({ id: support, workspaceId: ws, name: "support" });
-    // The move alone, without the admin rows a real hand-over brings: the
+    // The move alone, without the manager rows a real hand-over brings: the
     // read is what is under test.
     await client.exec("SET session_replication_role = replica");
     await db

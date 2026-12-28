@@ -50,10 +50,10 @@ export type WatchedChannel = {
   channelId: string;
 };
 
-// `binding.manage` on the agent, which a workspace admin and that agent's admins
+// `binding.manage` on the agent, which a workspace owner and that agent's managers
 // hold.
 const ACTION = "binding.manage";
-// `binding.approve`, which only that agent's admins hold.
+// `binding.approve`, which only that agent's managers hold.
 const APPROVE_ACTION = "binding.approve";
 
 const bindingError = (

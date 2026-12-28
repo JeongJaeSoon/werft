@@ -54,13 +54,13 @@ export const sessionListKo = {
   "sessionList.pick.clear": "모두 보기",
   "sessionList.pick.repliesTable": "오늘 대화에서 답한 메시지",
   "sessionList.pick.noReplies": "오늘 대화에서 답한 메시지가 없습니다.",
-  "sessionList.adminStop": "어드민 종료",
-  "sessionList.adminStop.label": "어드민 종료: {name}",
+  "sessionList.adminStop": "오너 종료",
+  "sessionList.adminStop.label": "오너 종료: {name}",
   "session.adminStop.what":
     "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
     "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
-  "session.adminStop.who": "워크스페이스 어드민만 할 수 있습니다.",
+  "session.adminStop.who": "워크스페이스 오너만 할 수 있습니다.",
   "session.adminStop.preview": "세션 요청자에게 보이는 글",
   "session.adminStop.reason": "이유",
   "session.adminStop.reasonHint":
@@ -69,10 +69,10 @@ export const sessionListKo = {
   "session.adminStop.reasonTooLong": "이유는 {max}자까지 쓸 수 있습니다.",
   "session.adminStop.cancel": "취소",
   "session.adminStop.submitting": "멈추는 중…",
-  "session.adminStop.notice": "어드민이 이 세션을 멈췄습니다. 이유: {reason}",
-  "session.adminStop.meta": "어드민 종료 · {at}",
+  "session.adminStop.notice": "오너가 이 세션을 멈췄습니다. 이유: {reason}",
+  "session.adminStop.meta": "오너 종료 · {at}",
   "session.adminStop.refused":
-    "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+    "오너가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
   "session.shareChange": "변경",
@@ -91,7 +91,7 @@ export const sessionListKo = {
     "이 에이전트의 담당 팀과 관리자가 봅니다.",
   "session.shareChange.workspaceTeamsHint":
     "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다.",
-  "session.shareChange.teamHint": "고른 팀의 지금 구성원이 봅니다.",
+  "session.shareChange.teamHint": "지금 고른 팀에 있는 사람이 봅니다.",
   "session.shareChange.peopleHint": "고른 사람만 봅니다.",
   "session.shareChange.privateWarning":
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
@@ -201,13 +201,13 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.pick.clear": "Show all",
   "sessionList.pick.repliesTable": "Messages answered in conversations today",
   "sessionList.pick.noReplies": "No replies in conversations today.",
-  "sessionList.adminStop": "Admin stop",
-  "sessionList.adminStop.label": "Admin stop: {name}",
+  "sessionList.adminStop": "Owner stop",
+  "sessionList.adminStop.label": "Owner stop: {name}",
   "session.adminStop.what":
     "Stops this session at once. A running turn ends as failed, and pending approvals and questions are cancelled. What was already done outside is not undone.",
   "session.adminStop.undo":
     "The requester cannot resume it; to go on, they start a new session with this agent.",
-  "session.adminStop.who": "Only workspace admins can do this.",
+  "session.adminStop.who": "Only workspace owners can do this.",
   "session.adminStop.preview": "What the session's requester sees",
   "session.adminStop.reason": "Reason",
   "session.adminStop.reasonHint":
@@ -217,12 +217,12 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "The reason can be at most {max} characters.",
   "session.adminStop.cancel": "Cancel",
   "session.adminStop.submitting": "Stopping…",
-  "session.adminStop.notice": "An admin stopped this session. Reason: {reason}",
-  "session.adminStop.meta": "Admin stop · {at}",
+  "session.adminStop.notice": "An owner stopped this session. Reason: {reason}",
+  "session.adminStop.meta": "Owner stop · {at}",
   "session.adminStop.refused":
-    "An admin stopped this session, so it cannot go on. Start a new session.",
+    "An owner stopped this session, so it cannot go on. Start a new session.",
   "session.controlWithheld":
-    "The person who started the session, or this agent's responsible team and admins, can do this.",
+    "The person who started the session, or this agent's responsible team and managers, can do this.",
   "session.shareChange": "Change",
   "session.shareChange.label": "Change who can see it",
   "session.shareChange.title": "Who can see it",
@@ -237,11 +237,10 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.private": "Only me",
   "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
   "session.shareChange.workspaceLimitedHint":
-    "This agent's responsible team and admins can see it.",
+    "This agent's responsible team and managers can see it.",
   "session.shareChange.workspaceTeamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners.",
-  "session.shareChange.teamHint":
-    "Current members of the chosen teams can see it.",
+  "session.shareChange.teamHint": "People now in the chosen teams can see it.",
   "session.shareChange.peopleHint": "Only the chosen people can see it.",
   "session.shareChange.privateWarning":
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
@@ -355,13 +354,13 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.pick.clear": "すべて表示",
   "sessionList.pick.repliesTable": "今日会話で返答したメッセージ",
   "sessionList.pick.noReplies": "今日会話で返答したメッセージはありません。",
-  "sessionList.adminStop": "管理者による終了",
-  "sessionList.adminStop.label": "管理者による終了: {name}",
+  "sessionList.adminStop": "オーナーによる終了",
+  "sessionList.adminStop.label": "オーナーによる終了: {name}",
   "session.adminStop.what":
     "このセッションをすぐに止めます。実行中のターンは失敗で終わり、待っていた承認と質問は取り消されます。外部で済んだことは元に戻りません。",
   "session.adminStop.undo":
     "依頼者は止めたセッションを再開できません。続けるには、このエージェントで新しいセッションを開きます。",
-  "session.adminStop.who": "ワークスペースの管理者だけが実行できます。",
+  "session.adminStop.who": "ワークスペースオーナーだけが実行できます。",
   "session.adminStop.preview": "セッションの依頼者に表示される文",
   "session.adminStop.reason": "理由",
   "session.adminStop.reasonHint":
@@ -371,10 +370,10 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.cancel": "キャンセル",
   "session.adminStop.submitting": "停止中…",
   "session.adminStop.notice":
-    "管理者がこのセッションを停止しました。理由: {reason}",
-  "session.adminStop.meta": "管理者による終了 · {at}",
+    "オーナーがこのセッションを停止しました。理由: {reason}",
+  "session.adminStop.meta": "オーナーによる終了 · {at}",
   "session.adminStop.refused":
-    "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
+    "オーナーが終了したセッションのため、続けられません。新しいセッションを開始してください。",
   "session.controlWithheld":
     "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
   "session.shareChange": "変更",
@@ -393,7 +392,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "このエージェントの担当チームと管理者が見られます。",
   "session.shareChange.workspaceTeamsHint":
     "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。",
-  "session.shareChange.teamHint": "選んだチームの現在のメンバーが見られます。",
+  "session.shareChange.teamHint": "選んだチームに今いる人が見られます。",
   "session.shareChange.peopleHint": "選んだ人だけが見られます。",
   "session.shareChange.privateWarning":
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",

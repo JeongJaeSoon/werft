@@ -323,7 +323,7 @@ describe("menu search: agents and sessions", () => {
     );
   });
 
-  test("an agent with conversations off opens its page for a workspace admin", async () => {
+  test("an agent with conversations off opens its page for a workspace owner", async () => {
     const { history } = renderAt("/", searchRoutes().routes);
     await ready();
     const user = await openByRow();

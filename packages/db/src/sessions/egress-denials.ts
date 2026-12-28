@@ -66,7 +66,7 @@ export type EgressDenialReport = {
   /** The method refused, of a request the proxy read. */
   method?: string | undefined;
   hint?: EgressDenialHint | undefined;
-  /** A credential is carried to the address, so no admin opens it. */
+  /** A credential is carried to the address, so no owner opens it. */
   credentialRoute?: boolean | undefined;
 };
 
@@ -105,7 +105,7 @@ type KeptRefusal = {
  * reason already have. No refusal is dropped and none past the first adds a
  * row, so an attempt that loops over one address fills nothing. One
  * statement, so two reports of the same refusal at once both count. Each is
- * also one signal of the session's, for its agent's admins, unless it came
+ * also one signal of the session's, for its agent's managers, unless it came
  * `again` too soon after one to the same address.
  */
 export async function keepEgressDenial(

@@ -16,7 +16,7 @@ export type ExecutionRevocation =
   | { outcome: "unsupported" };
 
 /**
- * `operator_revoked`: the host operator revoked it (or it was revoked before
+ * `operator_revoked`: the server's operator revoked it (or it was revoked before
  * who did was kept), and only the operator lifts that. `execution_unconfirmed`:
  * the revoked execution has not been observed gone.
  */

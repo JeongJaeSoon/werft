@@ -4,8 +4,15 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import {
+  HANDED_FILE_STATE_VALUES,
+  messageFileSchema,
+} from "../domain/message-files.ts";
 import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
-import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
+import {
+  TURN_FILE_UNREAD_VALUES,
+  turnFileIdSchema,
+} from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -18,20 +25,13 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import {
-  messageInputSchema,
-  messageTextSchema,
-} from "../shared/message-text.ts";
+import { messageTextSchema } from "../shared/message-text.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })
   .strict();
-export const postSessionMessageRequestSchema = sessionMessageSchema.extend({
-  message: messageInputSchema,
-  mode: z.literal("enqueue").default("enqueue"),
-});
 export const postSessionMessageResponseSchema = z.object({
   turn_id: turnIdSchema,
   receipt_id: receiptIdSchema,
@@ -44,7 +44,7 @@ export const postSessionMessageResponseSchema = z.object({
   // Absent from a server older than it, and whenever nothing held the input.
   held_by: z.literal("session_limit").optional().meta({
     description:
-      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an admin raises the limit.",
+      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an owner raises the limit.",
   }),
 });
 
@@ -145,6 +145,19 @@ export const turnUnsentFileSchema = z.object({
 });
 export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;
 
+export const turnSentFileSchema = z.object({
+  id: turnFileIdSchema,
+  path: z.string().min(1).meta({
+    description: "Where the agent made it, from the session's workspace.",
+  }),
+  bytes: z.number().int().nonnegative().nullable(),
+  state: z.enum(HANDED_FILE_STATE_VALUES).meta({
+    description:
+      "`ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.",
+  }),
+});
+export type TurnSentFile = z.infer<typeof turnSentFileSchema>;
+
 const mcpRefusalSchema = z.union([
   z.object({
     server: z.string(),
@@ -233,7 +246,7 @@ export const turnSummarySchema = z.object({
   }),
   source_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
-      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
+      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an owner deletes it. Null otherwise, and from a server before the field.",
   }),
   unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
     description:
@@ -242,6 +255,14 @@ export const turnSummarySchema = z.object({
   unsent_files: z.array(turnUnsentFileSchema).min(1).optional().meta({
     description:
       "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+  }),
+  files: z.array(messageFileSchema).min(1).optional().meta({
+    description:
+      "The files sent with the turn's message from the console, whose names `message` lists on its last line; `GET /v1/sessions/{id}/files/{file_id}` gives each. Absent when there are none, and from a server before the field.",
+  }),
+  sent_files: z.array(turnSentFileSchema).min(1).optional().meta({
+    description:
+      "The files the agent handed over with its answer, once the turn completed. Absent when there are none, for a deleted source, and from a server before the field.",
   }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:
@@ -259,6 +280,10 @@ export const turnSummarySchema = z.object({
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:
       "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
+  }),
+  runs_again_turn_id: turnIdSchema.optional().meta({
+    description:
+      "The turn this one runs again: its worker was gone before it ended, and the platform started it over by itself. `message` is that turn's, sent once. Absent on any other turn, and from a server before the field.",
   }),
   may_have_reached_outside: z.boolean().optional().meta({
     description:
@@ -319,9 +344,6 @@ export const listTurnsQuerySchema = paginationQuerySchema;
 export const listTurnsResponseSchema = pageSchema(turnSummarySchema);
 export const getTurnResponseSchema = turnDetailSchema;
 
-export type PostSessionMessageRequest = z.infer<
-  typeof postSessionMessageRequestSchema
->;
 export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;

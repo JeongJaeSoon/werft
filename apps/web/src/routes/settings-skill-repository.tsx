@@ -33,6 +33,7 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  formatBytes,
   Heading,
   Input,
   Page,
@@ -66,7 +67,6 @@ import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
-import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { skillRefusalText } from "./settings-skills.tsx";
 import {
@@ -303,7 +303,7 @@ export function SkillRepositoryScreen() {
   const { repositoryId } = useParams({
     from: "/authed/settings/workspace/skills/repositories/$repositoryId",
   });
-  // Admins only, as the API answers; a member's request is not sent.
+  // Owners only, as the API answers; a member's request is not sent.
   if (!manages) return <StatusScreen kind="forbidden" />;
   // Another repository's page starts without this one's notices and waits.
   return <Repository key={repositoryId} repositoryId={repositoryId} />;

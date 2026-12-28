@@ -11,11 +11,11 @@ export const agentMenuKo = {
   "agent.menu.note.github": "저장소, 할 수 있는 일",
   "agent.menu.note.secrets": "외부 API의 키, 키를 쓴 요청 기록",
   "agent.menu.note.network": "허용 주소, 접속 기록, 웹 검색",
-  "agent.menu.note.permissions": "담당 팀, 쓸 수 있는 사람, 에이전트 관리자",
+  "agent.menu.note.permissions": "담당 팀, 에이전트 멤버, 에이전트 관리자",
   "agent.menu.note.history": "설정을 바꾼 사람, 되돌리기",
   "agent.section.status": "상태",
   "agent.model.title": "모델과 언어",
-  "agent.onlyManagers": "에이전트 관리자와 어드민만 볼 수 있습니다.",
+  "agent.onlyManagers": "에이전트 관리자와 오너만 볼 수 있습니다.",
 } as const;
 
 export const agentMenuEn: Record<keyof typeof agentMenuKo, string> = {
@@ -32,11 +32,11 @@ export const agentMenuEn: Record<keyof typeof agentMenuKo, string> = {
   "agent.menu.note.secrets": "Keys of outside APIs, requests that used them",
   "agent.menu.note.network": "Allowed addresses, access log, web search",
   "agent.menu.note.permissions":
-    "Responsible team, who can use it, agent admins",
+    "Responsible team, agent members, agent managers",
   "agent.menu.note.history": "Who changed the settings, rolling back",
   "agent.section.status": "Status",
   "agent.model.title": "Model and language",
-  "agent.onlyManagers": "Only the agent's admins and admins can see this.",
+  "agent.onlyManagers": "Only the agent's managers and owners can see this.",
 };
 
 export const agentMenuJa: Record<keyof typeof agentMenuKo, string> = {
@@ -52,10 +52,11 @@ export const agentMenuJa: Record<keyof typeof agentMenuKo, string> = {
   "agent.menu.note.github": "リポジトリ、できること",
   "agent.menu.note.secrets": "外部 API のキー、キーを使ったリクエスト",
   "agent.menu.note.network": "許可アドレス、アクセス記録、Web 検索",
-  "agent.menu.note.permissions": "担当チーム、使える人、エージェント管理者",
+  "agent.menu.note.permissions":
+    "担当チーム、エージェントメンバー、エージェント管理者",
   "agent.menu.note.history": "設定を変えた人、元に戻す",
   "agent.section.status": "状態",
   "agent.model.title": "モデルと言語",
   "agent.onlyManagers":
-    "エージェントの管理者とワークスペースの管理者だけが見られます。",
+    "エージェントの管理者とワークスペースオーナーだけが見られます。",
 };

@@ -291,7 +291,7 @@ function createThreadPress(
 
 /**
  * [Ask to hide] pressed: its presser is judged again, whoever the card was
- * shown to, then their request goes to the admins and they alone are told.
+ * shown to, then their request goes to the owners and they alone are told.
  */
 export const createHidePress = (host: PressHost, deps: HidePressDeps) =>
   createThreadPress(

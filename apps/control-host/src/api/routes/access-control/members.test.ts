@@ -324,7 +324,7 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
     }).request(path, { headers: owner });
   }
 
-  test("answers the agent's admin", async () => {
+  test("answers the agent's manager", async () => {
     const response = await asMember(AGENT);
     expect(response.status).toBe(200);
     expect(
@@ -341,7 +341,7 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
     });
   });
 
-  test("refuses another agent's admin and a member", async () => {
+  test("refuses another agent's manager and a member", async () => {
     for (const administers of [crypto.randomUUID(), null]) {
       const response = await asMember(administers);
       expect(response.status).toBe(403);
@@ -578,7 +578,7 @@ describe("PATCH /v1/members/{user_id}", () => {
     expect(response.status).toBe(200);
   });
 
-  test("the last admin cannot be demoted", async () => {
+  test("the last owner cannot be demoted", async () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
@@ -770,7 +770,7 @@ describe.each([
   });
 
   if (disabled) {
-    test("a disable that leaves agents with no admin still succeeds and names them", async () => {
+    test("a disable that leaves agents with no manager still succeeds and names them", async () => {
       const agent = {
         id: "0b6f4c5e-8a39-4d6a-9f0e-6c1a2b3d4e5f",
         name: "재무 분석가",
@@ -814,7 +814,7 @@ describe.each([
     });
   }
   if (disabled && scope === "membership") {
-    test("the last admin cannot be disabled", async () => {
+    test("the last owner cannot be disabled", async () => {
       const last = await post(answering({ outcome: "last_owner" }));
       expect(last.status).toBe(409);
       expect((await errorOf(last)).code).toBe("LAST_OWNER");

@@ -5,6 +5,8 @@ import {
   auditSlackTextResponseSchema,
   channelReadingRequestSchema,
   channelReadingResponseSchema,
+  githubSetupSkipRequestSchema,
+  githubSetupSkipResponseSchema,
   newAgentPackagesRequestSchema,
   newAgentPackagesResponseSchema,
   personalMcpReviewRequestSchema,
@@ -28,6 +30,7 @@ import {
   type AuditRetentionStore,
   type AuthorizationPolicy,
   type ChannelReadingSettingStore,
+  type GitHubSetupSkipSettingStore,
   guestUse,
   type NewAgentPackagesSettingStore,
   NOT_FOUND,
@@ -58,6 +61,7 @@ export interface WorkspaceRouteDeps {
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
   newAgentPackages: NewAgentPackagesSettingStore;
+  githubSetupSkip: GitHubSetupSkipSettingStore;
   channelReading: ChannelReadingSettingStore;
   sharedChannels: SharedChannelsSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
@@ -89,7 +93,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can rename the workspace",
+        "Only an owner can rename the workspace",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -220,7 +224,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the Slack guest setting",
+        "Only an owner can change the Slack guest setting",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -265,7 +269,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the WebFetch host check",
+        "Only an owner can change the WebFetch host check",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -307,7 +311,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change web search",
+        "Only an owner can change web search",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -350,7 +354,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change public web read",
+        "Only an owner can change public web read",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -392,7 +396,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change what new agents start with",
+        "Only an owner can change what new agents start with",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -408,6 +412,48 @@ export function registerWorkspaceRoutes(
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, newAgentPackagesResponseSchema, {
+      ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setGitHubSetupSkipped", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an owner can change the workspace's first steps",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, githubSetupSkipRequestSchema);
+    const receiptId = await deps.githubSetupSkip.setGitHubSetupSkipped({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      skipped: body.github_setup_skipped,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, githubSetupSkipResponseSchema, {
       ...body,
       receipt_id: receiptId,
     });
@@ -434,7 +480,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change how agents read Slack channels",
+        "Only an owner can change how agents read Slack channels",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -476,7 +522,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change what agents do in shared Slack channels",
+        "Only an owner can change what agents do in shared Slack channels",
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -518,7 +564,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the review of personal connection results",
+        "Only an owner can change the review of personal connection results",
         undefined,
         { reason_code: decision.reason_code },
       );

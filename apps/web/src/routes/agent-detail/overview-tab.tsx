@@ -477,6 +477,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
+  const repositoryCount = github.data?.selected_repositories?.length ?? 0;
   const app = useGitHubSettings(manages && on).data;
   const appMissing = app !== undefined && githubAppState(app) === "pending";
   // The agent's settings, which its connections are, are not this reader's.
@@ -518,12 +519,8 @@ function Connections({ agentId }: { readonly agentId: string }) {
           ? ({ dot: "done", text: t("agent.connections.inUse") } as const)
           : ({ dot: "idle", text: t("agent.connections.off") } as const),
       note:
-        on && !appMissing
-          ? [
-              t("agent.connections.repositories", {
-                count: github.data?.selected_repositories?.length ?? 0,
-              }),
-            ]
+        on && !appMissing && repositoryCount > 0
+          ? [t("agent.connections.repositories", { count: repositoryCount })]
           : [],
     },
   ] as const;

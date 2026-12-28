@@ -130,9 +130,9 @@ integration("the managing team on PostgreSQL", () => {
       keep: {},
     });
 
-  // An owner, the managing team's lead, a plain member of it, and a member
+  // An owner, the managing team's manager, a plain member of it, and a member
   // outside it, over one agent the team manages. Unpublished unless asked:
-  // only its admins and the workspace's managers reach it until then.
+  // only its managers and the workspace's owners reach it until then.
   async function cast(options: { published?: true } = {}) {
     const workspaceId = randomUUID();
     await db.insert(schema.workspaces).values({
@@ -622,7 +622,7 @@ integration("the managing team on PostgreSQL", () => {
     });
     expect(await create(owner, otherTeam)).toBe("ok");
 
-    // After: the agent's admin moves it only to a team they are in.
+    // After: the agent's manager moves it only to a team they are in.
     expect(await name(lead, agentId, otherTeam)).toEqual({
       outcome: "team_not_allowed",
     });
@@ -668,7 +668,7 @@ integration("the managing team on PostgreSQL", () => {
             mcp_servers: [],
             repositories: [],
           },
-          // Whoever made the agent was named its admin, and was not kept.
+          // Whoever made the agent was named its owner, and was not kept.
           removed_admins: { user_ids: [idOf(owner)], team_ids: [] },
           revoked_api_key_ids: [],
           paused_routine_ids: [],
@@ -747,7 +747,7 @@ integration("the managing team on PostgreSQL", () => {
     // A member outside both teams hears the same about each.
     expect(await create(member, holding)).toBe("FORBIDDEN:team_not_allowed");
     expect(await create(member, ordinary)).toBe("FORBIDDEN:team_not_allowed");
-    // The same on a move: an admin of the agent who is in neither team.
+    // The same on a move: a manager of the agent who is in neither team.
     await admins().add({
       actor: acting(owner),
       receiptId: randomUUID(),
@@ -779,7 +779,7 @@ integration("the managing team on PostgreSQL", () => {
     });
   });
 
-  test("a team joins an agent's admins only by a manager, never by its lead (94S-837)", async () => {
+  test("a team joins an agent's managers only by a manager, never by its lead (94S-837)", async () => {
     const { workspaceId, owner, member, agentId } = await cast();
     const direct = await person(db, workspaceId, "member");
     await admins().add({
@@ -1205,7 +1205,7 @@ integration("the managing team on PostgreSQL", () => {
       }
     }
     // Removal first: the disable waits on the team row, is not refused, and
-    // names the agent it leaves with no admin.
+    // names the agent it leaves with no manager.
     {
       const { owner, teamId, first, second, agentId } = await teamOfTwo();
       const remover = await pool.connect();

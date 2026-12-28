@@ -205,7 +205,7 @@ const blockOf = async (change: Partial<World>) =>
   (await placesOf(change).read()).block;
 
 describe("routineRunPlaces", () => {
-  test("an active agent with an admin, its install, its channel's ready binding and a budget that takes its work: a run opens there", async () => {
+  test("an active agent with an owner, its install, its channel's ready binding and a budget that takes its work: a run opens there", async () => {
     const { read, asked } = placesOf();
     expect(await read()).toEqual({
       block: null,
@@ -433,7 +433,7 @@ describe("routineRunPlaces", () => {
     }
   });
 
-  test("the agent is told before its admins, they before the channel, the channel before the budget", async () => {
+  test("the agent is told before its owners, they before the channel, the channel before the budget", async () => {
     const all: Partial<World> = {
       agent: { status: "paused", without_manager: true },
       binding: null,

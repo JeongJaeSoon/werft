@@ -8,7 +8,7 @@ import type { ApprovalPlace } from "./ports/session-share-store.ts";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** How long after a turn parks its agent's admins are reminded. */
+/** How long after a turn parks its agent's managers are reminded. */
 export const APPROVAL_REMINDER_FIRST_MS = 4 * HOUR_MS;
 /** How often after that everyone who may answer is reminded. */
 export const APPROVAL_REMINDER_EVERY_MS = DAY_MS;
@@ -78,7 +78,7 @@ export function remindersDue(
 
 export type ApprovalReminderRecipient = {
   userId: UserId;
-  /** The requester, or one of the agent's admins who is not. */
+  /** The requester, or one of the agent's managers who is not. */
   as: "requester" | "agent_admin";
 };
 
@@ -88,10 +88,10 @@ const isPersonal = (place: ApprovalPlace) => !approverRule(place).agent;
 /**
  * Who the stage is told to, among the people who may answer the request
  * where it was asked (`approversOf`): the park and the expiry to its
- * requester, the first reminder to the agent's admins, each later one to
+ * requester, the first reminder to the agent's managers, each later one to
  * both. With no requester to tell (a scheduled run, a bot's request, one who
- * left), the agent's admins take the requester's part; where the work is one
- * person's own (a DM), that person takes theirs. A workspace admin who is
+ * left), the agent's managers take the requester's part; where the work is one
+ * person's own (a DM), that person takes theirs. A workspace owner who is
  * neither is not reminded.
  */
 export function reminderRecipients(

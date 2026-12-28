@@ -295,15 +295,15 @@ test("the matrix groups actions by area, finds them, and says when nothing match
 });
 
 test(
-  "an administrator reviews a personal denial before saving only the reviewed document and revision",
+  "an owner reviews a personal denial before saving only the reviewed document and revision",
   wide(async () => {
     const { api } = renderAt(page, serve());
     await tab("역할 지정");
     await screen.findByText(
-      "역할을 지정한 구성원이나 팀이 없습니다. 모두 기본 권한을 따릅니다.",
+      "역할을 지정한 멤버나 팀이 없습니다. 모두 기본 권한을 따릅니다.",
     );
     const user = await setupUser();
-    await press("구성원·팀 추가");
+    await press("멤버·팀 추가");
     const dialog = await screen.findByRole("dialog");
     const add = within(dialog).getByRole("button", { name: "추가" });
     expect(add.getAttribute("aria-disabled")).toBe("true");
@@ -417,8 +417,8 @@ test(
 
 const BASE = [
   "프라이머리 오너",
-  "어드민",
-  "구성원",
+  "오너",
+  "멤버",
   "팀 관리자",
   "팀 멤버",
   "에이전트 관리자",
@@ -435,7 +435,7 @@ test.each([1200, 400])(
       expect(lines("기본 역할").map(({ name }) => name)).toEqual(BASE);
       for (const [name, place, href] of [
         ["프라이머리 오너", "일반 설정", "/settings/workspace"],
-        ["구성원", "구성원", "/members"],
+        ["멤버", "멤버", "/members"],
         ["팀 관리자", "팀", "/members/teams"],
         ["에이전트 멤버", "에이전트", "/agents"],
       ] as const) {
@@ -497,7 +497,7 @@ test(
       ).getAllByRole("listitem");
     await screen.findByRole("list", { name: "이 역할을 받은 팀과 사람" });
     expect(holders()).toHaveLength(1);
-    await press("구성원·팀 추가");
+    await press("멤버·팀 추가");
     const dialog = await screen.findByRole("dialog");
     // Ada has it already.
     expect(within(dialog).queryByRole("radio", { name: /Ada/ }) === null).toBe(
@@ -685,7 +685,7 @@ test(
       }),
     );
     await tab("역할 지정");
-    within(await screen.findByRole("table")).getByText("비활성 구성원이나 팀");
+    within(await screen.findByRole("table")).getByText("비활성 멤버나 팀");
   }),
 );
 
@@ -847,7 +847,7 @@ test(
     ]);
     await press("Lee");
     expect(lines().map(({ picked }) => picked)).toEqual([null, null, "true"]);
-    const only = screen.getByRole("combobox", { name: "구성원·팀" });
+    const only = screen.getByRole("combobox", { name: "멤버·팀" });
     await user.selectOptions(only, "team");
     expect(lines().map(({ name }) => name)).toEqual(["Reviewers"]);
     await user.selectOptions(only, "user");
@@ -860,8 +860,8 @@ test(
   wide(async () => {
     renderAt(page, serve(withDenial));
     await denyAda();
-    expect(screen.queryByText(/비활성 구성원이나 팀이/) === null).toBe(true);
-    await press("구성원·팀 추가");
+    expect(screen.queryByText(/비활성 멤버나 팀이/) === null).toBe(true);
+    await press("멤버·팀 추가");
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog)
@@ -876,7 +876,7 @@ test(
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
     await press("지정한 역할 삭제");
-    await screen.findByText(/^역할을 지정한 구성원이나 팀이 없습니다/);
+    await screen.findByText(/^역할을 지정한 멤버나 팀이 없습니다/);
     expect(screen.queryByRole("dialog") === null).toBe(true);
     // Nothing to look through.
     expect(screen.queryByRole("searchbox") === null).toBe(true);
@@ -927,7 +927,7 @@ test("a member's access says each result with a dot and a word, and where it was
       },
     ),
   );
-  await tab("구성원별 권한");
+  await tab("멤버별 권한");
   for (const [action, , name, dot] of results) {
     const line = await screen.findByRole("row", {
       name: new RegExp(action.replace(".", "\\.")),
@@ -945,7 +945,7 @@ test("a member's access says each result with a dot and a word, and where it was
   const why = within(
     screen.getByRole("row", { name: /session\.submit/ }),
   ).getAllByRole("cell")[2]?.textContent;
-  expect(why).toBe("직접 지정 › 거부 · 직접 지정 › 허용 · 기본 역할 › 구성원");
+  expect(why).toBe("직접 지정 › 거부 · 직접 지정 › 허용 · 기본 역할 › 멤버");
   await user.selectOptions(
     screen.getByRole("combobox", { name: "결과" }),
     "allow",
@@ -1000,9 +1000,9 @@ test("the primary owner's access names the denials that do not apply and why", a
       },
     ),
   );
-  await tab("구성원별 권한");
+  await tab("멤버별 권한");
   await user.selectOptions(
-    await screen.findByRole("combobox", { name: "구성원" }),
+    await screen.findByRole("combobox", { name: "멤버" }),
     OWNER_ID,
   );
   await screen.findByText(
@@ -1013,7 +1013,7 @@ test("the primary owner's access names the denials that do not apply and why", a
   );
   const line = screen.getByRole("row", { name: /session\.submit/ });
   expect(within(line).getAllByRole("cell")[2]?.textContent).toBe(
-    "직접 지정 › Quiet › 거부 (적용 안 됨) · 기본 역할 › 어드민",
+    "직접 지정 › Quiet › 거부 (적용 안 됨) · 기본 역할 › 오너",
   );
 });
 
@@ -1037,7 +1037,7 @@ test("access read from another revision is not shown; reading it again shows it"
       },
     ),
   );
-  await tab("구성원별 권한");
+  await tab("멤버별 권한");
   await screen.findByText(/다른 곳에서 권한이나 팀의 사람이 바뀌었습니다/);
   expect(screen.queryByText("agent.create") === null).toBe(true);
   revision = 0;

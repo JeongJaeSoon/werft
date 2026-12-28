@@ -43,7 +43,7 @@ const stopBand = (container: HTMLElement) =>
 const stopButton = (container: HTMLElement) =>
   within(container).findByRole("button", { name: "긴급 정지" });
 
-/** A member whose team manages the agent: one of its admins. */
+/** A member whose team manages the agent: one of its owners. */
 const agentAdminRoutes = {
   "GET /v1/auth/me": () => json(200, memberMe()),
   "GET /v1/assigned-agents": () => json(200, { items: [] }),
@@ -55,7 +55,7 @@ const agentAdminRoutes = {
 };
 
 describe("긴급 정지 단추가 보이는 사람", () => {
-  test("워크스페이스 관리자: 개요의 머리에 [긴급 정지]가 있고, 삭제가 있는 화면에는 없다", async () => {
+  test("워크스페이스 오너: 개요의 머리에 [긴급 정지]가 있고, 삭제가 있는 화면에는 없다", async () => {
     const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -71,7 +71,7 @@ describe("긴급 정지 단추가 보이는 사람", () => {
     expect(page.queryByRole("button", { name: /긴급 정지/ })).toBeNull();
   });
 
-  test("에이전트 관리자인 구성원: 같은 단추가 보인다", async () => {
+  test("에이전트 관리자인 멤버: 같은 단추가 보인다", async () => {
     const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       ...agentAdminRoutes,
@@ -79,7 +79,7 @@ describe("긴급 정지 단추가 보이는 사람", () => {
     await stopButton(container);
   });
 
-  test("관리하지 않는 구성원: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
+  test("관리하지 않는 멤버: 멈춘 에이전트의 누가·언제·왜는 보이고, [긴급 정지]·[다시 켜기]는 0개다", async () => {
     const { container } = renderAt(OVERVIEW, {
       ...agentServer({ emergencyStop: STOPPED, actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -125,7 +125,7 @@ describe("긴급 정지 대화상자", () => {
       .closest("details");
     expect(fold?.open).toBe(false);
     expect(fold?.textContent).toContain(
-      "세션 요청자에게는 “에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
+      "세션 요청자에게는 “에이전트 관리자나 오너가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.”라고 보입니다.",
     );
     const posted = () =>
       api.calls.filter((call) => call.method === "POST" && call.path === STOP);
@@ -337,7 +337,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       await within(container).findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
-      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 쓰입니다.",
+      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 오너가 다시 켜면 쓰입니다.",
     );
     expect(section.textContent).not.toContain("일시 정지");
   });

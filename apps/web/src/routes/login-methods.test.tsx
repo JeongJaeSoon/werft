@@ -257,6 +257,17 @@ describe("sign-in methods", () => {
     ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
   });
 
+  test("a member without a password is not offered to make one", async () => {
+    renderAt(PAGE, {
+      ...routes(listing({ methods: [method({})] })),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+    });
+    await listed();
+    expect(
+      screen.queryByRole("button", { name: "비밀번호 만들기" }),
+    ).toBeNull();
+  });
+
   test("an account that has a password is not offered another", async () => {
     renderAt(PAGE, routes());
     await listed();
@@ -412,7 +423,7 @@ describe("sign-in methods", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("removing the password warns that a new one has to be made", async () => {
+  test("removing the password says who can make a new one", async () => {
     renderAt(PAGE, routes());
     await listed();
     const user = await setupUser();
@@ -421,7 +432,9 @@ describe("sign-in methods", () => {
     expect(dialog.textContent).toContain(
       text["loginMethods.unlinkConsequence.password"],
     );
-    expect(dialog.textContent).toContain("다시 쓰려면 새로 만들어야 합니다");
+    expect(dialog.textContent).toContain(
+      "새 비밀번호는 워크스페이스 오너만 만들 수 있습니다",
+    );
   });
 
   test.each([

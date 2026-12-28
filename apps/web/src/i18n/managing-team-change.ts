@@ -21,14 +21,14 @@ export const managingTeamChangeKo = {
   "teamChange.mcpAccount": "이 에이전트의 계정",
   "teamChange.repositoryUse": "읽고 쓰기",
   "teamChange.keepNote":
-    "넘기면 {to} 구성원이 지침을 고쳐 이 에이전트로 쓸 수 있습니다. 값은 보이지 않습니다.",
+    "넘기면 {to}의 사람이 지침을 고쳐 이 에이전트로 쓸 수 있습니다. 값은 보이지 않습니다.",
   "teamChange.routines": "켜진 루틴 {count}개를 멈춥니다",
-  "teamChange.routinesHint": "{to} 구성원이 확인하고 다시 켭니다.",
+  "teamChange.routinesHint": "{to}의 사람이 확인하고 다시 켭니다.",
   "teamChange.requests":
     "기다리는 승인, 질문, 주소 허용 요청 {count}개를 취소합니다",
   "teamChange.requestsHint": "요청한 사람에게 알립니다.",
   "teamChange.people": "들어올 수 있는 사람",
-  "teamChange.manages": "{to} {count}명과 어드민이 관리합니다",
+  "teamChange.manages": "{to} {count}명과 오너가 관리합니다",
   "teamChange.removesNamed": "따로 지정한 {items} 뺍니다",
   "teamChange.removes": "{items} 뺍니다",
   "teamChange.removesNothing": "따로 지정한 관리자와 API 키를 모두 남깁니다",
@@ -40,14 +40,14 @@ export const managingTeamChangeKo = {
   "teamChange.group.users": "따로 지정한 사람",
   "teamChange.group.teams": "따로 지정한 팀",
   "teamChange.group.keys": "API 키",
-  "teamChange.members": "구성원 {count}명",
-  "teamChange.unnamedPerson": "이름 없는 구성원",
+  "teamChange.members": "멤버 {count}명",
+  "teamChange.unnamedPerson": "이름 없는 멤버",
   "teamChange.unnamedKey": "이름 없는 키",
   "teamChange.keyUsed": "마지막 사용 {at}",
   "teamChange.keyUnused": "쓴 적 없음",
-  "teamChange.fromMayUse": "{from} 구성원은 말만 걸 수 있습니다",
-  "teamChange.fromMayNot": "{from} 구성원은 더 쓸 수 없습니다",
-  "teamChange.sees": "{to} 구성원이 새로 보는 것",
+  "teamChange.fromMayUse": "{from}의 사람은 말만 걸 수 있습니다",
+  "teamChange.fromMayNot": "{from}의 사람은 더 쓸 수 없습니다",
+  "teamChange.sees": "{to}의 사람이 새로 보는 것",
   "teamChange.seesSettings": "설정, 지침, 스킬, 변경 이력",
   "teamChange.seesMemory": "설정, 지침, 스킬, 변경 이력, 기억 {count}개",
   "teamChange.sessionsShut": "{from}만 보던 세션은 열리지 않습니다",
@@ -58,13 +58,13 @@ export const managingTeamChangeKo = {
   "teamChange.sameShared":
     "워크스페이스가 모두에게 연 연결과 모델은 그대로 씁니다.",
   "teamChange.sameUse":
-    "쓸 수 있는 사람, 월 예산, 이번 달에 쓴 비용은 바뀌지 않습니다.",
+    "에이전트 멤버, 월 예산, 이번 달에 쓴 비용은 바뀌지 않습니다.",
   "teamChange.final":
     "끊은 비밀 값과 폐기한 API 키는 되살릴 수 없습니다. 쓰려면 값을 다시 넣거나 키를 새로 만들어야 합니다.",
   "teamChange.submit": "담당 팀 바꾸기",
   "teamChange.submitEmpty": "바꾸기",
 
-  "teamReview.title": "{to} 구성원이 확인할 것",
+  "teamReview.title": "{to}의 사람이 확인할 것",
   "teamReview.intro":
     "{at}에 담당 팀이 {from}에서 바뀌었습니다. 확인하기 전에는 이 에이전트가 하던 일의 일부를 하지 못합니다.",
   "teamReview.connections": "끊긴 연결 {count}개",
@@ -96,7 +96,7 @@ export const managingTeamChangeKo = {
   "teamCut.reconnectBody":
     "넣은 값은 다음 주소로 나가는 요청에만 붙습니다: {hosts}",
   "teamCut.reconnectAsk":
-    "주소는 워크스페이스 어드민이 허용해야 열립니다. 막히면 외부 사이트 접속의 접속 기록에서 허용을 요청하세요.",
+    "주소는 워크스페이스 오너가 허용해야 열립니다. 막히면 외부 사이트 접속의 접속 기록에서 허용을 요청하세요.",
   "teamCut.reconnecting": "연결하는 중…",
   "teamCut.reconnected": "다시 연결했습니다: {name}",
   "teamCut.taken":
@@ -134,10 +134,10 @@ export const managingTeamChangeEn: Record<
     "Cancels waiting approvals, questions and address requests ({count})",
   "teamChange.requestsHint": "The people who asked are told.",
   "teamChange.people": "Who can get in",
-  "teamChange.manages": "{to} (members: {count}) and admins manage it",
+  "teamChange.manages": "{to} (members: {count}) and owners manage it",
   "teamChange.removesNamed": "Removes separately added {items}",
   "teamChange.removes": "Removes {items}",
-  "teamChange.removesNothing": "Keeps every added admin and API key",
+  "teamChange.removesNothing": "Keeps every added manager and API key",
   "teamChange.item.users": "people ({count})",
   "teamChange.item.teams": "teams ({count})",
   "teamChange.item.keys": "API keys ({count})",
@@ -192,7 +192,7 @@ export const managingTeamChangeEn: Record<
     "They still work. Revoke the ones you will not use, then press Keep using to leave the rest as they are.",
   "teamReview.keysOpen": "View API keys",
   "teamReview.keysKeep": "Keep using",
-  "teamReview.removed": "Removed as admins: {names}",
+  "teamReview.removed": "Removed as managers: {names}",
   "teamReview.revoked": "API keys revoked: {count}",
   "teamReview.cancelled":
     "Approvals, questions and address requests cancelled, with the people who asked told: {count}",
@@ -206,7 +206,7 @@ export const managingTeamChangeEn: Record<
   "teamCut.reconnectBody":
     "The value you enter is added only to requests to {hosts}.",
   "teamCut.reconnectAsk":
-    "A workspace admin has to allow the address. If it is blocked, ask for it in the access log under Website access.",
+    "A workspace owner has to allow the address. If it is blocked, ask for it in the access log under Website access.",
   "teamCut.reconnecting": "Connecting…",
   "teamCut.reconnected": "Reconnected {name}.",
   "teamCut.taken":
@@ -245,7 +245,7 @@ export const managingTeamChangeJa: Record<
     "待っている承認、質問、アドレスの許可申請{count}件を取り消します",
   "teamChange.requestsHint": "依頼した人に知らせます。",
   "teamChange.people": "入れる人",
-  "teamChange.manages": "{to}の{count}人と管理者が管理します",
+  "teamChange.manages": "{to}の{count}人とオーナーが管理します",
   "teamChange.removesNamed": "個別に追加した{items}を外します",
   "teamChange.removes": "{items}を外します",
   "teamChange.removesNothing":
@@ -276,7 +276,8 @@ export const managingTeamChangeJa: Record<
     "実行中のセッションは続きます。切った接続を使う作業だけが失敗します。",
   "teamChange.sameShared":
     "ワークスペースが全員に開いた接続とモデルはそのまま使います。",
-  "teamChange.sameUse": "使える人、月の予算、今月使った費用は変わりません。",
+  "teamChange.sameUse":
+    "エージェントメンバー、月の予算、今月使った費用は変わりません。",
   "teamChange.final":
     "切ったシークレットと失効した API キーは元に戻せません。使うには、値を入れ直すか、キーを新しく作る必要があります。",
   "teamChange.submit": "担当チームを変更",
@@ -314,7 +315,7 @@ export const managingTeamChangeJa: Record<
   "teamCut.reconnectFor": "{name}を接続し直す",
   "teamCut.reconnectBody": "入れた値は{hosts}へのリクエストにだけ付きます。",
   "teamCut.reconnectAsk":
-    "アドレスはワークスペースの管理者が許可すると開きます。ブロックされたら、外部サイトへのアクセスのアクセス記録から許可を依頼してください。",
+    "アドレスはワークスペースオーナーが許可すると開きます。ブロックされたら、外部サイトへのアクセスのアクセス記録から許可を依頼してください。",
   "teamCut.reconnecting": "接続しています…",
   "teamCut.reconnected": "{name}を接続し直しました。",
   "teamCut.taken":

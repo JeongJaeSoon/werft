@@ -217,7 +217,7 @@ test("by team, a session, a call and a seat count for the team of their moment",
   expect(await seats(teams.b)).toEqual([["b", 86_400]]);
 });
 
-test("each team reads the agent's usage of its own time, and an admin all of it", async () => {
+test("each team reads the agent's usage of its own time, and an owner all of it", async () => {
   const read = async (who: keyof typeof people) => {
     try {
       const summary = await usage().getUsageSummary(people[who], {

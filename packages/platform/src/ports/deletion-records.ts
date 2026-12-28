@@ -75,7 +75,7 @@ const messageDeletion = z.strictObject({
 });
 export type SurfaceMessageDeletionRecord = z.infer<typeof messageDeletion>;
 
-/** An admin deleted what a conversation had collected by `at`. */
+/** An owner deleted what a conversation had collected by `at`. */
 const conversationRecordsDeletion = z.strictObject({
   ...dated,
   kind: z.literal("conversation_records_deleted"),
@@ -109,7 +109,7 @@ const installPurge = z.strictObject({
 export type SurfaceInstallPurgeRecord = z.infer<typeof installPurge>;
 
 /**
- * An admin hid a conversation at `at`, or its deletion for good began then:
+ * An owner hid a conversation at `at`, or its deletion for good began then:
  * where it is, and the sessions that went with it.
  */
 const conversationWithdrawal = z.strictObject({

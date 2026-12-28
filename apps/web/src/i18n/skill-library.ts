@@ -2,8 +2,8 @@ export const skillLibraryKo = {
   "skills.nav": "스킬 라이브러리",
   "skills.title": "스킬 라이브러리",
   "skills.description":
-    "새 버전은 올린 사람이 아닌 다른 어드민이 승인해야 쓸 수 있습니다.",
-  "skills.readOnly": "보기만 할 수 있습니다. 등록과 승인은 어드민이 합니다.",
+    "새 버전은 올린 사람이 아닌 다른 오너가 승인해야 쓸 수 있습니다.",
+  "skills.readOnly": "보기만 할 수 있습니다. 등록과 승인은 오너가 합니다.",
   "skills.empty": "등록한 스킬이 없습니다.",
   "skills.upload": "업로드",
   "skills.addGitHub": "GitHub 저장소 추가",
@@ -51,8 +51,8 @@ export const skillLibraryEn = {
   "skills.nav": "Skill library",
   "skills.title": "Skill library",
   "skills.description":
-    "A new version can be used once an admin other than the one who added it approves it.",
-  "skills.readOnly": "You can only view these. Admins register and approve.",
+    "A new version can be used once an owner other than the one who added it approves it.",
+  "skills.readOnly": "You can only view these. Owners register and approve.",
   "skills.empty": "No skills are registered.",
   "skills.upload": "Upload",
   "skills.addGitHub": "Add GitHub repository",
@@ -101,8 +101,8 @@ export const skillLibraryJa = {
   "skills.nav": "スキルライブラリ",
   "skills.title": "スキルライブラリ",
   "skills.description":
-    "新しいバージョンは、追加した人とは別の管理者が承認すると使えます。",
-  "skills.readOnly": "閲覧のみできます。登録と承認は管理者が行います。",
+    "新しいバージョンは、追加した人とは別のオーナーが承認すると使えます。",
+  "skills.readOnly": "閲覧のみできます。登録と承認はオーナーが行います。",
   "skills.empty": "登録したスキルはありません。",
   "skills.upload": "アップロード",
   "skills.addGitHub": "GitHub リポジトリを追加",

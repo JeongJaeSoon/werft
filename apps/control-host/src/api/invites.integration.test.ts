@@ -190,7 +190,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
   let ownerId = "";
   let ownerCookie = "";
 
-  test("setup: the first admin and their cookie", async () => {
+  test("setup: the first owner and their cookie", async () => {
     const boot = await send("POST", "/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -459,7 +459,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("an agent admin still may not list members; admins see what each administers", async () => {
+  test("an agent manager still may not list members; owners see what each administers", async () => {
     const agentId = crypto.randomUUID();
     await fixtureAgent(
       db,
@@ -586,8 +586,8 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       new_admin: { user_id: memberId, by_user_id: ownerId },
     });
 
-    // The new admin does not demote whoever set the installation up: they are
-    // the primary owner, who stays an admin.
+    // The new owner does not demote whoever set the installation up: they are
+    // the primary owner, who stays an owner.
     const demote = () =>
       send(
         "PATCH",
@@ -613,7 +613,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(self.status).toBe(403);
     expect((await self.json()).error.code).toBe("SELF_PROTECTED");
 
-    // A demoted admin loses the right at once, with their session intact.
+    // A demoted owner loses the right at once, with their session intact.
     const demoted = await send(
       "PATCH",
       `/v1/members/${memberId}`,
@@ -632,7 +632,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(restored.status).toBe(200);
   });
 
-  describe("races: an invite is spent once, a workspace keeps an admin", () => {
+  describe("races: an invite is spent once, a workspace keeps an owner", () => {
     test("two tabs accepting one token: one wins, one conflicts", async () => {
       const issued = await invite(ownerCookie, "twotabs@example.com");
       const results = await Promise.all([
@@ -725,7 +725,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       expect(row?.acceptedAt).toBeNull();
     });
 
-    test("two admins demoting each other or themselves: an admin remains", async () => {
+    test("two owners demoting each other or themselves: an owner remains", async () => {
       const issued = await invite(ownerCookie, "co-admin@example.com", "owner");
       const joined = await accept(issued.invite_token);
       expect(joined.status).toBe(200);
@@ -733,7 +733,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       const coOwnerId = acceptInviteResponseSchema.parse(
         await joined.json(),
       ).user_id;
-      // Down to exactly two admins first.
+      // Down to exactly two owners first.
       await db
         .update(memberships)
         .set({ role: "member" })
@@ -765,8 +765,8 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
           .set({ role: "owner" })
           .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
 
-      // The first admin is the primary owner, so demoting the co-admin goes
-      // through in either order. The co-admin is refused as no longer an admin
+      // The first owner is the primary owner, so demoting the co-admin goes
+      // through in either order. The co-admin is refused as no longer a manager
       // when the owner was first, and for whom they aimed at when not.
       const [byOwner, byCoOwner] = await demoteEachOther();
       expect(byOwner.status).toBe(200);
@@ -817,7 +817,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       }
       expect(await liveAdmins()).toBe(2);
 
-      // The first admin is the primary owner and is not demoted at all: the
+      // The first owner is the primary owner and is not demoted at all: the
       // refusal comes before the question of who is left.
       const kept = await send(
         "PATCH",

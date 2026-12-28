@@ -83,7 +83,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { issueTurnPermit } from "../testing/turn-permit.ts";
-import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { CONTINUED_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
@@ -680,7 +680,8 @@ describe("going on after an emergency stop", () => {
     const continued = await send(s, { continueTurn: 1 });
     expect(continued.outcome).toBe("accepted");
     const input = await delivered(back);
-    expect(input.message).toBe("first input");
+    // Its worker held no token, so what it did outside is not known.
+    expect(input.message).toBe(`${CONTINUED_TRACE_LINE}\n\nfirst input`);
   });
 
   test("the next message is not given the stopped turn's input, and the skip is recorded", async () => {
@@ -1547,7 +1548,7 @@ describe("the stop's own line", () => {
       .where(eq(surfaceBindings.id, s.bindingId));
     const stopped = await stop(s, s.admin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
-    // Refused after the stop by one of the agent's admins: its line still goes.
+    // Refused after the stop by one of the agent's managers: its line still goes.
     await db.insert(schema.agentAdmins).values({
       workspaceId: s.workspaceId,
       agentId: s.agentId,
@@ -2023,7 +2024,7 @@ describe("two installs of one Slack team in the channel", () => {
   });
 });
 
-describe("an admin hides the session's conversation", () => {
+describe("an owner hides the session's conversation", () => {
   const hidden = (s: Stage) =>
     db.transaction((tx) =>
       stopSessionsWork(
@@ -2359,7 +2360,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBeNull();
   });
 
-  test("a channel its admin had off stays off when a member ends the stop", async () => {
+  test("a channel its owner had off stays off when a member ends the stop", async () => {
     const s = await stage();
     expect((await saveOff(s)).outcome).toBe("set");
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
@@ -2370,7 +2371,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     });
   });
 
-  test("a channel its admin saved off while it was stopped stays off when a member ends the stop", async () => {
+  test("a channel its owner saved off while it was stopped stays off when a member ends the stop", async () => {
     const s = await stage();
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
     expect((await saveOff(s)).outcome).toBe("set");
@@ -2381,7 +2382,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     });
   });
 
-  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
+  test("a channel its owner turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
     const s = await stage();
     expect((await stop(s, s.admin)).outcome).toBe("stopped");
     expect((await turnOn(s, s.owner, "checked it")).outcome).toBe("set");

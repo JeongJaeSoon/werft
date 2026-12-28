@@ -203,7 +203,7 @@ export function RoutinesTab({
   manages,
 }: {
   readonly agentId: string;
-  /** Workspace admin, the agent's admin or its managing team. */
+  /** Workspace owner, the agent's manager or its managing team. */
   readonly manages: boolean;
 }) {
   const { t } = useI18n();

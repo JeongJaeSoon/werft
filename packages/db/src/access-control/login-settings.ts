@@ -91,7 +91,7 @@ export const passwordOpenTo = (
   settings.passwordLogin === "on" || emergencyLoginOf(settings) === userId;
 
 /**
- * Whether the user is an admin who can sign in with a password: account and
+ * Whether the user is an owner who can sign in with a password: account and
  * membership on, a password set.
  */
 export async function adminWithPassword(
@@ -105,10 +105,10 @@ export async function adminWithPassword(
 }
 
 /**
- * The workspace a sign-in makes this user an admin of, or null. A session
- * acts through the oldest live membership (findLiveMembership), so an admin
- * membership behind an older one gives nobody an admin's powers: whoever is
- * to recover the installation must be an admin by this rule.
+ * The workspace a sign-in makes this user an owner of, or null. A session
+ * acts through the oldest live membership (findLiveMembership), so an owner
+ * membership behind an older one gives nobody an owner's powers: whoever is
+ * to recover the installation must be an owner by this rule.
  */
 export async function adminBySignIn(
   db: Database,
@@ -140,7 +140,7 @@ export async function adminBySignIn(
  * Whether the user's sign-in stays where it lands once their membership of
  * `workspaceId`, now off, is on again with `role`. A membership older than
  * the one they sign in through takes its place (adminBySignIn), so one that
- * is not an admin's does not come back to whoever signs in while passwords
+ * is not an owner's does not come back to whoever signs in while passwords
  * are closed.
  */
 export async function keepsAdminSignIn(

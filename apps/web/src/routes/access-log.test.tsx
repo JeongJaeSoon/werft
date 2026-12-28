@@ -254,7 +254,7 @@ describe("에이전트의 접속 기록", () => {
       if (tabs.length > 0) {
         expect(await rows()).toHaveLength(1);
       } else {
-        await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다.");
+        await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다.");
         expect(screen.queryByRole("table", { name: "접속 기록" })).toBeNull();
       }
       expect(
@@ -448,14 +448,14 @@ describe("에이전트의 접속 기록", () => {
     expect(reason?.textContent).not.toContain("undefined");
   });
 
-  test("[보안] 관리하지 않는 구성원은 누가 볼 수 있는지만 보고, 서버에 묻지도 않는다", async () => {
+  test("[보안] 관리하지 않는 멤버는 누가 볼 수 있는지만 보고, 서버에 묻지도 않는다", async () => {
     const { api } = renderAt(PAGE, {
       ...agentLog([denied("api.example.com")]),
       ...agentServer({ actions: [] }).routes,
     });
     await agentMenu(screen).ready();
     expect(
-      screen.getByText("에이전트 관리자와 어드민만 볼 수 있습니다."),
+      screen.getByText("에이전트 관리자와 오너만 볼 수 있습니다."),
     ).toBeDefined();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(api.calls.filter((call) => call.path.includes("/egress-"))).toEqual(
@@ -469,11 +469,11 @@ const FIXED_BY = {
   traversal: "경로를 정해 둔 주소에서는",
   websocket: "websocket을 쓸 수 없습니다",
   tls_handshake_failed: "도구가 Werft 인증서를 믿게 설정하세요",
-  web_search_off: "어드민이 웹 검색을 켜야 합니다",
+  web_search_off: "오너가 웹 검색을 켜야 합니다",
   foreign_key: "비밀 값의 환경 변수를 그대로 쓰게 하세요",
   look_around: "에이전트에게 직접 시키세요",
   two_connections: "요청을 나누어 보내게 하세요",
-  place: "구성원이 새로 시켜야 합니다",
+  place: "멤버가 새로 시켜야 합니다",
   no_key: "[변경]에서 값을 다시 넣으세요",
   key_unusable: "[변경]에서 값을 다시 넣으세요",
   github_read_only: "push는 git으로",
@@ -541,7 +541,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
     ]);
   });
 
-  test("어드민이 막은 주소는 요청할 수 없다고 한다", async () => {
+  test("오너가 막은 주소는 요청할 수 없다고 한다", async () => {
     renderAt(
       PAGE,
       agentLog([
@@ -553,7 +553,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
       ]),
     );
     expect(facts(await opened("api.example.com"))["까닭"]).toContain(
-      "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+      "오너가 차단한 주소라 허용을 요청할 수 없습니다.",
     );
   });
 
@@ -575,7 +575,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
   for (const [levels, says] of [
     [
       ["workspace"],
-      '어드민이 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
+      '오너가 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
     ],
     [["agent"], "이 에이전트의 비밀 값을 삭제하고 다시 추가하세요."],
     [
@@ -831,7 +831,7 @@ describe("[보안] 막힌 주소를 그 자리에서 허용하기", () => {
     });
   }
 
-  test("사설 주소는 어드민이 확인한 뒤에만 다시 보내고, 거절은 창에서 말한다", async () => {
+  test("사설 주소는 오너가 확인한 뒤에만 다시 보내고, 거절은 창에서 말한다", async () => {
     const answers = ["private_address_unacknowledged", "address_not_allowed"];
     const { api } = renderAt(PAGE, {
       ...agentLog([allowable()], me()),
@@ -897,7 +897,7 @@ describe("워크스페이스 설정의 접속 기록", () => {
     );
   });
 
-  test("[보안] 워크스페이스를 관리하지 않는 구성원은 탭도 없고 묻지도 않는다", async () => {
+  test("[보안] 워크스페이스를 관리하지 않는 멤버는 탭도 없고 묻지도 않는다", async () => {
     const { api } = renderAt(
       WORKSPACE_PAGE,
       workspace([reached("api.example.com")], memberMe()),

@@ -59,7 +59,7 @@ const routes = (answer: LoginSettingsResponse) => ({
     json(200, NOTHING_TO_APPLY),
 });
 
-/** What an admin who is not the primary owner reads at the top of the page. */
+/** What an owner who is not the primary owner reads at the top of the page. */
 const LOCKED_PAGE =
   "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다";
 /** Why a button is withheld: null when it can be pressed. */
@@ -83,7 +83,7 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
-  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+  test("프라이머리 오너가 아닌 owner는 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
     renderAt(LIST_PAGE, {
       ...routes(read({ password_login: "emergency_only" })),
       "GET /v1/auth/me": () => json(200, coAdminMe()),

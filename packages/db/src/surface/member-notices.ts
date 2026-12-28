@@ -432,7 +432,7 @@ export function createPostgresMemberNoticeStore(
           }
           const skip =
             unreachable(row) ??
-            // For who is an admin as it is sent, not as it was queued.
+            // For who is an owner as it is sent, not as it was queued.
             (row.notice.kind === "admin_added" &&
             !relationHolds("workspace", row.role, "owner")
               ? "not_an_admin"

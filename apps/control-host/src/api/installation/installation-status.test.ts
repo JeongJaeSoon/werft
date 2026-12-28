@@ -55,7 +55,7 @@ const outcome = (run: Promise<unknown>) =>
       error instanceof SessionServiceError ? error.code : String(error),
   );
 
-test("owners and admins read the status; a member and an API key do not", async () => {
+test("owners read the status; a member and an API key do not", async () => {
   for (const role of ["owner"] as const)
     expect(await reader.read(person(role))).toEqual({
       profile: "test",
@@ -95,7 +95,7 @@ test("the installation's own addresses are read afresh on every read, as the wat
   });
 });
 
-test("what keeps the key service from being used is told while it does, to an admin alone", async () => {
+test("what keeps the key service from being used is told while it does, to an owner alone", async () => {
   let trouble: KeyServiceTrouble | null = {
     reason: "key_disabled",
     since: new Date("2026-12-27T00:00:00.000Z"),

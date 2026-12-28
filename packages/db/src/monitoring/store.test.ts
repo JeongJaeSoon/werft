@@ -154,7 +154,7 @@ test("a save whose test began from another connection stores nothing", async () 
 
 test("someone who no longer manages the installation neither saves nor disconnects", async () => {
   await save();
-  // A workspace keeps an admin.
+  // A workspace keeps an owner.
   await insertInstallationManager(db, workspaceId, randomUUID());
   await db
     .update(schema.memberships)

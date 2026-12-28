@@ -714,7 +714,7 @@ integration("surface bindings on PostgreSQL", () => {
     expect(await receiptCount()).toBe(receiptsBefore + 1);
   });
 
-  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it (PostgreSQL)", async () => {
+  test("a channel its owner turned on and then saved off stays off when a member ends an older version's stop of it (PostgreSQL)", async () => {
     const owner = await person(await workspace(), "owner");
     const member = await person(owner.ownerId, "member");
     const { agentId } = await slackAgent(owner);
@@ -780,7 +780,7 @@ integration("surface bindings on PostgreSQL", () => {
     expect(await row()).toEqual({ mode: "off", stopped: null, prior: null });
   });
 
-  describe("a private channel waits for one of the agent's admins", () => {
+  describe("a private channel waits for one of the agent's managers", () => {
     const approve = (
       caller: Caller,
       agentId: string,
@@ -997,7 +997,7 @@ integration("surface bindings on PostgreSQL", () => {
       ).toHaveLength(1);
     });
 
-    test("only the agent's admins decide: a workspace owner or admin who is not one, and a stranger, cannot", async () => {
+    test("only the agent's managers decide: a workspace owner who is not one, and a stranger, cannot", async () => {
       const { owner, agentId, binding } = await waiting();
       const workspaceId = owner.ownerId;
       const otherOwner = await person(workspaceId, "owner");
@@ -1024,7 +1024,7 @@ integration("surface bindings on PostgreSQL", () => {
       await db
         .insert(schema.agentAdmins)
         .values({ workspaceId, agentId, userId: member.actor?.userId ?? "" });
-      // A key its admin creator made decides nothing: only the person does.
+      // A key its owner creator made decides nothing: only the person does.
       const memberKey = callerFor(
         {
           kind: "api_key",
@@ -1077,7 +1077,7 @@ integration("surface bindings on PostgreSQL", () => {
       ).not.toBeNull();
     });
 
-    test("an admin removed after the policy decided is refused when the transaction reads the admins", async () => {
+    test("an owner removed after the policy decided is refused when the transaction reads the owners", async () => {
       const { owner, agentId, installationId, binding } = await waiting();
       await emptyAdminTeam(db, owner.ownerId, agentId);
       await db

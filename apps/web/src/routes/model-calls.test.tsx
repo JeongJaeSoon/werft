@@ -734,7 +734,7 @@ describe("모델 호출 탭", () => {
     ).toBeNull();
   });
 
-  test("구성원은 자기 것만 보고, 관리하는 에이전트가 있으면 고를 수 있다", async () => {
+  test("멤버는 자기 것만 보고, 관리하는 에이전트가 있으면 고를 수 있다", async () => {
     const shown = at("", {}, memberMe());
     await list();
     expect(screen.queryByRole("group", { name: "누구의 호출" })).toBeNull();

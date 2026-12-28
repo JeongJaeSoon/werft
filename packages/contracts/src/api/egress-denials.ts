@@ -80,7 +80,7 @@ export const egressDenialReasonSchema = z.enum(EGRESS_DENIAL_REASONS);
 export type EgressDenialReason = z.infer<typeof egressDenialReasonSchema>;
 
 /**
- * What a refused request's path said that an admin can act on, kept in the
+ * What a refused request's path said that an owner can act on, kept in the
  * path's place. `git_fetch`: a POST to a path ending in `/git-upload-pack`,
  * which a git clone or fetch sends.
  */

@@ -17,7 +17,7 @@ Werft `/v1` API를 `curl`로 부르는 방법을 일 단위로 모았다. 모든
 아래 세 변수를 한 번만 설정한다.
 
 - `API`: Werft 서버 주소.
-- `KEY`: 콘솔의 **API 키** 화면에서 만든 키.
+- `KEY`: 콘솔의 **내 계정 › 개인 API 키**에서 만든 키.
 - `H`: API 키와 JSON 형식을 지정하는 헤더.
 
 ```sh
@@ -26,7 +26,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 어드민의 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 콘솔에 로그인한 브라우저의 개발자 도구에서 `__Host-werft_session` 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣고, 요청에는 `-H "Cookie: $WERFT_COOKIE"`로 붙인다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
+권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 오너의 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 콘솔에 로그인한 브라우저의 개발자 도구에서 `__Host-werft_session` 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣고, 요청에는 `-H "Cookie: $WERFT_COOKIE"`로 붙인다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -147,13 +147,13 @@ SID=$(echo "$created" | jq -r .session_id)
 
 - `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
 - `404`: 에이전트를 찾을 수 없다.
-- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. 어드민이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. 오너가 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
 - `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
 - `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
 ### 세션 제목
 
-제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. 세션을 만든 사람, 에이전트 관리자, 어드민만 바꿀 수 있고 API 키로는 바꿀 수 없다. 제목은 80자까지이며, 비거나 더 길면 `400`이다.
+제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. 세션을 만든 사람, 에이전트 관리자, 오너만 바꿀 수 있고 API 키로는 바꿀 수 없다. 제목은 80자까지이며, 비거나 더 길면 `400`이다.
 
 ## 3. pending-requests의 승인·질문에 답하기
 
@@ -247,6 +247,8 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 
 - `status`가 `completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown` 중 하나면 턴이 끝났다.
 - `completed`는 엔진이 정상으로 끝났다는 뜻일 뿐이다. 일을 다 했는지는 [5절](#5-sse로-진행-보기와-last-event-id-재연결)의 이벤트로 본다.
+
+"오늘"처럼 날짜가 걸린 말을 보내면 `x-time-zone` 헤더에 그 사람의 시간대 이름(예: `Asia/Seoul`)을 넣는다. 세션을 만들 때와 메시지를 보낼 때 받는다. 없거나 모르는 이름이면 메시지는 그대로 받고, Slack 프로필의 시간대나 UTC로 읽는다.
 
 흔한 오류:
 
@@ -538,3 +540,5 @@ scripts/local.sh down
 - 받은 파일의 `sha256`이 목록과 같은지 비교하면 온전히 받았는지 알 수 있다.
 - 받다가 끊기면 처음부터 다시 받는다.
 - `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없다.
+
+에이전트가 답과 함께 건넨 파일만 받으려면 [턴](/reference/http-api/messages-and-turns/getSessionTurn)의 `sent_files`를 본다. `state`가 `ready`인 항목의 `id`로 [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile)를 부른다. 사람이 메시지에 붙인 파일은 같은 턴의 `files`에 있고 같은 방법으로 받는다. 파일을 올리는 것은 [메시지 보내기](/messages/send#attachments)를 본다.

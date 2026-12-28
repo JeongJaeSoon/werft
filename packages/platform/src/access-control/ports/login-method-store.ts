@@ -97,7 +97,8 @@ export type CreatePasswordInput = {
 };
 
 export type CreatePasswordResult = {
-  outcome: "created" | ReauthRefusal | "has_password";
+  /** `not_owner`: only the workspace's owners make their first one here. */
+  outcome: "created" | ReauthRefusal | "has_password" | "not_owner";
 };
 
 export type LoginMethodRecord = {

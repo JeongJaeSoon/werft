@@ -109,7 +109,7 @@ describe("invite service", () => {
     });
   }
 
-  test("an invite expires seven days out and is written as the calling admin", async () => {
+  test("an invite expires seven days out and is written as the calling owner", async () => {
     let asked: Parameters<InviteStore["createInvite"]>[0] | undefined;
     const s = service({
       createInvite: async (input) => {
@@ -373,7 +373,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_owner" },
       error(
         "LAST_OWNER",
-        "The workspace must keep at least one live admin",
+        "The workspace must keep at least one live owner",
         409,
       ),
     ],

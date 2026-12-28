@@ -308,7 +308,7 @@ export function LoginProvidersScreen() {
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           <>
-            {/* The lifetimes further down are any admin's to change. */}
+            {/* The lifetimes further down are any owner's to change. */}
             <LockedNote
               id={withheldId}
               reason={withheld && t("loginProviders.primaryOwnerOnly")}

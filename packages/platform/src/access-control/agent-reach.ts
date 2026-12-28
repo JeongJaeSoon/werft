@@ -30,7 +30,7 @@ export type ReachReason = "agent_private" | "role" | "not_found" | "dm_off";
 /** A usage decision with who the facts behind it make the person. */
 export type UsageReading = UsageDecision & { relation: AgentStanding };
 
-/** An agent's own key, and a workspace admin, stand where its team does. */
+/** An agent's own key, and a workspace owner, stand where its team does. */
 export function standingOf(facts: UsageFacts): AgentStanding {
   const relations = [
     ...(facts.agentKey || facts.workspaceAdmin ? ["team_viewer" as const] : []),

@@ -410,7 +410,7 @@ const standing = (
       : []),
   ]);
 
-/** Whether an admin hid the thread or the code channel: no post goes there. */
+/** Whether an owner hid the thread or the code channel: no post goes there. */
 const hiddenAt = async (tx: Database, place: LinePlace): Promise<boolean> =>
   ((await threadHidingOf(tx, place)) ??
     (await codeChannelHidingOf(tx, place))) !== null;

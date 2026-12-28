@@ -110,7 +110,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 
 /**
  * The summaries of a page of agents in a fixed number of statements whatever its size,
- * matching what the agent, admins, bindings, session list and Slack reads
+ * matching what the agent, managers, bindings, session list and Slack reads
  * would show one by one.
  */
 export async function agentSummaries(
@@ -391,12 +391,12 @@ export async function agentSummaries(
   // The sessions parked waiting on an approval the viewer may give,
   // whatever their stored status (a parked session may read as idle).
   // Judged as a reminder's recipients are (approversOf), for an agent the
-  // viewer administers, as the row is an agent admin's: so a Slack DM's
+  // viewer administers, as the row is an agent manager's: so a Slack DM's
   // request counts for its requester only, and a private channel's for no
   // one, its members being Slack's to say.
   const parked = new Map<string, Set<string>>();
-  // The role adds nothing: an agent admin may answer wherever a workspace
-  // manager may.
+  // The role adds nothing: an agent manager may answer wherever a workspace
+  // owner may.
   const viewerAsAdmin = {
     userId,
     role: "member" as const,

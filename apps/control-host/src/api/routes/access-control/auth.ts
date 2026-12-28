@@ -293,8 +293,8 @@ export function registerPublicAuthRoutes(
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const raw = await parseJsonBody(context, setupTokenOnlySchema);
     const token = typeof raw.setup_token === "string" ? raw.setup_token : null;
-    // A live link exists only while no live admin does, so a caller without
-    // one cannot tell an install with a live admin from one without.
+    // A live link exists only while no live owner does, so a caller without
+    // one cannot tell an install with a live owner from one without.
     const tokenHash = token === null ? null : hashWebSessionToken(token);
     if (
       tokenHash === null ||
@@ -336,7 +336,7 @@ export function registerPublicAuthRoutes(
     }
     const { user, workspace, recovered } = done;
     deps.logger?.info(
-      recovered ? "Bootstrap recovered an admin" : "Bootstrap completed",
+      recovered ? "Bootstrap recovered an owner" : "Bootstrap completed",
       { user_id: user.id, workspace_id: workspace.id },
     );
     return jsonWithSchema(
@@ -376,7 +376,7 @@ export function registerPublicAuthRoutes(
       deps.logger?.info("Password reset refused: link withdrawn");
       throw new SessionServiceError(
         "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an admin who may still issue one, or from the operator's recovery command.",
+        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one, or from the operator's recovery command.",
         undefined,
         { reason_code: "reset_link_withdrawn" },
       );
@@ -1280,7 +1280,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     if (principal.kind !== "user" || !session) {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Password reset links are issued from an admin's session",
+        "Password reset links are issued from an owner's session",
       );
     }
     if (principal.workspace_id !== params.id) {
@@ -1293,13 +1293,13 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     if (denial === "owner_required") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can issue a password reset link",
+        "Only an owner can issue a password reset link",
       );
     }
     if (denial === "self_protected") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "An admin cannot issue a password reset link for themselves",
+        "An owner cannot issue a password reset link for themselves",
       );
     }
     const body = await parseJsonBody(context, issuePasswordResetRequestSchema);

@@ -57,7 +57,7 @@ export function useAgentDestinations(agentId: string) {
 
 /**
  * What the agent may reach without a credential. Read only; the workspace's
- * admins change the list in settings.
+ * owners change the list in settings.
  */
 export function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();

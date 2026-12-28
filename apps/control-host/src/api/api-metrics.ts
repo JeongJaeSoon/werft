@@ -162,6 +162,24 @@ export function createModelCallDaysUnlike() {
   };
 }
 
+export const TOPIC_SESSIONS_MOVED_METRIC = `${METRIC_PREFIX}_conversation_topic_sessions_moved_total`;
+
+/** How many turns started anew because another runtime had their topic's session. */
+export function createTopicSessionsMoved() {
+  let moved = 0;
+  return {
+    add() {
+      moved += 1;
+    },
+    ...counterOf(() => ({
+      name: "conversation_topic_sessions_moved_total",
+      type: "counter",
+      help: "Conversation turns that started a new engine because another conversation runtime held their thread's live one, or the one that did had restarted, as handed out by this api process since it started.",
+      samples: [{ labels: {}, value: moved }],
+    })),
+  };
+}
+
 export const DB_CONNECTION_WAIT_METRIC = `${METRIC_PREFIX}_api_db_connection_wait_seconds`;
 
 // Upper bounds in seconds. A line that stands still is given up on at 5 s.
@@ -228,6 +246,7 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const modelCallDaysUnlike = createModelCallDaysUnlike();
   const dbConnectionWaits = createDbConnectionWaits();
   const packagesBlocked = createPackagesBlocked();
+  const topicSessionsMoved = createTopicSessionsMoved();
   const families = () =>
     [
       slackEventResponses,
@@ -236,10 +255,12 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
       modelCallDaysUnlike,
       dbConnectionWaits,
       packagesBlocked,
+      topicSessionsMoved,
     ].map((counter) => counter.family());
   return {
     dbConnectionWaits,
     packagesBlocked,
+    topicSessionsMoved,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,

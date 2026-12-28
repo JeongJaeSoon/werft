@@ -9,10 +9,10 @@ import type { SessionThreadNotices } from "./thread-notices.ts";
 /** How long a session's window lasts from the first signal in it. */
 export const SIGNAL_WINDOW_MINUTES = 10;
 
-/** How many signals of one window, all kinds together, tell the admins. */
+/** How many signals of one window, all kinds together, tell the owners. */
 export const SIGNALS_TOLD_AT = 10;
 
-/** Who writes the message to the admins, and where a count that fails is said. */
+/** Who writes the message to the owners, and where a count that fails is said. */
 export type SignalTelling = {
   notices: Pick<SessionThreadNotices, "enqueueSignalDms">;
   logger?: Pick<StructuredLogger, "warn"> | undefined;
@@ -23,7 +23,7 @@ const totalOf = (counts: SessionSignalCounts) =>
 
 /**
  * Adds what just came to the session's window, or starts a new one once the
- * last has ended, and has the agent's admins told as the window's sum reaches
+ * last has ended, and has the agent's managers told as the window's sum reaches
  * `SIGNALS_TOLD_AT`: once a window, as only one write carries it past.
  *
  * In the transaction that keeps the signal itself, so a replay that keeps

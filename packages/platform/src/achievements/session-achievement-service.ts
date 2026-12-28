@@ -83,7 +83,7 @@ export function createSessionAchievementService(deps: {
     },
 
     /**
-     * Owners, admins and the agent's admins who can read the session; a
+     * Owners and the agent's managers who can read the session; a
      * person, never a key.
      */
     async review(
@@ -129,7 +129,7 @@ export function createSessionAchievementService(deps: {
       return { achievement: reviewed.achievement, receipt_id: receiptId };
     },
 
-    /** Admins who can read the session; a person, never a key. */
+    /** Owners who can read the session; a person, never a key. */
     async rejudge(
       caller: Caller,
       rawSessionId: string,

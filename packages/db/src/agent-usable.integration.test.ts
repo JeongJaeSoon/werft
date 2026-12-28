@@ -266,7 +266,7 @@ integration("agent_usable on PostgreSQL", () => {
   }
 
   // A private agent on `usageTeam`, with every other way in set up apart:
-  // a direct admin, a lent admin team, the managing team's members.
+  // a direct owner, a lent additional team, the managing team's members.
   async function world() {
     const ws = await workspace();
     const owner = await person(ws, "owner");
@@ -318,9 +318,9 @@ integration("agent_usable on PostgreSQL", () => {
       ["member of the usage team", person(w.insider), true],
       ["member outside the usage team", person(w.outsider), false],
       ["workspace owner", person(w.owner), true],
-      ["workspace admin", person(w.wsAdmin), true],
-      ["direct agent admin", person(w.directAdmin), true],
-      ["member of a lent admin team", person(w.lentMember), true],
+      ["workspace owner", person(w.wsAdmin), true],
+      ["direct agent manager", person(w.directAdmin), true],
+      ["member of a lent additional team", person(w.lentMember), true],
       ["member of the managing team", person(w.managingMember), true],
       ["unbound service key", { userId: null, keyAgentId: null }, false],
       [
@@ -486,9 +486,9 @@ integration("agent_usable on PostgreSQL", () => {
     // [who, sees the private agent, sees the other agent]
     const table: [string, Caller, boolean, boolean][] = [
       ["workspace owner", w.owner, true, true],
-      ["workspace admin", w.wsAdmin, true, true],
-      ["direct agent admin", w.directAdmin, true, false],
-      ["member of a lent admin team", w.lentMember, true, false],
+      ["workspace owner", w.wsAdmin, true, true],
+      ["direct agent manager", w.directAdmin, true, false],
+      ["member of a lent additional team", w.lentMember, true, false],
       ["member of the managing team", w.managingMember, true, false],
       ["member of the usage team", w.insider, false, false],
       ["member outside both teams", w.outsider, false, false],

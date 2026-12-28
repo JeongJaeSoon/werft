@@ -73,7 +73,7 @@ const answer = (work: Promise<unknown>) =>
 
 const newThread = () => hidingThread(db, world, `${1700010000 + ++threads}.0`);
 
-/** The admin's own key, with every scope a key can hold. */
+/** The owner's own key, with every scope a key can hold. */
 async function adminsKey(): Promise<Caller> {
   const id = randomUUID();
   const workspaceId = world.workspaceId;
@@ -133,24 +133,24 @@ async function may(who: Caller, sessionId: string) {
 describe("the permission table", () => {
   const PEOPLE = {
     "the primary owner": async () => world.primaryOwner,
-    "an admin": async () => world.admin,
-    "the agent's admin": async () => {
+    "an owner": async () => world.admin,
+    "the agent's manager": async () => {
       const lead = await person(db, world.workspaceId, "member");
       await joinFixtureTeam(db, world.workspaceId, idOf(lead));
       return lead;
     },
     "who started it": async () => world.member,
     "another member": () => person(db, world.workspaceId, "member"),
-    "an admin's API key": adminsKey,
+    "an owner's API key": adminsKey,
   };
 
   test.each([
     ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["an admin", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["the agent's admin", ["NOT_FOUND", "role", "refused", "role"]],
+    ["an owner", ["NOT_FOUND", "ok", "whole", "ok"]],
+    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role"]],
     ["who started it", ["ok", "role", "refused", "role"]],
     ["another member", ["NOT_FOUND", "role", "refused", "role"]],
-    ["an admin's API key", ["role", "role", "refused", "role"]],
+    ["an owner's API key", ["role", "role", "refused", "role"]],
   ] as const)("a thread everyone sees, %s", async (who, expected) => {
     const { sessionId } = await newThread();
     expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
@@ -158,8 +158,8 @@ describe("the permission table", () => {
 
   test.each([
     ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
-    ["an admin", ["NOT_FOUND", "ok", "id alone", "primary_owner_only"]],
-    ["the agent's admin", ["NOT_FOUND", "role", "refused", "role"]],
+    ["an owner", ["NOT_FOUND", "ok", "id alone", "primary_owner_only"]],
+    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role"]],
     ["who started it", ["ok", "role", "refused", "role"]],
     ["another member", ["NOT_FOUND", "role", "refused", "role"]],
   ] as const)("another's DM, %s", async (who, expected) => {

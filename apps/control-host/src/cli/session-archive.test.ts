@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -80,6 +81,7 @@ function stores() {
           return { outcome: "created" as const, version: "v1" };
         },
       },
+      unread: async () => undefined,
       close: async () => {
         calls.push("close");
       },
@@ -137,18 +139,17 @@ test("with nothing saved it is a dry run at 180 days", async () => {
   });
   expect(code).toBe(0);
   expect(calls).toEqual(["close"]);
-  expect(log.lines.at(-1)).toEqual({
-    message: "Session archive completed",
-    fields: {
-      after_days: 180,
-      bytes: 0,
-      chunks: 0,
-      dry_run: true,
-      events: 0,
-      failed: 0,
-      sessions: 0,
+  const nothing = { after_days: 180, bytes: 0, dry_run: true, failed: 0 };
+  expect(log.lines).toEqual([
+    {
+      message: "Session archive completed",
+      fields: { ...nothing, chunks: 0, events: 0, sessions: 0 },
     },
-  });
+    {
+      message: "Model call archive completed",
+      fields: { ...nothing, calls: 0, days: 0, parts: 0 },
+    },
+  ]);
 });
 
 test("archives with the saved days and dry run, never the env's", async () => {
@@ -172,9 +173,8 @@ test("archives with the saved days and dry run, never the env's", async () => {
   });
 });
 
-test("leaves old model calls where they are", async () => {
+test("moves old model calls by the same two settings, once every server reads them", async () => {
   await saved("session_archive_after_days", 30);
-  await saved("session_archive_dry_run", false);
   const db = drizzle(client, { schema });
   const workspaceId = randomUUID();
   await db
@@ -195,19 +195,72 @@ test("leaves old model calls where they are", async () => {
     endedAs: "succeeded",
     endedAt,
   });
-  const { calls, connect } = stores();
-
-  expect(
-    await runSessionArchive({
-      connect,
+  const bucket = memoryBucket();
+  let old: string | undefined;
+  const run = async () => {
+    const log = logger();
+    const code = await runSessionArchive({
+      connect: async () => ({
+        ...(await stores().connect()),
+        objects: bucket,
+        unread: async () => old,
+      }),
       environment: running,
-      logger: logger(),
-    }),
-  ).toBe(0);
+      logger: log,
+    });
+    return {
+      code,
+      lines: log.lines.filter(({ message }) =>
+        message.startsWith("Model call archive"),
+      ),
+      left: await db.$count(schema.modelCalls),
+      parts: await db.$count(schema.modelCallArchives),
+      objects: bucket.objects.size,
+    };
+  };
+  const nothing = { left: 1, parts: 0, objects: 0 };
 
-  expect(calls).toEqual(["close"]);
-  expect(await db.$count(schema.modelCalls)).toBe(1);
-  expect(await db.$count(schema.modelCallArchives)).toBe(0);
+  const dry = await run();
+  expect(dry).toMatchObject({ code: 0, ...nothing });
+  expect(dry.lines).toMatchObject([
+    { message: "Model call archive would move a day", fields: { calls: 1 } },
+    {
+      message: "Model call archive completed",
+      fields: { after_days: 30, dry_run: true, days: 1, calls: 1, failed: 0 },
+    },
+  ]);
+
+  await saved("session_archive_dry_run", false);
+  old = "an older release";
+  const waited = await run();
+  expect(waited).toMatchObject({ code: 0, ...nothing });
+  expect(waited.lines).toMatchObject([
+    {
+      message: "Model call archive stopped; the next pass goes on",
+      fields: { reason: old },
+    },
+    { message: "Model call archive completed", fields: { calls: 0 } },
+  ]);
+
+  old = undefined;
+  bucket.fail = "put";
+  const failed = await run();
+  expect(failed).toMatchObject({ code: 1, ...nothing });
+  expect(failed.lines[0]).toMatchObject({
+    message: "Model call archive failed for a day",
+    fields: {
+      day: endedAt.toISOString().slice(0, 10),
+      error: "Error: put refused",
+    },
+  });
+
+  bucket.fail = undefined;
+  const moved = await run();
+  expect(moved).toMatchObject({ code: 0, left: 0, parts: 1, objects: 1 });
+  expect(moved.lines).toMatchObject([
+    { message: "Model call archive moved a day", fields: { calls: 1 } },
+    { message: "Model call archive completed", fields: { calls: 1, parts: 1 } },
+  ]);
 });
 
 test("moves nothing until the api has carried out the recorded deletions", async () => {
@@ -225,7 +278,7 @@ test("moves nothing until the api has carried out the recorded deletions", async
     { message: "Session archive skipped", fields: { reason: WAITING_REASON } },
   ]);
   await deletionsCarriedOut();
-  expect((await run()).at(-1)?.message).toBe("Session archive completed");
+  expect((await run()).at(-1)?.message).toBe("Model call archive completed");
 });
 
 test("a saved 0 skips archiving after the read", async () => {
@@ -280,6 +333,7 @@ test("settings that cannot be read refuse the run", async () => {
           version: "v1",
         }),
       },
+      unread: async () => undefined,
       close: async () => {
         closed.push("close");
       },

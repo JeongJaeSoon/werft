@@ -97,7 +97,7 @@ describe("모든 에이전트 긴급 정지", () => {
     ).toEqual([{ reason: "키 유출 의심" }, { reason: "원인을 막음" }]);
   });
 
-  test("다른 어드민이 먼저 멈췄으면 그렇다고 말하고, 닫으면 [다시 켜기]와 초점이 구역에 있다", async () => {
+  test("다른 오너가 먼저 멈췄으면 그렇다고 말하고, 닫으면 [다시 켜기]와 초점이 구역에 있다", async () => {
     let stopped = false;
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(stopped)),
@@ -160,7 +160,7 @@ describe("프라이머리 오너 넘기기", () => {
       }),
     );
     const form = await dialog();
-    await user.click(form.getByRole("combobox", { name: "받는 어드민" }));
+    await user.click(form.getByRole("combobox", { name: "받는 오너" }));
     return { user, form };
   };
   const fill = async ({ user, form }: Awaited<ReturnType<typeof openForm>>) => {
@@ -201,12 +201,12 @@ describe("프라이머리 오너 넘기기", () => {
         can_change: true,
       });
 
-  test("[보안] 프라이머리 오너가 아닌 어드민에게는 넘기는 줄이 없다", async () => {
+  test("[보안] 프라이머리 오너가 아닌 오너에게는 넘기는 줄이 없다", async () => {
     renderAt(PAGE, { "GET /v1/auth/me": () => json(200, signedIn(false)) });
     expect(buttons(await zone())).toEqual(["모든 에이전트 긴급 정지"]);
   });
 
-  test("[보안] 활성 어드민만 고르고, 이름을 그대로 적어야 보내며, 넘긴 뒤 줄이 사라지고 초점은 구역에 있다", async () => {
+  test("[보안] 활성 오너만 고르고, 이름을 그대로 적어야 보내며, 넘긴 뒤 줄이 사라지고 초점은 구역에 있다", async () => {
     let owner = true;
     const { api, history } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(false, owner)),
@@ -232,7 +232,7 @@ describe("프라이머리 오너 넘기기", () => {
     ).toEqual(["Borabora@example.com"]);
     // Everyone is not on the first page, so the server looks for the words.
     await opened.user.type(
-      opened.form.getByRole("combobox", { name: "받는 어드민" }),
+      opened.form.getByRole("combobox", { name: "받는 오너" }),
       "bo",
     );
     await waitFor(() =>
@@ -250,7 +250,7 @@ describe("프라이머리 오너 넘기기", () => {
     );
     expect(document.activeElement === region).toBe(true);
     // The sidebar and the audit log's tabs follow without a reload.
-    screen.getByRole("button", { name: "Owner · 어드민" });
+    screen.getByRole("button", { name: "Owner · 오너" });
     history.push("/audit-log");
     await screen.findByRole("heading", { level: 1, name: "감사 기록" });
     expect(screen.queryByRole("link", { name: "감사 보기" }) === null).toBe(
@@ -268,10 +268,10 @@ describe("프라이머리 오너 넘기기", () => {
     ],
     [
       () =>
-        apiError(409, "REVISION_CONFLICT", "not an admin", false, {
+        apiError(409, "REVISION_CONFLICT", "not an owner", false, {
           reason_code: "not_eligible",
         }),
-      "고른 사람이 이제 활성 어드민이 아닙니다. 넘기지 않았습니다. 다른 어드민을 고르세요.",
+      "고른 사람이 이제 활성 오너가 아닙니다. 넘기지 않았습니다. 다른 오너를 고르세요.",
     ],
     [
       () =>
@@ -443,7 +443,7 @@ describe("프라이머리 오너 넘기기", () => {
       [refused(403, "FORBIDDEN"), "이제 프라이머리 오너가 아닙니다.", false],
       [
         refused(409, "REVISION_CONFLICT", "not_eligible"),
-        "고른 사람이 이제 활성 어드민이 아닙니다.",
+        "고른 사람이 이제 활성 오너가 아닙니다.",
         false,
       ],
       [

@@ -88,7 +88,7 @@ const entryOf = (config: InstallationConfig, name: LimitName) =>
 const answered = (config: InstallationConfig, names: readonly LimitName[]) =>
   names.filter((name) => entryOf(config, name) !== undefined);
 
-/** Settings > System > Session rules: the workspace admins'. */
+/** Settings > System > Session rules: the workspace owners'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   if (!useHasPermission(PERMISSION))
@@ -396,7 +396,7 @@ const SAID: Partial<Record<LimitName, MessageKey>> = {
   detached: "limits.detached.hint",
   checkpoint: "limits.checkpoint.hint",
   storage: "limits.storage.row",
-  archive: "limits.archive.row",
+  archive: "limits.archive.hint",
   cleanup: "limits.cleanup.hint",
   inputHold: "limits.inputHold.hint",
   replyWait: "limits.replyWait.hint",

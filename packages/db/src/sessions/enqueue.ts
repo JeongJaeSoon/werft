@@ -2,14 +2,20 @@ import {
   postSessionAnswerRequestSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
-import { eq } from "drizzle-orm";
+import { eq, type SQL } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
+import {
+  queueMessages,
+  sessions,
+  turns,
+  unassignedSessions,
+} from "../schema.ts";
 import { wakeDormant } from "./dormant.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { settleStatus } from "./session-events.ts";
+import { settleRest } from "./taken-along.ts";
 
 export type EnqueueInput = {
   sessionId: string;
@@ -62,10 +68,14 @@ export async function enqueueWithin(
     throw new Error("Session not found");
   }
   // Every turn queued comes through here, under the session's lock.
-  if (input.turnId !== undefined && session.dormantSince !== null) {
+  if (input.turnId !== undefined) await settleRest(tx, session.id);
+  const waits =
+    input.turnId === undefined ||
+    (await stillQueued(tx, eq(turns.id, input.turnId)));
+  if (waits && input.turnId !== undefined && session.dormantSince !== null) {
     await wakeDormant(tx, session.id);
   }
-  if (session.podId === null) {
+  if (waits && session.podId === null) {
     await tx
       .insert(unassignedSessions)
       .values({ sessionId: input.sessionId, partition: session.partition })
@@ -82,4 +92,16 @@ export async function enqueueWithin(
     await notifyAfterCommit(tx, "session_events", session.id);
   }
   return inserted.id;
+}
+
+/** Whether the turn `which` names waits: a rest sets one aside as it is queued. */
+export async function stillQueued(
+  tx: Database,
+  which: SQL | undefined,
+): Promise<boolean> {
+  const [turn] = await tx
+    .select({ status: turns.status })
+    .from(turns)
+    .where(which);
+  return turn?.status === "queued";
 }

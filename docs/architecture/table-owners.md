@@ -49,7 +49,7 @@
 | `push_follow_ups` | `action` | Kiel |
 | `push_intents` | `action` | Kiel |
 | `push_requests` | `action` | Kiel |
-| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 결과를 모르면 `sent`로 남는다 |
+| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 답을 받지 못한 것은 나중에 GitHub에 물어 끝을 적는다. 그래도 모르면 사람이 끝낸다. 그 commit에서 PR을 열러 보낸 때도 여기에 적는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
@@ -72,6 +72,7 @@
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
+| `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치와 digest만 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
@@ -80,6 +81,7 @@
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
+| `web_task_drafts` | `conversations` | Wache. 콘솔에서 쓴 말만으로 할 일이 분명하지 않을 때 본인에게 보인 할 일의 글과, 본인이 받아들인 글, 그 글이 나온 자리를 둔다. 턴이 지워지면 같이 지워진다 |
 | `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
 | `judgment_batches` | `conversations` | Wache |
 | `judgment_buffer_overflows` | `conversations` | Wache |
@@ -136,7 +138,7 @@
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
-| `provider_refusals` | `limits` | Kiel. 프로바이더가 지금 거절하는 연결의 키(401)나 그 연결의 모델 하나(403)마다 한 줄. 키를 바꾸거나 어드민이 다시 시도하게 하거나 부른 호출에 답이 오면 지운다 |
+| `provider_refusals` | `limits` | Kiel. 프로바이더가 지금 거절하는 연결의 키(401)나 그 연결의 모델 하나(403)마다 한 줄. 키를 바꾸거나 오너가 다시 시도하게 하거나 부른 호출에 답이 오면 지운다 |
 | `provider_throttles` | `limits` | Kiel |
 | `applied_deletion_records` | `memory` | Logbuch. 객체 저장소에 적은 삭제 기록 가운데 이 DB가 이미 따른 것의 id. 옛 백업에서 복원한 DB에는 그 뒤의 id가 없어, API가 시작할 때 그 삭제를 다시 한다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
 | `deletion_replay` | `memory` | Logbuch. API가 삭제 기록을 모두 다시 적용한 때와 그때의 DB를 적은 한 줄. 지금 답하는 DB와 다르면 slack, scheduler, reconciler가 일을 시작하지 않는다. 복원한 백업에 든 줄은 맞지 않는다 |
@@ -227,6 +229,7 @@
 | `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
+| `message_files` | `sessions` | Kiel. 사람이 콘솔에서 글과 함께 보내려고 올린 파일. 이름, 크기, 해시와 올린 사람을 둔다. 글이 가져가기 전에는 올린 사람만의 것이고, 한 세션에만 들어간다. 하루 안에 어느 글도 가져가지 않으면 `checkpoint-gc`가 행과 저장한 파일을 함께 지운다 |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |
@@ -278,7 +281,7 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
 | `slack_member_check_failures` | `surface` | Wache. 앱이 어느 채널의 멤버도 읽지 못하는 까닭과 다시 확인할 때. 설치마다 하나이고, Slack이 답하면 지운다 |
-| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
+| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 멤버에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |

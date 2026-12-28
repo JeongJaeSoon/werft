@@ -195,8 +195,8 @@ export interface ConversationReadToolStore {
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
        * follow-up tool, the wait tool, the scheduled work tool or one that
-       * hands work on: each counts the same. Only a read tool's name is kept as
-       * what the turn read.
+       * hands work on: each counts the same. Only the names of a read tool and
+       * the scheduled work tool are kept as what the turn read.
        */
       tool:
         | ConversationReadTool
@@ -282,8 +282,8 @@ export interface ConversationReadToolStore {
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /**
-   * The places among `places` no agent reads any more: Slack or an admin
-   * deleted the post, or an admin hid the thread it is in.
+   * The places among `places` no agent reads any more: Slack or an owner
+   * deleted the post, or an owner hid the thread it is in.
    */
   withheldAmong(
     workspaceId: string,

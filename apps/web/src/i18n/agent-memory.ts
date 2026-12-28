@@ -132,9 +132,9 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.erasedAtRestore":
     "Text erased again when a backup was restored",
   "agent.memory.held.eraseNotRecorded":
-    "The text was not erased and is unchanged. Werft could not write the record that keeps it erased after a backup is restored. If an earlier try could not be confirmed, the text may be erased when the server next starts. Try again in a moment. If it keeps failing, ask your server administrator to check the object store.",
+    "The text was not erased and is unchanged. Werft could not write the record that keeps it erased after a backup is restored. If an earlier try could not be confirmed, the text may be erased when the server next starts. Try again in a moment. If it keeps failing, ask the server's operator to check the object store.",
   "agent.memory.held.eraseUnconfirmed":
-    "Werft could not confirm that the text was erased. It is still there now, and may be erased when the server next starts. To erase it now, try again in a moment. If it keeps failing, ask your server administrator to check the object store.",
+    "Werft could not confirm that the text was erased. It is still there now, and may be erased when the server next starts. To erase it now, try again in a moment. If it keeps failing, ask the server's operator to check the object store.",
   "agent.memory.reason.folderUnread": "The whole folder could not be read",
   "agent.memory.unavailable.title": "This list is not available yet",
   "agent.memory.unavailable.body":
@@ -198,9 +198,9 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.erasedBy": "{name} さんが内容を消去しました",
   "agent.memory.held.erasedAtRestore": "バックアップの復元時に再度消去しました",
   "agent.memory.held.eraseNotRecorded":
-    "消去できませんでした。内容はそのまま残っています。バックアップを復元しても元に戻らないようにする記録を、ストレージに保存できませんでした。以前に消去を確認できなかったと表示された場合は、サーバーが次に起動するときに消去されることがあります。しばらくしてからもう一度押してください。失敗が続く場合は、サーバー管理者にオブジェクトストレージの確認を依頼してください。",
+    "消去できませんでした。内容はそのまま残っています。バックアップを復元しても元に戻らないようにする記録を、ストレージに保存できませんでした。以前に消去を確認できなかったと表示された場合は、サーバーが次に起動するときに消去されることがあります。しばらくしてからもう一度押してください。失敗が続く場合は、サーバーの運用者にオブジェクトストレージの確認を依頼してください。",
   "agent.memory.held.eraseUnconfirmed":
-    "消去できたか確認できませんでした。内容は今は残っていますが、サーバーが次に起動するときに消去されることがあります。すぐに消去するには、しばらくしてからもう一度押してください。失敗が続く場合は、サーバー管理者にオブジェクトストレージの確認を依頼してください。",
+    "消去できたか確認できませんでした。内容は今は残っていますが、サーバーが次に起動するときに消去されることがあります。すぐに消去するには、しばらくしてからもう一度押してください。失敗が続く場合は、サーバーの運用者にオブジェクトストレージの確認を依頼してください。",
   "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
   "agent.memory.unavailable.title": "この記録はまだ表示できません",
   "agent.memory.unavailable.body":

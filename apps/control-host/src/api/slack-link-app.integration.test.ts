@@ -288,7 +288,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     return db.select().from(slackApps).where(eq(slackApps.workspaceId, target));
   }
 
-  test("setup: an admin and a member, and a verified Slack install", async () => {
+  test("setup: an owner and a member, and a verified Slack install", async () => {
     const boot = await send("POST", "/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -368,7 +368,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
         scopes: { user: ["openid", "profile"] },
       },
     });
-    // Linking installs nothing: the app sends notices once an admin says so.
+    // Linking installs nothing: the app sends notices once an owner says so.
     expect(row?.botTokenRef).toBeNull();
     expect(webApi.calls.map((call) => call.method)).not.toContain(
       "oauth.v2.access",
@@ -448,7 +448,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     }
   });
 
-  test("a member cannot delete it; an admin can, and the next start makes a new one", async () => {
+  test("a member cannot delete it; an owner can, and the next start makes a new one", async () => {
     const [row] = await linkApps(workspaceId);
     const path = `/v1/workspaces/${workspaceId}/slack/apps/${row?.id}`;
     const refused = await request(path, {

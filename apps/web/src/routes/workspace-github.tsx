@@ -190,7 +190,7 @@ function WorkspaceGitHubScreen() {
 }
 
 export function WorkspaceGitHubRoute() {
-  // Admins only; a member's request is not sent.
+  // Owners only; a member's request is not sent.
   if (!useHasPermission("workspace.manage"))
     return <StatusScreen kind="forbidden" />;
   return (
@@ -251,7 +251,7 @@ function useSetupReturn(onOutcome: OnOutcome) {
   }, [sent, workspaceId, navigate, client, queryClient, onOutcome, t]);
 }
 
-/** The keys' dates and who saved them; only admins read these. */
+/** The keys' dates and who saved them; only owners read these. */
 function useKeyLines() {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";

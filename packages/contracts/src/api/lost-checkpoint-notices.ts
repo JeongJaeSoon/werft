@@ -22,7 +22,7 @@ export type LostCheckpointNotices = z.infer<typeof lostCheckpointNoticesSchema>;
 export const LOST_CHECKPOINT_NOTICES_CLOSE_MAX = 100;
 
 /**
- * The notices the administrator saw, by id: a start that happened after they
+ * The notices the owner saw, by id: a start that happened after they
  * were read stays open.
  */
 export const closeLostCheckpointNoticesRequestSchema = z

@@ -13,7 +13,7 @@ const ACTION = "workspace.emergency_stop";
 
 /**
  * Stopping all of a workspace's work at once, and turning it on again, by a
- * signed-in admin of it: never an API key.
+ * signed-in owner of it: never an API key.
  */
 export function createWorkspaceEmergencyStopService(deps: {
   authorization: AuthorizationPolicy;
@@ -21,7 +21,7 @@ export function createWorkspaceEmergencyStopService(deps: {
 }) {
   const { authorization, store } = deps;
 
-  // Asked of the workspace named, not of the caller's own: an admin of
+  // Asked of the workspace named, not of the caller's own: an owner of
   // another workspace is answered as of one that is not there, and every
   // attempt leaves a decision row. The rule lets in a signed-in person only:
   // a key holds no role.
@@ -41,7 +41,7 @@ export function createWorkspaceEmergencyStopService(deps: {
     if (decision.outcome !== "allow" || principal?.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin of the workspace, signed in, stops it or turns it on",
+        "Only an owner of the workspace, signed in, stops it or turns it on",
         undefined,
         { reason_code: decision.reason_code },
       );

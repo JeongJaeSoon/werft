@@ -178,8 +178,8 @@ export async function tellOfRefusal(
 }
 
 /**
- * Tells the admins that somebody asked: who and why, and not which
- * conversation, as an admin may not be one who sees it.
+ * Tells the owners that somebody asked: who and why, and not which
+ * conversation, as an owner may not be one who sees it.
  */
 export async function tellOfRequest(
   tx: Database,

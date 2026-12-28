@@ -313,7 +313,7 @@ export function createPostgresAuditRetention(
     }) {
       // A value the settings schema refuses would break every later read.
       auditRetentionDaysSchema.parse(days);
-      // Same lock as offboarding takes, so an admin disabled mid-request
+      // Same lock as offboarding takes, so an owner disabled mid-request
       // cannot still write the setting.
       return db.transaction(async (tx) => {
         const role = await lockedRole(tx, workspaceId, adminUserId);

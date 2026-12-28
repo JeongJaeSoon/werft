@@ -30,7 +30,7 @@ import {
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 // The edit takes rows in this order (see also the list in requester-locks.ts):
-// user → membership → agent → agent_usage → admin rows → every team it reads
+// user → membership → agent → agent_usage → manager rows → every team it reads
 // (id order) → relation rows → the actor's member rows. A team's archive takes
 // agent_usage before the team, so the two meet in that order and one waits for
 // the other.
@@ -48,7 +48,7 @@ type Lockable<R> = PromiseLike<R> & {
  * Whether `who` may use the agent and who they are to it, as of this read, or
  * as of these locks. One function for both so the policy's answer and the
  * store's re-decision cannot differ. With `lock`, rows are taken FOR SHARE in this order, in one pass and
- * never through another helper: agent → agent_usage → admin rows → every team
+ * never through another helper: agent → agent_usage → manager rows → every team
  * it reads (id order) → relation rows → the requester's member rows. The caller
  * holds the user, membership, key and session rows already, which come before
  * the agent. A team's archive and an edit of the usage take the agent_usage row
@@ -78,7 +78,7 @@ export async function usageOf(
   );
   if (!agent) return { allowed: false, relation: null };
   // Before it is published an agent is its own people's and the workspace's
-  // admins' alone: neither the workspace scope nor a usage team counts.
+  // owners' alone: neither the workspace scope nor a usage team counts.
   const published = agent.activeReleaseId !== null;
   // An agent made by hand without its row reads as the default it would get.
   const [usage] = await run(

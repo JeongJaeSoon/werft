@@ -477,7 +477,6 @@ function Inbox() {
           request={request.request}
           unavailable={unavailable}
           refusal={(error) => t(errorKey(error.code))}
-          onOpen={() => openRow(item.id)}
           onSend={() => {
             setRefused(null);
             nextRef.current = nextAfter(item.id);
@@ -949,6 +948,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
           sessionId: ending.session_id,
           endedAt: new Date(ending.ended_at).toLocaleString(locale),
           kinds: ending.work_kinds,
+          pushable: ending.pushable,
         })}
       </p>
       {ending.session === null || ending.session_id === null ? (

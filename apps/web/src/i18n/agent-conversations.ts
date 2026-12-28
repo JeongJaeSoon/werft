@@ -6,7 +6,7 @@ export const agentConversationsKo = {
   "agent.conversations.privateChannels":
     "비공개 채널의 대화는 그 채널에 있는 사람에게만 보입니다.",
   "agent.conversations.forbidden":
-    "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
+    "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
   "agent.conversations.dm.title": "개인 대화",
   "agent.conversations.dm.hint": "웹과 Slack DM에 함께 적용됩니다.",
   "agent.conversations.dm.on": "켜짐",
@@ -87,6 +87,7 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
   "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
+  "agent.conversations.tool.scheduled_work": "예약한 일",
   "agent.conversations.tool.list_repositories": "저장소 목록",
   "agent.conversations.tool.read_repository_tree": "저장소 폴더",
   "agent.conversations.tool.read_repository_file": "저장소 파일",
@@ -212,7 +213,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.privateChannels":
     "Conversations in a private channel are shown only to people in that channel.",
   "agent.conversations.forbidden":
-    "Only workspace admins, this agent's admins and its managing team's members see its conversations.",
+    "Only workspace owners, this agent's managers and the people in its managing team see its conversations.",
   "agent.conversations.dm.title": "One-to-one conversations",
   "agent.conversations.dm.hint": "Applies to the web and Slack DMs alike.",
   "agent.conversations.dm.on": "On",
@@ -294,6 +295,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
   "agent.conversations.tool.read_task_progress": "Thread task progress",
+  "agent.conversations.tool.scheduled_work": "Scheduled work",
   "agent.conversations.tool.list_repositories": "Repository list",
   "agent.conversations.tool.read_repository_tree": "Repository folder",
   "agent.conversations.tool.read_repository_file": "Repository file",
@@ -423,7 +425,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.privateChannels":
     "非公開チャンネルの会話は、そのチャンネルにいる人だけに表示されます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの管理者、このエージェントの管理者と担当チームのメンバーだけが見られます。",
+    "会話の記録は、ワークスペースオーナー、このエージェントの管理者と担当チームの人だけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint": "ウェブと Slack の DM の両方に適用されます。",
   "agent.conversations.dm.on": "オン",
@@ -503,6 +505,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
   "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
+  "agent.conversations.tool.scheduled_work": "予約した仕事",
   "agent.conversations.tool.list_repositories": "リポジトリ一覧",
   "agent.conversations.tool.read_repository_tree": "リポジトリのフォルダ",
   "agent.conversations.tool.read_repository_file": "リポジトリのファイル",

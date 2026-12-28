@@ -26,7 +26,7 @@ describe("the variable error a session start can answer", () => {
     const error = await mapped(async () => {
       throw new SessionServiceError(
         "VARIABLE_UNRESOLVED",
-        "A variable this agent's card declares has no value for it; ask the agent's administrator",
+        "A variable this agent's card declares has no value for it; ask the agent's manager",
         undefined,
         details,
       );

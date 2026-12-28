@@ -219,7 +219,7 @@ const WORKSPACE_SETTINGS_ITEM: NavItem = {
 };
 
 /**
- * The sidebar's two sides, each a list of rows: the work side, then the admin
+ * The sidebar's two sides, each a list of rows: the work side, then the owner
  * side. The switch shows one of them, the one the address belongs to.
  */
 export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
@@ -243,7 +243,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
     },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
-  // Members, the audit log and settings are the workspace managers'. A
+  // Members, the audit log and settings are the workspace owners'. A
   // member's own settings open from the account menu; the screens and the
   // server keep the rights. Reading the log can be given to a member or denied
   // to a manager, who still has its retention setting on that page.
@@ -431,7 +431,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: EyeOff,
       under: "nav.sessions",
     },
-    // Every member reads the rules; only admins change them.
+    // Every member reads the rules; only owners change them.
     {
       to: "/achievements/rules",
       label: "achievementRules.nav",
@@ -528,7 +528,7 @@ export function AppSidebar({
   });
   const [work, admin] = groups;
   // The address says which side shows: the work side's own addresses, and
-  // the admin side for everything else, the settings included.
+  // the owner side for everything else, the settings included.
   const side = isWorkPath(pathname) ? work : admin;
   // A settings page lists the settings pages in place of the side's rows, for
   // those who have any: the few a member may open by address leave the rows.

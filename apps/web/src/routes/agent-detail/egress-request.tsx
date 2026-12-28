@@ -120,7 +120,7 @@ export function RequestState({
 }
 
 /**
- * The workspace admins' button that allows a refused address on the spot. An
+ * The workspace owners' button that allows a refused address on the spot. An
  * open request of the agent's is answered by it; with none, the address is
  * added as on the workspace's screen.
  */
@@ -206,7 +206,7 @@ export function AllowRefused({
 }
 
 /**
- * The button that asks the workspace's admins to allow a refused address,
+ * The button that asks the workspace's owners to allow a refused address,
  * with a one-line note; hidden while a request is open or once allowed.
  */
 export function AskToAllow({

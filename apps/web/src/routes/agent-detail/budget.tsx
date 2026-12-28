@@ -88,7 +88,7 @@ export function budgetStateOf(
 const budgetKey = (client: ApiClient, id: string) =>
   [...queryKeysOf(client).agent(id), "budget-limit"] as const;
 
-/** GET /v1/agents/{id}/budget-limit: workspace managers and the agent's admins. */
+/** GET /v1/agents/{id}/budget-limit: workspace owners and the agent's managers. */
 export const agentBudgetQuery = (client: ApiClient, agentId: string) => ({
   queryKey: budgetKey(client, agentId),
   queryFn: () =>
@@ -255,7 +255,7 @@ function BudgetToRaise({ agentId }: { readonly agentId: string }) {
 
 /**
  * The agent's monthly budget: what it spent this month and the amount. A
- * workspace admin sets it here; the agent's admins see it as a plain value.
+ * workspace owner sets it here; the agent's managers see it as a plain value.
  * Anyone else is refused the read, and the section is left out.
  */
 export function AgentBudget({

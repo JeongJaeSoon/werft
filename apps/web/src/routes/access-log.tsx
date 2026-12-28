@@ -13,6 +13,7 @@ import { AgentFace, shortSessionId } from "@werft-ai/react/components";
 import {
   APP_NAV_ROOMY,
   EmptyState,
+  formatBytes,
   formatTableDateTime,
   Link,
   NativeSelect,
@@ -63,7 +64,6 @@ import {
   denialReasons,
 } from "./network-access-rules.tsx";
 import { dayText } from "./secrets-table.tsx";
-import { formatBytes } from "./session-outputs.tsx";
 
 const RESULTS = {
   all: "accessLog.show.all",
@@ -91,7 +91,7 @@ const fromDay = (span: Span) =>
  * Every address agents reached or were stopped at, in one table: a line per
  * address, way out and result, the latest first. The server decides which
  * sessions a line names and what the reader may do about it. Without an agent
- * it is the workspace's, for its admins: each line says whose it is.
+ * it is the workspace's, for its owners: each line says whose it is.
  */
 export function AccessLog({ agentId }: { readonly agentId?: string }) {
   const { t } = useI18n();

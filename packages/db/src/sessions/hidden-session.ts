@@ -18,7 +18,7 @@ export type HiddenSession = {
   /** The notice its deletion followed: a session hidden again has another. */
   noticeId: string;
   task: boolean;
-  /** The last moment an admin may restore it. */
+  /** The last moment an owner may restore it. */
   purgeAfter: Date;
   /** The number of its last turn: none is made while it is hidden. */
   turns: number;

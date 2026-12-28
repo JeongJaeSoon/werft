@@ -98,6 +98,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/api-connections": "404",
   "POST /v1/agents/{id}/dm/messages": "itself",
   "POST /v1/agents/{id}/dm/messages/{message_id}/mirror": "itself",
+  "POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start": "itself",
   "POST /v1/agents/{id}/egress-allow-requests": "404",
   "POST /v1/agents/{id}/emergency-stop": "404",
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": "404",
@@ -218,7 +219,7 @@ beforeAll(async () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
   }
-  // A draft: only its admins see it.
+  // A draft: only its owners see it.
   await fixtureAgent(
     db,
     {

@@ -132,7 +132,7 @@ const inSlack = (): Caller => {
   };
 };
 
-test("its requester reads it and goes on with it on the web, and nobody else, an admin included, finds it", async () => {
+test("its requester reads it and goes on with it on the web, and nobody else, an owner included, finds it", async () => {
   const { session_id: id } = await serviceWith(allowingPolicy).createSession(
     inSlack(),
     {

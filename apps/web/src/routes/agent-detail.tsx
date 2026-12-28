@@ -416,7 +416,7 @@ function AgentView({
 }
 
 /**
- * An agent with no active settings is seen only by its admins: the way to
+ * An agent with no active settings is seen only by its managers: the way to
  * try the settings it saved, and to publish it to its team.
  */
 function UnpublishedAlert({

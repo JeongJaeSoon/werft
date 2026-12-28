@@ -213,7 +213,7 @@ const staffUser = alias(users, "staff_user");
 
 /**
  * True where someone live holds `needed`, or more, to `agentId`: an enabled
- * user, an enabled member of `workspaceId`. The workspace's admins do not
+ * user, an enabled member of `workspaceId`. The workspace's owners do not
  * count unless it holds for them too.
  */
 export function someoneHolds(
@@ -277,7 +277,7 @@ export async function teamRelationOf(
 
 const adminRow = alias(memberships, "admin_membership");
 
-/** `userId` is an admin of `workspaceId`. */
+/** `userId` is an owner of `workspaceId`. */
 export function workspaceAdmin(
   db: Database,
   workspaceId: string | SQLWrapper,
@@ -314,7 +314,7 @@ function agentPublished(db: Database, agentId: string | SQLWrapper): SQL {
 
 /**
  * True where `userId`, a live member of `workspaceId`, is inside `agentId`:
- * an admin of the workspace, or someone it is seen by through a team or its
+ * an owner of the workspace, or someone it is seen by through a team or its
  * own list (`hasAgentRelation`).
  */
 export function insideAgent(

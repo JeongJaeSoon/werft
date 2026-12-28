@@ -64,7 +64,7 @@ import { userDisplayName } from "./user-names.ts";
 
 // Handing an agent to another managing team. Its settings go over as they
 // are; what lets it, or someone through it, reach further does not, unless the
-// change names it: its own connections, repositories, named admins and API
+// change names it: its own connections, repositories, named owners and API
 // keys. Its routines stop, and what its sessions wait on a person for is
 // cancelled. All of it is one transaction with the change itself.
 
@@ -209,7 +209,7 @@ async function judgeMove(
   return { outcome: "ok" as const, from: before.teamId, to: teamId };
 }
 
-/** Whether the person whose admin row is read manages the live team `teamId`. */
+/** Whether the person whose manager row is read manages the live team `teamId`. */
 const managesTeam = (tx: Database, teamId: string) =>
   inArray(
     agentAdmins.userId,
@@ -226,7 +226,7 @@ const managesTeam = (tx: Database, teamId: string) =>
   );
 
 /**
- * The agent's admins named one by one, with whether each manages it through
+ * The agent's managers named one by one, with whether each manages it through
  * `teamId` anyway once that team has it.
  */
 async function namedAdmins(db: Database, agent: AgentRef, teamId: string) {
@@ -374,9 +374,9 @@ const kept = (ids: readonly string[] | undefined): Kept =>
   new Set(ids?.map((id) => id.toLowerCase()));
 
 /**
- * Takes the named admins away but those kept. A manager of the new team, and
- * that team itself, manages the agent through it: their rows always go, and are
- * not among those answered.
+ * Takes the managers named to the agent away but those kept. A manager of the
+ * new team, and that team itself, manages the agent through it: their rows
+ * always go, and are not among those answered.
  */
 async function cutAdmins(
   tx: Database,
@@ -540,7 +540,7 @@ async function setTeam(
     now: await dbNow(tx),
     principal,
   });
-  // After the addresses were cut: one an admin allows meanwhile is the new
+  // After the addresses were cut: one an owner allows meanwhile is the new
   // team's, and stands.
   const addressRequests = await parts.addressRequests.cancel(tx, {
     ...agent,

@@ -108,7 +108,7 @@ describe("who reads an agent's usage", () => {
   const FIGURES = { agent: [true, true, true, true], people: false };
   const NOTHING = { agent: [false, false, false, false], people: false };
 
-  test("its admins and the teams that managed it, and each person's share only the workspace's admins", async () => {
+  test("its owners and the teams that managed it, and each person's share only the workspace's owners", async () => {
     const workspaceId = randomUUID();
     await db.insert(workspaces).values({
       id: workspaceId,

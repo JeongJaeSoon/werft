@@ -78,7 +78,7 @@ export function teamDirectorySearch(
 
 /**
  * The work side's team page, read only and the same for every member. Changes
- * are made under 관리 › 구성원, so whoever may make them gets the way there.
+ * are made under 관리 › 멤버, so whoever may make them gets the way there.
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
@@ -276,9 +276,9 @@ function TeamDetail({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const managesTeams = useHasPermission("team.manage");
   const read = useQuery(teamQuery(client, row.id));
   const detail = read.data as GetTeamResponse | undefined;
-  const everyTeam = useHasPermission("team.manage");
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
   // The public view already leaves out whoever stopped using the workspace.
@@ -307,7 +307,7 @@ function TeamDetail({
         ) : null}
         {/* Whoever manages every team has the page's own button. */}
         {detail?.actions?.some((action) => TEAM_SETTINGS.has(action)) &&
-        !everyTeam ? (
+        !managesTeams ? (
           <Button
             asChild
             variant="outline"
@@ -447,7 +447,7 @@ export function directoryTeams(
  * The agents a team manages, as this page shows them: null for a team that is
  * not mine unless I manage teams. The list may hold another team's agent the
  * reader administers on its own; the page still keeps that team's agents to
- * its people and the admins.
+ * its people and the owners.
  */
 export function teamAgents<A extends Pick<AgentListItem, "managing_team_id">>(
   team: DirectoryTeam,

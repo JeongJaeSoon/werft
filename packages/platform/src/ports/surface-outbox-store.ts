@@ -140,17 +140,17 @@ export type SurfacePromptCard = {
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
  * per change (`listenChangeKey`); it is edited, not replaced, when undone.
- * `agent_admin_dm`: Werft's own line to one admin of an agent in their direct
+ * `agent_admin_dm`: Werft's own line to one manager of an agent in their direct
  * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
- * person is still the agent's admin and nothing more. Keyed once per agent,
+ * person is still the agent's manager and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`), once per
  * person and guest pause of a channel's agent account, or once per person and
  * window of a session (`sessionSignalsDmKey`), which names the session only to
  * who is sure to be able to open it. The one telling a
  * person that the addresses they asked for were cancelled goes to them as
- * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
+ * the asker, an owner still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -575,7 +575,7 @@ export type SurfaceOutboxBody = {
   files?: { id: string; title: string }[];
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
-   * one of the agent's admins, which is checked again before it goes.
+   * one of the agent's managers, which is checked again before it goes.
    */
   approver_as?: "requester" | "agent_admin";
   /**
@@ -1041,10 +1041,9 @@ export type SurfaceOutboxSettle =
 
 /**
  * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a
- * private channel push's requester gone from the channel
- * (`*_requester_left`), or how it ended (`done` for a turn's notice from
- * before the cards).
+ * that can no longer be approved (`reject_only`), either one with a private
+ * channel push's requester gone from it (`*_requester_left`), or how it ended
+ * (`done` for a turn's notice from before the cards).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1058,6 +1057,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "waitEnded"
+  | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"

@@ -463,10 +463,10 @@ integration("agent identities on PostgreSQL", () => {
     ).toBe("linked");
   });
 
-  test("an admin and the agent's admin link; another member is outranked", async () => {
+  test("an owner and the agent's manager link; another member is outranked", async () => {
     const workspaceId = await workspace();
     const admin = await person(workspaceId, "owner");
-    // Keeps the workspace with a live admin once `admin` is disabled below.
+    // Keeps the workspace with a live owner once `admin` is disabled below.
     await person(workspaceId, "owner");
     const manager = await person(workspaceId, "member");
     const other = await person(workspaceId, "member");

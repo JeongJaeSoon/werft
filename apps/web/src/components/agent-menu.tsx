@@ -162,7 +162,7 @@ const pageLink = (agent: Agent, tab: AgentTab) => ({
   search: tab === "overview" ? {} : { tab },
 });
 
-/** The sidebar's list on an agent's pages, in place of the admin side's rows. */
+/** The sidebar's list on an agent's pages, in place of the owner side's rows. */
 export function AgentNavList({
   agent,
   onNavigate,

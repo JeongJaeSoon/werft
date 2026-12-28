@@ -45,7 +45,7 @@ export function offeredActions(member: MemberRow): MemberActions {
 /**
  * The roles an invite may carry; POST /v1/invites refuses any other. An API
  * older than the field leaves it out: offer every role and let the server's
- * refusal speak, rather than lock the admin out too.
+ * refusal speak, rather than lock the owner out too.
  */
 export function offeredInviteRoles(
   page: Pick<ListMembersResponse, "assignable_roles"> | undefined,
@@ -67,7 +67,7 @@ export function useRole(): string | undefined {
 /**
  * Whether the signed-in role holds a management action on the workspace, as
  * the server's role table says (/v1/auth/me). Only for hiding a menu whose
- * whole screen needs it; an agent's admin holds more on that agent.
+ * whole screen needs it; an agent's manager holds more on that agent.
  */
 export function useHasPermission(action: AuthorizationAction): boolean {
   return useMe()?.permissions.includes(action) ?? false;
@@ -81,7 +81,7 @@ export function useCan(scope: SessionScope): boolean {
   return useMe()?.scopes.includes(scope) ?? false;
 }
 
-/** Whether a workspace admin denied the signed-in person this action. */
+/** Whether a workspace owner denied the signed-in person this action. */
 export function useRestricted(action: AuthorizationAction): boolean {
   return useMe()?.restricted?.includes(action) ?? false;
 }
@@ -244,7 +244,7 @@ export function refusalText(
   return t(errorKey(error.code));
 }
 
-/** Whether a call was refused because a workspace admin denied it. */
+/** Whether a call was refused because a workspace owner denied it. */
 export function isRestricted(error: ApiError): boolean {
   return reasonCode(error) === "restricted_by_policy";
 }

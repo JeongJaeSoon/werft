@@ -622,7 +622,7 @@ describe("the accounts on the Home tab", () => {
 
   test("GitHub nobody has turned on is said to be so, with nothing to press", () => {
     const accounts = accountsOf(null, undefined, false);
-    const line = "연결 안 됨. 어드민이 사용자 연결을 켜야 해요.";
+    const line = "연결 안 됨. 오너가 사용자 연결을 켜야 해요.";
     const tab = view({ kind: "confirmed", work: NO_WORK, accounts });
     expect(blocksOf(tab)[2]).toEqual(mrkdwn(`GitHub · ${line}`));
     expect(blocksOf(window(accounts))[1]).toEqual(

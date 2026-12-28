@@ -183,7 +183,7 @@ export function egressClientAddressOf(
 }
 
 /**
- * What an admin's row for the very host opens. For a model connection's
+ * What an owner's row for the very host opens. For a model connection's
  * endpoint that opens it, with none of our keys, as far as that row says: a
  * wildcard beside it adds nothing. Any other credential route keeps its
  * address, as does a model endpoint only a wildcard or public web read names.
@@ -203,7 +203,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     host: string,
     port: number,
     reason: "not_listed" | "credential_route",
-    /** An admin's block row: the record says so, the proxy is told no more. */
+    /** An owner's block row: the record says so, the proxy is told no more. */
     blocked = false,
   ): Promise<EgressForwardOutcome> {
     try {

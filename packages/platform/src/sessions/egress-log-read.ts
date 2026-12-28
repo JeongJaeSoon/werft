@@ -194,7 +194,7 @@ export function createEgressLogReadService(deps: {
     };
   };
   return {
-    /** Every agent's lines, or one's: the workspace's admins only. */
+    /** Every agent's lines, or one's: the workspace's owners only. */
     listWorkspaceEgressLog: (
       caller: Caller,
       { agent_id, ...query }: ListWorkspaceEgressLogQuery,
@@ -207,7 +207,7 @@ export function createEgressLogReadService(deps: {
       ),
 
     /**
-     * One agent's lines: the workspace's admins, and the agent's admins and
+     * One agent's lines: the workspace's owners, and the agent's managers and
      * members those of its present managing team's time.
      */
     listAgentEgressLog(

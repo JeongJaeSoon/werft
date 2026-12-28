@@ -1009,7 +1009,7 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "Admins and agent admins review what needs review. The totals also include the cost of sessions you can't see.",
+        "Owners and agent managers review what needs review. The totals also include the cost of sessions you can't see.",
       ),
     ).toBeTruthy();
     expect(
@@ -1059,7 +1059,7 @@ describe("성과", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "確認待ちは管理者とエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+        "確認待ちはオーナーとエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(

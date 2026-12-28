@@ -133,7 +133,7 @@ function gateOf(cause: JudgmentCause): SQL {
  * without waiting for the next day's budget and its `luna` pairs deferred
  * again. A retry it was becomes a first try, as a new trigger counts
  * afresh. Nothing is queued for a preview session, whose runs are its
- * admin's tries and no team's work, nor for a session without a workspace, nor while the
+ * manager's tries and no team's work, nor for a session without a workspace, nor while the
  * installation has no decision model: the evidence itself is still written
  * for the screens that show it, but no judgment waits to count it later.
  * Returns the pending judgment's id, or null when nothing was queued.
@@ -1037,7 +1037,7 @@ export function createPostgresAchievementJudgments(
             routineId: null,
           },
           session,
-          // An admin of the agent is inside it.
+          // A manager of the agent is inside it.
           false,
         );
         if (reach !== "ok") return { outcome: "not_found" as const };

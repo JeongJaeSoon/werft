@@ -45,7 +45,7 @@ const data = JSON.parse(
  * A table missing after the migrations counts as emptied.
  */
 const EMPTIED_ON_PURPOSE: Record<string, string> = {
-  setup_links: "a link was issued for the admin it would make",
+  setup_links: "a link was issued for the owner it would make",
 };
 
 const quiet = { logger: createLogger({ sinks: [] }) };

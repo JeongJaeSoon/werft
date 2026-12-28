@@ -862,7 +862,7 @@ integration("extension bundles on PostgreSQL", () => {
     expect(await refusal(approveRow(waiting, { current: true }))).toBe(
       "extension_bundles_git_approval_check",
     );
-    // What the release's migration marked, and what a manager approves, pass.
+    // What the release's migration marked, and what an owner approves, pass.
     expect(
       await refusal(
         insert({
@@ -1032,7 +1032,7 @@ integration("extension bundles on PostgreSQL", () => {
       expect((await attach("forbidden")).outcome).toBe("archived");
     });
 
-    test("an agent's own admin attaches to that agent, not to another or the workspace", async () => {
+    test("an agent's own manager attaches to that agent, not to another or the workspace", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
       const owner = await person(workspaceId, "owner");

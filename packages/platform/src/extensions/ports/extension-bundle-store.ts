@@ -153,7 +153,7 @@ export type RegisterExtensionBundleResult =
    */
   | { outcome: "name_conflict" }
   /**
-   * A repository skill's content that is a version a manager rejected or
+   * A repository skill's content that is a version an owner rejected or
    * archived: it stays out, whatever the gate says.
    */
   | { outcome: "withheld"; bundle: ExtensionBundle }
@@ -381,6 +381,6 @@ export type ExtensionAttachment = {
   availability: SkillAvailability;
   /** The name is a registered repository's skill. */
   ofRepository: boolean;
-  /** A pin made before managers approved repository versions (`repositoryVersionUsable`). */
+  /** A pin made before owners approved repository versions (`repositoryVersionUsable`). */
   pinnedBeforeApproval: boolean;
 };

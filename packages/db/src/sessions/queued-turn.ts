@@ -18,6 +18,7 @@ export async function insertQueuedTurn(
     channel: SurfaceKind | null;
     place: TurnPlace | null;
     traceContext?: string | null;
+    timeZone?: string | null;
     usageBasis?: string | null;
     usageTeamId?: string | null;
     requesterKind?: string | null;
@@ -47,6 +48,7 @@ export async function insertQueuedTurn(
       channel: input.channel,
       slackMessage: input.place,
       traceContext: input.traceContext ?? null,
+      timeZone: input.timeZone ?? null,
       usageBasis: input.usageBasis ?? null,
       usageTeamId: input.usageTeamId ?? null,
       requesterKind: input.requesterKind ?? null,

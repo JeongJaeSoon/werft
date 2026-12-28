@@ -9,9 +9,9 @@ import { egressDenialMethodSchema } from "./egress-denials.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
-// Requests to allow an address an agent was refused. An agent's admins ask
+// Requests to allow an address an agent was refused. An agent's managers ask
 // from the console; the same host:port asked again, by any agent, joins the
-// open request. Owners and admins allow it (for the whole workspace or the
+// open request. Owners allow it (for the whole workspace or the
 // agents that asked) or return it with a reason.
 
 const portSchema = z.number().int().min(1).max(65535);

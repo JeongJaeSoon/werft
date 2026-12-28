@@ -1,12 +1,13 @@
-import type {
-  CreatePasswordInput,
-  CreatePasswordResult,
-  LinkLoginMethodInput,
-  LinkLoginMethodResult,
-  LoginMethodStore,
-  LoginMethodsRecord,
-  UnlinkLoginMethodInput,
-  UnlinkLoginMethodResult,
+import {
+  type CreatePasswordInput,
+  type CreatePasswordResult,
+  type LinkLoginMethodInput,
+  type LinkLoginMethodResult,
+  type LoginMethodStore,
+  type LoginMethodsRecord,
+  roleHolds,
+  type UnlinkLoginMethodInput,
+  type UnlinkLoginMethodResult,
 } from "@werft-ai/platform";
 import { and, asc, eq, getTableColumns, gt, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
@@ -32,7 +33,7 @@ import {
   userWorkspaceReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
-import { isPrimaryOwner } from "./people-locks.ts";
+import { isPrimaryOwner, lockedRole } from "./people-locks.ts";
 import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
 import {
@@ -137,7 +138,7 @@ async function linkLoginMethod(
   });
 }
 
-/** Locks run settings, user, login methods. */
+/** Locks run settings, user, membership, login methods. */
 async function createPassword(
   db: Database,
   input: CreatePasswordInput,
@@ -151,6 +152,12 @@ async function createPassword(
       .where(and(eq(users.id, userId), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "sender_changed" };
+    // Only whoever may come to hold the sign-in that stays open while
+    // passwords are closed.
+    const role = await lockedRole(tx, workspaceId, userId);
+    if (!roleHolds(role, "workspace.manage")) {
+      return { outcome: "not_owner" };
+    }
     return onceProven(tx, input, provenReceipts, async () => {
       if (user.passwordHash !== null) {
         return { outcome: "has_password" as const, receipt: null };

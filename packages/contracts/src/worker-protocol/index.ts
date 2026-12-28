@@ -787,7 +787,7 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
     // How many values shaped like a credential the worker masked out of what
-    // it sends here. Counted for the agent's admins and never part of the
+    // it sends here. Counted for the agent's managers and never part of the
     // event a client reads. A server older than the field drops it, and an
     // older worker leaves it out.
     masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),
@@ -1110,11 +1110,11 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-    // Write a manifest that leaves the remote's history out (version 3).
-    // Absent, the worker writes the whole checkpoint. An older worker listens
-    // for `remote_base` instead and can leave out what the session pushed, so
-    // that name is never to be sent.
-    light_checkpoint: z.literal(true).optional(),
+    // Write a manifest that leaves the remote's history out (version 3); a
+    // whole one where an older API does not say so. Older workers listen for
+    // `remote_base` or `light_checkpoint` and cannot save every workspace that
+    // way: never send those names, so that they go on writing whole ones.
+    leave_out_remote: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);

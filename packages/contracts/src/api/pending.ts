@@ -8,6 +8,8 @@ import {
 import {
   agentIdSchema,
   attemptIdSchema,
+  namedPersonSchema,
+  rememberRuleSchema,
   requestIdSchema,
   requiredUnknownSchema,
   sessionIdSchema,
@@ -65,7 +67,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -78,7 +80,7 @@ const pendingRequestBase = {
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -140,6 +142,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
+    session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
+      description:
+        'What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.',
+    }),
   }),
   z.object({
     ...pendingRequestBase,
@@ -147,16 +153,58 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     questions: z.array(pendingQuestionSchema).min(1),
   }),
 ]);
+/** How many decided requests of a session one read lists, the latest. */
+export const SETTLED_REQUESTS_MAX = 200;
+
+export const settledRequestSchema = z.object({
+  request: pendingRequestSchema,
+  outcome: z
+    .enum([
+      "allowed",
+      "allowed_session",
+      "denied",
+      "answered",
+      "cancelled_beside_denied",
+    ])
+    .meta({
+      description:
+        "`allowed_session`: allowed for the rest of the session. `cancelled_beside_denied`: nobody decided it; another request its turn waited on beside it was denied, which stopped that turn.",
+    }),
+  decided_at: timestampSchema,
+  decided_by: namedPersonSchema.nullable().meta({
+    description:
+      "Who decided it; null for a request nobody decided, and where the server does not know the person.",
+  }),
+  answers: z
+    .array(
+      z.object({
+        question_id: z.string().min(1),
+        selected_option_ids: z.array(z.string()),
+        typed: z.boolean().meta({
+          description:
+            "Whether an answer was typed; its text is not listed here.",
+        }),
+      }),
+    )
+    .optional()
+    .meta({ description: "Only for `answered`: what was picked." }),
+});
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
       "The session's requests cancelled for a `closed_reason`, oldest first, kept once the agent is on again: each with it and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
   }),
+  settled: z
+    .array(settledRequestSchema)
+    .optional()
+    .meta({
+      description: `The session's requests a person decided, and those a denial beside them closed, oldest first: the latest ${SETTLED_REQUESTS_MAX} of them. Each request is \`answerable: false\`. Absent when there is none, and from a server older than the field.`,
+    }),
 });
 
 /** How many open requests one read of GET /v1/pending-requests looks through. */
@@ -199,7 +247,7 @@ export const stoppedWaitItemSchema = z.object({
 });
 export const endingNoticeItemSchema = z.object({
   id: z.guid(),
-  // Null for an admin who cannot see the session now.
+  // Null for an owner who cannot see the session now.
   session_id: sessionIdSchema.nullable(),
   // Null when the caller cannot see the session now.
   session: z.object({ title: z.string().nullable() }).nullable(),
@@ -209,8 +257,11 @@ export const endingNoticeItemSchema = z.object({
   // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
-  // For an admin who cannot see the session; else empty.
+  // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // Of `saves_failing` in a session the caller sees: whether a push to GitHub
+  // can keep the work. Absent from an older server.
+  pushable: z.boolean().optional(),
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });
@@ -237,6 +288,7 @@ export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;
 export type PendingRequest = z.infer<typeof pendingRequestSchema>;
+export type SettledRequest = z.infer<typeof settledRequestSchema>;
 export type ListPendingRequestsResponse = z.infer<
   typeof listPendingRequestsResponseSchema
 >;

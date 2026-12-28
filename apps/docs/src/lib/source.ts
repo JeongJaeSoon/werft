@@ -7,7 +7,7 @@ import { i18n, type Locale, messages } from "./i18n";
 import { openapi, slugifyTag } from "./openapi";
 import { remarkNextRelease } from "./remark-next-release";
 import { withBasePath } from "./shared";
-import { buildSidebarTree, sidebarLabels } from "./sidebar-tree";
+import { buildSidebarTree } from "./sidebar-tree";
 
 const docs = defineDocs({
   dir: "content/docs",
@@ -21,9 +21,7 @@ const docs = defineDocs({
   meta: { schema: metaSchema },
 });
 
-// `external:[..](/api/)` in a meta.json names a sibling site on the same
-// Pages origin; it renders as a plain <a>, so the base path is added here. The
-// generated reference folder has no meta.json to title it.
+// The generated reference folder has no title of its own.
 const pageTreeFixes: LoaderPlugin = {
   name: "page-tree-fixes",
   transformPageTree: {
@@ -32,9 +30,6 @@ const pageTreeFixes: LoaderPlugin = {
       // the HTML and every RSC payload of every page. Operation descriptions run
       // to several paragraphs, so keeping them made the static site ~1.3 GB.
       const { description: _description, ...slim } = node;
-      if (slim.external && slim.url.startsWith("/")) {
-        return { ...slim, url: withBasePath(slim.url) };
-      }
       return slim;
     },
     folder(node, folderPath) {
@@ -44,7 +39,7 @@ const pageTreeFixes: LoaderPlugin = {
     },
     root(tree) {
       const locale = (this.locale ?? i18n.defaultLanguage) as Locale;
-      return buildSidebarTree(tree, sidebarLabels[locale]);
+      return buildSidebarTree(tree, locale);
     },
   },
 };

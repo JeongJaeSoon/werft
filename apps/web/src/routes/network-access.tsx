@@ -162,7 +162,7 @@ export const networkAccessSearch = ({
     tab === "requests" || tab === "blocked" || tab === "web" ? tab : undefined,
 });
 
-/** Settings > System > Website access: the workspace managers'. */
+/** Settings > System > Website access: the workspace owners'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))

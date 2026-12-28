@@ -17,6 +17,7 @@ import {
   type SessionId,
   sessionShareAccessSchema,
   sessionShareSchema,
+  TIME_ZONE_HEADER,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -254,6 +255,24 @@ describe("what goes along", () => {
     },
   );
 
+  test("its first message is on the zone the browser sent", async () => {
+    const id = await carriedOn(
+      await send(
+        world.asker,
+        "POST",
+        `/v1/sessions/${source}/carry`,
+        { message: "What is due today?" },
+        { "Idempotency-Key": randomUUID(), [TIME_ZONE_HEADER]: "Asia/Tokyo" },
+      ),
+    );
+    expect(
+      await db
+        .select({ timeZone: turns.timeZone })
+        .from(turns)
+        .where(eq(turns.sessionId, id)),
+    ).toEqual([{ timeZone: "Asia/Tokyo" }]);
+  });
+
   test("not a tool's call or result, a subagent's words, or what nobody began on", async () => {
     const [turn] = await db
       .select({ id: turns.id, attemptId: turns.attemptId })
@@ -489,7 +508,7 @@ describe("someone who may not", () => {
   });
 });
 
-test("an admin hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
+test("an owner hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
   const alone = await carriedOn(await carry(outsider));
   const again = await carriedOn(await carry(outsider, { from: alone }));
   await shares().setShare(world.asker, source, { scope: "private" });
@@ -501,7 +520,7 @@ test("an admin hides it with every session that carries it on, and nobody carrie
     world.workspaceId,
     await person(db, world.workspaceId, "owner"),
   );
-  // The admin may choose among those they see: the private ones they do not.
+  // The owner may choose among those they see: the private ones they do not.
   expect(await hiding.shown(source)).toContain(team);
   const hiddenId = await hiding.hide(source);
 

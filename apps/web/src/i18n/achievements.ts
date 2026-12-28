@@ -22,7 +22,7 @@ export const achievementsKo = {
   "achievements.byAgent": "에이전트별",
   "achievements.recent": "최근 성과",
   "achievements.recentNote":
-    "확인 대기는 어드민과 에이전트 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
+    "확인 대기는 오너와 에이전트 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
   "achievements.ownSessions": "내가 시작한 세션만 셉니다. {how}",
   "achievements.column.category": "구분",
   "achievements.column.rule": "규칙",
@@ -70,7 +70,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "By agent",
   "achievements.recent": "Recent achievements",
   "achievements.recentNote":
-    "Admins and agent admins review what needs review. The totals also include the cost of sessions you can't see.",
+    "Owners and agent managers review what needs review. The totals also include the cost of sessions you can't see.",
   "achievements.ownSessions": "Counts only sessions you started. {how}",
   "achievements.column.category": "Category",
   "achievements.column.rule": "Rule",
@@ -118,7 +118,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "エージェント別",
   "achievements.recent": "最近の成果",
   "achievements.recentNote":
-    "確認待ちは管理者とエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+    "確認待ちはオーナーとエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
   "achievements.ownSessions": "自分が開始したセッションだけを数えます。{how}",
   "achievements.column.category": "区分",
   "achievements.column.rule": "ルール",

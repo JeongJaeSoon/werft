@@ -226,9 +226,9 @@ export type ConversationTurnDecision =
 export const CONVERSATION_TURN_REASON_MAX = 1000;
 
 /**
- * Why a message carries a delete mark: Slack deleted it, or an admin deleted
+ * Why a message carries a delete mark: Slack deleted it, or an owner deleted
  * the conversation records that held it while the message stays in Slack.
- * Every check treats both alike; a Slack delete replaces an admin's.
+ * Every check treats both alike; a Slack delete replaces an owner's.
  */
 export const DELETED_SOURCE_REASON_VALUES = [
   "slack_deleted",
@@ -561,7 +561,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 6;
+export const M1_PROMPT_VERSION = 7;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

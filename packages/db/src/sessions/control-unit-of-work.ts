@@ -31,7 +31,6 @@ import {
   BindingMoved,
   expireOverdueReceipts,
   type IdempotencyScope,
-  INPUT_RECEIPT_OPERATIONS,
 } from "../control-shared.ts";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -39,15 +38,14 @@ import * as schema from "../schema.ts";
 import {
   executions,
   permissionGrants,
-  queueMessages,
   receipts,
   sessions,
   turnContinuations,
   turns,
   workerLaunches,
 } from "../schema.ts";
-import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { settleCancelledTurns } from "./cancelled-turns.ts";
 import {
   closeAtomic,
   retainedIfUnsaved,
@@ -215,12 +213,7 @@ export async function cancelQueuedInput(
     )
     .returning({ id: turns.id, sequence: turns.sequence });
   if (cancelled.length > 0) {
-    // Their threads' status is the Slack role's to set back.
-    await wakeSlack(tx, "turn_ended");
     const cancelledIds = cancelled.map((turn) => turn.id);
-    await tx
-      .delete(queueMessages)
-      .where(inArray(queueMessages.turnId, cancelledIds));
     // A turn that would have carried a park on never ran: its group opens
     // again with the answers it holds, for the next resume to carry on.
     await tx
@@ -229,34 +222,21 @@ export async function cancelQueuedInput(
     await tx
       .delete(turnContinuations)
       .where(inArray(turnContinuations.turnId, cancelledIds));
-    await tx
-      .update(receipts)
-      .set({
-        status: "failed",
-        error: {
-          code:
-            by === "permission revocation"
-              ? "FORBIDDEN"
-              : by === "source deletion"
-                ? "SOURCE_DELETED"
-                : "SESSION_STOPPED",
-          message: `input cancelled by ${by} before it ran`,
-        },
-        // `result` stays the acceptance response (receiptSchema.result).
-        updatedAt: now,
-      })
-      .where(
-        and(
-          inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
-          eq(receipts.status, "accepted"),
-          sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
-          inArray(
-            sql`${receipts.targetRef}->>'turn_id'`,
-            cancelled.map((turn) => String(turn.sequence)),
-          ),
-        ),
-      );
   }
+  await settleCancelledTurns(tx, {
+    sessionId,
+    cancelled,
+    now,
+    error: {
+      code:
+        by === "permission revocation"
+          ? "FORBIDDEN"
+          : by === "source deletion"
+            ? "SOURCE_DELETED"
+            : "SESSION_STOPPED",
+      message: `input cancelled by ${by} before it ran`,
+    },
+  });
 }
 
 /**
@@ -722,7 +702,7 @@ export function createPostgresSessionControl(
           .set({
             ...retained,
             workspaceStamp: null,
-            // The admin's stop is what tells its requester who ended it.
+            // The owner's stop is what tells its requester who ended it.
             ...(input.adminReason === undefined
               ? {}
               : {

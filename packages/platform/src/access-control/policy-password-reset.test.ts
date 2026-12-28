@@ -20,7 +20,7 @@ describe("password reset issue policy truth table", () => {
 // Asked when a link is issued and again when it is used, on the rows as they
 // are then: the issuer's live role in the link's workspace, and whether the
 // target administers another workspace. The target's role in the link's
-// workspace is not asked: a member made an admin since is still an admin's to
+// workspace is not asked: a member made an owner since is still an owner's to
 // reset.
 describe("password reset link verdict truth table", () => {
   test.each([

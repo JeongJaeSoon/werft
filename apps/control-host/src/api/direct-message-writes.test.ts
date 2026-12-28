@@ -225,6 +225,8 @@ function world(
     },
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
+    files: schema.createPostgresMessageFiles(db),
+    drafts: schema.createPostgresWebTaskDrafts(db),
     inputs: options.keepFails
       ? {
           ...inputs,
@@ -415,7 +417,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -448,7 +450,7 @@ describe("writing to an agent in the person's own DM", () => {
       ).toEqual({
         code: "IDEMPOTENCY_CONFLICT",
         message:
-          "This client_message_id was sent before with another body or topic_id",
+          "This client_message_id was sent before with another body, file_ids or topic_id",
         details: null,
       });
     }
@@ -487,7 +489,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -554,7 +556,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "FORBIDDEN",
       message:
-        "This agent is private; it is open only to the teams its administrators chose",
+        "This agent is private; it is open only to the teams its managers chose",
       details: { reason_code: "agent_private" },
     });
     expect(await rows(agentId)).toEqual({

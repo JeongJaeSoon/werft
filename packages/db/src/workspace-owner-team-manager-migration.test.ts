@@ -66,7 +66,7 @@ afterEach(async () => {
 
 const PEOPLE = [
   "primary",
-  "admin",
+  "second",
   "plain",
   "lead",
   "mate",
@@ -107,7 +107,7 @@ async function before() {
       [
         ws,
         people[who],
-        ["primary", "admin"].includes(who) ? "admin" : "member",
+        ["primary", "second"].includes(who) ? "admin" : "member",
       ],
     );
   }
@@ -230,7 +230,7 @@ describe("the roles take their new names", () => {
     expect(await w.managers(THIS_RULE)).toEqual(MANAGE);
     expect(await w.roles()).toMatchObject({
       "workspace: primary": "owner",
-      "workspace: admin": "owner",
+      "workspace: second": "owner",
       "workspace: plain": "member",
       "managing: lead": "manager",
       "managing: mate": "manager",
@@ -247,6 +247,23 @@ describe("the roles take their new names", () => {
     expect(rows.map((row) => row.user_id).sort()).toEqual(
       [w.people.named, w.people.heldMate].sort(),
     );
+  }, 60_000);
+
+  test("a holding team nobody led gets no manager, and who managed its agents still does", async () => {
+    const w = await before();
+    await w.client.query(
+      "UPDATE member_team_members SET role = 'member' WHERE user_id = $1",
+      [w.people.heldLead],
+    );
+    const manage = MANAGE.filter((one) => one !== "kept: heldLead");
+    expect(await w.managers(FORMER_RULE)).toEqual(manage);
+    await w.up();
+    expect(await w.managers(THIS_RULE)).toEqual(manage);
+    expect(await w.roles()).toMatchObject({
+      "held: heldLead": "member",
+      "held: heldMate": "member",
+      "held: heldGone": "member",
+    });
   }, 60_000);
 
   test("no setup link made for a former role is left to use", async () => {
@@ -338,7 +355,7 @@ describe("the emergency login", () => {
   const close = (w: Awaited<ReturnType<typeof before>>) =>
     w.client.query(
       "UPDATE login_settings SET password_login = 'emergency_only', emergency_admin_user_id = $1",
-      [w.people.admin],
+      [w.people.second],
     );
 
   test("goes to the primary owner, who has a password", async () => {
@@ -356,7 +373,7 @@ describe("the emergency login", () => {
       [w.people.primary],
     );
     await w.up();
-    expect(await chosen(w)).toBe(w.people.admin);
+    expect(await chosen(w)).toBe(w.people.second);
   }, 60_000);
 });
 
@@ -395,7 +412,7 @@ describe("the roles an owner made, saved with groups", () => {
           teams: rows
             .filter((row) => row.user_id === w.people[who])
             .map((row) => row.team_id),
-          role: ["primary", "admin"].includes(who) ? "owner" : "member",
+          role: ["primary", "second"].includes(who) ? "owner" : "member",
           primaryOwner: who === "primary",
         }),
       ]),
@@ -413,7 +430,7 @@ describe("the roles an owner made, saved with groups", () => {
             ACTIONS.map((action) => {
               const effect = permissionEffect(action, sources);
               const base =
-                ["primary", "admin"].includes(who) ||
+                ["primary", "second"].includes(who) ||
                 action !== "audit_log.read";
               return [action, effect === null ? base : effect === "allow"];
             }),
@@ -472,7 +489,7 @@ describe("the roles an owner made, saved with groups", () => {
           permissions: [],
         },
         {
-          target: { kind: "user", id: w.people.admin },
+          target: { kind: "user", id: w.people.second },
           roles: [],
           groups: [stops],
           permissions: [deny("audit_log.read")],
@@ -493,7 +510,7 @@ describe("the roles an owner made, saved with groups", () => {
       true,
       true,
     ]);
-    expect(could.admin?.["audit_log.read"]).toBe(false);
+    expect(could.second?.["audit_log.read"]).toBe(false);
 
     await w.up();
     expect(await now(w)).toEqual(could);
@@ -550,7 +567,7 @@ describe("going back by the guide's SQL", () => {
     expect(await w.catalog()).toEqual(schema);
     expect(await w.roles()).toMatchObject({
       "workspace: primary": "admin",
-      "workspace: admin": "admin",
+      "workspace: second": "admin",
       "managing: lead": "lead",
       "managing: mate": "lead",
       "managing: plain": "member",

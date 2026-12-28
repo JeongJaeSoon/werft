@@ -494,7 +494,7 @@ describe("who changes it", () => {
     expect(await receipts("set_agent_proactive")).toEqual([]);
   });
 
-  test("an admin of the agent who is a plain member of the workspace may", async () => {
+  test("a manager of the agent who is a plain member of the workspace may", async () => {
     await hold({ enabled: true, rollout: "on" });
     await client.query(
       "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",

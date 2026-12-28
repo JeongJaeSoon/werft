@@ -603,7 +603,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
         set: async () => {
           throw new SessionServiceError(
             "LAST_AGENT_MANAGER",
-            "no admin",
+            "no owner",
             undefined,
             { agent_ids: [AGENT] },
           );

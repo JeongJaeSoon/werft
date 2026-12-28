@@ -228,7 +228,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     return user.id;
   }
 
-  test("setup: the first admin, a member, and their cookies", async () => {
+  test("setup: the first owner, a member, and their cookies", async () => {
     const boot = await post("/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -310,8 +310,8 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     };
   }
 
-  test("no key of any kind invites, changes roles, disables or resets a password; an admin's cookie does", async () => {
-    // A second admin whose password this test made, so the reset can prove
+  test("no key of any kind invites, changes roles, disables or resets a password; an owner's cookie does", async () => {
+    // A second owner whose password this test made, so the reset can prove
     // it (the reset asks the issuer for their own password).
     const adminPassword = crypto.randomUUID();
     const adminEmail = "second-admin@example.com";
@@ -342,7 +342,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const memberVictim = await addMember("member-victim@example.com");
     const userVictim = await addMember("user-victim@example.com");
     const resetVictim = await addMember("reset-victim@example.com");
-    // Switched off by the admin first: the requests below turn them back on.
+    // Switched off by the owner first: the requests below turn them back on.
     const enableMemberVictim = await addMember("enable-member@example.com");
     const enableUserVictim = await addMember("enable-user@example.com");
     for (const path of [
@@ -375,7 +375,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       agent: bearer(agentSecret),
     };
 
-    // A live invite to revoke, made by the admin's cookie.
+    // A live invite to revoke, made by the owner's cookie.
     const invited = await send("POST", "/v1/invites", asCookie(adminCookie), {
       email: "newcomer@example.com",
       role: "member",
@@ -403,7 +403,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         body: undefined,
       },
       {
-        name: "member to admin",
+        name: "member to owner",
         method: "PATCH",
         path: `/v1/members/${roleVictim}`,
         body: { role: "owner" },
@@ -458,7 +458,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     }
     expect(await managementRows()).toEqual(before);
 
-    // The same requests by the admin's cookie.
+    // The same requests by the owner's cookie.
     const expected = [201, 204, 200, 200, 200, 200, 200, 201];
     for (const [index, request] of requests.entries()) {
       const done = await send(
@@ -513,7 +513,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
   test("a personal key stops when its creator is disabled; another member's does not", async () => {
     const creatorId = await addMember("creator@example.com");
-    // Issued while an admin, so the key holds more than a member does.
+    // Issued while an owner, so the key holds more than a member does.
     const roleIs = (role: "owner" | "member") =>
       db
         .update(memberships)
@@ -560,7 +560,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: scopesForRole("member"),
       userId: memberId,
     });
-    // The first admin's key: what the offboarding must leave running.
+    // The first owner's key: what the offboarding must leave running.
     const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
@@ -665,7 +665,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .from(schema.authzDecisions)
       .where(eq(schema.authzDecisions.action, "member.manage"))
       .orderBy(schema.authzDecisions.at);
-    // One row per request: the admin turning themselves off is kept as the
+    // One row per request: the owner turning themselves off is kept as the
     // refusal it was, not as the role's allow.
     expect(kept.slice(decisionsBefore)).toEqual([
       { outcome: "deny", reason: "role", actor: memberId },
@@ -717,7 +717,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ).toBe(true);
   });
 
-  test("an admin terminates a frozen private session", async () => {
+  test("an owner terminates a frozen private session", async () => {
     const list = async () =>
       listFrozenSessionsResponseSchema.parse(
         await (
@@ -895,7 +895,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   }
 
   test("the primary owner is not turned off, and that refusal is the one row", async () => {
-    // The bootstrap admin is the primary owner.
+    // The bootstrap owner is the primary owner.
     await anotherAdmin("third-admin@example.com");
     const otherCookie = await login("third-admin@example.com");
     const refused = await access("disable", ownerId, otherCookie);
@@ -905,7 +905,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("two admins turning each other off at once: one change, one refusal, a row each", async () => {
+  test("two owners turning each other off at once: one change, one refusal, a row each", async () => {
     const a = await anotherAdmin("admin-a@example.com");
     const b = await anotherAdmin("admin-b@example.com");
     const store = createPostgresMemberStore(db);
@@ -937,7 +937,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         })
         .then((result) => ({ result, requestId: allowed.request.request_id }));
     };
-    // Both admins' rows held, so the two changes are sure to queue on them
+    // Both owners' rows held, so the two changes are sure to queue on them
     // together rather than run one after the other.
     const holder = await pool.connect();
     let settled: Awaited<ReturnType<typeof off>>[];
@@ -1041,7 +1041,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         { outcome: "deny", reason: "self_protected" },
       ],
       [
-        // The bootstrap admin is the primary owner.
+        // The bootstrap owner is the primary owner.
         await managing("PATCH", `/v1/members/${ownerId}`, otherAdminCookie, {
           role: "member",
         }),

@@ -115,7 +115,7 @@ export const egressLogDeniedSchema = lineSchema.extend({
   notice: z.enum(["packages_route", "credential_route"]).nullable(),
   /**
    * What the reader may do now that would open the address: `allow` it, or
-   * `request` that an admin does. Null when neither would, or neither is
+   * `request` that an owner does. Null when neither would, or neither is
    * theirs to do.
    */
   action: z.enum(["allow", "request"]).nullable(),

@@ -15,7 +15,7 @@ const at = (tab: string) => (tab === "overview" ? PAGE : `${PAGE}?tab=${tab}`);
 /** Who looks: the first two manage the agent. */
 const READERS = {
   owner: { who: me(undefined, "owner"), manages: true },
-  "agent's admin": { who: memberMe(), manages: true },
+  "agent's manager": { who: memberMe(), manages: true },
   member: { who: memberMe(), manages: false },
 } as const;
 
@@ -54,7 +54,7 @@ describe("the agent's menu", () => {
       await menu.ready();
       expect(
         within(menu.page()).getByText(
-          "에이전트 관리자와 어드민만 볼 수 있습니다.",
+          "에이전트 관리자와 오너만 볼 수 있습니다.",
         ),
       ).toBeDefined();
       expect(

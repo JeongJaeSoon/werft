@@ -109,6 +109,7 @@ export async function summarizeTurn(
     isCutOffTurnReason(row.terminalReason) &&
     (await cutRequestTrace(db, row)) !== null;
   return {
+    agentId,
     askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
@@ -139,6 +140,9 @@ export async function summarizeTurn(
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
         : null,
+    ...(row.prependedTurn !== null && row.prependSkipReason === "retry"
+      ? { runs_again_turn_id: String(row.prependedTurn) }
+      : {}),
     ...(reachedOutside ? { may_have_reached_outside: true } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),

@@ -27,7 +27,7 @@ export function noDiskQuotaWarning(profile: InstallationProfile): string {
 }
 
 /**
- * What the console's quota note says about the installation itself: admins
+ * What the console's quota note says about the installation itself: owners
  * read it, signed in, like the other installation notices.
  */
 export function createInstallationStatusReader(deps: {
@@ -52,7 +52,7 @@ export function createInstallationStatusReader(deps: {
       if (caller.subject.principal?.kind !== "user" || !caller.actor?.userId) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "Only a signed-in admin reads the installation's notices",
+          "Only a signed-in owner reads the installation's notices",
           undefined,
           { reason_code: "role" },
         );

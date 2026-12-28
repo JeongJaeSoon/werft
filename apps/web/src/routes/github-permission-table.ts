@@ -8,7 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import { githubPermissionsMissing } from "@werft-ai/core";
 
-/** A connection as the workspace's admins read it: the App is named. */
+/** A connection as the workspace's owners read it: the App is named. */
 export type NamedConnection = GitHubSettingsConnection & {
   readonly name: string;
   readonly app_id: number;

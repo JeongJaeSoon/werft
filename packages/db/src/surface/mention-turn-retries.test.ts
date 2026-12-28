@@ -542,7 +542,7 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
     },
     {
       ...alone,
-      text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
+      text: "It has no monthly budget, so it does not run now. You can use it once a workspace owner (Owner) sets one.",
     },
     { ...alone, text: "Not available right now." },
     { ...alone, text: "Not available right now." },
@@ -581,7 +581,7 @@ test("a mention refused with too little of the budget left is told so in its thr
   expect(await tell()).toEqual(
     line(
       expect.stringMatching(
-        /^This agent has a little of this month's budget left, but too little for one call, so the model was not called\. It lifts on \d{4}-\d{2}-01 \(UTC\), or sooner when a workspace admin raises the monthly budget$/,
+        /^This agent has a little of this month's budget left, but too little for one call, so the model was not called\. It lifts on \d{4}-\d{2}-01 \(UTC\), or sooner when a workspace owner raises the monthly budget$/,
       ),
     ),
   );
@@ -643,7 +643,7 @@ test("a mention refused with the budget used up says whose limit only to a membe
   expect(await tell()).toBe(untold);
 });
 
-test("the budget page's link is in the line of a workspace admin who reads it alone, and in no other", async () => {
+test("the budget page's link is in the line of a workspace owner who reads it alone, and in no other", async () => {
   const { retries, connect, hear, refused } = await refusedMentions();
   await connect();
   await hear(false);
@@ -667,7 +667,7 @@ test("the budget page's link is in the line of a workspace admin who reads it al
   expect(await linkOf(false, "member")).toBeNull();
   // The used-up line of a channel thread is read by others too.
   expect(await linkOf(true, "owner")).toBeNull();
-  // In a DM the admin reads it alone.
+  // In a DM the owner reads it alone.
   await client.query("UPDATE conversation_topics SET slack_channel_id = 'D1'");
   expect(await linkOf(true, "owner")).toBe(
     `https://console.example/agents/${AGENT}?tab=budget`,
@@ -979,7 +979,7 @@ test("the line to call again is the try's one last line, keyed as its answer wou
 // The "cannot answer now" line of a try no runtime took, as posted.
 for (const c of [
   {
-    name: "a member's mention in a channel thread: the admin named to members",
+    name: "a member's mention in a channel thread: the owner named to members",
     named: true,
   },
   {
@@ -993,37 +993,37 @@ for (const c of [
     named: true,
   },
   {
-    name: "a guest with no row of their kind yet: without the line naming the admin",
+    name: "a guest with no row of their kind yet: without the line naming the owner",
     judged: "guest" as const,
     named: false,
   },
   {
-    name: "someone of another company with no row of their kind yet: without the line naming the admin",
+    name: "someone of another company with no row of their kind yet: without the line naming the owner",
     judged: "external" as const,
     named: false,
   },
   {
-    name: "a guest: without the line naming the admin",
+    name: "a guest: without the line naming the owner",
     kind: "guest",
     named: false,
   },
   {
-    name: "someone of another company: without the line naming the admin",
+    name: "someone of another company: without the line naming the owner",
     kind: "external",
     named: false,
   },
   {
-    name: "a channel shared with another company: without the line naming the admin",
+    name: "a channel shared with another company: without the line naming the owner",
     sharing: "shared" as const,
     named: false,
   },
   {
-    name: "a channel whose sharing is not known: without the line naming the admin",
+    name: "a channel whose sharing is not known: without the line naming the owner",
     sharing: "unknown" as const,
     named: false,
   },
   {
-    name: "a channel the agent has left: without the line naming the admin",
+    name: "a channel the agent has left: without the line naming the owner",
     sharing: "revoked" as const,
     named: false,
   },

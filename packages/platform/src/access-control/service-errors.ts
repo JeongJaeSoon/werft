@@ -57,7 +57,7 @@ export class AuthorizationUndecidedError extends SessionServiceError {
 export const NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "Resource not found");
 
-/** The primary owner stays a live admin until they hand the role on. */
+/** The primary owner stays a live owner until they hand the role on. */
 export const PRIMARY_OWNER = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
@@ -101,7 +101,7 @@ export const EXECUTION_REVOKED = () =>
 export const ADMIN_TERMINATED = () =>
   new SessionServiceError(
     "FORBIDDEN",
-    "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+    "An owner terminated this session, so it cannot be resumed; start a new session to carry on",
     undefined,
     { reason_code: "terminated" },
   );
@@ -117,8 +117,8 @@ export const TEAM_NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "No team in this workspace has that id");
 
 /**
- * Anyone but an admin names, as a managing team, only a team they are
- * in, and names no admin team at all.
+ * Anyone but an owner names, as a managing team, only a team they are
+ * in, and names no additional team at all.
  */
 export const TEAM_NOT_ALLOWED = () =>
   new SessionServiceError(
@@ -128,16 +128,16 @@ export const TEAM_NOT_ALLOWED = () =>
     { reason_code: "team_not_allowed" },
   );
 
-/** An agent of the holding team keeps at least one admin row, a person or a team. */
+/** An agent of the holding team keeps at least one manager row, a person or a team. */
 export const LAST_AGENT_MANAGER = () =>
   new SessionServiceError(
     "LAST_AGENT_MANAGER",
-    "This is the agent's last admin; add another person or team first",
+    "This is the agent's last manager; add another person or team first",
   );
 
 /**
  * The change would leave these agents' managing team with no active member,
- * and so the agents with no admin through it.
+ * and so the agents with no manager through it.
  */
 export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
   new SessionServiceError(

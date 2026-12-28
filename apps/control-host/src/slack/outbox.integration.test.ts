@@ -2633,7 +2633,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
             inputId: receipt.inputId,
           });
         expect(await resend(randomUUID())).toBe("not_found");
-        // A suspended account sends nothing again. Another admin keeps the
+        // A suspended account sends nothing again. Another owner keeps the
         // workspace a live one while it is suspended.
         const keeper = randomUUID();
         await db.insert(users).values({

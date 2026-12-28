@@ -342,7 +342,7 @@ describe("achievement rule management", () => {
     }
   });
 
-  test("owners and admins write; each write asks for achievement_rule.manage", async () => {
+  test("owners write; each write asks for achievement_rule.manage", async () => {
     for (const role of ["owner"] as const) {
       for (const [method, path, body] of WRITES) {
         recorded.length = 0;
@@ -1073,7 +1073,7 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
     });
   };
 
-  test("an owner or an admin queues a manual judgment and gets its id and the rejudge_session receipt", async () => {
+  test("an owner queues a manual judgment and gets its id and the rejudge_session receipt", async () => {
     for (const who of ["owner"] as const) {
       const response = await rejudge(SESSION.toUpperCase(), who);
       expect(response.status).toBe(202);
@@ -1260,7 +1260,7 @@ describe("POST /v1/achievements/{id}/review", () => {
     });
   };
 
-  test("an owner or an admin confirms or rejects, with a note, and gets the achievement and the receipt", async () => {
+  test("an owner confirms or rejects, with a note, and gets the achievement and the receipt", async () => {
     for (const who of ["owner"] as const) {
       const response = await review(ACHIEVEMENT.toUpperCase(), who, {
         action: "confirm",
@@ -1308,7 +1308,7 @@ describe("POST /v1/achievements/{id}/review", () => {
     });
   });
 
-  test("a member reviews only as the agent's admin; an API key never; no login 401", async () => {
+  test("a member reviews only as the agent's manager; an API key never; no login 401", async () => {
     expect(
       (await review(ACHIEVEMENT, "member", { action: "reject" })).status,
     ).toBe(403);

@@ -1030,7 +1030,12 @@ export function sessionQuery(client: ApiClient, id: string) {
         client.GET("/v1/sessions/{id}", { params: { path: { id } } }),
       ) as Promise<SessionDetail>,
     {
-      refetchInterval: LIVE_REFETCH_MS,
+      // One read before keeps the beat over a 404: a private channel's
+      // answers it too while Slack cannot say who is in the channel.
+      refetchInterval: ({ state: { data, error } }) =>
+        data === undefined && isApiError(error, "NOT_FOUND")
+          ? false
+          : LIVE_REFETCH_MS,
     },
   );
 }
@@ -1107,7 +1112,7 @@ export function sessionHandoffsQuery(client: ApiClient, id: string) {
 
 /**
  * The destinations the egress proxy refused the session, oldest first. Only
- * the agent's and the workspace's admins may read them; anyone else gets 403.
+ * the agent's and the workspace's owners may read them; anyone else gets 403.
  */
 export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
   return queryOptions(

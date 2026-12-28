@@ -13,6 +13,7 @@ import type {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import { stopsHandedOn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, users } from "../schema.ts";
 import {
@@ -63,6 +64,7 @@ export async function promptCardOf(
     display = await createPostgresPendingRequests(db, {
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
+      ...stopsHandedOn,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);

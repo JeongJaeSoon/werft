@@ -1,7 +1,7 @@
 export const membersKo = {
-  "members.empty": "아직 구성원이 없습니다.",
+  "members.empty": "아직 멤버가 없습니다.",
   "members.search": "이름이나 이메일로 찾기",
-  "members.noMatch": "검색어에 맞는 구성원이 없습니다",
+  "members.noMatch": "검색어에 맞는 멤버가 없습니다",
   "members.noMatchHint": "다른 이름이나 이메일로 찾아 보세요.",
   "members.clearSearch": "검색어 지우기",
   "members.column.name": "이름",
@@ -13,32 +13,32 @@ export const membersKo = {
   "members.column.actions": "관리",
   "members.lastSeen.never": "들어온 적 없음",
   "members.noTeams": "속한 팀 없음",
-  "members.tableLabel": "구성원 표",
+  "members.tableLabel": "멤버 표",
   "members.you": "나",
   "members.state.active": "활성",
   "members.state.suspended": "비활성",
   "members.menuFor": "{name} 관리",
   "members.roleChanged":
     "{name}의 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
-  "members.promote": "어드민으로 올리기",
-  "members.promoteTitle": "{name}님을 어드민으로 올릴까요?",
+  "members.promote": "오너로 올리기",
+  "members.promoteTitle": "{name}님을 오너로 올릴까요?",
   "members.promoteConsequence":
-    "모든 에이전트와 워크스페이스 설정을 바꾸고, 구성원을 초대하거나 비활성화할 수 있게 됩니다. 다른 사람의 비공개 대화는 볼 수 없습니다.",
-  "members.demote": "구성원으로 내리기",
-  "members.demoteTitle": "{name}님을 구성원으로 내릴까요?",
+    "모든 에이전트와 워크스페이스 설정을 바꾸고, 멤버를 초대하거나 비활성화할 수 있게 됩니다. 다른 사람의 비공개 대화는 볼 수 없습니다.",
+  "members.demote": "멤버로 내리기",
+  "members.demoteTitle": "{name}님을 멤버로 내릴까요?",
   "members.demoteConsequence":
-    "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 에이전트 관리자로 정해진 에이전트는 계속 관리합니다.",
+    "워크스페이스 설정과 멤버를 더는 관리할 수 없습니다. 담당 팀이나 에이전트 관리자로 정해진 에이전트는 계속 관리합니다.",
   "members.roleDisabled":
-    "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
+    "비활성 멤버의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
   "members.primaryOwnerKept": "먼저 프라이머리 오너를 넘기세요.",
   "members.noPrimaryOwner":
     "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
   "members.disableLastAdmin":
-    "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
+    "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
   "members.roleLastAdmin":
-    "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
+    "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleAccountDisabled":
     "계정이 정지된 사람의 역할은 바꿀 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
   "members.enableAccountDisabled":
@@ -48,12 +48,12 @@ export const membersKo = {
   "members.disableStops":
     "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
   "members.disableFreezes": '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
-  "members.disableShared": "공유한 세션은 다른 구성원이 이어 씁니다.",
+  "members.disableShared": "공유한 세션은 다른 멤버가 이어 씁니다.",
   "members.disableUndo":
-    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 구성원 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
+    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 멤버 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
   "members.frozen.title": "얼린 세션",
   "members.frozen.intro":
-    "이 구성원의 비공개 세션 가운데 얼어 있는 것입니다. 끝낸 세션은 열린 PR이 남아 있는 동안만 보입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
+    "이 멤버의 비공개 세션 가운데 얼어 있는 것입니다. 끝낸 세션은 열린 PR이 남아 있는 동안만 보입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
   "members.frozen.empty": "얼린 세션이 없습니다.",
   "members.frozen.truncated":
     "얼린 세션이 많아 가장 오래 얼어 있던 200개 안에서만 보여 줍니다. 처리하면 나머지가 나옵니다.",
@@ -103,9 +103,9 @@ export const membersKo = {
   "members.invite.submit": "초대 링크 만들기",
   "members.invite.submitting": "만드는 중…",
   "members.invite.alreadyMember":
-    "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
+    "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
   "members.invite.disabledHint":
-    "{name}님은 비활성 상태의 구성원입니다. 다시 초대하지 말고 목록에서 다시 활성화하세요. SSO로만 로그인하던 계정은 비밀번호가 없어 초대를 수락할 수 없습니다.",
+    "{name}님은 비활성 상태의 멤버입니다. 다시 초대하지 말고 목록에서 다시 활성화하세요. SSO로만 로그인하던 계정은 비밀번호가 없어 초대를 수락할 수 없습니다.",
   "members.invite.link": "초대 링크",
   "members.invite.linkOnce":
     "이 링크는 지금 한 번만 보입니다. {expires}까지 쓸 수 있습니다.",
@@ -141,7 +141,7 @@ export const membersKo = {
   "members.invites.withdrawConsequence":
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
   "members.invites.withdrawn": "{email} 초대를 거뒀습니다.",
-  "members.withheld": "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
+  "members.withheld": "멤버 초대와 관리는 워크스페이스 오너가 합니다.",
   "members.keys.open": "개인 API 키",
   "members.keys.title": "개인 API 키",
   "members.keys.intro":
@@ -167,8 +167,8 @@ export const membersKo = {
     "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
   "members.keys.revoked": "{key} 키를 폐기했습니다.",
   "members.invite.open": "초대",
-  "members.tabs": "구성원 보기",
-  "members.tab.members": "구성원",
+  "members.tabs": "멤버 보기",
+  "members.tab.members": "멤버",
   "members.tab.teams": "팀",
   "members.tab.invites": "초대",
   "members.allRoles": "모든 역할",
@@ -197,24 +197,24 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.state.suspended": "Disabled",
   "members.menuFor": "Manage {name}",
   "members.roleChanged": "{name} is now {role}.",
-  "members.promote": "Make admin",
-  "members.promoteTitle": "Make {name} an admin?",
+  "members.promote": "Make owner",
+  "members.promoteTitle": "Make {name} an owner?",
   "members.promoteConsequence":
     "They can change every agent and the workspace settings, and invite or disable members. They still cannot see other people's private conversations.",
   "members.demote": "Make member",
   "members.demoteTitle": "Make {name} a member?",
   "members.demoteConsequence":
-    "They can no longer manage the workspace settings or its members. They keep managing agents through their team or as a named admin.",
+    "They can no longer manage the workspace settings or its members. They keep managing agents through their team or as a named manager.",
   "members.roleDisabled": "Re-enable this member before changing their role.",
   "members.disableSelf": "You cannot disable yourself.",
   "members.primaryOwnerKept": "Transfer primary owner first.",
   "members.noPrimaryOwner":
     "This workspace has no primary owner. Name one with the operator command.",
   "members.disableLastAdmin":
-    "The only admin cannot be disabled — make someone else an admin first.",
+    "The only owner cannot be disabled — make someone else an owner first.",
   "members.roleSelf": "You cannot change your own role.",
   "members.roleLastAdmin":
-    "The only admin's role cannot change — make someone else an admin first.",
+    "The only owner's role cannot change — make someone else an owner first.",
   "members.roleAccountDisabled":
     "A suspended account's role cannot change — lift the suspension first.",
   "members.enableAccountDisabled":
@@ -270,8 +270,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.done": "OK",
   "members.disabled": "{name} is disabled.",
   "members.leftWithoutAdmin":
-    "{name} is disabled. Agents that now have no admin ({count}): {agents}.",
-  "members.assignAdmins": "Choose their admins",
+    "{name} is disabled. Agents that now have no manager ({count}): {agents}.",
+  "members.assignAdmins": "Choose their managers",
   "members.enable": "Re-enable",
   "members.enabled": "{name} is re-enabled and can log in again.",
   "members.invite.title": "Invite",
@@ -318,7 +318,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invites.withdrawConsequence":
     "The link you sent stops working. To invite them again, create and send a new link.",
   "members.invites.withdrawn": "The invite for {email} is withdrawn.",
-  "members.withheld": "Workspace admins invite and manage members.",
+  "members.withheld": "Workspace owners invite and manage members.",
   "members.keys.open": "Personal API keys",
   "members.keys.title": "Personal API keys",
   "members.keys.intro": "Keys {name} created. Key values are not shown here.",
@@ -375,8 +375,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.state.suspended": "無効",
   "members.menuFor": "{name}の管理",
   "members.roleChanged": "{name}のロールを{role}に変更しました。",
-  "members.promote": "管理者にする",
-  "members.promoteTitle": "{name}さんを管理者にしますか？",
+  "members.promote": "オーナーにする",
+  "members.promoteTitle": "{name}さんをオーナーにしますか？",
   "members.promoteConsequence":
     "すべてのエージェントとワークスペースの設定を変更し、メンバーの招待と無効化ができるようになります。ほかの人の非公開の会話は見られません。",
   "members.demote": "メンバーにする",
@@ -390,10 +390,10 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.noPrimaryOwner":
     "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
   "members.disableLastAdmin":
-    "唯一の管理者は無効化できません。先にほかの人を管理者にしてください。",
+    "唯一のオーナーは無効化できません。先にほかの人をオーナーにしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",
   "members.roleLastAdmin":
-    "唯一の管理者のロールは変更できません。先にほかの人を管理者にしてください。",
+    "唯一のオーナーのロールは変更できません。先にほかの人をオーナーにしてください。",
   "members.roleAccountDisabled":
     "アカウントが停止中のユーザーのロールは変更できません。先にアカウントの停止を解除してください。",
   "members.enableAccountDisabled":
@@ -499,7 +499,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "送信したリンクからは参加できなくなります。再度招待するには、新しいリンクを作成して送ってください。",
   "members.invites.withdrawn": "{email}への招待を取り消しました。",
   "members.withheld":
-    "メンバーの招待と管理は、ワークスペースの管理者が行います。",
+    "メンバーの招待と管理は、ワークスペースオーナーが行います。",
   "members.keys.open": "個人 API キー",
   "members.keys.title": "個人 API キー",
   "members.keys.intro":

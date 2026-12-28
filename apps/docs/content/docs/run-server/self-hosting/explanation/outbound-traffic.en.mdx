@@ -9,11 +9,11 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 ## Principle [#principle]
 
-By default, outbound traffic from agents is blocked. Only what an administrator registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+By default, outbound traffic from agents is blocked. Only what an owner registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
 
-Public package downloads are the one exception. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/network-access#package-registries) from the start, and only download. An agent admin or a workspace admin turns this off for an agent, and a workspace admin turns off the default for new agents.
+Public package downloads are the one exception. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/network-access#package-registries) from the start, and only download. An agent manager or a workspace owner turns this off for an agent, and a workspace owner turns off the default for new agents.
 
-The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an administrator adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
+The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an owner adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
 
 - Metadata, loopback, link-local, multicast, reserved and unspecified addresses, and this installation's own addresses
 - Names that resolve to a mix of public and private addresses (`address_not_allowed`) and names that resolve to a private address (`resolves_to_private`). Write a private destination as an IP address and confirm it, and it opens as `private`.
@@ -40,11 +40,11 @@ Requests a worker sends to Werft itself (the worker gateway and, when set, the t
 | Who attaches the key | No one. If a person put a key into the session, the agent can use it. |
 | What is recorded (where to see it) | Allowed connections in the [access record API](/agents/network-access) (`GET /v1/sessions/{id}/egress-accesses` and others), blocked connections under **Access log** in the console, and the `Egress allowed` and `Egress denied` lines of the egress proxy log. Paths, headers and bodies are not kept. |
 | On or off by default | Off. Without a registered address nothing goes out. |
-| How an administrator turns it off | Remove the row under **Settings > System > Website access**. |
+| How an owner turns it off | Remove the row under **Settings > System > Website access**. |
 
-When you add an address in the console, the default is **Read only** (`GET`, `HEAD`, `OPTIONS`). If an administrator opens writes (**All requests**, or `POST` and the like), the agent can send repository contents to that address. **Read only** does not stop values from leaving in the address or headers of a request. Approving an allow request without choosing methods opens reads only too. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
+When you add an address in the console, the default is **Read only** (`GET`, `HEAD`, `OPTIONS`). If an owner opens writes (**All requests**, or `POST` and the like), the agent can send repository contents to that address. **Read only** does not stop values from leaving in the address or headers of a request. Approving an allow request without choosing methods opens reads only too. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
 
-When a workspace admin turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
+When a workspace owner turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 
 Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github#session-github) even when you do not allow it, and a token of its own is removed on the way out.
 
@@ -60,11 +60,11 @@ The container holds only a Werft token that works for that run. The egress proxy
 | Who attaches the key | The server attaches the GitHub App installation token and acts under the App's name. | The egress proxy attaches the registered credential. | The server attaches the Slack token. | The egress proxy attaches the repository login, and the api signs each object store request. |
 | What is recorded (where to see it) | Receipts, audit log, session events | Session events, `Credential route` lines in the egress proxy log | The posts in the Slack thread. A delivery record in the console: not confirmed | Repositories in the access record (`route: repository`), object store in the egress proxy log |
 | On or off by default | Off. Connect the App and turn on the repository on the agent's **GitHub** page. | Off. No server is registered. | Off. The Slack app must be installed. | Only registered repositories and the configured object store |
-| How an agent admin or an admin turns it off | Turn off the repository switch on the **GitHub** page. To block pushes alone, use GitHub's repository rules. | Delete the server or block it in [tool permissions](/agents/permissions). | Do not install the Slack app, or remove it. | Remove the repository from the agent. |
+| How an agent manager or an owner turns it off | Turn off the repository switch on the **GitHub** page. To block pushes alone, use GitHub's repository rules. | Delete the server or block it in [tool permissions](/agents/permissions). | Do not install the Slack app, or remove it. | Remove the repository from the agent. |
 
 GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). The Werft server takes a `git push` made in a session, [checks it](/integrations/github#git-push) and sends it in the App's name. A session has no way to push straight to the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
-When a workspace admin registers an [API connection](/agents/network-access#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent admin registers [opens no new address](/agents/network-access#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
+When a workspace owner registers an [API connection](/agents/network-access#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/network-access#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
 
 ## Model traffic [#model]
 
@@ -76,7 +76,7 @@ When a workspace admin registers an [API connection](/agents/network-access#api-
 | Who attaches the key | The egress proxy attaches the connection's key. | The egress proxy attaches the connection's key. | None is attached. | The egress proxy attaches the connection's key. |
 | What is recorded (where to see it) | Session usage (`GET /v1/sessions/{id}/usage`), egress proxy log | Counted together with model connection calls. | Access record and `Egress allowed`, `Egress denied` lines | `judgment_count` and `judge_cost_usd` of achievements |
 | On or off by default | Off. A connection must be registered. | On for Claude models | The setting is on. It goes out only when the address is allowed. | Off. Create a judge connection and choose it. |
-| How an administrator turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Settings > System > Website access**. | Choose no judge connection, or disable it. |
+| How an owner turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Settings > System > Website access**. | Choose no judge connection, or disable it. |
 
 The engine starts with its side traffic (telemetry and so on) turned off. Model requests and auto mode decision requests carry the conversation and work contents. When the achievement judge setting `transcript` is `recent`, judgment requests can also carry the recent conversation.
 
@@ -92,7 +92,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
 | On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
-| How an agent admin or an admin turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
+| How an agent manager or an owner turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
 New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
@@ -113,7 +113,7 @@ Traffic that servers such as api, scheduler, reconciler and slack start regardle
 | Who attaches the key | The server attaches credentials stored in the database or in the installation's Secret. |
 | What is recorded (where to see it) | Server process logs, and the audit log for administrative actions. A record of each outbound request: not confirmed |
 | On or off by default | The database and object store are needed for the installation. The list of malicious packages is fetched from the start. The rest go out only when the integration is set up. |
-| How an administrator turns it off | Do not set up the integration, or delete it. No setting turns off fetching the list of malicious packages; if a firewall blocks it, Werft goes on blocking by the list it has. |
+| How an owner turns it off | Do not set up the integration, or delete it. No setting turns off fetching the list of malicious packages; if a firewall blocks it, Werft goes on blocking by the list it has. |
 
 When you narrow a firewall or security group, fill in the addresses your installation really uses in the list below.
 

@@ -566,6 +566,9 @@ describe("approving after the requester left the private channel", () => {
           async listStopCancelled() {
             return [];
           },
+          async listSettled() {
+            return [];
+          },
           async listOpenAcross() {
             return [];
           },

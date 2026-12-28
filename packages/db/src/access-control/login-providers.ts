@@ -923,8 +923,8 @@ export function createPostgresLoginProviderAdminStore(
  * The operator CLI's way in when sign-in through a provider is broken: turns
  * one provider off, or all of them, and ends their sessions. If passwords are
  * closed and this leaves no provider on, they are opened first, in the same
- * transaction, so the installation is never left with nobody but the emergency
- * admin able to sign in.
+ * transaction, so the installation is never left with nobody but the primary
+ * owner able to sign in.
  */
 export async function disableLoginProvidersAsOperator(
   db: Database,

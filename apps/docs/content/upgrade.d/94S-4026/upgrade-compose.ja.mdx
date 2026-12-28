@@ -1,6 +1,6 @@
 #### ロールの名前とチームメンバーの権限が変わるリリース [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
 
-**`api`、`slack`、`scheduler` をすべて止めてから migrate を実行します。** worker イメージが変わる `upgrade` は、古いサーバーを止めてから migrate を実行します。そのため[手順 2](#2-control-host--egress-proxy--worker-순서)の中間 release は使わず、最終の release で一度だけ実行します。古いサーバーが残っていると、ワークスペースオーナーの操作をそのサーバーが拒否します。そのサーバーが、上げる前より多くの操作を誰かに許すことはありません。Kubernetes では、制御領域を更新する直前に三つを 0 に減らします（[制御領域の更新](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)）。
+**`api`、`slack`、`scheduler` をすべて止めてから migrate を実行します。** worker イメージが変わる `upgrade` は、古いサーバーを止めてから migrate を実行します。そのため[手順 2](#2-control-host--egress-proxy--worker-순서)の中間 release は使わず、最終の release で一度だけ実行します。古いサーバーが残っていると、そのサーバーではワークスペースオーナーのログインが 500 で失敗します。そのサーバーが、上げる前より多くの操作を誰かに許すことはありません。Kubernetes では、制御領域を更新する直前に三つを 0 に減らします（[制御領域の更新](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)）。
 
 このリリースはロールを次のように移します。
 
@@ -9,13 +9,15 @@
 - **チームに入れた人には、そのチームのものが開きます。** チームが担当するエージェントと、そのチームに共有したセッションを見て使えます。チーム管理者にも伝えます。
 - **ロールや例外を受けたチームの人は、ワークスペースオーナーだけが追加、削除します。** 前の版でチームに渡した権限グループも含みます。詳しくは[ロールや例外を受けたチーム](/roles-and-permissions#assigned-teams)を見ます。
 - **メールアドレスはワークスペースオーナーにだけ表示されます。** 自分のチームの人とエージェント管理者の一覧でも、オーナー以外には名前だけが表示されます。
+- **名前に書かれたメールアドレスは `@` の前の部分だけが残ります。** 名前の欄にメールアドレスを入れた人は `@` の前の部分が名前になり、今後保存する名前も同じです。別の名前にするには、本人が**アカウント**で変えます。前の版に戻しても、変わった名前は元に戻りません。
 - **上げた後にチームへ入れた人はチームメンバーです。** チームメンバーはエージェントを使い、記録を見て、承認の依頼に答え、緊急停止し、ルーティンを止めます。設定、接続、チャンネル、API キー、使える人はチーム管理者が決めます。詳しくは[権限](/agents/permissions)を見ます。上げた後、チームごとに管理者として残る人を選び、ほかの人をチームメンバーに変えます。
 - **権限設定の権限グループはロールになります。** すべての人のできることは変わりません。ロールに入っていたグループはそのロールにまとめ、チームや人に直接渡したグループは同じ名前のロールにして、そのまま渡します。名前が重なる場合は後ろに番号を付け、使っていなかったグループは誰にも渡していないロールとして残します。前の版でエクスポートした権限の文書もそのままインポートできます。
 - **使っていない初期設定リンクは削除します。** 必要ならもう一度作ります。
 - **パスワードログインを閉じている環境では、プライマリーオーナーだけがパスワードでログインします。** プライマリーオーナーにパスワードがなければ、前に選んだ人がそのまま残り、プライマリーオーナーがパスワードを作ると替わります（[緊急ログイン](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)）。プライマリーオーナーに移ると、前の人がパスワードで開いたログインは切断されます。
+- **パスワードがないアカウントで最初のパスワードを作れるのは、プライマリーオーナーとワークスペースオーナーだけです。** すでにあるパスワードの変更と、招待リンクや再設定リンクでの作成は今までどおりです。会社のログインだけを使わせるには、パスワードログインを閉じ、退職した人は Werft でも無効にします（[パスワードログインを閉じる](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)）。
 - **API を呼び出すプログラムを直します。** ロールの値、パスと項目の名前、エラーコードが変わります。前の名前でリクエストすると、`reason_code: renamed` と新しい名前を返して拒否します。応答には新しい名前だけが入ります。変わった名前は [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) にあります。
 
-今管理しているエージェントを管理できなくなる人が一人でもいると、migrate はその数を書いて失敗し、この migration は何も変えません。`users`、`memberships`、`invites`、`agents` とチームの表をロックし、30 秒以内にロックを取れないと失敗します。そのときはもう一度実行します。
+今管理しているエージェントを管理できなくなる人が一人でもいると、migrate はその数を書いて失敗し、この migration は何も変えません。`users`、`memberships`、`invites`、`agents` とチームの表をロックし、30 秒以内にロックを取れないと失敗します。そのときはもう一度実行します。途中で止まったまま前の版に戻さないでください。アップグレードを終えてから、下の戻す SQL を実行します。
 
 **前の版に戻すには、先に下の SQL を実行します。** イメージだけを戻すとサーバーは起動しますが、前の版はオーナーというロールを知らないため、誰もワークスペースを管理できません。サーバーをすべて止め、バックアップを取り、下をまとめて実行してから前の版を起動します。
 
@@ -40,6 +42,8 @@ DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
 DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
 DROP TRIGGER team_managers_keep_one ON member_team_members;
 DROP FUNCTION team_managers_keep_one();
+DROP TRIGGER users_name_without_email ON users;
+DROP FUNCTION users_name_without_email();
 ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
 ALTER TABLE invites DROP CONSTRAINT invites_role_check;
 ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
@@ -283,6 +287,6 @@ CREATE INDEX "grants_lookup_idx" ON "grants"
   WHERE "revoked_at" IS NULL;
 
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798441201000, 1798441202000, 1798441203000, 1798441204000);
+  WHERE created_at IN (1798473601000, 1798473602000, 1798473603000, 1798473604000, 1798473605000);
 COMMIT;
 ```
