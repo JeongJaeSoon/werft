@@ -8,6 +8,7 @@ import {
   cn,
   GitHubMark,
   Link,
+  PHONE_QUERY,
   SearchInput,
   Skeleton,
   StatusText,
@@ -37,7 +38,7 @@ import { UnseenRepository } from "./masking-rules-unseen.tsx";
 const LONG = 10;
 const PHONE_PAGE = 5;
 
-const ROW = "grid gap-x-6 gap-y-0.5 md:grid-cols-[240px_minmax(0,1fr)]";
+const ROW = "grid gap-x-6 gap-y-0.5 md:grid-cols-[--spacing(60)_minmax(0,1fr)]";
 
 /**
  * What is masked for the whole workspace, in the order it wins: the company
@@ -279,7 +280,7 @@ function RuleGroup({
   readonly rows: readonly ReactNode[];
 }) {
   const titleId = useId();
-  const phone = useMediaQuery("(max-width: 767px)", false);
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [from, setFrom] = useState(0);
   const long = rows.length > LONG;
   const perPage = !long ? rows.length : phone ? PHONE_PAGE : LONG;
@@ -412,7 +413,7 @@ function FileProblem({
           : "maskingRules.file.invalid",
       )}
     >
-      <dl className="m-0 mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 border-y py-2 text-description leading-5 md:grid-cols-[240px_minmax(0,1fr)] md:gap-x-6">
+      <dl className="m-0 mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 border-y py-2 text-description leading-5 md:grid-cols-[--spacing(60)_minmax(0,1fr)] md:gap-x-6">
         {issues.map(({ line, message }) => (
           <div key={`${line} ${message}`} className="contents">
             <dt className="text-muted-foreground">

@@ -49,9 +49,9 @@ import {
 const TYPED_MS = 400;
 
 const ROW =
-  "grid gap-2 border-b p-4 last:border-b-0 md:grid-cols-[160px_minmax(0,1fr)] md:gap-6";
+  "grid gap-2 border-b p-4 last:border-b-0 md:grid-cols-[--spacing(40)_minmax(0,1fr)] md:gap-6";
 const LABEL = "md:pt-1.5";
-const BOX = "flex min-w-0 flex-col gap-1.5 [&_input]:max-w-[480px]";
+const BOX = "flex min-w-0 flex-col gap-1.5 [&_input]:max-w-120";
 
 type Problems = {
   readonly name?: ReactNode;
@@ -112,7 +112,7 @@ export function MaskingRuleForm({
           {t("maskingRules.title")}
         </RuleLink>
       </Link>
-      <h2 className="m-0 font-semibold text-part tracking-[-0.01em]">
+      <h2 className="m-0 font-semibold text-part">
         {t(open === "add" ? "maskingRules.add" : "maskingRules.edit")}
       </h2>
       {open !== "add" && opened === null ? (

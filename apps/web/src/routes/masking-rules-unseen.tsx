@@ -76,7 +76,7 @@ export function UnseenRepository({
   );
   return (
     <div className="mt-2 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-y py-2">
-      <dl className="m-0 grid min-w-0 flex-[1_1_260px] grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-description leading-5 md:grid-cols-[240px_minmax(0,1fr)] md:gap-x-6">
+      <dl className="m-0 grid min-w-0 flex-[1_1_--spacing(65)] grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-description leading-5 md:grid-cols-[--spacing(60)_minmax(0,1fr)] md:gap-x-6">
         <dt className="text-muted-foreground">
           {t("maskingRules.unseen.lastRead")}
         </dt>
