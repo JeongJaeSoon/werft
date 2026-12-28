@@ -53,6 +53,7 @@ import {
   recordStatus,
   settleStatus,
 } from "./session-events.ts";
+import { settleRest } from "./taken-along.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
@@ -267,8 +268,23 @@ export function createPostgresSessionStops(
         // Its work stays stopped until the word it waits for (session-rest.ts).
         const holds =
           ownInputOf === null && !input.restart && input.archived === undefined;
+        const row = {
+          sessionId,
+          idempotencyKey: input.idempotencyKey,
+          kind,
+          askedBy: input.principal.actor?.userId ?? null,
+          // By when turns were handed out before it or since.
+          createdAt: now,
+        } as const;
+        const heldBy = holds ? receiptActorOf(input.principal) : null;
         const waitingBefore = await inputWaitBefore(tx, session, now);
-        const cancelled = await cancelQueuedInput(tx, {
+        // First what no person sent, which is kept for that word to take along.
+        let cancelled = 0;
+        if (heldBy !== null) {
+          await tx.insert(sessionStops).values({ ...row, cancelled, heldBy });
+          cancelled = await settleRest(tx, sessionId);
+        }
+        const takenBack = await cancelQueuedInput(tx, {
           sessionId,
           terminalReason:
             input.archived !== undefined
@@ -287,6 +303,7 @@ export function createPostgresSessionStops(
             ? {}
             : { requestedBy: ownInputOf, alone: true as const }),
         });
+        cancelled += takenBack.length;
         const othersWait =
           ownInputOf !== null && (await anyTurnQueued(tx, sessionId));
         const [running] = await tx
@@ -308,14 +325,14 @@ export function createPostgresSessionStops(
         const closed =
           ownInputOf === null &&
           running === undefined &&
-          cancelled.length > 0 &&
+          cancelled > 0 &&
           session.taskClosing !== null &&
           session.admissionState === "active" &&
           !(await anyTurnStarted(tx, sessionId));
         if (closed) {
-          await closeUnstartedTask(tx, session, now, cancelled.length);
+          await closeUnstartedTask(tx, session, now, cancelled);
         }
-        if (cancelled.length > 0) {
+        if (cancelled > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
         const handedOnStopped = await participation.handingSessionStopped(tx, {
@@ -372,27 +389,27 @@ export function createPostgresSessionStops(
             ? given + (await participation.waitsTakenBack(tx, sessionId, now))
             : 0);
         const result = {
-          cancelled: cancelled.length,
+          cancelled,
           waits,
           runningTurnId:
             running === undefined ? null : String(running.sequence),
         };
-        await tx.insert(sessionStops).values({
-          sessionId,
-          idempotencyKey: input.idempotencyKey,
-          kind,
+        const did = {
           ...result,
           ...restarted,
           ownInputOf,
           othersWait,
-          askedBy: input.principal.actor?.userId ?? null,
+          // One that stopped nothing holds nothing.
           heldBy:
-            holds && (running !== undefined || result.cancelled + waits > 0)
-              ? receiptActorOf(input.principal)
-              : null,
-          // By when turns were handed out before it or since.
-          createdAt: now,
-        });
+            running !== undefined || cancelled + waits > 0 ? heldBy : null,
+        };
+        await tx
+          .insert(sessionStops)
+          .values({ ...row, ...did })
+          .onConflictDoUpdate({
+            target: [sessionStops.sessionId, sessionStops.idempotencyKey],
+            set: did,
+          });
         if (input.archived !== undefined) {
           if (
             running !== undefined &&

@@ -218,10 +218,7 @@ export async function prepareTurnHandoff(
     {
       session,
       turn,
-      prepended:
-        !redelivery && delivered.record?.prependSkipReason === null
-          ? delivered.record.prependedTurn
-          : null,
+      prepended: delivered.putFirst,
     },
     sources,
   );

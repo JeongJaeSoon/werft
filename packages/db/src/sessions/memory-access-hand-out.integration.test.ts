@@ -2561,6 +2561,63 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     }
   });
 
+  test.each(["there", "deleted since"] as const)(
+    "a turn given two cut-off turns' inputs counts whose the first was, the second %s",
+    async (second) => {
+      const gateway = gatewayAt();
+      await noted(gateway);
+      await markCutTurnRetrySince(db);
+      for (const first of ["member", "guest"] as const) {
+        const cut = await memberSession(gateway, "read_write", 3);
+        const asker = await teamPerson(db, cut.workspaceId);
+        await linkSlackAccount(db, { ...cut, userId: asker, kind: first });
+        await allowGuests(db, cut.workspaceId, true);
+        await madeBy(cut.sessionId, asker);
+        await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
+        const post = { team_id: "T1", channel_id: "C1", ts: "1.000200" };
+        await db.execute(sql`UPDATE turns SET status = 'failed', ended_at = now(),
+            started_at = now(), memory_access = 'off', memory_folder_ids = '{}',
+            attempt_id = ${cut.scope.attempt_id},
+            message = CASE sequence WHEN 1 THEN message ELSE 'the second' END,
+            sources = CASE sequence WHEN 2 THEN
+              ${JSON.stringify({ direct: [post], inherited: [] })}::jsonb END,
+            prepended_turn = CASE sequence WHEN 2 THEN 1 END,
+            terminal_reason = ${TURN_WORKER_GONE_REASON}
+          WHERE session_id = ${cut.sessionId} AND sequence < 3`);
+        await db.execute(sql`DELETE FROM queue_messages WHERE turn_id IN
+          (SELECT id FROM turns WHERE session_id = ${cut.sessionId} AND sequence < 3)`);
+        if (second === "deleted since") {
+          await db
+            .insert(schema.deletedSources)
+            .values({
+              workspaceId: cut.workspaceId,
+              teamId: post.team_id,
+              channelId: post.channel_id,
+              ts: post.ts,
+              deletedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        }
+        await gateway.memoryFiles(cut.principal, cut.scope);
+        const { message } = await withGuestUseOpen(() => handOut(gateway, cut));
+        expect({
+          first,
+          given: ["first input", "the second"].filter((text) =>
+            message.includes(text),
+          ),
+          judged: (await judged(cut.sessionId))[2],
+        }).toEqual({
+          first,
+          given:
+            second === "there"
+              ? ["first input", "the second"]
+              : ["first input"],
+          judged: first === "member" ? "read_write" : "off",
+        });
+      }
+    },
+  );
+
   test("a turn no session answers reads by its channel whichever member asks, and nothing for one whose account is another organization's", async () => {
     const worker = await memberSession(gatewayAt(), "read_write");
     const { channel } = await slackChannel(worker, {});

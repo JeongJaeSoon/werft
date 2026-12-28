@@ -308,7 +308,11 @@ export async function deliveredTurnInput(
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
     ...(stopped === null ? [] : [stoppedBackgroundLine(stopped, moved)]),
   ];
-  return { message: [...lines, message].join("\n\n"), record };
+  return {
+    message: [...lines, message].join("\n\n"),
+    record,
+    putFirst: record === null ? null : (given.at(-1)?.sequence ?? null),
+  };
 }
 
 /** An input put before a turn's own, and whether it is only to be known. */
@@ -719,7 +723,12 @@ export type CutOffRecord = {
   prependedTurn: number;
   prependSkipReason: PrependSkipReason | null;
 };
-export type DeliveredInput = { message: string; record: CutOffRecord | null };
+export type DeliveredInput = {
+  message: string;
+  record: CutOffRecord | null;
+  /** The nearest cut-off turn whose input was put first, by `record`. */
+  putFirst: number | null;
+};
 
 export async function recordCutOff(
   tx: Database,

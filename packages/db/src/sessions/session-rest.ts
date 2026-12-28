@@ -198,7 +198,8 @@ export type StoppedBy = "denied" | "stopped" | null;
 
 /**
  * Whether a call of the turn was denied, or a stop of it was asked for:
- * settled or not, and however the turn then ended.
+ * settled or not, and however the turn then ended. A run of its input again
+ * that was taken out of the line is a stop of it too.
  */
 export async function turnStoppedBy(
   tx: Database,
@@ -211,7 +212,13 @@ export async function turnStoppedBy(
         SELECT 1 FROM control_intents ci JOIN turns ct ON ct.id = ci.target_turn_id
         WHERE ct.session_id = ${turn.sessionId}::uuid
           AND ct.sequence = ${turn.sequence}
-          AND ci.kind = 'interrupt') AS stopped`),
+          AND ci.kind = 'interrupt')
+        OR EXISTS (
+          SELECT 1 FROM turns again
+          WHERE again.session_id = ${turn.sessionId}::uuid
+            AND again.prepended_turn = ${turn.sequence}
+            AND again.prepend_skip_reason = 'retry'
+            AND again.status = 'cancelled') AS stopped`),
   );
   return row?.stopped === true ? "stopped" : null;
 }
