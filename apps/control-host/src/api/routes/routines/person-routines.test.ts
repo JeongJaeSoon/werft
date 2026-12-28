@@ -124,7 +124,19 @@ beforeAll(async () => {
   const authorization = databasePolicy(db);
   app = createApiApp({
     identity: web.identity,
-    keyStore: web.keyStore,
+    // A member's own key, who may do all this themselves.
+    keyStore: {
+      async find(hash) {
+        const key = await web.keyStore.find(hash);
+        return (
+          key && {
+            ...key,
+            createdByUserId: people.member,
+            creatorRole: "member" as const,
+          }
+        );
+      },
+    },
     authorization,
     registerRoutes: (router) =>
       registerPersonRoutineRoutes(

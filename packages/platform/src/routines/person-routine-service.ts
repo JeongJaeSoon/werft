@@ -103,14 +103,13 @@ export function createPersonRoutineService(deps: {
     caller: Caller,
     to: "look" | "use",
   ): Promise<RoutinePerson> => {
+    // Refuses every key, a member's own too.
     await requirePermitted(deps.authorization, caller, "workspace.read", {
       kind: "workspace",
       id: caller.ownerId,
     });
     const userId = caller.actor?.userId;
-    if (caller.subject.principal?.kind !== "user" || !userId) {
-      throw ACTOR_INACTIVE();
-    }
+    if (!userId) throw ACTOR_INACTIVE();
     const assistant = await deps.assistants.find(caller.ownerId, userId);
     if (assistant === null) throw NOT_FOUND();
     if (to === "use" && !assistant.usable) {

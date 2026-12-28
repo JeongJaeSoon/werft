@@ -370,6 +370,7 @@ describe("what a run's person reads", () => {
 
       // What they say in its thread stays there.
       await work.saidInThread(dm, sessionId, "shorter please");
+      await dm.writeOnWeb("and in Korean", first.items[0]?.topic_id);
       expect((await talkOf(dm)).items).toEqual([expect.objectContaining(line)]);
 
       const removed = await routines.store.remove(
