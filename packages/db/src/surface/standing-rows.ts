@@ -1,0 +1,230 @@
+// Whether a notice in the outbox still holds: the rule of its name
+// (`STANDING_RULES`), asked of what is stored now. The one reading of it for a
+// row still to go and for one that is up.
+import type { SlackStandingName } from "@werft-ai/contracts";
+import {
+  STANDING_RULES,
+  type Standing,
+  type StandingFact,
+  standingRule,
+} from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { approvalDmRecipientHolds } from "../access-control/index.ts";
+import { pushRequestWaiting } from "../action/index.ts";
+import { proposalStateOfTurn } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  answerableRequest,
+  answerableTurnAt,
+  expression,
+  firstAnswerableTurn,
+  laterTurnBegan,
+  sessionOver,
+  sessionSavedAfter,
+  sessionTakesWork,
+  stillToStart,
+} from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { approvalRowHolds } from "./approval-wait-notices.ts";
+import { lineMuted } from "./muted-lines.ts";
+import { noWaitEnded } from "./slack-prompt-card.ts";
+
+/** The name an outbox row goes by in the statement that reads it. */
+export type StandingAlias = "o" | "c" | '"slack_outbox"';
+
+const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
+
+/** Whether outbox row `row` says something that stands only for a while. */
+export const standsForAWhile = (row: SQL) =>
+  sql`${row}.body ->> 'tells' IN (${sqlLiterals(NAMES)})`;
+
+// The request id of a card's key: whatever follows the link id, or the session
+// id, neither of which holds a colon (slackPromptDedupeKey).
+const promptRequestId = (row: SQL, prefix: `${string}:`) => {
+  const from = prefix.length + 1;
+  return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
+};
+
+const UUID_AT_END = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
+/** The uuid the row's key ends in; null for a key that ends in none. */
+const idAtEnd = (row: SQL) =>
+  sql`substring(${row}.dedupe_key FROM ${UUID_AT_END}::text)::uuid`;
+/** Part `n` of the row's key as a uuid; null where it is none. */
+const idAt = (row: SQL, n: number) =>
+  sql`substring(split_part(${row}.dedupe_key, ':', ${sql.raw(String(n))}) FROM ${`^${UUID_AT_END}`}::text)::uuid`;
+/** Part `n` of the row's key as a number; null where it is none. */
+const numberAt = (row: SQL, n: number) =>
+  sql`substring(split_part(${row}.dedupe_key, ':', ${sql.raw(String(n))}) FROM '^[0-9]{1,9}$')::int`;
+
+// A row that names no turn in a column names it in its key, or none.
+const turnOf = (row: SQL) =>
+  sql`coalesce(${row}.sources_turn, CASE WHEN ${row}.dedupe_key LIKE 'failure:%'
+    THEN ${numberAt(row, 3)} END)`;
+
+/** The routine a routine's row is about: its own, or its run's. */
+const routineOf = (row: SQL) => sql`coalesce(
+  (${row}.body ->> 'resume_routine_id')::uuid,
+  (SELECT rr.routine_id FROM routine_runs rr WHERE rr.id = ${idAt(row, 2)}))`;
+
+/** Each fact, of outbox row `row`. One a row cannot say of holds for none. */
+const FACTS = {
+  session_over: (_db, row) => sessionOver(expression(sql`${row}.session_id`)),
+  later_turn: (_db, row) => sql`CASE WHEN ${row}.session_id IS NOT NULL THEN
+    ${laterTurnBegan(
+      expression(sql`${row}.session_id`),
+      expression(turnOf(row)),
+      expression(sql`${row}.created_at`),
+    )}
+    ELSE EXISTS (
+      SELECT 1 FROM session_links tl
+      WHERE tl.installation_id = ${row}.installation_id
+        AND tl.channel_id = ${row}.channel_id AND tl.thread_id = ${row}.thread_ts
+        AND ${laterTurnBegan(
+          expression(sql`tl.session_id`),
+          expression(sql`NULL::int`),
+          expression(sql`${row}.created_at`),
+        )}
+    ) OR EXISTS (
+      SELECT 1 FROM conversation_topics tp
+      JOIN conversation_turns tt ON tt.topic_id = tp.id
+      WHERE tp.agent_id = ${row}.agent_id
+        AND tp.slack_channel_id = ${row}.channel_id
+        AND tp.slack_thread_ts = ${row}.thread_ts
+        AND tt.created_at > ${row}.created_at) END`,
+  session_goes_on: (_db, row) =>
+    sessionTakesWork(expression(sql`${row}.session_id`)),
+  request_settled: (db, row) =>
+    sql`(${row}.session_id IS NOT NULL AND (${firstAnswerableTurn(
+      db,
+      expression(sql`${row}.session_id`),
+    )}) IS NULL)`,
+  wait_over: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM agent_waits hw
+    WHERE hw.id = ${idAt(row, 2)} AND hw.state <> 'ended')`,
+  wait_goes_on: (_db, row) => sql`EXISTS (
+    SELECT 1 FROM agent_waits hw
+    WHERE hw.id = ${idAt(row, 2)} AND hw.state NOT IN ('held', 'ended'))`,
+  // Until its last try is dealt with, answer and all: one between tries still
+  // waits, though none of them is queued.
+  mention_over: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM conversation_turn_queue mq
+    JOIN conversation_turns mt ON mt.id = mq.turn_id
+    WHERE mq.input_id = ${idAtEnd(row)}
+      AND (mq.state IN ('queued', 'leased')
+        OR mt.slack_status_reset_at IS NULL))`,
+  thread_muted: (_db, row) => lineMuted(row),
+  start_over: (_db, row) =>
+    sql`NOT ${stillToStart(
+      expression(sql`${row}.session_id`),
+      expression(numberAt(row, 3)),
+    )}`,
+  saved: (_db, row) =>
+    sessionSavedAfter(
+      expression(sql`${row}.session_id`),
+      expression(sql`${row}.created_at`),
+    ),
+  run_over: (_db, row) => sql`EXISTS (
+    SELECT 1 FROM routine_runs rr
+    WHERE rr.id = ${idAt(row, 2)} AND rr.state <> 'open')`,
+  routine_on: (_db, row) => sql`EXISTS (
+    SELECT 1 FROM routines r WHERE r.id = ${routineOf(row)} AND r.state = 'on')`,
+  routine_over: (_db, row) => sql`EXISTS (
+    SELECT 1 FROM routines r
+    WHERE r.id = ${routineOf(row)} AND r.state IN ('ended', 'deleted'))`,
+  // An account's question by its own id; an emoji's by the ask it became.
+  ask_over: (_db, row) => sql`CASE
+    WHEN ${row}.dedupe_key ~ '^(everyone:)?mcp_ask:' THEN EXISTS (
+      SELECT 1 FROM mcp_account_asks ma
+      WHERE ma.id = ${idAtEnd(row)} AND (ma.state IN ('chosen', 'dropped')
+        OR (ma.state = 'open' AND ma.expires_at <= now())))
+    WHEN ${row}.dedupe_key LIKE 'dm:emoji_pick:%' THEN EXISTS (
+      SELECT 1 FROM slack_emoji_asks ea
+      WHERE ea.workspace_id = ${row}.workspace_id
+        AND ea.channel_id = split_part(${row}.dedupe_key, ':', 4)
+        AND ea.post_ts = split_part(${row}.dedupe_key, ':', 6)
+        AND ea.ask = split_part(${row}.dedupe_key, ':', 7)
+        AND ea.ts = split_part(${row}.dedupe_key, ':', 8))
+    ELSE false END`,
+  guest_pause_over: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM surface_bindings gb
+    WHERE gb.id = CASE WHEN ${row}.kind = 'agent_admin_dm'
+        THEN ${idAt(row, 4)} ELSE ${idAt(row, 3)} END
+      AND gb.agent_account_guest_paused_at <= ${row}.created_at)`,
+  channel_unshared: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM surface_bindings gb
+    WHERE gb.id = ${idAt(row, 4)} AND gb.external_shared)`,
+  docker_settled: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM agents da
+    JOIN repository_docker_notices dn ON dn.agent_id = da.id
+    WHERE da.id = ${row}.agent_id AND da.status <> 'archived'
+      AND da.docker_policy = 'repository' AND dn.cleared_at IS NULL
+      AND ${row}.dedupe_key LIKE '%:' || dn.repository_id)`,
+  cleanup_over: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM session_cleanups sc
+    WHERE sc.session_id = ${row}.session_id
+      AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'notified')`,
+  // The line's own reader keeps it as its work stands (handoff-lines.ts).
+  handed_work_over: () => sql`false`,
+} as const satisfies Record<StandingFact, (db: Database, row: SQL) => SQL>;
+
+// The names under each rule, so a rule is written out once in a statement.
+const BY_RULE = [
+  ...NAMES.reduce((rules, name) => {
+    const key = JSON.stringify(standingRule(name));
+    return rules.set(key, [...(rules.get(key) ?? []), name]);
+  }, new Map<string, SlackStandingName[]>()).values(),
+];
+
+/**
+ * How the thing outbox row `row` tells of stands (`Standing`), as text: `up`
+ * for a row that says nothing that ends.
+ */
+export const standingOfRow = (db: Database, row: SQL) => {
+  const up: Standing = "up";
+  return sql`CASE ${sql.join(
+    BY_RULE.map((names) => {
+      const [first] = names as [SlackStandingName, ...SlackStandingName[]];
+      return sql`WHEN ${row}.body ->> 'tells' IN (${sqlLiterals(names)}) THEN
+        CASE ${sql.join(
+          standingRule(first).map(
+            ([fact, end]) =>
+              sql`WHEN ${FACTS[fact](db, row)} THEN ${sqlLiterals([end])}`,
+          ),
+          sql` `,
+        )} ELSE ${sqlLiterals([up])} END`;
+    }),
+    sql` `,
+  )} ELSE ${sqlLiterals([up])} END`;
+};
+
+/**
+ * Whether outbox row `alias` still holds. A card's own request, or, for a
+ * turn's notice from before the cards, any of its turn's, waits on a person:
+ * the same rule the card's buttons stay up under. A task or routine proposal's
+ * [Start] stays up until it expired; a started one's post is marked by the
+ * start itself, once it opened its work. Anything else holds by its rule.
+ */
+export const rowStands = (db: Database, alias: StandingAlias) => {
+  const row = sql.raw(alias);
+  const sent = alias === "o";
+  return sql`(
+  CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
+  ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
+    ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
+  ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
+    ${answerableTurnAt(db, alias)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
+  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%'
+    AND (${sql.raw(String(!sent))} OR ${row}.body ->> 'called' IS NOT NULL)
+    THEN ${approvalRowHolds(db, row, sent)}
+  WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN
+    ${approvalDmRecipientHolds(db, row)} AND ${standingOfRow(db, row)} = 'up'
+  WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
+    sql`${row}.conversation_turn_id`,
+  )} IS DISTINCT FROM 'expired'
+  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
+  ELSE ${standingOfRow(db, row)} = 'up' END
+)`;
+};

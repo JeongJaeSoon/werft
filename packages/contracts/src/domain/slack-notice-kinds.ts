@@ -587,6 +587,17 @@ export type SlackNoticeName = {
   [N in keyof Kinds]: Kinds[N] extends { sign: SlackNoticeSign } ? N : never;
 }[keyof Kinds];
 
+/** A notice that is up only while what it says still holds. */
+export type SlackStandingName = {
+  [N in SlackNoticeName]: Kinds[N] extends { kind: "turn" | "going" }
+    ? N
+    : never;
+}[SlackNoticeName];
+
+export const slackNoticeStands = (
+  name: SlackNoticeName,
+): name is SlackStandingName => slackNoticeShown(name).later !== "stays";
+
 /** The words that are a notice of their own, not a part of one. */
 export type SlackNoticeMessage = Extract<SlackNoticeWord, SlackNoticeName>;
 

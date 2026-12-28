@@ -379,6 +379,12 @@ export type {
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";
+export {
+  laterTurnBegan,
+  sessionOver,
+  sessionSavedAfter,
+  sessionTakesWork,
+} from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
   leftUnknown,

@@ -29,7 +29,7 @@ import {
 } from "./channel-stop.ts";
 import { hideJoiningSession } from "./hidden-threads.ts";
 import { closingReportMode } from "./link-posting.ts";
-import { closeProgressLines } from "./muted-lines.ts";
+import { closeProgressMessage } from "./muted-lines.ts";
 import { reservationHold } from "./session-link-openers.ts";
 
 const t = sessionLinks;
@@ -352,18 +352,9 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
               ne(t.muted, muted),
             ),
           )
-          .returning({
-            agentId: t.agentId,
-            channelId: t.channelId,
-            threadTs: t.threadId,
-          });
+          .returning({ id: t.id });
         if (changed === undefined) return false;
-        if (muted) {
-          await closeProgressLines(tx, changed, {
-            id: link.id.toLowerCase(),
-            sessionId: link.sessionId.toLowerCase(),
-          });
-        }
+        if (muted) await closeProgressMessage(tx, link.id.toLowerCase());
         return true;
       });
     },

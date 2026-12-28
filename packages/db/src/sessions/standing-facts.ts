@@ -1,0 +1,36 @@
+import { sql } from "drizzle-orm";
+import { sessionHidden } from "./hidden-session.ts";
+import type { Expression } from "./session-fragments.ts";
+
+// What a session says of a notice about it that is still up, as SQL another
+// domain puts in its own statement.
+
+/** Whether `session` is closed, or hidden by the cleanup: none of it goes on. */
+export const sessionOver = (session: Expression) => sql`EXISTS (
+  SELECT 1 FROM sessions os WHERE os.id = ${session}
+    AND (os.admission_state = 'closed' OR ${sessionHidden("os")}))`;
+
+/** Whether `session` takes work now: not stopped, paused, held or closing. */
+export const sessionTakesWork = (session: Expression) => sql`EXISTS (
+  SELECT 1 FROM sessions gs WHERE gs.id = ${session}
+    AND gs.admission_state IN ('active', 'resuming'))`;
+
+/**
+ * Whether a turn of `session` began after turn `turn`, or, where that is null,
+ * after `at`. One stopped before it began carried nothing on.
+ */
+export const laterTurnBegan = (
+  session: Expression,
+  turn: Expression,
+  at: Expression,
+) => sql`EXISTS (
+  SELECT 1 FROM turns lt WHERE lt.session_id = ${session}
+    AND lt.started_at IS NOT NULL
+    AND CASE WHEN ${turn} IS NULL THEN lt.started_at > ${at}
+      ELSE lt.sequence > ${turn} END)`;
+
+/** Whether the work of `session` was saved after `at`. */
+export const sessionSavedAfter = (session: Expression, at: Expression) =>
+  sql`EXISTS (
+  SELECT 1 FROM sessions ss WHERE ss.id = ${session}
+    AND ss.checkpoint_committed_at > ${at})`;
