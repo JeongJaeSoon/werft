@@ -87,6 +87,19 @@ const asOfGitleaks = (item: Found): Found =>
     ? { ...item, rule: "generic-api-key", origin: "gitleaks" }
     : item;
 
+/** The most different digits of a UUID that a person made up as an example. */
+const PLACEHOLDER_DIGITS = 7;
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether what was found is an example's UUID. It refuses no push and no file;
+ * a text for people and a log hide it all the same.
+ */
+const isPlaceholder = (found: string): boolean =>
+  UUID.test(found) &&
+  new Set(found.toLowerCase().replaceAll("-", "")).size <= PLACEHOLDER_DIGITS;
+
 let held: Filter | undefined;
 let literalFilter: Filter | undefined;
 
@@ -233,7 +246,12 @@ export function findSecrets(
   const taken = found.filter(
     (item) => USES[use](item) && !echoes(item, tokens),
   );
-  if (use !== "answer" && use !== "log") return taken;
+  if (use === "code" || use === "file") {
+    return taken.filter(
+      ({ start, end }) => !isPlaceholder(text.slice(start, end)),
+    );
+  }
+  if (use === "shapes") return taken;
   const sorted = byStart(taken);
   const others: Found[] = [];
   let line = 1;

@@ -5,6 +5,16 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 
+import {
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
+} from "./github-failures.ts";
+import {
+  sessionFilesEn,
+  sessionFilesJa,
+  sessionFilesKo,
+} from "./session-files.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 
 const CATALOGS = [
@@ -162,4 +172,17 @@ describe("권한 요청 카드의 단추 글", () => {
       sessionsJa["session.answer.input"],
     ]).toEqual(["입력 보기", "Show input", "入力を表示"]);
   });
+});
+
+test("비밀 값으로 보여 막은 push와 파일은 자리표시를 어떻게 적는지 세 언어로 말한다", () => {
+  for (const words of [
+    githubFailuresKo["session.githubFailure.secret_found"],
+    githubFailuresEn["session.githubFailure.secret_found"],
+    githubFailuresJa["session.githubFailure.secret_found"],
+    sessionFilesKo["session.unsentFile.secret"],
+    sessionFilesEn["session.unsentFile.secret"],
+    sessionFilesJa["session.unsentFile.secret"],
+  ]) {
+    expect(words).toContain("<your-token>");
+  }
 });

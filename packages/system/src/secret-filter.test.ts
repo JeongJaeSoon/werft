@@ -15,6 +15,7 @@ import {
   findSecrets,
   INLINE_LIMIT_MS,
   inOneLimit,
+  replaceSecrets,
   rulePathOf,
   SecretFilterError,
   type SecretUse,
@@ -94,6 +95,12 @@ const uuid = (label: string) => dashed(fakeBytes(label, 16).toString("hex"));
 const plainUuid = (label: string) => {
   const [one = "0", other = "1"] = fakeBytes(label, 1).toString("hex");
   return dashed(`${one.repeat(31)}${other}`);
+};
+/** With exactly `count` different digits, at least one of them a letter. */
+const uuidOfDigits = (label: string, count: number) => {
+  const order = [...fakeBytes(label, 64).toString("hex")];
+  const digits = [...new Set(["a", ...order])].slice(0, count).join("");
+  return dashed(digits.repeat(32).slice(0, 32));
 };
 
 /** For each rule of ours, a text that only it reads. */
@@ -442,17 +449,41 @@ describe("the values that follow a secret name", () => {
     },
   );
 
-  test("a UUID right behind a secret name is refused in a push and a file, whatever its digits", () => {
+  test("a UUID right behind a secret name is refused in a push and a file unless it is a placeholder's, and hidden from people and logs either way", () => {
     for (const name of ["api_key", "tokens", "CLIENT_SECRET_STAGING"]) {
-      for (const value of [uuid(name), plainUuid(name)]) {
+      for (const [value, refused] of [
+        [uuid(name), true],
+        [uuidOfDigits(name, 8), true],
+        [uuidOfDigits(name, 7), false],
+        [uuidOfDigits(name, 7).toUpperCase(), false],
+        [plainUuid(name), false],
+      ] as const) {
+        const text = `${name} = "${value}"`;
         for (const use of ["code", "file"] as const) {
-          const found = findSecrets(`${name} = "${value}"`, use);
-          expect([name, use, found.map(({ rule }) => rule)]).toEqual([
+          const rules = findSecrets(text, use).map(({ rule }) => rule);
+          expect([name, use, rules]).toEqual([
             name,
             use,
-            expect.arrayContaining(["generic-api-key"]),
+            refused ? expect.arrayContaining(["generic-api-key"]) : [],
           ]);
         }
+        for (const use of ["answer", "log"] as const) {
+          const kept = replaceSecrets(text, findSecrets(text, use), () => "");
+          expect([name, use, kept.includes(value)]).toEqual([name, use, false]);
+        }
+      }
+    }
+  });
+
+  test("a value of few digits that is no UUID is refused in a file", () => {
+    const value = plainUuid("no dashes").replaceAll("-", "");
+    expect(findSecrets(`password = "${value}"`, "file")).not.toEqual([]);
+  });
+
+  test("a placeholder in angle brackets is found nowhere", () => {
+    for (const value of ["<token>", "<your-token>"]) {
+      for (const use of ["code", "file", "answer", "log"] as const) {
+        expect(findSecrets(`api_key = "${value}"`, use)).toEqual([]);
       }
     }
   });
