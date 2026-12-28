@@ -279,6 +279,7 @@ export const TURN_SKELETON = {
   channel: "keep",
   slack_message: NULLED,
   trace_context: NULLED,
+  time_zone: NULLED,
   usage_basis: "keep",
   usage_team_id: "keep",
   requester_kind: "keep",

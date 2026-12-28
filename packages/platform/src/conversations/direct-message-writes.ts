@@ -222,6 +222,7 @@ export function createDirectMessageWriteService(deps: {
       caller: Caller,
       agentId: string,
       body: () => Promise<PostDmMessageRequest>,
+      timeZone?: string,
     ): Promise<PostDmMessageResponse> {
       const principal = await person(caller);
       const request = await body();
@@ -278,6 +279,7 @@ export function createDirectMessageWriteService(deps: {
         clientMessageId: request.client_message_id,
         body: text,
         fileIds,
+        ...(timeZone && { timeZone }),
       });
       switch (received.outcome) {
         case "taken":

@@ -81,12 +81,14 @@ export function createPostgresWebTasks(db: Database): WebTaskStore {
         task_draft: ConversationTaskDraft | null;
         sources: StoredSourceSet | null;
         trace_context: string | null;
+        time_zone: string | null;
         stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             i.requester_id, i.id AS input_id, t.release_id, t.task_draft,
-            t.sources, t.trace_context, t.given_up_at IS NOT NULL AS stopped
+            t.sources, t.trace_context, i.time_zone,
+            t.given_up_at IS NOT NULL AS stopped
           FROM conversation_turns t
           JOIN conversation_turn_queue q ON q.turn_id = t.id
           JOIN conversation_inputs i ON i.id = q.input_id
@@ -122,6 +124,7 @@ export function createPostgresWebTasks(db: Database): WebTaskStore {
         draft: turn.task_draft,
         sources: turn.sources,
         traceContext: turn.trace_context,
+        timeZone: turn.time_zone,
         stopped: turn.stopped,
       };
     },

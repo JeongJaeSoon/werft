@@ -53,4 +53,7 @@ export const saysSomething = (body: {
 export const MESSAGE_BLANK = {
   message: "Message is blank",
   path: ["message"],
+  // Named beside the faults of other fields, as a field's own fault is.
+  when: ({ value }: { value: unknown }) =>
+    typeof (value as { message?: unknown } | null)?.message === "string",
 };

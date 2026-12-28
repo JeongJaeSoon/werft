@@ -570,6 +570,7 @@ export function createPostgresSessionUnitOfWork(
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           ...(await turnRequesterRecord(tx, input, {
             usage,
             requester,
@@ -978,6 +979,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
+          timeZone: input.timeZone ?? null,
           given: withAuthors(carried.given, passedOn?.textAuthors),
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined

@@ -213,6 +213,7 @@ export type ReceiveWebInput = {
   /** Names the files too. */
   body: string;
   fileIds?: readonly string[];
+  timeZone?: string;
 };
 
 export type ReceiveWebInputResult =
@@ -328,6 +329,7 @@ export function createWebInputService(deps: {
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
       ...(input.fileIds === undefined ? {} : { fileIds: input.fileIds }),
+      ...(input.timeZone && { timeZone: input.timeZone }),
     });
     switch (taken.outcome) {
       case "taken":

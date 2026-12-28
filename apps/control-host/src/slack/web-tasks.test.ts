@@ -13,6 +13,10 @@ import * as schema from "@werft-ai/db";
 import { teamPerson } from "@werft-ai/db/testing/people";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import {
+  clockOfConversationTurn,
+  clockOfSessionTurn,
+} from "@werft-ai/db/turn-clock";
+import {
   callerFor,
   createConversationCalls,
   createDirectMessageWriteService,
@@ -72,6 +76,7 @@ function post(
   body: string,
   fileIds: string[] = [],
   topicId: string | null = null,
+  timeZone?: string,
 ) {
   const { db } = w;
   const agents = schema.createPostgresAgentStore(db);
@@ -101,12 +106,13 @@ function post(
       runtimeKinds: installedRuntimeKinds,
     }),
   });
-  return service.post(callerOf(me), w.world.agentId, async () => ({
+  const request = async () => ({
     topic_id: topicId as never,
     client_message_id: clientMessageIdSchema.parse(`web-${randomUUID()}`),
     body,
     file_ids: fileIds,
-  }));
+  });
+  return service.post(callerOf(me), w.world.agentId, request, timeZone);
 }
 
 type Read = {
@@ -222,6 +228,36 @@ test("a file sent in an earlier message of the topic goes with the task a later 
     "early.csv",
   ]);
   expect((await sessionOf(again?.session_ids[0]))?.files).toBeNull();
+});
+
+test("a message's turn and the session it opens are on the zone its browser sent, and on the person's where it sent none", async () => {
+  await someone();
+  const person = {
+    person: {
+      workspaceId: w.world.workspaceId,
+      agentId: w.world.agentId,
+      askedBy: { kind: "user", id: me },
+    },
+  };
+  /** The clock of the message's turn, and of its session's first. */
+  const clocksOf = async (topicId: string | null, zone?: string) => {
+    const { topic_id } = await post("오늘 일정을 정리해 줘", [], topicId, zone);
+    const { turnId } = await w.runNext(SPAWN);
+    const conversation = await clockOfConversationTurn(w.db, turnId);
+    await w.endings();
+    const sessionId = (await dm()).at(-1)?.session_ids[0] ?? "";
+    return {
+      topic_id,
+      clocks: [
+        conversation,
+        await clockOfSessionTurn(w.db, { sessionId, turnId: "1" }),
+      ],
+    };
+  };
+  const tokyo = { timeZone: "Asia/Tokyo" };
+  const { topic_id, clocks } = await clocksOf(null, "Asia/Tokyo");
+  expect(clocks).toEqual([tokyo, tokyo]);
+  expect((await clocksOf(topic_id)).clocks).toEqual([person, person] as never);
 });
 
 test("[보안] a person's files never go with another's message, nor twice with their own", async () => {

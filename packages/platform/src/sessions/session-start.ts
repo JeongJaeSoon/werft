@@ -171,6 +171,8 @@ export function sessionStart(
         readBefore?: unknown;
         wokenBy?: WokenBy;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
@@ -454,6 +456,7 @@ export function sessionStart(
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(input.body.permission_wait === undefined
           ? {}
           : { permissionWait: input.body.permission_wait }),

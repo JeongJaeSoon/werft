@@ -868,6 +868,8 @@ export const conversationInputs = pgTable(
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
     // Why a web input's latest turn start refused it; null: none was kept.
     notStartedReason: text("not_started_reason"),
+    /** As on turns, of a web input. */
+    timeZone: text("time_zone"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

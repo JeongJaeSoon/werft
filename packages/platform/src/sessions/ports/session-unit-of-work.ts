@@ -132,6 +132,8 @@ export type AcceptSessionInput = {
   channel?: SurfaceKind;
   // The request span's traceparent for turn 1; see AppendMessageInput.
   traceContext?: string;
+  // As `AppendMessageInput.timeZone`, for turn 1.
+  timeZone?: string;
   // As given, or derived from the message; null when neither has text.
   title?: string | null;
   // `user` when the request gave one; left out, it is `derived`.
@@ -291,6 +293,9 @@ export type AppendMessageInput = {
   // The request span's W3C traceparent, stored with the turn as opaque text;
   // platform never parses it.
   traceContext?: string;
+  // The IANA zone the sender's browser was in, kept with the turn: its days
+  // are counted there. Left out where none was sent, or no such zone is known.
+  timeZone?: string;
   // As `AcceptSessionInput.agentPrivate`: only a replay goes through.
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;

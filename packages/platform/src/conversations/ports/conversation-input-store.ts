@@ -29,6 +29,8 @@ export type TakeWebInputRequest = {
   body: string;
   /** The person's uploads that go with it, named in `body`. */
   fileIds?: readonly string[];
+  /** As `AppendMessageInput.timeZone`. A retry leaves the first one's. */
+  timeZone?: string;
 };
 
 export type TakeWebInputResult =

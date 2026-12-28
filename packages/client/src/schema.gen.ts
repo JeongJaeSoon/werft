@@ -44368,6 +44368,8 @@ export interface operations {
             header: {
                 /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
                 "Idempotency-Key": string;
+                /** @description The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser's. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender's Slack profile, or in UTC. */
+                "x-time-zone"?: string;
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -49197,6 +49199,8 @@ export interface operations {
             header: {
                 /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
                 "Idempotency-Key": string;
+                /** @description The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser's. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender's Slack profile, or in UTC. */
+                "x-time-zone"?: string;
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -49792,6 +49796,8 @@ export interface operations {
             header: {
                 /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
                 "Idempotency-Key": string;
+                /** @description The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser's. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender's Slack profile, or in UTC. */
+                "x-time-zone"?: string;
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -71997,6 +72003,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser's. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender's Slack profile, or in UTC. */
+                "x-time-zone"?: string;
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };

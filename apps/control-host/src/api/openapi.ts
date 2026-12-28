@@ -603,6 +603,7 @@ import {
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
+  TIME_ZONE_HEADER,
   TURN_FILE_MAX_BYTES,
   taskProposalParamsSchema,
   teamChangeResponseSchema,
@@ -1560,6 +1561,8 @@ export type RouteDeclaration = {
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
   upload?: true;
+  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone.
+  timeZone?: true;
   // Parsed with the body schema by openapi.test.ts.
   requestExample?: unknown;
   success:
@@ -6115,6 +6118,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions",
     operationId: "createSession",
+    timeZone: true,
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
@@ -7087,6 +7091,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/messages",
     operationId: "appendSessionMessage",
+    timeZone: true,
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
@@ -7255,6 +7260,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/turns/{turn_id}/continue",
     operationId: "continueSessionTurn",
+    timeZone: true,
     tag: "Messages & turns",
     summary: "Go on from a turn its worker's lost lease cut off",
     description:
@@ -11599,6 +11605,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/agents/{id}/dm/messages",
     operationId: "postDmMessage",
+    timeZone: true,
     tag: "Agents",
     summary: "Write to the agent in the caller's own DM",
     description:
@@ -16873,6 +16880,16 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       description:
         "The file's name, percent-encoded as UTF-8 (`encodeURIComponent`).",
       schema: { type: "string", minLength: 1 },
+    });
+  }
+  if (route.timeZone) {
+    parameters.push({
+      name: TIME_ZONE_HEADER,
+      in: "header",
+      required: false,
+      description:
+        'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
+      schema: { type: "string" },
     });
   }
   if (route.lastEventId) {

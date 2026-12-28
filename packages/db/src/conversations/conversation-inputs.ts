@@ -507,7 +507,7 @@ export function createPostgresConversationInputStore(
             id, workspace_id, agent_id, topic_id, seq,
             requester_kind, requester_id,
             client_message_id, body, body_sha256, conversation_turn_id,
-            slack_mirror
+            slack_mirror, time_zone
           )
           SELECT ${randomUUID()}::uuid, ${request.workspaceId}::uuid,
             ${agentId}::uuid, ${topicId}::uuid,
@@ -515,7 +515,7 @@ export function createPostgresConversationInputStore(
             'user', ${userId},
             ${request.clientMessageId}, ${request.body}, ${bodyHash},
             ${turnId}::uuid,
-            ${slackMirror}
+            ${slackMirror}, ${request.timeZone ?? null}
           FROM conversation_inputs i WHERE i.topic_id = ${topicId}::uuid
           RETURNING id, topic_id, seq, requester_id, slack_mirror`),
       );

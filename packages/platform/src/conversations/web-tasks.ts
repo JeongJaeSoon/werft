@@ -52,6 +52,8 @@ export type PendingWebTask = {
   draft: ConversationTaskDraft;
   sources: StoredSourceSet | null;
   traceContext: string | null;
+  /** As `TakeWebInputRequest.timeZone`, of the message. */
+  timeZone: string | null;
   /** As `PendingConversationTask.stopped`. */
   stopped: boolean;
 };
@@ -248,6 +250,7 @@ async function openPendingTask(
         ...(task.traceContext === null
           ? {}
           : { traceContext: task.traceContext }),
+        ...(task.timeZone && { timeZone: task.timeZone }),
       },
     );
     deps.logger.info("Web task started", { ...ids, session_id: sessionId });

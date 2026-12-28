@@ -50,6 +50,7 @@ export * from "./session-requests.ts";
 export * from "./settings-transfer.ts";
 export * from "./skill-repositories.ts";
 export * from "./skills.ts";
+export * from "./time-zone-header.ts";
 export * from "./timeline.ts";
 export * from "./tool-call-lines.ts";
 export * from "./tool-names.ts";

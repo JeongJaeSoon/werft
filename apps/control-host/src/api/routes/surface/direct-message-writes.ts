@@ -12,7 +12,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { requireParams } from "../errors.ts";
+import { requestTimeZone, requireParams } from "../errors.ts";
 
 export function registerDirectMessageWriteRoutes(
   router: ApiRouter,
@@ -20,8 +20,11 @@ export function registerDirectMessageWriteRoutes(
 ) {
   apiRoute(router, "postDmMessage", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const posted = await service.post(context.get("caller"), params.id, () =>
-      parseJsonBody(context, postDmMessageRequestSchema),
+    const posted = await service.post(
+      context.get("caller"),
+      params.id,
+      () => parseJsonBody(context, postDmMessageRequestSchema),
+      requestTimeZone(context).timeZone,
     );
     return jsonWithSchema(context, postDmMessageResponseSchema, posted, 201);
   });
