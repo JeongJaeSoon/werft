@@ -140,7 +140,10 @@ async function takesLine(tx: Database, linkId: string): Promise<boolean> {
 async function enqueueLine(
   tx: Database,
   input: ApprovalWaitNotice,
-  to: { userId?: UserId; body?: Pick<SurfaceOutboxBody, "called" | "calls"> },
+  to: {
+    userId?: UserId | undefined;
+    body?: Pick<SurfaceOutboxBody, "called" | "calls">;
+  },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
   const link = await sessionNoticeThread(tx, input.sessionId);
   if (!link || !(await takesLine(tx, link.id))) return "no_thread";
@@ -190,12 +193,13 @@ const channelRefs = (
 
 /**
  * The line in the session's thread that its parked turn waits on its person,
- * once per group and stage. In the caller's transaction.
+ * or on nobody Slack knows, once per group and stage. In the caller's
+ * transaction.
  */
 export const enqueueApprovalWaitLine: ApprovalWaitNotices["line"] = (
   tx,
   input,
-) => enqueueLine(tx, input, { userId: input.recipient.userId });
+) => enqueueLine(tx, input, { userId: input.recipient?.userId });
 
 /**
  * The line in the session's thread that calls people to its parked turn, once
