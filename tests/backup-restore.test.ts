@@ -10,6 +10,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
+import { digestParts } from "@werft-ai/runtime-codecs";
+import type { CheckpointManifest } from "@werft-ai/runtime-core";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -25,6 +29,8 @@ import {
   migrationsWhere,
 } from "../packages/db/src/testing/migrations-through.ts";
 import { backupPath } from "../scripts/lib/checkpoint-pins.ts";
+import { ReadObjects } from "../scripts/lib/read-objects.ts";
+import { parseRows, verifyRows } from "../scripts/lib/verify-rows.ts";
 
 /**
  * The refusal paths of scripts/restore.sh, exercised without Docker: the
@@ -1643,39 +1649,101 @@ describe("verify-restore bundle chain", () => {
     expect(wholeResult.exitCode).toBe(0);
   }, 60_000);
 
-  // verify-restore.sh with docker and bun stood in for: docker answers the two
-  // queries and the object store's address, bun hands back the files in
-  // `stored` by key. The checks on the bundles themselves run for real.
-  async function verifyRestore(
-    workspace: Record<string, unknown>,
-    bundle: string,
+  /** The one row of a held checkpoint whose bundle is `file`, as judged. */
+  async function judged(
+    workspace: Pick<
+      CheckpointManifest["workspace"],
+      "gitCommit" | "remoteBase"
+    >,
+    file: string,
   ) {
-    const stubs = join(dir, "stubs");
-    const stored = join(dir, "stored");
-    await mkdir(stubs);
-    await mkdir(stored);
-    const bundleBytes = await readFile(bundle);
-    const manifest = JSON.stringify({
-      sessionId: "session-1",
+    const objects = createMemoryCheckpointObjectStore({ versioned: true });
+    const put = async (key: string, bytes: Uint8Array) => {
+      const made = await objects.putImmutable(key, bytes);
+      if (made.outcome !== "created" || made.version === undefined) {
+        throw new Error(`${key} was not created`);
+      }
+      await objects.hold?.(key, made.version);
+      return {
+        bytes: bytes.byteLength,
+        key,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        version: made.version,
+      };
+    };
+    const parts = [await put("part", new TextEncoder().encode("{}\n"))];
+    const sealed = claudeCheckpointCodec.encode({
+      createdAt: new Date(0).toISOString(),
+      cwd: "/workspace",
+      engine: "claude",
+      resume: "engine-session",
       revision: 1,
-      transcripts: { root: { parts: [] }, subagents: {} },
+      runtime: {
+        cliVersion: "1",
+        engine: "claude",
+        profileSha256: "0".repeat(64),
+        sdkVersion: "1",
+      },
+      sessionId: "session-1",
+      transcripts: {
+        root: { entryCount: 1, parts, sha256: digestParts(parts) },
+        subagents: {},
+      },
+      version: 3,
       workspace: {
-        untracked: [],
-        bundle: {
-          key: "bundle",
-          version: "v1",
-          sha256: createHash("sha256").update(bundleBytes).digest("hex"),
-          bytes: bundleBytes.length,
-        },
         ...workspace,
+        bundle: await put("bundle", new Uint8Array(await readFile(file))),
+        untracked: [],
       },
     });
-    await writeFile(join(stored, "bundle"), bundleBytes);
-    await writeFile(join(stored, "manifest"), manifest);
+    const manifest = await put("manifest", sealed.bytes);
+    const { lines } = await verifyRows({
+      objects,
+      read: ReadObjects.none(),
+      rows: parseRows(
+        `session-1|1|manifest|${manifest.sha256}|${manifest.version}|t|1\n`,
+      ),
+    });
+    return lines;
+  }
+
+  test("a stored manifest that names a remote base has its bundles judged as a light chain", async () => {
+    const scene = await lightScene();
+    const light = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const remoteBase = { commits: [scene.base], needs: [scene.base] };
+
+    expect(
+      await judged({ gitCommit: scene.worktree, remoteBase }, light),
+    ).toEqual([expect.stringMatching(/^PASS session-1@1 pointer \(/)]);
+
+    const other = scene.refs["refs/checkpoint/head"];
+    expect(await judged({ gitCommit: other, remoteBase }, light)).toEqual([
+      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
+    ]);
+  }, 60_000);
+
+  // verify-restore.sh with docker and bun stood in for: docker answers the two
+  // queries and the object store's address, bun answers each step with the
+  // file and exit status named after it.
+  async function verifyRestore(
+    answers: { rows: [string, number]; plans: [string, number] },
+    args = "",
+  ) {
+    const stubs = join(dir, "stubs");
+    await mkdir(stubs, { recursive: true });
     await writeFile(
       join(dir, "row"),
-      `session-1|1|manifest|${createHash("sha256").update(manifest).digest("hex")}|v1|t|1\n`,
+      "session-1|1|manifest|0|v1|t|1\nsession-2|0|manifest|0|v1|t|1\n",
     );
+    for (const [step, [text, code]] of Object.entries(answers)) {
+      await writeFile(join(dir, step), text);
+      await writeFile(join(dir, `${step}-status`), String(code));
+    }
+    await writeFile(join(dir, "asked"), "");
     await writeFile(
       join(stubs, "docker"),
       `#!/bin/bash
@@ -1695,53 +1763,63 @@ esac
       join(stubs, "bun"),
       `#!/bin/bash
 case "$2:$3" in
-  */object-store-cli.ts:read) cp "${stored}/$4" "$6"; echo ON ;;
+  */verify-rows.ts:*) step=rows; read="$4"; cat "$3" >> "${dir}/asked" ;;
+  */checkpoint-pins-cli.ts:plans) step=plans; read="\${*: -1}" ;;
+  *) exit 0 ;;
 esac
+[ -w "$read" ] || { echo "no file to keep the reads in"; exit 9; }
+echo "$step $read" >> "${dir}/asked"
+cat "${dir}/$step"
+exit "$(cat "${dir}/$step-status")"
 `,
       { mode: 0o755 },
     );
-    return bash(
-      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain`,
+    const result = await bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain ${args}`,
       repoRoot,
       { PATH: `${stubs}:${process.env.PATH ?? ""}` },
     );
+    return { ...result, asked: await readFile(join(dir, "asked"), "utf8") };
   }
 
-  test("verify-restore.sh judges the bundles of a manifest that names a remote base as a light chain", async () => {
-    const scene = await lightScene();
-    const light = await lightBundle({
-      objects: scene.everything,
-      prerequisites: [scene.base],
-      refs: scene.refs,
-    });
-    const remoteBase = { commits: [scene.base], needs: [scene.base] };
-
+  test("verify-restore.sh counts what both steps failed, and hands them one read file", async () => {
+    const pass = "PASS session-1@1 pointer (0)\nPASS session-2@0 pointer (0)\n";
+    const kept = join(dir, "kept");
+    await writeFile(kept, "");
     const passes = await verifyRestore(
-      { gitCommit: scene.worktree, remoteBase },
-      light,
+      { plans: ["PASS bucket\n", 0], rows: [pass, 0] },
+      `--read "${kept}"`,
     );
-    expect(passes.stdout).toContain("PASS session-1@1 pointer (");
-    expect(passes.stdout).toContain("checkpoints=1 passed=1 failed=0");
+    expect(passes.stdout).toContain("checkpoints=2 passed=2 failed=0");
     expect(passes.exitCode).toBe(0);
+    expect(passes.asked).toBe(
+      `session-1|1|manifest|0|v1|t|1\nsession-2|0|manifest|0|v1|t|1\nrows ${kept}\nplans ${kept}\n`,
+    );
 
-    const other = scene.refs["refs/checkpoint/head"];
-    await rm(join(dir, "stubs"), { recursive: true });
-    await rm(join(dir, "stored"), { recursive: true });
-    const refused = await verifyRestore(
-      { gitCommit: other, remoteBase },
-      light,
-    );
-    expect(refused.stdout).toContain(
-      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
-    );
+    const refused = await verifyRestore({
+      plans: ["FAIL session-1@1 plan: gone\n", 5],
+      rows: ["FAIL session-1@1 part: gone\nPASS session-2@0 (0)\n", 0],
+    });
+    expect(refused.stdout).toContain("checkpoints=2 passed=1 failed=2");
     expect(refused.exitCode).toBe(5);
-  }, 60_000);
+  });
 
   test.each([
-    [
-      "verify-restore.sh",
-      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
-    ],
+    ["checkpoint check", { plans: ["", 0], rows: ["", 1] }],
+    ["restore plan check", { plans: ["", 5], rows: ["", 0] }],
+    ["restore plan check", { plans: ["", 1], rows: ["", 0] }],
+  ] as [string, Parameters<typeof verifyRestore>[0]][])(
+    "verify-restore.sh fails when the %s stops partway",
+    async (what, answers) => {
+      const result = await verifyRestore(answers);
+      expect(result.stdout).toContain(`FAIL ${what} exited`);
+      expect(result.stdout).toContain("failed=1");
+      expect(result.exitCode).toBe(5);
+    },
+  );
+
+  test.each([
+    ["verify-restore.sh", "[--read <file>]\n"],
     ["restore.sh", "[--allow-missing-deletions]\n"],
   ])("%s prints its whole usage", async (script, end) => {
     const result = await bash(

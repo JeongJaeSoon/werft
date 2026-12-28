@@ -98,6 +98,8 @@ import {
   UNRESTORABLE_SESSIONS_SQL,
   unrestorableRows,
 } from "../scripts/lib/checkpoint-pins.ts";
+import { listVersions, ReadObjects } from "../scripts/lib/read-objects.ts";
+import { parseRows, verifyRows } from "../scripts/lib/verify-rows.ts";
 
 /**
  * The checkpoint half of scripts/backup.sh → restore.sh, against
@@ -944,6 +946,135 @@ describe("backup → restore re-pin", () => {
       expect(await planProblems(restored, pinned)).toEqual([
         `${stored.key} version ${stored.version} does not read back`,
       ]);
+    });
+  });
+
+  describe("a second check of the same bucket", () => {
+    /** A held checkpoint, and its bucket checked as each `upgrade` run does. */
+    async function checked(file: string) {
+      const store = createMemoryCheckpointObjectStore({ versioned: true });
+      const replaced = new Map<string, Uint8Array>();
+      const objects: MemoryCheckpointObjectStore = {
+        ...store,
+        stream: async (key, version) => {
+          const other = replaced.get(key);
+          if (other === undefined) return store.stream(key, version);
+          return (async function* () {
+            yield other;
+          })();
+        },
+      };
+      const rows: string[] = [];
+      const commit = async () => {
+        const { manifest, row } = await seed(store, [
+          { path: "notes.txt", text: "n" },
+        ]);
+        const refs = refsOf(manifest) as (ObjectRef & { version: string })[];
+        await store.hold?.(row.manifestRef, row.manifestVersion as string);
+        for (const { key, version } of refs) await store.hold?.(key, version);
+        rows.push(
+          `${row.sessionId}|${row.revision}|${row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+        );
+        return {
+          keys: [row.manifestRef, ...refs.map(({ key }) => key)].sort(),
+          part: refs[0] as (typeof refs)[number],
+        };
+      };
+      // Two versions a page, so the listing is followed to its end.
+      const client = {
+        send: async (command: object) => {
+          const { input } = command as { input: { KeyMarker?: string } };
+          const all = await store.listVersions("");
+          const from = Number(input.KeyMarker ?? 0);
+          return {
+            IsTruncated: from + 2 < all.length,
+            NextKeyMarker: String(from + 2),
+            Versions: all.slice(from, from + 2).map(({ key, version }) => ({
+              ETag: sha256Hex(replaced.get(key) ?? new Uint8Array()),
+              Key: key,
+              LastModified: new Date(0),
+              Size: 1,
+              VersionId: version,
+            })),
+          };
+        },
+      };
+      const check = async (
+        list = () => listVersions(client as never, "bucket"),
+      ) => {
+        store.resetReads();
+        const read = await ReadObjects.open(file, list);
+        const { lines } = await verifyRows({
+          objects,
+          read,
+          rows: parseRows(rows.join("\n")),
+        });
+        await read.save(file);
+        return { lines, read, reads: [...new Set(store.reads())].sort() };
+      };
+      await writeFile(file, "");
+      const first = await commit();
+      const { lines, reads } = await check();
+      expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+      expect(reads).toEqual(first.keys);
+      return { check, commit, first, objects, replaced, store };
+    }
+
+    test("reads a checkpoint committed since, and none it read before", async () => {
+      await withDir(async (dir) => {
+        const { check, commit } = await checked(join(dir, "read"));
+        expect((await check()).reads).toEqual([]);
+        const added = await commit();
+        const { lines, reads } = await check();
+        expect(lines.map((line) => line.slice(0, 4))).toEqual(["PASS", "PASS"]);
+        expect(reads).toEqual(added.keys);
+      });
+    });
+
+    test("fails on an object deleted or replaced since", async () => {
+      await withDir(async (dir) => {
+        const {
+          check,
+          first: { part },
+          objects,
+          replaced,
+          store,
+        } = await checked(join(dir, "read"));
+        replaced.set(part.key, new TextEncoder().encode("other"));
+        const { lines, read } = await check();
+        expect(lines).toEqual([
+          expect.stringMatching(/^FAIL .* part: sha256 .* != /),
+        ]);
+        expect(await planProblems(objects, [part], read)).toEqual([
+          `${part.key} version ${part.version} does not read back`,
+        ]);
+
+        replaced.clear();
+        await store.purge(part);
+        expect((await check()).lines).toEqual([
+          expect.stringContaining(`object missing ${part.key}`),
+        ]);
+      });
+    });
+
+    test("reads everything when the bucket cannot be listed", async () => {
+      await withDir(async (dir) => {
+        const { check, first } = await checked(join(dir, "read"));
+        const said = spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const { lines, reads } = await check(async () => {
+            throw new Error("AccessDenied");
+          });
+          expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+          expect(reads).toEqual(first.keys);
+          expect(said.mock.calls.flat()).toEqual([
+            "verify: the bucket's versions could not be listed (AccessDenied); reading every object",
+            "verify: 1 of 1 checkpoints",
+          ]);
+        } finally {
+          said.mockRestore();
+        }
+      });
     });
   });
 
@@ -2117,6 +2248,16 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
           },
         };
       }
+      if (name === "ListObjectVersionsCommand") {
+        const all = await wired().objects.listVersions("");
+        return {
+          Versions: all.map(({ key, version }) => ({
+            ETag: version,
+            Key: key,
+            VersionId: version,
+          })),
+        };
+      }
       throw new Error(`the bucket was asked for ${name}`);
     },
   };
@@ -2554,7 +2695,10 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       const { run, w, recorded } = await restoredAndChecked(cleanup);
       expect(run.stdout.filter((line) => line.includes(w.due))).toEqual([]);
       expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([]);
-      expect(run.stderr).toEqual([]);
+      expect(run.stderr).toEqual([
+        "verify: 2 of 2 plans",
+        "verify: 1 of 1 event archives",
+      ]);
       expect(run.exitCode).toBe(0);
       expect(recorded).not.toContain(w.due);
     },
@@ -2586,6 +2730,52 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     expect(checks).toContain(`${w.live}@1`);
     expect(recorded).not.toContain(w.due);
     expect(run.exitCode).toBe(0);
+  });
+
+  test("plans handed the file of an earlier run read only the manifests again, until the image is another build or an object is gone", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        expect((await runCli(["repin", dir], w)).exitCode).toBe(0);
+        const file = join(dir, "read");
+        await writeFile(file, "");
+        const plans = async (build: Record<string, string> = {}) => {
+          w.objects.resetReads();
+          const { exitCode, stdout } = await runCli(
+            ["plans", "--image", IMAGE, "--read", file],
+            w,
+            { build, docker: true },
+          );
+          const reads = [...new Set(w.objects.reads())];
+          return {
+            exitCode,
+            other: reads.filter((key) => !key.endsWith("manifest.json")),
+            stdout,
+          };
+        };
+        const first = await plans();
+        expect(first.exitCode).toBe(0);
+        expect(first.other).not.toEqual([]);
+        expect(await plans()).toEqual({ ...first, other: [] });
+
+        const later = await plans({ cliVersion: "9.9.9" });
+        expect(later.exitCode).toBe(5);
+        expect(later.stdout.join("\n")).toContain("incompatible with");
+
+        const [bundle] = await w.objects.listVersions(
+          `sessions/${w.live}/checkpoints/`,
+        );
+        if (bundle === undefined) throw new Error("nothing stored");
+        await w.objects.purge(bundle);
+        const gone = await plans();
+        expect(gone.exitCode).toBe(5);
+        expect(
+          gone.stdout.filter((line) => line.startsWith("FAIL")).join("\n"),
+        ).toContain(w.live);
+      } finally {
+        await w.pg.close();
+      }
+    });
   });
 
   test("the upgrade gate's plans hold a pointer of an earlier build the image's release names to its own build, and only those", async () => {

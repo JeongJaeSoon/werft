@@ -930,12 +930,30 @@ uncollected_sessions() {
     -c "SELECT DISTINCT session_id FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null
 }
 
+# verify-restore of the bucket against <image>, its lines into <output>.
+# $READ_OBJECTS keeps what one upgrade's runs have read, so the runs after the
+# writers stopped read only what changed since the ones before.
+upgrade_verify() {
+  local image="$1" bucket="$2" output="$3" restorable status=0
+  restorable="$(mktemp)"
+  restorable_args "$image" "$restorable"
+  set -- "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" --bucket "$bucket" \
+    --image "$image" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"} --read "$READ_OBJECTS"
+  if [ "$STORE" = s3 ]; then
+    (with_api_store "$@" --object-store env) > "$output" || status=$?
+  else
+    "$@" --object-store localstack > "$output" || status=$?
+  fi
+  rm -f "$restorable"
+  return "$status"
+}
+
 # Sessions whose current checkpoint the target worker image cannot restore.
 # verify-restore's complete summary distinguishes an expected incompatible
 # verdict from a broken/incomplete check; the helper falls back to every
 # uncollected session for the latter.
 upgrade_affected_sessions() {
-  local previous_worker="$1" affected="$2" all output bucket restorable status=0
+  local previous_worker="$1" affected="$2" all output bucket status=0
   all="$(mktemp)"
   output="$(mktemp)"
   if ! uncollected_sessions > "$all"; then
@@ -947,22 +965,12 @@ upgrade_affected_sessions() {
     rm -f "$all" "$output"
     return 0
   fi
-  restorable="$(mktemp)"
-  restorable_args "$WORKER_IMAGE" "$restorable"
   bucket="$(rendered api S3_BUCKET)"
-  [ -n "$bucket" ] || status=1
-  if [ "$status" = 0 ]; then
-    if [ "$STORE" = s3 ]; then
-      (with_api_store "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-        --object-store env --bucket "$bucket" --image "$WORKER_IMAGE" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"}) \
-        > "$output" || status=$?
-    else
-      "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-        --object-store localstack --bucket "$bucket" --image "$WORKER_IMAGE" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"} \
-        > "$output" || status=$?
-    fi
+  if [ -n "$bucket" ]; then
+    upgrade_verify "$WORKER_IMAGE" "$bucket" "$output" || status=$?
+  else
+    status=1
   fi
-  rm -f "$restorable"
   if ! bun_script "$HELPER" upgrade-impact "$status" "$output" "$all" > "$affected"; then
     cp "$all" "$affected"
     log "upgrade: could not classify restore plans; fail-closed to every uncollected session"
@@ -981,20 +989,9 @@ upgrade_affected_sessions() {
 # helper that cannot run leaves it as it was.
 upgrade_previous_filter() {
   local previous_worker="$1" affected="$2" all="$3" bucket="$4" \
-    target_status="$5" target_output="$6" output restorable status=0
+    target_status="$5" target_output="$6" output status=0
   output="$(mktemp)"
-  restorable="$(mktemp)"
-  restorable_args "$previous_worker" "$restorable"
-  if [ "$STORE" = s3 ]; then
-    (with_api_store "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-      --object-store env --bucket "$bucket" --image "$previous_worker" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"}) \
-      > "$output" || status=$?
-  else
-    "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-      --object-store localstack --bucket "$bucket" --image "$previous_worker" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"} \
-      > "$output" || status=$?
-  fi
-  rm -f "$restorable"
+  upgrade_verify "$previous_worker" "$bucket" "$output" || status=$?
   if bun_script "$HELPER" upgrade-previous "$all" "$target_status" "$target_output" "$status" "$output" \
     > "${affected}.new"; then
     log "upgrade: $(grep -c . "$affected" || true) session(s) incompatible with the target, $(grep -c . "${affected}.new" || true) of them with the previous image $previous_worker too"
@@ -1208,7 +1205,10 @@ upgrade() {
   gate() {
     bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$affected" ${APPROVED:+"$APPROVED"}
   }
-  # First with the writers up, so a refusal costs no downtime.
+  READ_OBJECTS="$(mktemp)"
+  CLEANUPS+=('rm -f "$READ_OBJECTS"')
+  # First with the writers up, so neither a refusal nor reading every object
+  # costs downtime.
   upgrade_affected_sessions "$from_worker" "$affected" || die "could not list the sessions with uncollected checkpoints"
   gate >/dev/null || status=$?
   if [ "$status" = "$EXIT_REFUSED" ]; then
