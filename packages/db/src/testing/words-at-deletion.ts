@@ -159,7 +159,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_marks: "repository_id mark",
   routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id",
 
   // Audits.
   audit_export_backfills: "table_name",
@@ -217,7 +217,13 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   outcome_refresh_quotas: "quota_key",
   package_advisory_list: "content sha256",
   // Only what a public registry gave under that name: no private package's.
+  package_alerts: "registry name version advisory_id",
+  package_allowances: "registry name version reason",
   package_versions: "registry name version",
+  // What public registries and the repository's default branch hold.
+  repository_lockfiles: "repository_id commit_sha versions",
+  repository_vulnerable_packages:
+    "repository_id registry name version severity fixed advisories",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",

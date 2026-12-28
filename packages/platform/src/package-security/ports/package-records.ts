@@ -1,3 +1,5 @@
+import type { FlawSeverity } from "@werft-ai/system/package-advisories";
+
 /** A download the packages route refused a session. */
 export type PackageHoldReport = {
   /** sha256 of the packages token the refused request carried. */
@@ -29,6 +31,28 @@ export type PackageInstall = {
   version: string;
   early: EarlyPackageWay | null;
 };
+
+/** Why the packages route refuses a version. */
+export type PackageHoldReason = "known_malware" | "release_too_new";
+
+/** A version an admin let in, as the packages route is told of it. */
+export type PackageAllowance = { version: string; reason: PackageHoldReason };
+
+/** A version a repository's lockfile holds: its registry, name and version. */
+export type RepositoryLockedVersion = [
+  registry: string,
+  name: string,
+  version: string,
+];
+
+export type PackageAdvisoryNote = {
+  id: string;
+  severity: FlawSeverity;
+  summary: string;
+};
+
+/** How the checks of a pull request stand. */
+export type PullRequestChecks = "failing" | "running" | "passing";
 
 /** The packed advisory list, and the sha256 of it. */
 export type PackedAdvisoryList = { sha256: string; content: Uint8Array };
