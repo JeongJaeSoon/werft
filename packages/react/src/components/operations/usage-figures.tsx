@@ -85,7 +85,7 @@ export function UsageFigure({
         </span>
         {more ? (
           // Named by what its figure is.
-          <RowLink className="flex h-5 flex-none cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-description text-link no-underline">
+          <RowLink className="flex h-5 min-w-max flex-1 cursor-pointer items-center justify-end gap-0.5 border-0 bg-transparent p-0 text-description text-link no-underline">
             {more}
           </RowLink>
         ) : null}
