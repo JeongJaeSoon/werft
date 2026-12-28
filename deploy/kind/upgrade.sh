@@ -527,6 +527,7 @@ if [ -n "$FROM_RELEASE" ]; then
   turn_sql "SET session_replication_role = replica;
     UPDATE model_calls SET ended_at = ended_at - '${old_by}'::interval, recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
     UPDATE provider_usage SET recorded_at = recorded_at - '${old_by}'::interval WHERE session_id = '${s_old}';
+    UPDATE turns SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
     UPDATE events SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
     UPDATE sessions SET created_at = created_at - '${old_by}'::interval WHERE id = '${s_old}'"
   # old_reads <file>: what the usage screens are answered of that day: the
