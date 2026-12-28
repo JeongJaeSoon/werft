@@ -74,7 +74,7 @@ worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지�
 
 #### 구조화 로그 형식
 
-stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`, `level`, `service`, `version`, `event`, `message`, 신원 필드(`request_id`·`session_id`·`turn_id`·`conversation_turn_id`·`attempt_id`·`workspace_id`·`runtime_token_id`), `trace_id`·`span_id`, `error`를 두고 나머지 값은 `fields` 아래에 둔다. 모든 컴포넌트가 같은 형식을 쓰므로 `@session_id` 하나로 그 세션이 적힌 줄을 모두 묶을 수 있다. `Egress denied`처럼 누구의 연결인지 모르는 줄에는 세션 번호가 없다. 프로그램이 잡지 못한 오류와 실패한 명령은 같은 형식의 한 줄로 stderr에 남는다. `LOG_FORMAT=text`면 같은 내용을 사람이 읽는 모양으로 낸다.
+stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`, `level`, `service`, `version`, `event`, `message`, 신원 필드(`request_id`·`session_id`·`turn_id`·`conversation_turn_id`·`attempt_id`·`workspace_id`·`runtime_token_id`), `trace_id`·`span_id`, `error`를 두고 나머지 값은 `fields` 아래에 둔다. 모든 컴포넌트가 같은 형식을 쓰므로 `@session_id` 하나로 그 세션이 적힌 줄을 모두 묶을 수 있다. `Egress denied`처럼 누구의 연결인지 모르는 줄에는 세션 ID가 없다. 프로그램이 잡지 못한 오류와 실패한 명령은 같은 형식의 한 줄로 stderr에 남는다. `LOG_FORMAT=text`면 같은 내용을 사람이 읽는 모양으로 낸다.
 
 | 레벨 | 뜻 |
 | --- | --- |
@@ -149,7 +149,7 @@ stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`
 | 메트릭 | 토큰 수, 추정 비용, 작업한 시간, 바뀐 줄 수 |
 | 트레이스 (베타) | 턴 하나의 모델 요청과 도구 실행을 잇는 span. Claude Code가 이름과 모양을 바꿀 수 있다 |
 
-- **세션과 에이전트로 찾는다.** 자료마다 Werft 서버가 확인한 `werft.session_id`와 `werft.agent_id`를 붙인다. 세션 없이 답하는 대화에는 `werft.conversation_id`를 붙인다. Claude Code가 적어 보낸 세션 번호, 사용자 이메일, 계정 번호는 버린다.
+- **세션과 에이전트로 찾는다.** 자료마다 Werft 서버가 확인한 `werft.session_id`와 `werft.agent_id`를 붙인다. 세션 없이 답하는 대화에는 `werft.conversation_id`를 붙인다. Claude Code가 적어 보낸 세션 ID, 사용자 이메일, 계정 번호는 버린다.
 - **비용은 추정값이다.** Claude Code가 스스로 셈한 값이라 실제 청구액과 다를 수 있다. 예산과 비용은 [Werft의 사용량](/usage-and-limits)으로 본다.
 - **대화와 코드 포함**은 꺼져 있다. 켜면 아래 표의 글이 전송 대상으로 나간다. worker는 자기 세션의 자격 증명을, API는 알려진 형식의 비밀을 가린다. 등록한 비밀 값은 세션에 자리표시 값만 들어 있어 진짜 값이 나가지 않는다. 그 밖에 형식이 알려지지 않은 값은 가리지 못한다.
 - **켜도 어드민 모두가 볼 수 있는 세션의 글만 나간다. DM, 나만 보기, 비공개 채널, 골라 공유한 세션은 숫자만 나간다.** 글은 프롬프트, 답, 도구의 입력과 결과, 코드, 대화 제목과 채널 이름이고, 숫자는 토큰 수, 걸린 시간, 추정 비용, 오류 같은 값이다. 세션 없이 답한 대화는 공개 채널의 글만 나간다. 다른 세션에서 맡은 세션은 맡긴 세션도 그래야 글이 나간다. 보낼 때마다 지금의 공개 범위를 확인하므로, 도중에 공개 범위를 좁히거나, 채널이 비공개로 바뀌거나, 세션이나 대화를 숨기면 전송을 기다리던 글도 보내지 않는다. 공개 범위를 확인하지 못해도 글을 보내지 않고, 표준 출력에 `monitoring.words_left_out` 줄을 남긴다.

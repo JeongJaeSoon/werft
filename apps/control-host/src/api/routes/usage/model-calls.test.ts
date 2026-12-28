@@ -1294,6 +1294,19 @@ test("the file has a line a call, oldest first, in the asked language, and runs 
   );
   const english = await (await get("admin", `/file?${EVERY}`)).text();
   expect(english).toStartWith("Ended (UTC),Result,");
+  const japanese = await (
+    await get("admin", `/file?${EVERY}&language=ja`)
+  ).text();
+  // What names one thing is an ID in every language, never a number.
+  expect(
+    [file, english, japanese].map((text) =>
+      text.split("\r\n", 1)[0]?.split(",").slice(-2),
+    ),
+  ).toEqual([
+    ["모델 호출 ID", "세션 ID"],
+    ["Model call ID", "Session ID"],
+    ["モデル呼び出しID", "セッションID"],
+  ]);
 });
 
 test("a file breaks off, and does not end as a whole one, once its reader has signed out", async () => {

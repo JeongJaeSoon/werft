@@ -74,7 +74,7 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 #### 構造化ログ形式 [#구조화-로그-형식]
 
-stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error` を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッション番号がありません。プログラムが捕まえられなかったエラーと失敗したコマンドは、同じ形式の 1 行として stderr に残ります。`LOG_FORMAT=text` にすると、同じ内容を人が読む形で出力します。
+stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error` を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッションIDがありません。プログラムが捕まえられなかったエラーと失敗したコマンドは、同じ形式の 1 行として stderr に残ります。`LOG_FORMAT=text` にすると、同じ内容を人が読む形で出力します。
 
 | レベル | 意味 |
 | --- | --- |
