@@ -208,6 +208,30 @@ export async function phoneFaults(
           one.bottom - one.top > most.bottom - most.top ? one : most,
         );
         const { x, top, bottom } = tallest;
+        // As wide as a thumb too, up to where its neighbour or the edge begins.
+        // A link's words are as long as they are; one drawn as a button is one.
+        if (
+          !target.matches(
+            "a:not([data-werft-button], [data-slot=phone-header-button], [data-slot=link-tab])",
+          ) &&
+          own(x, middle)
+        ) {
+          let from = x;
+          while (from > x - 45 && own(from - 0.5, middle)) from -= 0.5;
+          let to = x;
+          while (to < x + 45 && own(to + 0.5, middle)) to += 0.5;
+          if (to - from < MIN_TARGET) {
+            const beside = [from - 1, to + 1].map((at) => {
+              const there = document.elementFromPoint(at, middle);
+              return `${there?.tagName.toLowerCase()}[${there?.getAttribute("data-slot") ?? ""}]`;
+            });
+            add(
+              "target",
+              target,
+              `${to - from}px wide between ${beside.join(" and ")}`,
+            );
+          }
+        }
         if (bottom - top < MIN_TARGET) {
           const beside = [top - 1, bottom + 1].map((y) => {
             const at = document.elementFromPoint(x, y);

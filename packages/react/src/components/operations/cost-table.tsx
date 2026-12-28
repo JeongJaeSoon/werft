@@ -37,6 +37,8 @@ export function ChartTableSwitch({
     <SegmentedControl
       aria-label={messages.view}
       size="sm"
+      // Room for the last one's 44px beside what follows.
+      className="max-md:me-1"
       value={view}
       onValueChange={(next) => onViewChange(next as ChartOrTable)}
     >
