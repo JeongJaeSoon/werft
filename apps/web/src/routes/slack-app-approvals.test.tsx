@@ -243,7 +243,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         ...agentAdmin,
         "GET /v1/assigned-agents": () => assignedAgents(agents),
       });
-      await screen.findByRole("link", { name: "수신함 할 일 0개" });
+      await screen.findByRole("link", { name: "수신함" });
       await user.click(button("검색"));
       const search = await screen.findByRole("dialog", { name: "검색" });
       await user.type(within(search).getByRole("combobox"), "Slack 앱");
@@ -794,7 +794,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
   test("neither says anything once every app is approved", async () => {
     renderAt("/inbox", server([approved("끝난 봇")]));
     await screen.findAllByText("받은 것이 없습니다.");
-    await screen.findByRole("link", { name: "수신함 할 일 0개" });
+    await screen.findByRole("link", { name: "수신함" });
     expect(document.body.textContent).not.toContain("Slack에서 승인할 앱");
     document.body.replaceChildren();
 

@@ -55,7 +55,11 @@ import { useArrived } from "./arrived-request.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { PermissionRow, QuestionRow } from "./request-row.tsx";
-import { requestTitle, waitedWords } from "./request-words.tsx";
+import {
+  classifierMessages,
+  requestTitle,
+  waitedWords,
+} from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -924,16 +928,7 @@ export function PendingAnswers({
                     heading: t("session.pending.approval"),
                     summary: (verb) => t(verb.key, verb.params),
                     toAgent: t("session.pending.toAgent"),
-                    classifier: {
-                      blocked: t("session.pending.classifierBlocked"),
-                      unavailable: t("session.pending.classifierUnavailable"),
-                      reason: (reason) =>
-                        t("session.pending.classifierReason", { reason }),
-                      unavailableReason: t(
-                        "session.pending.classifierUnavailableReason",
-                      ),
-                      once: t("session.pending.classifierOnce"),
-                    },
+                    classifier: classifierMessages(t),
                     input: t("session.answer.input"),
                     inputNames: inputNamesOf(t),
                     expires: expiresFor(request),

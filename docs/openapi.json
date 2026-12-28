@@ -17646,6 +17646,35 @@
                       ],
                       "additionalProperties": false
                     },
+                    "classifier_limit": {
+                      "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "in_a_row",
+                            "in_all"
+                          ]
+                        },
+                        "count": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "count",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "session_allow": {
                       "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
                       "minItems": 1,
@@ -18057,6 +18086,35 @@
                       ],
                       "additionalProperties": false
                     },
+                    "classifier_limit": {
+                      "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "in_a_row",
+                            "in_all"
+                          ]
+                        },
+                        "count": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "count",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "session_allow": {
                       "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
                       "minItems": 1,
@@ -18463,6 +18521,35 @@
                           },
                           "required": [
                             "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier_limit": {
+                          "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "in_a_row",
+                                "in_all"
+                              ]
+                            },
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "count",
                             "reason"
                           ],
                           "additionalProperties": false
@@ -18999,6 +19086,35 @@
                           },
                           "required": [
                             "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier_limit": {
+                          "description": "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "in_a_row",
+                                "in_all"
+                              ]
+                            },
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "count",
                             "reason"
                           ],
                           "additionalProperties": false
