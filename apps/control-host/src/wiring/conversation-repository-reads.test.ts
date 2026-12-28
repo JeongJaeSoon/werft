@@ -136,6 +136,7 @@ function wired() {
       };
     },
     api: () => api,
+    writeApi: () => api,
   };
   const gate = createGitHubGate({
     store: {
@@ -498,6 +499,7 @@ describe("wireConversationReads", () => {
               thread: null,
             },
           }),
+          askersOf: async () => ({ kind: "none" }),
           openTasks: async () => [
             { ...task, sessionId: "open", closedToGuests: false },
             { ...task, sessionId: "closed", closedToGuests: true },

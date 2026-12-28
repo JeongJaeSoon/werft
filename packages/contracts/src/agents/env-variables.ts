@@ -22,6 +22,7 @@ export const ENV_RESERVED_PREFIXES = [
   "GH_",
   "LD_",
   "DYLD_",
+  "OTEL_",
 ] as const;
 
 /** Run code, bypass the egress proxy, change which TLS roots are trusted or

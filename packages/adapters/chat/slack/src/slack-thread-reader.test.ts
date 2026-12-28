@@ -788,6 +788,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
     const writers: PostWriter[] = [];
     const tools = createConversationReadTools({
       store: {
+        toolTurn: unused,
+        askersOf: unused,
+        threadHoldsTask: unused,
         admit: async () => ({ outcome: "admitted", turn }),
         recordDecision: unused,
         closeThreadReads: unused,
@@ -801,6 +804,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
+        unseenTasks: unused,
         postedReplies: unused,
         deletedReplyTurns: unused,
         previousTurn: unused,

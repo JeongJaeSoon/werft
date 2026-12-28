@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readDocsPage } from "./docs-page.ts";
-import pages from "./fixtures/self-hosting-pages.json";
+import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 
 const root = join(
   import.meta.dir,
@@ -25,11 +24,11 @@ function blocks(path: string, languages: string) {
 describe("self-hosting command fixtures", () => {
   test("shell examples parse after replacing reader placeholders", () => {
     let checked = 0;
-    for (const page of pages) {
-      for (const block of blocks(page.path, "bash|sh")) {
+    for (const page of selfHostingPages) {
+      for (const block of blocks(page, "bash|sh")) {
         const input = block.replace(/<[^>\n]+>/g, "fixture");
         const result = spawnSync("bash", ["-n"], { input, encoding: "utf8" });
-        expect(`${page.path}: ${result.stderr}`).toBe(`${page.path}: `);
+        expect(`${page}: ${result.stderr}`).toBe(`${page}: `);
         expect(result.status).toBe(0);
         checked++;
       }
@@ -38,8 +37,8 @@ describe("self-hosting command fixtures", () => {
   });
 
   test("JSON examples remain valid documents", () => {
-    for (const page of pages) {
-      for (const block of blocks(page.path, "json"))
+    for (const page of selfHostingPages) {
+      for (const block of blocks(page, "json"))
         expect(() => JSON.parse(block)).not.toThrow();
     }
   });

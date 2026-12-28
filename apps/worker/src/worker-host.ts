@@ -566,7 +566,7 @@ export class WorkerHost {
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
-          const environment = await this.startup.engineEnvironment(claim);
+          const inputs = await this.startup.engineInputs(claim, this.scrubber);
           const engineStartedAt = Date.now();
           run = launcher.start({
             ...plan,
@@ -575,7 +575,7 @@ export class WorkerHost {
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
-            ...environment,
+            ...inputs,
             ...(claim.egress_report === undefined
               ? {}
               : { egressTraceId: claim.egress_report.token }),
@@ -1458,7 +1458,7 @@ export class WorkerHost {
       } finally {
         // Whatever the engine said after the terminal goes out now, as session
         // events, whether or not the turn made it to a finalize.
-        this.publisher?.release();
+        await this.owedCapture.releaseEvents();
       }
     } finally {
       unwatch?.();
@@ -1838,17 +1838,16 @@ export class WorkerHost {
           this.turn?.turnId === turnId ? this.turn.spans : NO_TURN_SPANS
         ).beginCheckpoint();
         checkpointSpan = span;
-        const rawCapturing = (
-          ask?.reason === DRAIN_STOP_REASON && stopped
-            ? this.owedCapture.captureCut(run)
-            : this.owedCapture.capture(
-                run,
-                parked ? { pendingApprovals: parking.approvals } : undefined,
-              )
-        ).catch((error: unknown) => {
-          span.fail(describe(error));
-          throw error;
-        });
+        const rawCapturing = this.owedCapture
+          .captureTurn(run, {
+            cut: ask?.reason === DRAIN_STOP_REASON && stopped,
+            interrupted: interrupted && !stopped,
+            parked: parked ? { pendingApprovals: parking.approvals } : null,
+          })
+          .catch((error: unknown) => {
+            span.fail(describe(error));
+            throw error;
+          });
         const capturing =
           interruptTurn === undefined
             ? rawCapturing

@@ -10,6 +10,14 @@ export type {
 } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
+  type ArchivedObject,
+  type ArchivedObjectSource,
+  type ArchiveObjectStore,
+  createArchiveCache,
+  readArchiveLines,
+  storeArchiveLines,
+} from "./archive-objects.ts";
+export {
   askedSlackScopes,
   lockAskedSlackScopes,
   saveAskedSlackScopes,
@@ -380,6 +388,7 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
+export { startFailure } from "./start-failures.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,

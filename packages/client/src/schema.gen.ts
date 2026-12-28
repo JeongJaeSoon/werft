@@ -255,7 +255,7 @@ export interface paths {
         put?: never;
         /**
          * Set a new password with a one-time reset link
-         * @description Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an admin issued for anyone but the emergency admin answers 401 like a spent one; one issued for the emergency admin, who still signs in with a password, is taken. A link from the operator's recovery command is taken either way, for an admin with or without a password, and in the same transaction makes that admin the emergency admin. A link an admin issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live admin of the link's workspace, or the user has since become someone that issuer could not issue a link for (an admin of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an admin again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.
+         * @description Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an admin issued answers 401 like a spent one, whoever it is for. A link from the operator's recovery command is taken either way, for an admin with or without a password, and in the same transaction makes that admin the emergency admin. A link an admin issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live admin of the link's workspace, or the user has since become someone that issuer could not issue a link for (an admin of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an admin again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -277,7 +277,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a one-time password reset link for a member (admin only)
-         * @description Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. A link for the primary owner of any workspace answers 409 REVISION_CONFLICT with `details.reason_code: primary_owner`, and a link issued before they became the primary owner no longer works. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.
+         * @description Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. A link for the primary owner of any workspace answers 409 REVISION_CONFLICT with `details.reason_code: primary_owner`, and a link issued before they became the primary owner no longer works. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed no link is issued, whoever it is for (409 REVISION_CONFLICT with `details.reason_code: password_login_closed`): only the operator's recovery command issues one then, for an admin.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -937,7 +937,7 @@ export interface paths {
         };
         /**
          * A page of the GitHub Apps' repositories, and the catalog's (admin)
-         * @description The repositories one installation of the workspace's GitHub Apps reaches, a page at a time as GitHub pages them (`GET /installation/repositories`): `installation_id` picks the installation (absent: the first not suspended, the author App's before the reviewer App's, by account; while the role read first has several connections, absent is 400 `installation_required`), `page` and `per_page` (at most 100) the page, and `total_count` is GitHub's count. `installations` lists the author App's installations, then the reviewer App's, each with its App's `connection_id` and `role`, the `permissions` the account approved, and `repository_count` (GitHub's count, asked for the first 20 installations; null past them or when GitHub did not give it). An App GitHub does not answer for leaves its installations out. Nothing is registered: a repository becomes a catalog row when an agent's manager picks it (`POST /v1/agents/{id}/github/repositories`), and `catalog_id` then names it; `agent_count` counts agents whose active settings name it, and on a reviewer App's page only those that turn review on. `unavailable` says why the page is empty: `no_author_app`, `no_installation`, or, with no `installation_id` named, GitHub not answering (`github_unavailable` or `github_app_auth_failed`, the author App's cause first) or every installation suspended (`installation_suspended`); then `catalog` and the installations that were read still come back, to name one. `catalog` lists the rows picks resolved or a seed left (`source` `selection`, `console` or `seed`; their branch is changed with PATCH), each with its `agent_count`; `installed` says whether an installation of any author App covers a row now (asked for the first 100 rows; null past them, or when GitHub could not answer for an App and none said yes), and a row's `pins` names the connection each role's work uses (`GET …/app-pins` for the choices). An installation id no registered App has, or one GitHub no longer has, is 404 `installation_not_found`; a suspended one is 409 `INSTALLATION_SUSPENDED`; GitHub not answering for the App that may hold a named installation is 502 `GITHUB_UNAVAILABLE` (`github_unavailable` is worth retrying, `github_app_auth_failed` is not). API keys are refused.
+         * @description The repositories one installation of the workspace's GitHub Apps reaches, a page at a time as GitHub pages them (`GET /installation/repositories`): `installation_id` picks the installation (absent: the first not suspended, the author App's before the reviewer App's, by account; while the role read first has several connections, absent is 400 `installation_required`), `page` and `per_page` (at most 100) the page, and `total_count` is GitHub's count. `installations` lists the author App's installations, then the reviewer App's, each with its App's `connection_id` and `role`, the `permissions` the account approved, and `repository_count` (GitHub's count, asked for the first 20 installations; null past them or when GitHub did not give it). An App GitHub does not answer for leaves its installations out. Nothing is registered: a repository becomes a catalog row when an agent's manager picks it (`POST /v1/agents/{id}/github/repositories`), and `catalog_id` then names it; `agent_count` counts agents with GitHub on whose settings now name it, and on a reviewer App's page only those that turn review on. `unavailable` says why the page is empty: `no_author_app`, `no_installation`, or, with no `installation_id` named, GitHub not answering (`github_unavailable` or `github_app_auth_failed`, the author App's cause first) or every installation suspended (`installation_suspended`); then `catalog` and the installations that were read still come back, to name one. `catalog` lists the rows picks resolved or a seed left (`source` `selection`, `console` or `seed`; their branch is changed with PATCH), each with its `agent_count`; `installed` says whether an installation of any author App covers a row now (asked for the first 100 rows; null past them, or when GitHub could not answer for an App and none said yes), and a row's `pins` names the connection each role's work uses (`GET …/app-pins` for the choices). An installation id no registered App has, or one GitHub no longer has, is 404 `installation_not_found`; a suspended one is 409 `INSTALLATION_SUSPENDED`; GitHub not answering for the App that may hold a named installation is 502 `GITHUB_UNAVAILABLE` (`github_unavailable` is worth retrying, `github_app_auth_failed` is not). API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1025,7 +1025,7 @@ export interface paths {
         };
         /**
          * The workspace's GitHub ceiling (members)
-         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent's settings hold it: it lets the workspace's agents merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's settings may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active settings turn it on; sessions still running earlier settings are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null, as for a connection's `name`, `app_id` and `html_url` and for `oauth.client_id`. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
+         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` lets an agent whose own settings turn it on too merge the pull request a person asked it to, whoever opened that one; it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's settings may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active settings turn it on; sessions still running earlier settings are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null, as for a connection's `name`, `app_id` and `html_url` and for `oauth.client_id`. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1150,7 +1150,7 @@ export interface paths {
         put?: never;
         /**
          * Get a single-use link that installs the workspace's own Slack app
-         * @description Makes the app when the workspace has none, else sends it this build's manifest (name, closed message box, the bot scopes `chat:write` and `chat:write.customize`), and sets its icon; an icon Slack does not take stops nothing. An app that was removed in Slack is deleted here and made again. Linked accounts stay as they are throughout. Returns Slack's consent URL with a new OAuth `state`, valid 10 minutes and bound to the caller, the workspace and the app. The team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none works). An earlier creation whose answer was lost answers 409 SLACK_APP_CREATING with `uncertain: true`; `replace_uncertain` gives it up. Admins only; API keys are refused.
+         * @description Makes the app when the workspace has none, else sends it this build's manifest (name, closed message box, the bot scope `chat:write` alone), and sets its icon; an icon Slack does not take stops nothing. An app that was removed in Slack is deleted here and made again. Linked accounts stay as they are throughout. Returns Slack's consent URL with a new OAuth `state`, valid 10 minutes and bound to the caller, the workspace and the app. The team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none works). An earlier creation whose answer was lost answers 409 SLACK_APP_CREATING with `uncertain: true`; `replace_uncertain` gives it up. Admins only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1806,7 +1806,7 @@ export interface paths {
         };
         /**
          * Where the server's logs, metrics and traces are sent
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connection is the whole installation's.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connections are the whole installation's. `engines` lists the engines whose own logs, metrics and traces can be sent, each through a connection of its own: `beta_signals` are those its maker calls a beta, and `include_content` is true while the words of conversations and code go too. It is never true of the server's own.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1847,6 +1847,56 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["testMonitoring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/engines/{engine}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Test where an engine's own logs, metrics and traces go, and store it when every test went
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `PUT /v1/monitoring`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With `include_content` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values and those of a known format masked, but only from sessions every admin of the workspace may open and from public channels, as each stands when it is sent: a DM, a private channel, and a session its starter alone sees or that is shared with chosen people or teams send none; without it only names and values known beforehand leave. Turning it off holds for engines that are running and for what waits to be sent: at once in the api process that answered, within 5 seconds in others. No engine is given the address or the credential: it hands its data to Werft, which sends it.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["connectEngineMonitoring"];
+        post?: never;
+        /**
+         * Stop sending an engine's own data and delete the stored credential
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Writes a `disconnect_monitoring` receipt; with no connection it changes nothing. It holds for engines that are running too, at once in the api process that answered and within 5 seconds in others. What was sent stays with the receiver.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        delete: operations["disconnectEngineMonitoring"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/engines/{engine}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test record through an engine's connection as it is stored
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `POST /v1/monitoring/test`, through the engine's connection.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["testEngineMonitoring"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2044,7 +2094,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `workspace_primary_owner` names the workspace's primary owner to its admins, null while there is none. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `workspace_primary_owner` names the workspace's primary owner to its admins, null while there is none. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace. `slack_channel_members` is there while a Slack app of the workspace cannot read who is in its channels, so conversations in private channels may be missing. Its `cause` is what Werft found, `unknown` when it could not tell, and is the same whether or not anything is kept from the caller; `check_again_at` comes with `rate_limited`. `not_linked` stands in for the cause when the person has no Slack account linked.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -2287,6 +2337,50 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["countSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was done today and what stands now
+         * @description What the console's overview shows. `day` counts what was done at or after `since`; `agents` splits the same figures by agent, the last to work first. A workspace admin reads them of every agent, anyone else of the agents they administer. Only sessions and conversations the caller can read are counted, named or dated, so each figure is as long as the list it stands for: `finished`, `failed`, `running` and `queued` that of `GET /v1/sessions` with `finished_since`, `failed_since` or `status` (and `relation=administered` for anyone but a workspace admin), `replies` that of `GET /v1/conversation-replies`. A session is in `finished` or `failed` once, by its last turn that ended. Costs and execution slots are not told here. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversation-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The messages agents answered in a conversation
+         * @description Lists, the last first, the messages an agent answered at or after `since` where they were asked, with no session. A workspace admin reads every agent's, anyone else those of the agents they administer, and either only of the conversations they may see: public channels, the private channels they are in now, and their own DMs. An item says when, where and who asked, never what was said; read the turn itself with `GET /v1/agents/{id}/conversation-turns/{turn_id}`. `agent_id` keeps one agent's. `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor` with the same `since` for the next page. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listConversationReplies"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2774,7 +2868,7 @@ export interface paths {
         put?: never;
         /**
          * Close a frozen session's open pull requests
-         * @description Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.
+         * @description Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers, states and addresses only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and `retryable` says whether sending the request again may close it. `urls` names the ones to close, so that one opened again on GitHub meanwhile is left alone. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it also carries `emergency_stopped` and `url`. In a session an admin stopped, they can be closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3080,7 +3174,7 @@ export interface paths {
         };
         /**
          * Durable event replay and live stream (SSE)
-         * @description Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.
+         * @description Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. An event of work that could not start names the kind of failure only (`code` or `resume_failed.code` on a `status` event, `reason` on `startup_failed` and `checkpoint_restore_failed`, where `worker_failed` is any end the worker put in its own words); the details are in the server log. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.
          *
          *     Reconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay.
          *
@@ -3234,7 +3328,7 @@ export interface paths {
          *
          *     The content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.
          *
-         *     `title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges its own pull request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.
+         *     `title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges a pull request, whoever opened it, with the built-in `github` MCP server's `merge_pull_request`, only while the agent's GitHub settings and the workspace allow it.
          *
          *     Safe to retry: a branch has at most one open pull request. When GitHub already has an open one for the branch, on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.
          *
@@ -3310,7 +3404,7 @@ export interface paths {
          * Start a workflow the agent's settings allow
          * @description Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's settings must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says, and so is a branch an agent has ever pushed to or, the default branch aside, merged into (`pushed_ref_refused`); a person can start that run on GitHub. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).
          *
-         *     `inputs` go to GitHub as given and are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.
+         *     `inputs` are checked for secrets, each of them, then go to GitHub as given; they are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
@@ -7382,7 +7476,7 @@ export interface paths {
         get?: never;
         /**
          * Save the agent's GitHub settings
-         * @description Replaces the agent's whole settings row in one transaction and makes no new settings version: a new session reads it at once, a session already running on the agent's settings takes a change that widens from its next turn, and a change that narrows reaches running sessions at once. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active settings' policy (`allow` without active settings or GitHub settings in them, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent merge the pull request its own session opened, under the ceiling's `merge`; a settings version's pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
+         * @description Replaces the agent's whole settings row in one transaction and makes no new settings version: a new session reads it at once, a session already running on the agent's settings takes a change that widens from its next turn, and a change that narrows reaches running sessions at once. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active settings' policy (`allow` without active settings or GitHub settings in them, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent merge pull requests, whoever opened them, under the ceiling's `merge`; a settings version's pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9447,7 +9541,7 @@ export interface paths {
         };
         /**
          * Current outcome of an accepted command
-         * @description Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:
+         * @description Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. When the work could not start, `error.code` is the kind of failure (`LAUNCH_FAILED`, `CATALOG_MISMATCH` and, for a `resume`, `CHECKPOINT_UNAVAILABLE` or `RECOVERY_REQUIRED`) and `error.message` one fixed sentence for it, the same for every reader; the details are in the server log only. `result` depends on `operation`:
          *
          *     - `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.
          *     - `interrupt`: `{turn_id, terminal, no_op}` once settled.
@@ -9459,8 +9553,8 @@ export interface paths {
          *     - `push`: `{verdict, refusal, repository_id, git_commit, target_branch, previous_commit, remote_ref}` and more, one for each branch or tag of a session's `git push`; `verdict` is `allow` or `refuse`, a refused one is `failed` with the reason in `refusal` and `error`, and fields it never read are null. `actor` names who asked for the turn.
          *     - `request_push`, `resolve_push`, `decide_push`: no longer written, since a session pushes with git; ones written before still read, with `{push_request_id, action | decision, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`.
          *     - `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always) for `update_pull_request`. That one also has `{state, changed}`: the pull request's state after the call, and whether the call closed or reopened it. A merged pull request is neither closed nor reopened: `pull_request_merged` (`PULL_REQUEST_MERGED`).
-         *     - `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.
-         *     - `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request of the session with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session, such as one it found open on the branch; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.
+         *     - `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, when the session's agent closes one the session did not open with the built-in `github` MCP server's `close_other_pull_request` (a title or author that is not GitHub's is `failed` with `reason_code` `pull_request_differs`), and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.
+         *     - `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request, whoever opened it, with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) or `repository_not_allowed` before GitHub is called, or `no_pull_request`, `pull_request_differs` (a title or author that is not GitHub's), `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.
          *     - `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.
          *     - `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.
          *     - `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.
@@ -9500,9 +9594,11 @@ export interface paths {
          * How a period's model calls went, and what each filter keeps
          * @description Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
+         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
          *
-         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.
+         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9524,7 +9620,9 @@ export interface paths {
         };
         /**
          * The median time a period's model calls took
-         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest. It changes nothing.
+         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9546,9 +9644,11 @@ export interface paths {
         };
         /**
          * How each model connection does
-         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at.
+         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at.
          *
-         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period. It changes nothing.
+         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9594,7 +9694,9 @@ export interface paths {
         };
         /**
          * Find model calls by a number
-         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.
+         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing.
+         *
+         *     A call moved to file storage is found by its own number through the time it was charged. One with no cost, such as a call that failed, and any moved call by the provider's request id, are found only with `from` and `to`. So an answer that finds nothing and was given neither has `moved_through` when the workspace has moved calls: the last day (UTC) with any. A page may hold fewer calls than `limit` and still have a `next_cursor`. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9640,7 +9742,9 @@ export interface paths {
          * List a period's model calls
          * @description The calls `GET /v1/usage/model-calls/summary` counts for the same query, one page at a time. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in. It changes nothing.
+         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than `limit` and still have a next one. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `sort=recent` takes any part of the time. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9662,7 +9766,7 @@ export interface paths {
         };
         /**
          * Get one model call
-         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC).`cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9857,6 +9961,21 @@ export interface components {
              * @constant
              */
             requester_departed?: "true";
+            /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
         };
         ListAgentsQuery: {
             cursor?: string;
@@ -10150,10 +10269,41 @@ export interface components {
              */
             requester_departed?: "true";
             /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
+            /**
              * @description `agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.
              * @enum {string}
              */
             by?: "agent";
+        };
+        OverviewQuery: {
+            /**
+             * Format: date-time
+             * @description When the reader's day began, by their own clock.
+             */
+            since: string;
+        };
+        ListConversationRepliesQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: uuid */
+            agent_id?: string;
         };
         TimelineQuery: {
             cursor?: string;
@@ -10313,7 +10463,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10354,7 +10504,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10412,7 +10562,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10460,6 +10610,28 @@ export interface components {
             /** @default 50 */
             limit: number;
             cursor?: string;
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+        };
+        ModelCallDetailQuery: {
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
         };
         ModelCallFileQuery: {
             /**
@@ -10474,7 +10646,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10973,6 +11145,33 @@ export interface components {
             };
             signals: ("logs" | "metrics" | "traces")[];
             credential?: string | null;
+        };
+        ConnectEngineMonitoringRequest: {
+            target: {
+                /** @constant */
+                destination: "grafana_cloud";
+                endpoint: string;
+                instance_id: string;
+            } | {
+                /** @constant */
+                destination: "datadog";
+                /** @enum {string} */
+                site: "ap1.datadoghq.com" | "ap2.datadoghq.com" | "datadoghq.com" | "us3.datadoghq.com" | "us5.datadoghq.com" | "datadoghq.eu";
+            } | {
+                /** @constant */
+                destination: "langfuse";
+                /** @enum {string} */
+                region: "jp" | "us" | "eu";
+                project_id: string;
+            } | {
+                /** @constant */
+                destination: "custom";
+                endpoint: string;
+            };
+            signals: ("logs" | "metrics" | "traces")[];
+            credential?: string | null;
+            /** @default false */
+            include_content: boolean;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -11539,15 +11738,29 @@ export interface components {
         };
         AdminClosePullRequestsRequest: {
             justification: string;
+            /** @description Closes only these: the `url` of pull requests an earlier answer left open. When one is not an address on record for the session, nothing is closed. Every open one when omitted. */
+            urls?: string[];
         };
         AdminClosePullRequestsResponse: {
             pull_requests: {
                 number: number;
                 /**
-                 * @description `open` when it could not be closed. Send the request again to try those.
+                 * @description `open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again.
                  * @enum {string}
                  */
                 state: "closed" | "merged" | "open";
+                /**
+                 * @description An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.
+                 * @constant
+                 */
+                emergency_stopped?: true;
+                /** @description With `open`: true when sending the request again may close it, as after GitHub did not answer or its rate limit; false when someone has to change something first, or close it on GitHub. Absent when the session was no longer frozen, and from a server older than the field. */
+                retryable?: boolean;
+                /**
+                 * Format: uri
+                 * @description Its address on GitHub. Absent from a server older than the field.
+                 */
+                url?: string;
             }[];
         };
         AdminSessionExecutionRequest: {
@@ -12017,7 +12230,7 @@ export interface components {
             next_cursor: string | null;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed`, `finished_since`, `failed_since`, `long_wait` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -12031,7 +12244,7 @@ export interface components {
                  */
                 cut_off: number;
             };
-            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Nor is it present with `finished_since`, `failed_since` or `long_wait`. Absent from a server older than the field. */
             out_of_view?: {
                 queued: number;
                 running: number;
@@ -12294,6 +12507,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -12548,6 +12763,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -13043,15 +13260,15 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
-                reason: "sign_in_again" | "not_connected";
+                reason?: "sign_in_again" | "not_connected";
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -13247,15 +13464,15 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
-                reason: "sign_in_again" | "not_connected";
+                reason?: "sign_in_again" | "not_connected";
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
-            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
             mcp_refusals?: ({
                 server: string;
                 /** @enum {string} */
@@ -13655,7 +13872,7 @@ export interface components {
                     /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                     details?: {
                         /** @enum {string} */
-                        name: "change" | "reason";
+                        name: "change" | "reason" | "title" | "openedBy";
                         value: string;
                     }[];
                 };
@@ -13769,7 +13986,7 @@ export interface components {
                     /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                     details?: {
                         /** @enum {string} */
-                        name: "change" | "reason";
+                        name: "change" | "reason" | "title" | "openedBy";
                         value: string;
                     }[];
                 };
@@ -13894,7 +14111,7 @@ export interface components {
                         /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                         details?: {
                             /** @enum {string} */
-                            name: "change" | "reason";
+                            name: "change" | "reason" | "title" | "openedBy";
                             value: string;
                         }[];
                     };
@@ -14244,15 +14461,15 @@ export interface components {
                      * @enum {string}
                      */
                     workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-                    /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. */
+                    /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
                     own_accounts_unused?: {
                         server: string;
                         /** @enum {string} */
-                        reason: "sign_in_again" | "not_connected";
+                        reason?: "sign_in_again" | "not_connected";
                         /** @enum {string} */
                         used: "agent" | "workspace" | "none";
                     }[];
-                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads, signed in. */
                     mcp_refusals?: ({
                         server: string;
                         /** @enum {string} */
@@ -16248,6 +16465,117 @@ export interface components {
             view: "home";
             seen_at: string | null;
         };
+        OverviewResponse: {
+            day: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                /** @description Of `finished`, the sessions that asked nobody for a permission or an answer since `since`. */
+                finished_without_asking: number;
+                queued: number;
+            };
+            /** @description Up to 5 agents, the last to work first. One that never worked where the reader may see is left out. */
+            agents: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** Format: date-time */
+                last_active_at: string;
+            }[];
+            /** @description Sessions whose request has waited over 30 minutes, as `long_wait` of `GET /v1/sessions` lists them, and whom they wait for: who asked for the work or, when that is no live member, the agent's admins. */
+            long_waits: {
+                sessions: number;
+                oldest_at: string | null;
+                people: {
+                    /** Format: uuid */
+                    user_id: string;
+                    /** @description Null for a person with no display name of their own. */
+                    display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
+                    sessions: number;
+                }[];
+            };
+            /** @description Routines that stopped without a person pausing them. */
+            stopped_routines: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
+            }[];
+        };
+        ListConversationRepliesResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                at: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                place: "channel" | "dm";
+                slack_channel: {
+                    name: string | null;
+                    is_private: boolean;
+                } | null;
+                requester: ({
+                    /** @constant */
+                    kind: "user";
+                    /** Format: uuid */
+                    user_id: string;
+                } | {
+                    /** @constant */
+                    kind: "slack_user";
+                } | {
+                    /** @constant */
+                    kind: "slack_bot";
+                } | {
+                    /** @constant */
+                    kind: "operator";
+                } | {
+                    /** @constant */
+                    kind: "agent";
+                } | {
+                    /** @constant */
+                    kind: "routine";
+                }) | {
+                    kind: string;
+                };
+            }[];
+            next_cursor: string | null;
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
+            }[];
+        };
         TimelineResponse: {
             items: {
                 id: string;
@@ -16838,9 +17166,59 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             } | null;
+            engines: {
+                /** @enum {string} */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+                name: string;
+                beta_signals: ("logs" | "metrics" | "traces")[];
+                connection: {
+                    target: {
+                        /** @constant */
+                        destination: "grafana_cloud";
+                        endpoint: string;
+                        instance_id: string;
+                    } | {
+                        /** @constant */
+                        destination: "datadog";
+                        /** @enum {string} */
+                        site: "ap1.datadoghq.com" | "ap2.datadoghq.com" | "datadoghq.com" | "us3.datadoghq.com" | "us5.datadoghq.com" | "datadoghq.eu";
+                    } | {
+                        /** @constant */
+                        destination: "langfuse";
+                        /** @enum {string} */
+                        region: "jp" | "us" | "eu";
+                        project_id: string;
+                    } | {
+                        /** @constant */
+                        destination: "custom";
+                        endpoint: string;
+                    };
+                    has_credential: boolean;
+                    /** @enum {string} */
+                    state: "connected" | "partly_failing" | "failing";
+                    last_sent_at: string | null;
+                    signals: {
+                        /** @enum {string} */
+                        signal: "logs" | "metrics" | "traces";
+                        last_sent_at: string | null;
+                        failure: {
+                            /** @enum {string} */
+                            reason: "credential_refused" | "not_found" | "too_large" | "too_many_requests" | "redirected" | "request_refused" | "receiver_error" | "records_refused" | "unreachable" | "timed_out" | "address_not_allowed" | "https_required" | "credential_required" | "addresses_pending" | "credential_unreadable";
+                            status: number | null;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                    }[];
+                    from_environment: boolean;
+                    include_content: boolean;
+                    /** Format: date-time */
+                    updated_at: string;
+                } | null;
+            }[];
         };
         ConnectMonitoringResponse: {
             /** @constant */
@@ -16884,6 +17262,7 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             };
@@ -16956,6 +17335,7 @@ export interface components {
                     } | null;
                 }[];
                 from_environment: boolean;
+                include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
             };
@@ -18822,6 +19202,14 @@ export interface components {
                     change: "linked" | "unlinked";
                     method: string | null;
                 }[];
+                admins_added?: {
+                    /** Format: date-time */
+                    at: string;
+                    admin_name: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "role_change" | "invite" | "own_invite" | "operator" | "you_by_role_change" | "you_by_operator";
+                }[];
                 /** Format: uuid */
                 login_session_id?: string;
             } | null;
@@ -18915,6 +19303,12 @@ export interface components {
             };
             /** @enum {string} */
             slack_account?: "unconfirmed" | "unreadable";
+            slack_channel_members?: {
+                /** @enum {string} */
+                cause: "unreachable" | "timeout" | "rate_limited" | "disconnected" | "credentials" | "missing_scope" | "unreadable" | "unknown" | "not_linked";
+                /** Format: date-time */
+                check_again_at?: string;
+            };
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */
@@ -19737,6 +20131,8 @@ export interface components {
                 duration_ms: number | null;
             }[];
             next_cursor: string | null;
+            /** Format: date */
+            moved_through?: string;
         };
         ModelCallDetailResponse: {
             call: {
@@ -29216,7 +29612,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The member is the primary owner (`details.reason_code: primary_owner`), or password sign-in is closed and they are not the emergency admin (`password_login_closed`). */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed, whoever the member is (`details.reason_code: password_login_closed`), or the member is the primary owner (`primary_owner`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40633,7 +41029,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The connection, and how the latest tries went. */
+            /** @description The connections, and how the latest tries went. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40667,8 +41063,19 @@ export interface operations {
                      *           }
                      *         ],
                      *         "from_environment": false,
+                     *         "include_content": false,
                      *         "updated_at": "2026-01-01T00:00:00.000Z"
-                     *       }
+                     *       },
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["Monitoring"];
@@ -40886,7 +41293,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No connection. */
+            /** @description No connection for the server's own data. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40895,7 +41302,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "connection": null
+                     *       "connection": null,
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["Monitoring"];
@@ -41024,6 +41441,7 @@ export interface operations {
                      *           }
                      *         ],
                      *         "from_environment": false,
+                     *         "include_content": false,
                      *         "updated_at": "2026-01-01T00:00:00.000Z"
                      *       }
                      *     }
@@ -41057,6 +41475,475 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. There is no connection (`details.reason_code: monitoring_connection_changed`). */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    connectEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "target": {
+                 *         "destination": "langfuse",
+                 *         "region": "eu",
+                 *         "project_id": "<id>"
+                 *       },
+                 *       "signals": [
+                 *         "traces"
+                 *       ],
+                 *       "credential": "<secret key>",
+                 *       "include_content": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConnectEngineMonitoringRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored, or why not. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "outcome": "refused",
+                     *       "field": "credential",
+                     *       "reason": "credential_required"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConnectMonitoringResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    disconnectEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No connection for this engine's data. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "connection": {
+                     *         "target": {
+                     *           "destination": "datadog",
+                     *           "site": "us5.datadoghq.com"
+                     *         },
+                     *         "has_credential": true,
+                     *         "state": "partly_failing",
+                     *         "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *         "signals": [
+                     *           {
+                     *             "signal": "logs",
+                     *             "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *             "failure": null
+                     *           },
+                     *           {
+                     *             "signal": "traces",
+                     *             "last_sent_at": "2026-01-01T00:00:00.000Z",
+                     *             "failure": {
+                     *               "reason": "too_many_requests",
+                     *               "status": 429,
+                     *               "at": "2026-01-01T00:01:00.000Z"
+                     *             }
+                     *           }
+                     *         ],
+                     *         "from_environment": false,
+                     *         "include_content": false,
+                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *       },
+                     *       "engines": [
+                     *         {
+                     *           "engine": "claude_agent_sdk",
+                     *           "name": "Claude Code",
+                     *           "beta_signals": [
+                     *             "traces"
+                     *           ],
+                     *           "connection": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Monitoring"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    testEngineMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The engine, as GET /v1/monitoring lists it. */
+                engine: "claude_agent_sdk" | "pi_coding_agent";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How each signal went, and the connection after it. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "results": [
+                     *         {
+                     *           "signal": "logs",
+                     *           "failure": null
+                     *         },
+                     *         {
+                     *           "signal": "traces",
+                     *           "failure": {
+                     *             "reason": "too_many_requests",
+                     *             "status": 429
+                     *           }
+                     *         }
+                     *       ],
+                     *       "connection": {
+                     *         "target": {
+                     *           "destination": "datadog",
+                     *           "site": "us5.datadoghq.com"
+                     *         },
+                     *         "has_credential": true,
+                     *         "state": "partly_failing",
+                     *         "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *         "signals": [
+                     *           {
+                     *             "signal": "logs",
+                     *             "last_sent_at": "2026-01-01T00:01:00.000Z",
+                     *             "failure": null
+                     *           },
+                     *           {
+                     *             "signal": "traces",
+                     *             "last_sent_at": "2026-01-01T00:00:00.000Z",
+                     *             "failure": {
+                     *               "reason": "too_many_requests",
+                     *               "status": 429,
+                     *               "at": "2026-01-01T00:01:00.000Z"
+                     *             }
+                     *           }
+                     *         ],
+                     *         "from_environment": false,
+                     *         "include_content": false,
+                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TestMonitoringResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };
@@ -43971,6 +44858,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
             };
             header?: never;
             path?: never;
@@ -44180,7 +45070,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
              */
             403: {
                 headers: {
@@ -44306,6 +45196,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
                 by?: "agent";
             };
             header?: never;
@@ -44369,6 +45262,261 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readOverview: {
+        parameters: {
+            query: {
+                since: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The day's figures, and what waits for a person. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "day": {
+                     *         "finished": 12,
+                     *         "finished_without_asking": 9,
+                     *         "failed": 1,
+                     *         "replies": 34,
+                     *         "running": 2,
+                     *         "queued": 0
+                     *       },
+                     *       "agents": [
+                     *         {
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "finished": 12,
+                     *           "failed": 1,
+                     *           "replies": 34,
+                     *           "running": 2,
+                     *           "last_active_at": "2026-10-12T08:30:00Z"
+                     *         }
+                     *       ],
+                     *       "long_waits": {
+                     *         "sessions": 1,
+                     *         "oldest_at": "2026-10-12T07:10:00Z",
+                     *         "people": [
+                     *           {
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *             "display_name": "Ada",
+                     *             "sessions": 1
+                     *           }
+                     *         ]
+                     *       },
+                     *       "stopped_routines": [
+                     *         {
+                     *           "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *           "name": "Nightly dependency check",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "paused_reason": "misses"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listConversationReplies: {
+        parameters: {
+            query: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of answered messages. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0b9d6f7e-3c1a-4f58-8e2d-7a4c5b6d8e90",
+                     *           "at": "2026-10-12T08:30:00Z",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "place": "channel",
+                     *           "slack_channel": {
+                     *             "name": "releases",
+                     *             "is_private": false
+                     *           },
+                     *           "requester": {
+                     *             "kind": "user",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "people": [
+                     *         {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada",
+                     *           "active": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListConversationRepliesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. A query its schema refuses, or a `cursor` this list did not hand out. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -47341,7 +48489,7 @@ export interface operations {
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              */
@@ -47444,7 +48592,8 @@ export interface operations {
                      *       "pull_requests": [
                      *         {
                      *           "number": 7,
-                     *           "state": "closed"
+                     *           "state": "closed",
+                     *           "url": "https://github.com/acme/app/pull/7"
                      *         }
                      *       ]
                      *     }
@@ -47523,6 +48672,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PULL_REQUEST_MISSING`: The session has no such pull request. Here: an address in `urls` is not one on record for the session, so nothing was closed. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PULL_REQUEST_MISSING";
                         };
                     };
                 };
@@ -47673,7 +48837,7 @@ export interface operations {
              *     - `REQUEST_STALE`: The request was made against state that has since moved on.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.
@@ -48835,7 +49999,7 @@ export interface operations {
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
@@ -49424,7 +50588,7 @@ export interface operations {
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
@@ -50370,7 +51534,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -50420,7 +51584,8 @@ export interface operations {
              * @description - `PUSH_NOT_PUSHED`: The session has not pushed the branch; a pull request opens only from a branch it pushed.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the branch holds another commit than the one the session pushed (`refusal: head_moved`), or its pull request is open into another branch than `base` (`base_differs`).
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
              */
             409: {
                 headers: {
@@ -50431,7 +51596,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "PUSH_NOT_PUSHED" | "REVISION_CONFLICT" | "CATALOG_MISMATCH" | "GITHUB_REFUSED";
+                            code?: "PUSH_NOT_PUSHED" | "REVISION_CONFLICT" | "CATALOG_MISMATCH" | "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -50556,7 +51721,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -50606,7 +51771,8 @@ export interface operations {
              * @description - `PULL_REQUEST_MISSING`: The session has no such pull request. Here: the session has no pull request of that number in the repository.
              *     - `PULL_REQUEST_MERGED`: The pull request was merged; a merged pull request is neither closed nor reopened.
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
              */
             409: {
                 headers: {
@@ -50617,7 +51783,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "CATALOG_MISMATCH" | "GITHUB_REFUSED";
+                            code?: "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "CATALOG_MISMATCH" | "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -50746,7 +51912,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -50795,7 +51961,8 @@ export interface operations {
             /**
              * @description - `PULL_REQUEST_MISSING`: The session has no such pull request. Here: the session has no pull request of that number in the repository.
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
              */
             409: {
                 headers: {
@@ -50806,7 +51973,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "PULL_REQUEST_MISSING" | "CATALOG_MISMATCH" | "GITHUB_REFUSED";
+                            code?: "PULL_REQUEST_MISSING" | "CATALOG_MISMATCH" | "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -50892,7 +52059,7 @@ export interface operations {
                     "application/json": components["schemas"]["DispatchWorkflowResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when an input holds what looks like a secret (`refusal: secret_found`): `details.places` names the input and line of each, never the value, and no run was started. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -50924,7 +52091,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -50970,7 +52137,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /**
+             * @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -50980,7 +52150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "GITHUB_REFUSED";
+                            code?: "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -51001,7 +52171,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the dispatch; the message never repeats the inputs. */
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the inputs for secrets did not finish and no run was started (`refusal: secret_check_unfinished`), or GitHub refused or failed the dispatch; the message never repeats the inputs. */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -51070,7 +52240,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -51101,7 +52271,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -51208,7 +52378,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -51254,7 +52424,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /**
+             * @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -51264,7 +52437,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "GITHUB_REFUSED";
+                            code?: "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -52555,7 +53728,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -52601,7 +53774,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /**
+             * @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin stopped the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -52611,7 +53787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "GITHUB_REFUSED";
+                            code?: "GITHUB_REFUSED" | "SESSION_STOPPED";
                         };
                     };
                 };
@@ -52957,7 +54133,7 @@ export interface operations {
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, so a stale revision answers this even on a session that is already paused.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
@@ -53149,7 +54325,7 @@ export interface operations {
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, but after `closed`: a closed session answers `SESSION_CLOSED` whatever the revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. The session is pausing; close it once it is paused.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. The platform is stopping the session; close it once it is `stopped`.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. The platform is stopping the session; close it once it is `stopped`.
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). The session is `recovery_required`, or `stopped` and cannot be resumed; end it with a recovery close instead.
@@ -53342,7 +54518,7 @@ export interface operations {
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here it is also the answer when the revision matches but `expected_admission_state` is not the session's admission (the message names the current one): rereading for a new revision is not enough, decide again on the admission the session is in now. When both differ, the message is about the revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Reserved: this operation does not currently return it, because it accepts a session in that state.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). Reserved: this operation does not currently return it, because it accepts a session in that state.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              */
@@ -54159,7 +55335,7 @@ export interface operations {
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session a failed restore did not stop.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
-             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
+             *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). The execution is not yet confirmed gone, or `start_fresh` while a turn's outcome is still unknown on a session with a committed checkpoint.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. `confirm_completed` with no committed checkpoint that reaches the target turn.
@@ -95171,6 +96347,8 @@ export interface operations {
                 limit?: number;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -95519,7 +96697,10 @@ export interface operations {
     };
     getModelCall: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -95616,6 +96797,21 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ModelCallDetailResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

@@ -109,9 +109,9 @@ import { sessionGitHubMcpOf } from "../github/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  catalogMismatchCause,
+  CATALOG_MISMATCH_CAUSE,
   countLaunchGiveUp,
-  modelRemovedCause,
+  MODEL_REMOVED_CAUSE,
   quarantineLaunch,
 } from "../scheduler/index.ts";
 import {
@@ -253,7 +253,13 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
+import { describeSpecRuntime, specRuntime } from "./spec-runtime.ts";
 import { standingRefusals } from "./standing-refusals.ts";
+import {
+  logCutStartup,
+  logStartFailure,
+  startFailure,
+} from "./start-failures.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
@@ -273,7 +279,7 @@ import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
-import { leavesAtBoundary } from "./worker-change.ts";
+import { leavesAtBoundary, leavesForAskerGone } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionSignInAgainOf,
@@ -888,25 +894,6 @@ type RunnableFields = Pick<
   | "branch"
 >;
 
-function specRuntime(session: {
-  runtimeSpec: Record<string, unknown> | null;
-}): { kind: string; version: string } | null {
-  const runtime = session.runtimeSpec?.runtime as
-    | { kind?: unknown; version?: unknown }
-    | undefined;
-  return typeof runtime?.kind === "string" &&
-    typeof runtime.version === "string"
-    ? { kind: runtime.kind, version: runtime.version }
-    : null;
-}
-
-function describeSpecRuntime(session: {
-  runtimeSpec: Record<string, unknown> | null;
-}): string {
-  const runtime = specRuntime(session);
-  return runtime === null ? "(none)" : `${runtime.kind} ${runtime.version}`;
-}
-
 /** The session row as `placementRefusal` reads it. */
 function placementOf(session: RunnableFields): SessionPlacement {
   return {
@@ -1083,6 +1070,7 @@ async function giveUpOnCatalogMismatch(
   >,
   judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
+  logger: StructuredLogger | undefined,
 ): Promise<"catalog_mismatch" | "context_gap" | "followed" | null> {
   const { runnable } = input;
   const [session] = await tx
@@ -1188,8 +1176,9 @@ async function giveUpOnCatalogMismatch(
           ? `repository ${session.repositoryId ?? "(none)"} at the session's URL and branch is not in this host's catalog`
           : `runtime ${describeSpecRuntime(session)} of the session is not shipped by this host's worker images`;
   await countLaunchGiveUp(tx, launch.executionId, detail);
+  logStartFailure(logger, launch, detail);
   if (removed === null) {
-    await quarantineLaunch(tx, ref, session.id, catalogMismatchCause(detail));
+    await quarantineLaunch(tx, ref, session.id, CATALOG_MISMATCH_CAUSE);
     return "catalog_mismatch";
   }
   // The stream and the thread say which model left and where to list it
@@ -1209,7 +1198,7 @@ async function giveUpOnCatalogMismatch(
     connectionId,
     turnId: waiting === undefined ? null : String(waiting.id),
   });
-  await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
+  await quarantineLaunch(tx, ref, session.id, MODEL_REMOVED_CAUSE);
   return "catalog_mismatch";
 }
 
@@ -1705,6 +1694,7 @@ export function createPostgresWorkerUnitOfWork(
                   { ...input, runnable },
                   judgedAt,
                   input.now,
+                  options.logger,
                 );
           if (givenUp !== "followed") {
             return { outcome: givenUp ?? "no_session" };
@@ -2065,7 +2055,11 @@ export function createPostgresWorkerUnitOfWork(
                 leaves: options.leavesUnsaved,
               });
         if (handover !== null || !head) {
-          return { ...none, ...handover, ...unsaved };
+          const leaves =
+            draining || modelGone || overBudget || handover || unsaved
+              ? null
+              : await leavesForAskerGone(tx, fenced.session, fenced.attempt);
+          return { ...none, ...handover, ...unsaved, ...leaves };
         }
         const { message, turn } = head;
 
@@ -3083,6 +3077,9 @@ export function createPostgresWorkerUnitOfWork(
           .where(ownedAttempt(fence))
           .returning({ id: attempts.id, executionId: attempts.executionId });
         if (!attempt) return { released: false };
+        if (fenced.outcome === "ok") {
+          logCutStartup(options.logger, fenced.session, input);
+        }
         await revokeCredentials(tx, fence.attemptId, now);
         // The epoch moves on so nothing from this attempt lands later, but
         // pod_id/execution_id stay: the session is not claimable until the
@@ -3161,12 +3158,14 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             await failResume(tx, {
               sessionId: session.id,
-              error: {
-                code: "CHECKPOINT_UNAVAILABLE",
-                message: `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
-              },
+              error: startFailure("CHECKPOINT_UNAVAILABLE"),
               now,
             });
+            logStartFailure(
+              options.logger,
+              fence,
+              `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
+            );
             return { outcome: "restore_mismatch" };
           }
           await completeResume(tx, session, now);
@@ -3204,6 +3203,7 @@ export function createPostgresWorkerUnitOfWork(
           error: input.error,
           now,
         });
+        logStartFailure(options.logger, fence, input.error.message);
         return { outcome: "ok", failed: true };
       });
     },

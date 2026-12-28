@@ -64,7 +64,6 @@ import {
   isNotNull,
   isNull,
   max,
-  not,
   sql,
 } from "drizzle-orm";
 import {
@@ -123,6 +122,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import type { ArchivedObjectSource } from "./archive-objects.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import { availableActions } from "./available-actions.ts";
 import {
@@ -134,6 +134,7 @@ import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
 import { continuesFromSave, messageTakesOn } from "./cut-turn-wait.ts";
+import { askedPersonSince } from "./day-outcomes.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import {
@@ -188,7 +189,6 @@ import { countVisibleSessions } from "./session-agent-counts.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
-  type ArchivedEventSource,
   archiveChunkHolding,
   archiveChunksAfter,
   createArchivedEventCache,
@@ -196,7 +196,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import { LAST_TURN_CUT_OFF, sessionFilter } from "./session-fleet.ts";
+import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -221,7 +221,7 @@ import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
-import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
+import { eventShown } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1078,7 +1078,7 @@ export function createPostgresSessionReader(
     neutralize?: NeutralizeEvent;
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
-    archivedEvents?: ArchivedEventSource | undefined;
+    archivedEvents?: ArchivedObjectSource | undefined;
     line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
@@ -1236,6 +1236,8 @@ export function createPostgresSessionReader(
     rows: {
       session: SessionRow;
       awaiting: NonNullable<SessionRecord["awaiting"]>;
+      /** Of a list read with `finished_since` alone. */
+      askedPerson?: boolean | null;
       lastEventAt: Date | null;
     }[],
     // READ_AT of the statement that read awaiting.
@@ -1267,7 +1269,7 @@ export function createPostgresSessionReader(
         await executor
           .select({ id: sessions.id })
           .from(sessions)
-          .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF))
+          .where(and(inArray(sessions.id, ids), lastTurnCutOff("true")))
       ).map((row) => row.id),
     );
     const firstTurnOf = (session: SessionRow) =>
@@ -1333,7 +1335,7 @@ export function createPostgresSessionReader(
       ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
-    return rows.map(({ session: row, awaiting, lastEventAt }) => {
+    return rows.map(({ session: row, awaiting, askedPerson, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
         .filter((turn) => turn.status !== "queued")
@@ -1393,6 +1395,7 @@ export function createPostgresSessionReader(
         ...(costSeen?.has(row.id) === false
           ? {}
           : { cost_usd: row.costUsd.toFixed(6) }),
+        ...(typeof askedPerson === "boolean" && { asked_person: askedPerson }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
@@ -1439,6 +1442,7 @@ export function createPostgresSessionReader(
               session: sessions,
               cursorAt: CREATED_AT_TEXT,
               awaiting: awaitingOfSession(db),
+              askedPerson: askedPersonSince(query.finished_since),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
             })
@@ -1446,11 +1450,7 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.last_turn_cut_off === undefined
-                  ? undefined
-                  : query.last_turn_cut_off === "true"
-                    ? LAST_TURN_CUT_OFF
-                    : not(LAST_TURN_CUT_OFF),
+                lastTurnCutOff(query.last_turn_cut_off),
                 cursor
                   ? sql`(${sessions.createdAt}, ${sessions.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
                   : undefined,
@@ -1892,12 +1892,10 @@ export function createPostgresSessionReader(
           row.turn_sequence === null
             ? undefined
             : withheld.get(Number(row.turn_sequence));
-        const payload =
-          deletedAt !== undefined
-            ? withheldEventPayload(neutral)
-            : owned.titleDeleted && neutral.event === "status"
-              ? withoutTitle(neutral)
-              : neutral;
+        const payload = eventShown(neutral, {
+          withheld: deletedAt !== undefined,
+          titleDeleted: owned.titleDeleted,
+        });
         if (payload !== stored.payload) {
           filledBytes +=
             byteLength(payload.data) - byteLength(stored.payload.data);

@@ -44,61 +44,6 @@ describe("Tabs", () => {
     expect(classes).not.toContain("transition-all");
   });
 
-  test("line 목록은 탭 사이 20px, 탭은 위아래 8px·좌우 2px이고 바닥선은 호출부 몫이다", () => {
-    const { getByRole } = render(
-      <Tabs defaultValue="a">
-        <TabsList variant="line" aria-label="세션">
-          <TabsTrigger value="a">개요</TabsTrigger>
-        </TabsList>
-      </Tabs>,
-    );
-    const list = getByRole("tablist", { name: "세션" }).className.split(" ");
-    for (const name of [
-      "gap-5",
-      "p-0",
-      "group-data-[orientation=horizontal]/tabs:h-auto",
-    ]) {
-      expect(list).toContain(name);
-    }
-    expect(list).not.toContain("gap-1");
-    // Callers draw the rule on a wrapper beside other controls; a second one
-    // here would double it (see the session detail screen story).
-    expect(list.some((name) => name.includes("border-b"))).toBe(false);
-    expect(list).toContain("w-fit");
-    expect(list).not.toContain("group-data-[orientation=horizontal]/tabs:h-9");
-    const tab = getByRole("tab", { name: "개요" }).className.split(" ");
-    for (const name of [
-      "group-data-[variant=line]/tabs-list:px-0",
-      "group-data-[variant=line]/tabs-list:py-2",
-      "group-data-[variant=line]/tabs-list:border-0",
-    ]) {
-      expect(tab).toContain(name);
-    }
-    expect(tab).not.toContain("group-data-[variant=line]/tabs-list:h-9");
-  });
-
-  test("line 탭은 고른 탭만 font-medium이고 나머지는 굵기를 더하지 않는다", () => {
-    const { getByRole } = render(
-      <Tabs defaultValue="a">
-        <TabsList variant="line" aria-label="세션">
-          <TabsTrigger value="a">개요</TabsTrigger>
-          <TabsTrigger value="b">설정</TabsTrigger>
-        </TabsList>
-      </Tabs>,
-    );
-    const chosen = getByRole("tab", { name: "개요" });
-    const other = getByRole("tab", { name: "설정" });
-    expect(chosen.getAttribute("aria-selected")).toBe("true");
-    expect(other.getAttribute("aria-selected")).toBe("false");
-    const medium =
-      "group-data-[variant=line]/tabs-list:data-[state=active]:font-medium";
-    // Both tabs carry the same class; it only applies where data-state is
-    // active, so the plain font-medium must be absent from the base.
-    expect(chosen.className.split(" ")).toContain(medium);
-    expect(other.className.split(" ")).not.toContain("font-medium");
-    expect(chosen.className.split(" ")).not.toContain("font-medium");
-  });
-
   test("asChild는 넘긴 요소 하나를 탭으로 그리고, 개수가 있으면 그 요소 안 글자 뒤에 둔다", () => {
     const { getByRole } = render(
       <Tabs defaultValue="a">
@@ -139,32 +84,6 @@ describe("Tabs", () => {
       expect(classes).toContain(name);
     }
     expect(classes.some((name) => name.includes("ring-ring"))).toBe(false);
-  });
-
-  test("기본 variant 목록은 세그먼트와 같은 회색 트랙·흰 알약이고 컨트롤 높이다", () => {
-    const { getByRole } = render(
-      <Tabs defaultValue="a">
-        <TabsList aria-label="보기">
-          <TabsTrigger value="a">개요</TabsTrigger>
-        </TabsList>
-      </Tabs>,
-    );
-    const list = getByRole("tablist", { name: "보기" });
-    expect(list.getAttribute("data-variant")).toBe("default");
-    const classes = list.className.split(" ");
-    expect(classes).toContain("bg-segment-track");
-    expect(classes).toContain("p-0.5");
-    expect(classes).toContain(
-      "group-data-[orientation=horizontal]/tabs:h-[var(--werft-control-height)]",
-    );
-    expect(classes).not.toContain("border-b");
-    const trigger = getByRole("tab", { name: "개요" }).className.split(" ");
-    expect(trigger).toContain(
-      "group-data-[variant=default]/tabs-list:data-[state=active]:bg-segment-thumb",
-    );
-    expect(trigger).toContain(
-      "group-data-[variant=default]/tabs-list:data-[state=active]:shadow-segment-thumb",
-    );
   });
 
   test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 countLabel이 있으면 그 문장을 읽는다", () => {

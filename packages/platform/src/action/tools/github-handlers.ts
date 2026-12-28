@@ -5,6 +5,8 @@ import { done, type ToolHandlers } from "./handler.ts";
  * session API's own service function. A new tool adds a line here.
  */
 export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
+  check_github_switches: async ({ switches }) => done(switches),
+
   list_repositories: async ({ services, sessionId }, args) =>
     done(await services.attachments.list(sessionId, args)),
 
@@ -66,6 +68,9 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
         readBody: async () => body,
       }),
     ),
+
+  close_other_pull_request: async ({ services, actor, sessionId }, body) =>
+    done(await services.pullRequests.closeOther(actor, sessionId, body)),
 
   merge_pull_request: async (
     { services, actor, sessionId },

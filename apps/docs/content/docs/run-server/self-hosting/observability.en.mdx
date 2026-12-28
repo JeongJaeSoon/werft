@@ -60,7 +60,7 @@ curl -sS -w '\n' "$API/readyz"
 
 The worker keeps events queued until the gateway acknowledges them. A `question` event and the `needs_input` state commit in the same transaction; answers and close reasons are recorded in `pending_requests` via `settled_outcome` (`answered`, `expired`, `cancelled`), `settled_reason` (`park`, `shutdown`, `interrupt`, `refused`, and `allow_refused` for an allow left unused because the person who gave it can no longer approve), and `settled_answer_result` (`applied`, `stale`, `unknown`). Human denials have `settled_outcome` set to `answered` with `decision` set to `deny`. Cost and usage come from `provider_usage` reported by the egress proxy, not from `events`.
 
-Engine (Claude Code CLI) telemetry is disabled and no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
+Engine (Claude Code CLI) telemetry is on only while [Claude Code monitoring](#claude-code-연동) is connected. Otherwise no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
 
 1. **Engine message scrubbing**: before creating events, the Claude adapter replaces only keys and secret values, with `[Hidden key: AWS]` or `[Hidden value]`. A text that could not be checked for secrets is left out, and a sentence saying so takes its place. Of colon-delimited values (`password: â¦`) and those named with `password=`, only the value is hidden.
 2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `[Hidden value]`. It finds them written in base64 or URL encoding too.
@@ -108,6 +108,8 @@ Every stdout log line is a single JSON object containing top-level `timestamp`, 
 
 In **Settings > System > Monitoring**, an admin picks where to send and what to send, then presses **Test and connect**. It takes effect at once with no restart, for every workspace on this server. Each chosen item is sent once as a test, and the connection is saved only when all of them go through.
 
+There are two cards, connected separately. **Werft server** sends what the server records about itself. **Claude Code** sends [the detailed data](#claude-code-연동) of the Claude Code that runs in sessions and conversations. The destinations and rules below are the same for both.
+
 | Destination | What you enter | What is sent |
 | --- | --- | --- |
 | Grafana Cloud | OTLP endpoint, instance ID, API token | Logs, metrics, traces |
@@ -122,7 +124,7 @@ In **Settings > System > Monitoring**, an admin picks where to send and what to 
 
 #### What is sent [#무엇이-나가나]
 
-Conversations, code, prompts and tool input and output are never sent, whatever the settings.
+This is what the **Werft server** card sends. Conversations, code, prompts and tool input and output are never sent, whatever this card is set to.
 
 | Item | Content |
 | --- | --- |
@@ -136,6 +138,29 @@ The API gathers what the other processes and the workers produce and sends it. T
 - **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
 - Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
 - Counters go to Datadog as what was added since the last sending (delta), and elsewhere as running totals (cumulative). Datadog answers cumulative counters with a success and drops them.
+
+#### Claude Code monitoring [#claude-code-연동]
+
+Once the **Claude Code** card is connected, Claude Code in sessions and conversations sends [its own monitoring data](https://code.claude.com/docs/en/monitoring-usage). You see model requests, tool runs and token counts as Claude Code saw them. It is not connected by default, and without a connection Claude Code does not produce this data.
+
+| Item | Content |
+| --- | --- |
+| Logs | Events such as model requests, tool runs and errors, with name, time, duration, model and token counts |
+| Metrics | Token counts, estimated cost, active time, lines changed |
+| Traces (beta) | Spans that connect the model requests and tool runs of one turn. Claude Code may change their names and shape |
+
+- **Search by session and agent.** Every record carries `werft.session_id` and `werft.agent_id`, which the Werft server has verified. For a conversation answered without a session it carries `werft.conversation_id`. The session id, user email and account ids that Claude Code writes are dropped.
+- **Costs are estimates.** Claude Code works them out itself, so they can differ from what you are billed. For budgets and costs, use [usage in Werft](/usage-and-limits).
+- **Include conversations and code** is off. When it is on, the text in the table below goes to the destination. The worker masks the credentials of its own session, and the API masks secrets of a known format. A session holds only a placeholder for a registered secret value, so the real value is not in what it sends. Any other value whose format is not known cannot be masked.
+- **Even when it is on, text is sent only from sessions every admin can see. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only.** Text means prompts, answers, tool input and results, code, conversation titles and channel names. Numbers are values such as token counts, durations, estimated cost and errors. From conversations answered without a session, only text in public channels is sent. A session that took over work from another sends text only if that other session does too. Who can see it is checked at every sending, so if a session is narrowed, a channel turns private, or a session or conversation is hidden, text that was waiting to be sent is not sent either. If Werft cannot tell who can see it, the text is not sent, and a `monitoring.words_left_out` line is written to standard output.
+- **Turning something on applies to Claude Code started afterwards.** A session that was already running sends from the first turn after its Claude Code starts again. When you disconnect, or turn off an item or **Include conversations and code**, nothing more of that data is sent, from running sessions or from what was waiting to be sent. The api process that handled the change follows it at once, other api processes within 5 seconds. When you change the destination or connect again, text received under the earlier connection is not sent to the new one.
+- Only the API holds the destination's key. Claude Code writes to an address inside the worker, and the worker passes it to the API with the token of its execution. No turn waits when the destination or the API's ingest address is down. Data from that time may be lost.
+- Names that start with `OTEL_` belong to Werft. An API connection cannot register one as an environment variable name.
+
+| Include conversations and code | Text that is sent |
+| --- | --- |
+| Off | None. Only names and values Werft knows beforehand are sent, such as built-in tool names, result sizes, whether a tool succeeded and the names of registered models. Anything not on the list, such as the names of MCP tools and skills, is left out. Werft makes the ids of requests and traces anew |
+| On | From every conversation but those above: prompts and answers, and tool input (commands, file paths, edits). If you send traces, tool results too |
 
 #### When the connection fails [#연결이-실패할-때]
 

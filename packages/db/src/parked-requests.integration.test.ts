@@ -39,7 +39,7 @@ import {
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import {
-  launchFailedCause,
+  LAUNCH_FAILED_CAUSE,
   quarantineLaunch,
 } from "./scheduler/launch-quarantine.ts";
 import * as schema from "./schema.ts";
@@ -2171,7 +2171,7 @@ integration("parked pending requests on PostgreSQL", () => {
         tx,
         { executionId: launch.executionId, generation: launch.generation },
         sessionId,
-        launchFailedCause("no worker could start"),
+        LAUNCH_FAILED_CAUSE,
       ),
     );
     const [execution] = await db

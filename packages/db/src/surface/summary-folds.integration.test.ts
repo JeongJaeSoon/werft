@@ -289,10 +289,17 @@ integration("channel summary folds", () => {
   /**
    * The folder as control-host wires it. Its transport stands in for the
    * egress proxy and the model: it grants the call's token, waits on
-   * `during` as the model runs, then settles what the call used.
+   * `during` as the model runs, then settles what the call used. `afterRead`
+   * holds the fold between its read of the summary and its claim.
    */
-  function folderOf(options: { during?: () => Promise<void> } = {}) {
+  function folderOf(
+    options: {
+      during?: () => Promise<void>;
+      afterRead?: () => Promise<void>;
+    } = {},
+  ) {
     let calls = 0;
+    const contexts = createPostgresSummaryFoldContexts(db);
     const http: OutboundHttp = async (request) => {
       calls += 1;
       const ledger = createPostgresConversationCalls(db);
@@ -347,7 +354,13 @@ integration("channel summary folds", () => {
           instructions: "",
         };
       },
-      context: createPostgresSummaryFoldContexts(db),
+      context: {
+        read: async (subject) => {
+          const summary = await contexts.read(subject);
+          await options.afterRead?.();
+          return summary;
+        },
+      },
       store: createPostgresSummaryFoldStore(db),
       executor,
     });
@@ -454,8 +467,17 @@ integration("channel summary folds", () => {
     const agent = await newAgent();
     const channel = await channelOf(agent);
     await longSummary(agent, channel);
-    const one = folderOf();
-    const two = folderOf();
+    // Neither claims before both have read the long summary: one that read it
+    // after the other's fold would rightly find nothing to fold.
+    const bothRead = Promise.withResolvers<void>();
+    let reads = 0;
+    const afterRead = () => {
+      reads += 1;
+      if (reads === 2) bothRead.resolve();
+      return bothRead.promise;
+    };
+    const one = folderOf({ afterRead });
+    const two = folderOf({ afterRead });
     const outcomes = await Promise.all([
       one.folder.fold(subjectOf(agent, channel)),
       two.folder.fold(subjectOf(agent, channel)),

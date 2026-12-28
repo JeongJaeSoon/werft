@@ -5,7 +5,7 @@ import {
   egressDenialReasonSchema,
   listSessionEgressDenialsResponseSchema,
 } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray } from "drizzle-orm";
@@ -16,8 +16,8 @@ import * as schema from "../schema.ts";
 import { attempts, egressDenials, workerCredentials } from "../schema.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   createPostgresEgressDenialRead,
   keepEgressDenial,
@@ -47,25 +47,6 @@ const OLDER_API_REASONS = [
   "websocket",
   "tls_handshake_failed",
 ] as const;
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

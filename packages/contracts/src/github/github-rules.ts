@@ -2,6 +2,7 @@ import type {
   GitHubAppPermissionLevel,
   GitHubAppPermissions,
 } from "./github-app.ts";
+import type { GitHubRefusal } from "./github-settings.ts";
 
 // No runtime import, zod included: the web console takes these as values
 // through @werft-ai/core's root entry, which ships no schema library.
@@ -59,4 +60,47 @@ export function githubRefNamesAgentBranch(pattern: string): boolean {
       GITHUB_AGENT_REF_PREFIX.slice(0, -1),
     )
   );
+}
+
+/**
+ * Who refused, for each reason of the gate: Werft's settings (`policy`), a
+ * rule of Werft's that no setting turns off (`platform`), or GitHub, asked for
+ * the token.
+ */
+const GITHUB_REFUSAL_BY: Record<
+  GitHubRefusal,
+  "policy" | "platform" | "github"
+> = {
+  session_stopped: "platform",
+  github_disabled: "policy",
+  repository_not_allowed: "policy",
+  feature_off: "policy",
+  over_workspace_ceiling: "policy",
+  app_permission_missing: "github",
+  no_reviewer_app: "policy",
+  app_required: "policy",
+  workflow_not_allowed: "policy",
+  agent_ref_refused: "platform",
+  pushed_ref_refused: "platform",
+  run_ref_unprovable: "platform",
+  actions_off: "policy",
+  github_settings_unsupported: "platform",
+  github_host_unsupported: "platform",
+  repository_none: "policy",
+  workflow_review_need_session_repository: "platform",
+  ambiguous_app: "policy",
+  pinned_app_removed: "policy",
+  merge_off: "policy",
+  review_off: "policy",
+  not_own_pull_request: "platform",
+  agent_deleted: "platform",
+};
+
+/** GitHub for a reason that is none of the gate's: it was asked. */
+export function githubRefusalBy(
+  reason: unknown,
+): "policy" | "platform" | "github" {
+  return typeof reason === "string" && Object.hasOwn(GITHUB_REFUSAL_BY, reason)
+    ? GITHUB_REFUSAL_BY[reason as GitHubRefusal]
+    : "github";
 }

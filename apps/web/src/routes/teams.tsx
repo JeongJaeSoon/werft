@@ -145,7 +145,7 @@ export function TeamsScreen() {
     search.current?.focus();
   };
 
-  if (!manages) return <MyTeams showEmpty />;
+  if (!manages) return <MyTeams />;
 
   // Creating a team is the page head's button (TeamCreateButton).
   const listEmpty =
@@ -203,7 +203,7 @@ export function TeamsScreen() {
   return (
     <div className="flex flex-col gap-[var(--werft-space-block)]">
       {section}
-      <MyTeams showEmpty />
+      <MyTeams />
     </div>
   );
 }

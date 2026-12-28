@@ -84,10 +84,7 @@ import {
 } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { closeUnknownInputs, goOnOrRaiseGap } from "./recovery-control.ts";
-import {
-  recordStartupFailure,
-  unsupportedFeaturesEndReason,
-} from "./restore-failures.ts";
+import { endedUnsupported, recordStartupFailure } from "./restore-failures.ts";
 import {
   failResume,
   RESUME_LAUNCH_LIMIT,
@@ -100,6 +97,7 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import { startFailure } from "./start-failures.ts";
 import {
   openTurnInterruptAsked,
   settleTurnInterrupts,
@@ -792,13 +790,9 @@ export async function judgeExitSettlement(
     session.admissionState === "resuming"
       ? (launch?.claimedAttemptId ?? null)
       : null;
-  const resumeUnsupported =
-    resumeClaimed === null
-      ? null
-      : await unsupportedFeaturesEndReason(tx, resumeClaimed);
   const resumeFailed =
     resumeClaimed !== null &&
-    (resumeUnsupported !== null ||
+    ((await endedUnsupported(tx, resumeClaimed)) ||
       (await resumeLaunchesSpent(tx, session.id)) >= RESUME_LAUNCH_LIMIT);
   // A session left taking work would hand its next input to a worker
   // that cannot restore the turns it ran. Judged here, where
@@ -874,7 +868,6 @@ export async function judgeExitSettlement(
     retained: closedNow ? await retainedIfUnsaved(tx, session) : null,
     pauseFailed,
     pauseFailedInto,
-    resumeUnsupported,
     resumeFailed,
     activeNow,
     coverage,
@@ -990,12 +983,7 @@ export async function settleRunEnd(
   if (settlement.resumeFailed && unresolvedCount === 0) {
     await failResume(tx, {
       sessionId: session.id,
-      error: {
-        code: "RECOVERY_REQUIRED",
-        message:
-          settlement.resumeUnsupported ??
-          `${RESUME_LAUNCH_LIMIT} executions restoring the checkpoint ended before any reported ready`,
-      },
+      error: startFailure("RECOVERY_REQUIRED"),
       now,
     });
   }

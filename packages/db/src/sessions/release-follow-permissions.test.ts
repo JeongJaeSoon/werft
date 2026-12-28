@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   effectiveGitHubPolicy,
+  GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   type RuntimeConfig,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -13,12 +14,14 @@ import {
 import {
   type Caller,
   egressClientAddressOf,
+  switchedOff,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
+import { createPostgresGitHubMcpStore } from "../github/mcp-egress.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresSessionReader,
@@ -774,6 +777,71 @@ describe("the GitHub settings an agent session started with, widened while its w
       settings: { repositories: ["repo-a", "repo-b"] },
     });
   });
+
+  test.each([
+    ["merge", "merge_pull_request"],
+    ["actions", "dispatch_workflow"],
+    ["review", "submit_review"],
+  ] as const)(
+    "%s turned off holds from the next call and turned on from the next message, in the same session; the workspace's from the next call either way",
+    async (feature, name) => {
+      const scene = await sessionOfWorkspace({
+        before: settings,
+        github: true,
+      });
+      const turn = async (attemptOf: Awaited<ReturnType<typeof claim>>) => ({
+        attemptId: attemptOf.claimed.attempt_id,
+        turnId: (await poll(attemptOf.worker)).input?.turn_id ?? "",
+      });
+      const agent = (on: boolean, revision: number) =>
+        db
+          .update(schema.agentGitHubSettings)
+          .set({
+            features: { ...GITHUB_FEATURES_NONE, [feature]: on },
+            revision,
+          })
+          .where(eq(schema.agentGitHubSettings.agentId, scene.agentId));
+      const workspace = (on: boolean) => {
+        const ceiling = { ...GITHUB_CEILING_NONE, [feature]: on };
+        return db
+          .insert(schema.githubWorkspaceSettings)
+          .values({ workspaceId: scene.workspaceId, ceiling })
+          .onConflictDoUpdate({
+            target: schema.githubWorkspaceSettings.workspaceId,
+            set: { ceiling },
+          });
+      };
+      const isOff = async (attemptId: string) =>
+        (await switchedOff(createPostgresGitHubMcpStore(db), {
+          sessionId: scene.sessionId,
+          attemptId,
+          tool: `mcp__github__${name}`,
+        })) !== null;
+
+      await workspace(true);
+      const first = await claim(scene.sessionId);
+      const running = await turn(first);
+      expect(await isOff(running.attemptId)).toBe(true);
+      await agent(true, 2);
+      expect(await isOff(running.attemptId)).toBe(true);
+
+      await finish(first.worker, running.turnId);
+      await scene.send("once more");
+      expect(await poll(first.worker)).toMatchObject(DRAINING);
+      await confirmExecutionGone(db, first.worker.executionId);
+      const second = await claim(scene.sessionId);
+      const { attemptId } = await turn(second);
+      expect(second.claimed.session_id).toBe(first.claimed.session_id);
+      expect(await isOff(attemptId)).toBe(false);
+
+      await workspace(false);
+      expect(await isOff(attemptId)).toBe(true);
+      await workspace(true);
+      expect(await isOff(attemptId)).toBe(false);
+      await agent(false, 3);
+      expect(await isOff(attemptId)).toBe(true);
+    },
+  );
 
   test("moves nothing when the settings were saved again as they were: the worker takes the next turn", async () => {
     const scene = await sessionOfWorkspace({ before: settings, github: true });

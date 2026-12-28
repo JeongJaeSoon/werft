@@ -229,7 +229,7 @@ lease(`5`분) 안에 사용량 보고가 없는 호출은 얼마를 썼는지 �
 
 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기"(기본 꺼짐)를 켜면 reconciler가 이 설치의 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/` 아래에 복사한다. 회사의 SIEM은 이 객체를 읽는다. Werft가 SIEM으로 직접 보내지는 않는다. object store를 끈 설치는 켤 수 없다.
 
-- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다.
+- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다. `receipts`의 행은 저장된 그대로 나가고, 주소에서는 로그인 정보와 쿼리를 뺀다.
 - **DB의 행은 그대로다.** 사본을 만들어도 DB에서 지우지 않으므로 DB와 백업의 크기는 줄지 않는다.
 - **확인한 것만 끝난 것으로 센다.** 객체를 올리고 다시 읽어 맞을 때만 끝난 것으로 적는다. 실패하면 다음 회차에 다시 올린다. 그래서 같은 행이 두 번 있을 수는 있어도 빠지지는 않는다.
 - **잠근다.** 보호 모드가 `locked`면 객체 version에 legal hold를 건다. 지워야 하면 운영자가 그 version의 legal hold를 풀고 지운다. checkpoint 정리와 세션 완전 삭제는 `audit-log/`를 건드리지 않는다. bucket의 만료 lifecycle도 두지 않는다.

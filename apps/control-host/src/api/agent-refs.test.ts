@@ -95,6 +95,8 @@ const NAMED_TO_THOSE_TOLD = {
     "getUsageAchievements",
     "getUsageToolCalls",
     "listAnswerablePendingRequests",
+    "listConversationReplies",
+    "readOverview",
     "readTimeline",
   ],
   "it is a browser's name": ["listLoginSessions"],

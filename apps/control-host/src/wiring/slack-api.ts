@@ -68,6 +68,7 @@ import {
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type SurfaceMemberCheckStore,
   type ThreadFileReader,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
@@ -235,11 +236,13 @@ export function wireSlackChannelMembers(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
+  checks?: SurfaceMemberCheckStore;
   logger: StructuredLogger;
   storageUnavailable?: (error: unknown) => boolean;
 }): SlackChannelMembers {
   return createSlackChannelMembers({
     store: deps.store,
+    ...(deps.checks === undefined ? {} : { checks: deps.checks }),
     ...(deps.storageUnavailable === undefined
       ? {}
       : { storageUnavailable: deps.storageUnavailable }),
