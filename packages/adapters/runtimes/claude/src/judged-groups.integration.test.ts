@@ -689,6 +689,8 @@ const completed = (name: string) => [
   `git show HEAD:{"${name}",README.md}`,
   `rg KEY $(echo "${name}")`,
   `git log -p -- "${name}"*`,
+  `git show HEAD:{README.md,${name}}`,
+  `grep KEY --file=*${name}`,
 ];
 // The secret itself, a name no other rule meets and a sample take each line.
 // The rest, which rules of their own meet too, share them out.

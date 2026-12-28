@@ -70,7 +70,7 @@ const ROWS: [path: string, accepted: string][] = [
   ["packages/platform/src/scheduler/index.ts", "k8s k8s_levels compose_scenes"],
   ["packages/testkit/src/fakes/github-main.ts", "k8s"],
   ["packages/testkit/src/fakes/anthropic-main.ts", "k8s"],
-  ["infra/localstack/init/10-create-resources.sh", "k8s helm"],
+  ["infra/localstack/init/10-create-resources.sh", "k8s helm test_ops"],
   ["apps/worker/Dockerfile", "k8s compose_scenes"],
   ["apps/web/Dockerfile", "k8s web"],
   [".dockerignore", "k8s ci_core site helm ui_pack"],

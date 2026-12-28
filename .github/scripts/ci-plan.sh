@@ -213,7 +213,8 @@ is_test_ops_path() {
     scripts/test-ops.sh | scripts/verify-restore.sh | scripts/backup.sh | scripts/restore.sh | \
       scripts/lib/backup-lib.sh | scripts/lib/test-ops.ts | scripts/lib/checkpoint-pins*.ts | \
       scripts/lib/object-store-cli.ts | scripts/lib/decode-manifest.ts | \
-      infra/compose*.yml | infra/test-ops.* | \
+      scripts/lib/upgrade-migrations.ts | scripts/lib/database-login.ts | \
+      infra/compose*.yml | infra/localstack/init/* | infra/s3/* | infra/test-ops.* | \
       apps/control-host/src/api/checkpoints.ts | apps/control-host/src/api/catalog-config.ts | \
       apps/control-host/src/installation-profile.ts | \
       tests/test-ops.test.ts | tests/compose-layers.ts | tests/fixtures/localstack-recreated.ts | \
