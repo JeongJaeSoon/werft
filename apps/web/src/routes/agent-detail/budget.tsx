@@ -262,8 +262,11 @@ function BudgetToRaise({ agentId }: { readonly agentId: string }) {
  */
 export function AgentBudget({
   agent,
+  about,
 }: {
   readonly agent: Pick<Agent, "id" | "name">;
+  /** What the budget pays for, where that is not one agent's own work. */
+  readonly about?: string;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -340,7 +343,7 @@ export function AgentBudget({
   });
 
   const title = t("agentBudget.title");
-  const description = t("agentBudget.description");
+  const description = about ?? t("agentBudget.description");
   // Around the whole section, not its `onSubmit`: the button is in the title
   // row. The same while it loads, so the section is not drawn anew after.
   const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>

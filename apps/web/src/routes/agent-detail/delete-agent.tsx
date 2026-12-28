@@ -38,7 +38,10 @@ export function AgentDangerZone({
 }: {
   /** What the page's section links point at. */
   readonly anchor: string;
-  readonly agent: Agent;
+  readonly agent: Pick<
+    Agent,
+    "id" | "name" | "status" | "emergency_stop" | "workspace_id"
+  >;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();

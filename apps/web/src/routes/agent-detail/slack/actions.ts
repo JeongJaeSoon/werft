@@ -1,12 +1,34 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMe } from "../../../auth/guard.tsx";
 import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
+import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
+
+/** Says once that the install its page came back from is done. */
+export function useInstalledNotice(notify: Notify) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const justInstalled = useLocation({
+    select: (location) => location.state.slackInstalled === true,
+  });
+  useEffect(() => {
+    if (!justInstalled) return;
+    notify(t("slack.installed"));
+    // A reload or Back must not repeat the notice.
+    void navigate({
+      to: ".",
+      search: true,
+      replace: true,
+      state: ({ slackInstalled: _, ...rest }) => rest,
+    });
+  }, [justInstalled, notify, navigate, t]);
+}
 
 /**
  * The agent's Slack app and what can be done to it: make and install,

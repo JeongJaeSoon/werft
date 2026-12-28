@@ -25,6 +25,7 @@ import { agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackKo } from "./agent-slack.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
+import { assistantKo } from "./assistant.ts";
 import { auditExportKo } from "./audit-export.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
@@ -519,6 +520,7 @@ export const ko = {
   ...loginSessionsKo,
   ...dmKo,
   ...dmTalkKo,
+  ...assistantKo,
   ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,

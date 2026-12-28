@@ -213,7 +213,7 @@ export const workspaceSlackSystemEn: Record<
     "People who can approve them (admins, agent admins)",
   "slackSystem.notices.approve.where": "Agents > Slack app approvals",
   "slackSystem.installed":
-    "Installed the Werft Notifications app.Security notices now also go out by Slack DM.",
+    "Installed the Werft Notifications app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
   "slackSystem.error.config":
     "The App Configuration Token cannot be used. Add it again in Slack settings.",

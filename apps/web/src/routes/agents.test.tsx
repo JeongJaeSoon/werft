@@ -681,9 +681,9 @@ describe("에이전트 목록", () => {
     const table = await screen.findByRole("table");
     await waitFor(() =>
       expect(
-        [...table.querySelectorAll("tbody tr")].map(
-          (row) => row.querySelector("td:last-child")?.textContent,
-        ),
+        [
+          ...table.querySelectorAll("tbody tr:not([data-slot=assistant-row])"),
+        ].map((row) => row.querySelector("td:last-child")?.textContent),
       ).toEqual(["$0.50", "—$0.00", "$0.50", "$0.50"]),
     );
   });

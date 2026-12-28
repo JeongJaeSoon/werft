@@ -1,4 +1,4 @@
-import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { useSearch } from "@tanstack/react-router";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { EmptyState, SettingsSection } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { SectionNavLayout } from "./section-nav.tsx";
-import { useSlackApp } from "./slack/actions.ts";
+import { useInstalledNotice, useSlackApp } from "./slack/actions.ts";
 import {
   eventUrl,
   SlackAppSection,
@@ -58,21 +58,7 @@ export default function SlackTab({
 }) {
   const { t } = useI18n();
   const { notify, toast } = useToast();
-  const navigate = useNavigate();
-  const justInstalled = useLocation({
-    select: (location) => location.state.slackInstalled === true,
-  });
-  useEffect(() => {
-    if (!justInstalled) return;
-    notify(t("slack.installed"));
-    // A reload or Back must not repeat the notice.
-    void navigate({
-      to: ".",
-      search: true,
-      replace: true,
-      state: ({ slackInstalled: _, ...rest }) => rest,
-    });
-  }, [justInstalled, notify, navigate, t]);
+  useInstalledNotice(notify);
   const slack = useSlackApp(agentId);
   const { app, identities } = slack;
   const bindings = useSlackBindings(agentId);

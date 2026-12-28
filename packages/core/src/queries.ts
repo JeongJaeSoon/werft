@@ -15,6 +15,7 @@ import type {
   CountAgentsResponse,
   CountSessionsResponse,
   EffectivePermissions,
+  GetAssistantResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -28,6 +29,7 @@ import type {
   ListMembersResponse,
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
+  ListPersonRoutinesResponse,
   ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
@@ -227,6 +229,9 @@ export function queryKeysOf(client: ApiClient) {
     agentSummaries: (ids: readonly string[]) =>
       [s, "agents", { ids: [...ids].sort() }] as const,
     agentSlackActions: [s, "agents", { slackActions: true }] as const,
+    // Under "agents": its budget, stop and deletion are an agent's.
+    assistant: [s, "agents", { assistant: true }] as const,
+    personRoutines: [s, "person-routines"] as const,
     // Under "agents": saving an agent's docker policy reads it again.
     repositoryDockerNotices: [s, "agents", { dockerNotices: true }] as const,
     // Under "agents", so a change to an agent's speaking first refreshes it.
@@ -528,6 +533,30 @@ export function agentsQuery(client: ApiClient) {
     {
       refetchInterval: readOnceMore(),
     },
+  );
+}
+
+/** The workspace's assistant, which no list of agents holds; null until it is turned on. */
+export function assistantQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).assistant,
+    () =>
+      unwrap(client.GET("/v1/assistant")).catch((error: unknown) => {
+        // An older api has no assistant.
+        if (isApiError(error, "NOT_FOUND")) return { assistant: null };
+        throw error;
+      }) as Promise<GetAssistantResponse>,
+  );
+}
+
+/** The caller's own routines with the assistant. */
+export function personRoutinesQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).personRoutines,
+    () =>
+      unwrap(
+        client.GET("/v1/assistant/routines"),
+      ) as Promise<ListPersonRoutinesResponse>,
   );
 }
 

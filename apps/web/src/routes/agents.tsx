@@ -72,6 +72,7 @@ import {
   listedAgentState,
   published,
 } from "../components/agent-state.tsx";
+import { AssistantTableRow } from "../components/assistant.tsx";
 import {
   CursorListFailure,
   isPaged,
@@ -321,6 +322,7 @@ function AgentList({
   // Workspace managers are the ones who name a successor.
   const manager = role === "admin";
   const canAssign = useHasPermission("agent.ownerless.manage");
+  const setsAssistant = useHasPermission("workspace.manage");
   return (
     <div className="flex flex-col gap-4">
       {manager && counts.ownerless > 0 && scope !== "ownerless" ? (
@@ -442,7 +444,16 @@ function AgentList({
       </output>
       {paged ? (
         counts.all === 0 ? (
-          <EmptyState title={t("agents.empty")} />
+          <EmptyState
+            title={t("agents.empty")}
+            action={
+              setsAssistant ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/agents/assistant">{t("assistant.settings")}</Link>
+                </Button>
+              ) : undefined
+            }
+          />
         ) : pages.isPending ? (
           <StatusScreen kind="loading" />
         ) : pages.error &&
@@ -462,6 +473,12 @@ function AgentList({
               paged={isPaged(listed)}
               picked={picked}
               onClear={clear}
+              withAssistant={
+                scope === "all" &&
+                from === 1 &&
+                picked === null &&
+                query.trim() === ""
+              }
             />
             <CursorListFailure list={pages} />
             <ListPagination list={listed} />
@@ -551,7 +568,10 @@ function AgentsIn({
   paged,
   picked,
   onClear,
+  withAssistant = false,
 }: {
+  /** The start of the whole list, where the assistant stands first. */
+  readonly withAssistant?: boolean;
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
@@ -584,7 +604,9 @@ function AgentsIn({
       />
     );
   }
-  return <AgentTable agents={agents} paged={paged} />;
+  return (
+    <AgentTable agents={agents} paged={paged} withAssistant={withAssistant} />
+  );
 }
 
 /**
@@ -594,7 +616,9 @@ function AgentsIn({
 function AgentTable({
   agents,
   paged,
+  withAssistant,
 }: {
+  readonly withAssistant: boolean;
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
 }) {
@@ -661,6 +685,7 @@ function AgentTable({
           </TableRow>
         </TableHeader>
         <TableBody>
+          {withAssistant ? <AssistantTableRow /> : null}
           {agents.map((agent) => {
             const description =
               agent.description ?? agent.summary?.version.role;

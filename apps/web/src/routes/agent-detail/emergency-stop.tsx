@@ -22,6 +22,7 @@ import { isolatedLine, useI18n } from "../../i18n/i18n.tsx";
 
 type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
+type Stoppable = Pick<Agent, "id" | "name" | "status" | "emergency_stop">;
 
 /**
  * The server's rule for both writes: workspace admins (by role) and the
@@ -58,7 +59,7 @@ export function EmergencyStopBanner({
   landing,
   onDone,
 }: {
-  readonly agent: Agent;
+  readonly agent: Stoppable;
   readonly canAct: boolean;
   /** Where the focus goes once turning it on drops the band. */
   readonly landing: RefObject<HTMLElement | null>;
@@ -103,7 +104,7 @@ export function EmergencyStopRow({
   landing,
   onDone,
 }: {
-  readonly agent: Agent;
+  readonly agent: Stoppable;
   /** Where the focus goes once the write turns the row into the other one. */
   readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
@@ -199,7 +200,7 @@ function EmergencyStopDialog({
   onClose,
   onDone,
 }: {
-  readonly agent: Agent;
+  readonly agent: Stoppable;
   readonly kind: Kind | null;
   readonly landing: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
