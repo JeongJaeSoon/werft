@@ -292,7 +292,7 @@ test("work handed on that nobody can say the end of says how to wait or end it, 
     "배포 지기에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: 배포 스크립트 정리",
   );
   expect(text).toContain("실패했다는 뜻은 아니에요.");
-  expect(text).toContain("[세션 끝내기]");
+  expect(text).toContain("[세션 종료]");
   expect(text).toContain("알린 지 34분");
   expect(text).not.toContain("멈춘 지");
   expect(text).not.toContain("끊겼어요");

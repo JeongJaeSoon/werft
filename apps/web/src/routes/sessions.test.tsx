@@ -4583,7 +4583,7 @@ describe("a session waiting on a recovery decision", () => {
     );
     expect(screen.queryByRole("button", FRESH)).toBeNull();
     // Ending it stays the menu's.
-    expect(await sessionCommand("세션 끝내기")).toBeTruthy();
+    expect(await sessionCommand("세션 종료")).toBeTruthy();
   });
 
   test("a viewer who may not control the session is offered no recovery decision", async () => {
@@ -4624,17 +4624,15 @@ describe("a session waiting on a recovery decision", () => {
       },
     });
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
-    await user.click(await sessionCommand("세션 끝내기"));
+    await user.click(await sessionCommand("세션 종료"));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "이 세션을 끝낼까요?",
+      name: "이 세션을 종료할까요?",
     });
     // It says the end is for good, and what to use instead.
     expect(dialog.textContent).toContain(
-      "닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
+      "종료하면 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
     );
-    await user.click(
-      within(dialog).getByRole("button", { name: "세션 끝내기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "세션 종료" }));
     // Nothing is left to do to it: the menu goes with its last command.
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "세션 메뉴" })).toBeNull(),
@@ -4687,8 +4685,8 @@ describe("a session waiting on a recovery decision", () => {
       expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
     );
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
-    await user.click(await sessionCommand("세션 끝내기"));
-    await screen.findByRole("alertdialog", { name: "이 세션을 끝낼까요?" });
+    await user.click(await sessionCommand("세션 종료"));
+    await screen.findByRole("alertdialog", { name: "이 세션을 종료할까요?" });
     act(() => history.back());
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/sessions/${OTHER_ID}`),
@@ -4696,9 +4694,7 @@ describe("a session waiting on a recovery decision", () => {
     await screen.findByRole("heading", { name: /세션 B/ });
     const left = screen.queryByRole("alertdialog");
     if (left)
-      await user.click(
-        within(left).getByRole("button", { name: "세션 끝내기" }),
-      );
+      await user.click(within(left).getByRole("button", { name: "세션 종료" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(posts(api)).toEqual([]);
   });
@@ -4736,13 +4732,11 @@ describe("a session waiting on a recovery decision", () => {
     act(() => history.push(`/sessions/${SESSION_ID}?tab=info`));
     // The other session has no such button, so it is this one's.
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
-    await user.click(await sessionCommand("세션 끝내기"));
+    await user.click(await sessionCommand("세션 종료"));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "이 세션을 끝낼까요?",
+      name: "이 세션을 종료할까요?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "세션 끝내기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "세션 종료" }));
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     act(() => history.back());
     await waitFor(() =>
@@ -4828,7 +4822,7 @@ describe("a session waiting on a recovery decision", () => {
     expect(screen.getByRole("button", FRESH)).toBeTruthy();
     expect(offered(ABANDON)).toBe(false);
     // Closing stays the session's own command.
-    expect(await sessionCommand("세션 끝내기")).toBeTruthy();
+    expect(await sessionCommand("세션 종료")).toBeTruthy();
     await user.keyboard("{Escape}");
     await user.click(retry);
     await waitFor(() => expect(offered(RETRY)).toBe(false));
@@ -5887,7 +5881,7 @@ describe("session runtime", () => {
     for (const button of [
       await screen.findByRole("button", { name: "일시 정지" }),
       await sessionCommand("새로 시작"),
-      await sessionCommand("세션 끝내기"),
+      await sessionCommand("세션 종료"),
     ]) {
       expect(button.getAttribute("aria-disabled")).toBe("true");
       expect(
@@ -5910,7 +5904,7 @@ describe("session runtime", () => {
     });
     for (const button of [
       await screen.findByRole("button", { name: "일시 정지" }),
-      await sessionCommand("세션 끝내기"),
+      await sessionCommand("세션 종료"),
     ]) {
       expect(button.getAttribute("aria-disabled")).toBeNull();
     }
@@ -5987,8 +5981,8 @@ describe("session runtime", () => {
   test.each([
     [
       "ko",
-      "세션 끝내기",
-      "이 세션을 끝낼까요?",
+      "세션 종료",
+      "이 세션을 종료할까요?",
       "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
     ],
     [
@@ -6022,15 +6016,13 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/terminate`]: () =>
         json(202, TERMINATE_ACCEPTED),
     });
-    await user.click(await sessionCommand("세션 끝내기"));
+    await user.click(await sessionCommand("세션 종료"));
     // It stops a running session, so it is announced as an alert.
     const dialog = await screen.findByRole("alertdialog", {
-      name: "이 세션을 끝낼까요?",
+      name: "이 세션을 종료할까요?",
     });
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    await user.click(
-      within(dialog).getByRole("button", { name: "세션 끝내기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "세션 종료" }));
     await waitFor(() =>
       expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
         expected_revision: 3,
@@ -6077,9 +6069,9 @@ describe("session runtime", () => {
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
-    await user.click(await sessionCommand("세션 끝내기"));
+    await user.click(await sessionCommand("세션 종료"));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "이 세션을 끝낼까요?",
+      name: "이 세션을 종료할까요?",
     });
     const reads = () =>
       api.calls.filter(
@@ -6099,9 +6091,7 @@ describe("session runtime", () => {
     expect((await screen.findAllByText("복구 필요")).length).toBeGreaterThan(0);
     // The dialog keeps the promise it made when it opened.
     expect(dialog.textContent).toContain("기록은 남습니다");
-    await user.click(
-      within(dialog).getByRole("button", { name: "세션 끝내기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "세션 종료" }));
     await waitFor(() =>
       expect(
         api.calls
@@ -6129,12 +6119,12 @@ describe("session runtime", () => {
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
-    (await sessionCommand("세션 끝내기")).focus();
+    (await sessionCommand("세션 종료")).focus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("alertdialog", {
-      name: "이 세션을 끝낼까요?",
+      name: "이 세션을 종료할까요?",
     });
-    within(dialog).getByRole("button", { name: "세션 끝내기" }).focus();
+    within(dialog).getByRole("button", { name: "세션 종료" }).focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(posted).toBe(true));
     state = { ...detail, admission_state: "stopping", current_turn_id: null };
@@ -6561,7 +6551,7 @@ describe("세션 상세 레이아웃", () => {
       within(await sessionMenu())
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["새로 시작", "세션 끝내기"]);
+    ).toEqual(["새로 시작", "세션 종료"]);
     expect(
       [...document.querySelectorAll<HTMLElement>("[data-action]")].map(
         (button) => button.dataset.action,

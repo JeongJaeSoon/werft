@@ -73,7 +73,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
       ...routes,
     });
   /** The session's own commands, before what hiding adds. */
-  const own = ["새로 시작", "세션 끝내기"];
+  const own = ["새로 시작", "세션 종료"];
   const items = async () =>
     within(await sessionMenu())
       .getAllByRole("menuitem")

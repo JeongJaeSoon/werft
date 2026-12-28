@@ -34,9 +34,9 @@ export const sessionEmergencyStopKo = {
   "session.estop.lifting": "푸는 중",
   "session.estop.lifted": "긴급 정지를 풀었습니다. 글을 쓰면 이어집니다.",
   "session.estop.notStopped": "이 세션은 긴급 정지되어 있지 않습니다.",
-  "session.estop.closed": "이미 끝난 세션입니다.",
+  "session.estop.closed": "이미 종료된 세션입니다.",
   "session.estop.legacy":
-    "예전 방식으로 실행한 세션이라 긴급 정지할 수 없습니다. [세션 끝내기]를 쓰세요.",
+    "예전 방식으로 실행한 세션이라 긴급 정지할 수 없습니다. [세션 종료]를 쓰세요.",
   "session.estop.find": "세션 ID로 긴급 정지하거나 풀기",
   "session.estop.findId": "세션 ID 전체",
   "session.estop.findWhat":

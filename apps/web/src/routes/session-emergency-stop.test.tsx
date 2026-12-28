@@ -140,7 +140,7 @@ describe("세션 하나의 긴급 정지", () => {
   test("구성원에게는 긴급 정지도 [풀기]도 없고, 까닭은 보인다", async () => {
     let now = base;
     const { services } = open(() => now, {}, memberMe());
-    expect(await commands()).toEqual(["새로 시작", "세션 끝내기"]);
+    expect(await commands()).toEqual(["새로 시작", "세션 종료"]);
     now = { ...base, execution_revocation: stopOf({ reason: "stop_other" }) };
     await services.queryClient.invalidateQueries();
     const said = await theBand();

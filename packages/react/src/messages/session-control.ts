@@ -15,11 +15,11 @@ export const sessionControlKo = {
   "session.control.interrupt": "지금 하는 일 멈추기",
   "session.control.pause": "일시 정지",
   "session.control.resume": "다시 시작",
-  "session.control.terminate": "세션 끝내기",
-  "session.control.terminate.title": "이 세션을 끝낼까요?",
+  "session.control.terminate": "세션 종료",
+  "session.control.terminate.title": "이 세션을 종료할까요?",
   "session.control.terminate.consequence":
-    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
-  "session.control.terminate.confirm": "세션 끝내기",
+    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 종료하면 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
+  "session.control.terminate.confirm": "세션 종료",
   "session.control.restart": "새로 시작",
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
@@ -45,7 +45,7 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "End session",
   "session.control.terminate.title": "End this session?",
   "session.control.terminate.consequence":
-    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone. A closed session can't be continued. To go on with it later, pause it instead.",
+    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone. Once you end this session, you can't resume it. To go on with it later, pause it instead.",
   "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
   "session.control.restart.done":
@@ -73,7 +73,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "セッションを終了",
   "session.control.terminate.title": "このセッションを終了しますか？",
   "session.control.terminate.consequence":
-    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。閉じたセッションは再び続けることができません。後で続けるには一時停止を使ってください。",
+    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。終了すると再開できません。後で続けるには一時停止を使ってください。",
   "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "最初からやり直す",
   "session.control.restart.done":

@@ -193,7 +193,7 @@ describe("공유받은 세션의 글 칸 자리", () => {
     const go = await within(bar).findByRole("link", { name: GO });
     expect(go.getAttribute("href")).toBe(`/sessions/${SESSION_ID}/carry`);
     expect(document.querySelector("[data-slot=composer]")).toBeNull();
-    for (const name of ["일시 정지", "새로 시작", "세션 끝내기"]) {
+    for (const name of ["일시 정지", "새로 시작", "세션 종료"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     // One way on, not two.
@@ -315,7 +315,7 @@ describe("나만 보는 세션", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent)
         .slice(0, 3),
-    ).toEqual(["새로 시작", GO, "세션 끝내기"]);
+    ).toEqual(["새로 시작", GO, "세션 종료"]);
     await (await setupUser()).click(go);
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}/carry`),

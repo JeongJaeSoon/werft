@@ -137,7 +137,7 @@ describe("a session that stopped before its first answer", () => {
     const card = await notice();
     expect(card.textContent).toContain("첫 답을 하기 전에 연결이 끊겼습니다.");
     expect(card.textContent).not.toContain(OUTSIDE);
-    expect(buttonsOf(card)).toEqual(["새 문맥으로 시작", "세션 끝내기"]);
+    expect(buttonsOf(card)).toEqual(["새 문맥으로 시작", "세션 종료"]);
     expect(field() === null).toBe(true);
     for (const name of [
       "일시 정지",
@@ -154,7 +154,7 @@ describe("a session that stopped before its first answer", () => {
     await waitFor(() => expect(field()?.value).toBe(ASKED));
     expect(document.activeElement === field()).toBe(true);
     expect((await notice()).textContent).toContain("보내야 시작합니다.");
-    expect(buttonsOf(await notice())).toEqual(["세션 끝내기"]);
+    expect(buttonsOf(await notice())).toEqual(["세션 종료"]);
     expect(written(api)).toEqual([]);
 
     await user.type(field() as HTMLElement, "!");
@@ -420,7 +420,7 @@ describe("the controls a session is shown", () => {
   test("one that stopped before its first answer is only ended from the menu", async () => {
     show(session());
     await notice();
-    expect(await commands()).toEqual(["세션 끝내기"]);
+    expect(await commands()).toEqual(["세션 종료"]);
   });
 });
 

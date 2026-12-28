@@ -435,7 +435,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     ).toBe("sessions:control 권한이 있어야 할 수 있습니다.");
   });
 
-  test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 끝내기]는 켜져 있다", async () => {
+  test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 종료]는 켜져 있다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       routes(
@@ -451,7 +451,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(pause.getAttribute("aria-disabled")).toBe("true");
     expect((await restartItem()).getAttribute("aria-disabled")).toBe("true");
     expect(
-      (await sessionCommand("세션 끝내기")).getAttribute("aria-disabled"),
+      (await sessionCommand("세션 종료")).getAttribute("aria-disabled"),
     ).toBeNull();
     await (await setupUser()).keyboard("{Escape}");
     // An active session would take a message; only the stop turns the field off.
@@ -467,7 +467,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
   });
 
   test.each(["paused", "pausing"] as const)(
-    "정지된 에이전트의 %s 세션: [세션 끝내기]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
+    "정지된 에이전트의 %s 세션: [세션 종료]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
     async (admission_state) => {
       renderAt(
         `/sessions/${SESSION_ID}?tab=info`,
@@ -481,7 +481,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       await screen.findByText(
         "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
-      const terminate = await sessionCommand("세션 끝내기");
+      const terminate = await sessionCommand("세션 종료");
       expect(terminate.getAttribute("aria-disabled")).toBeNull();
       // The band's own [다시 시작] is off too; this is the controls' one.
       const control = screen

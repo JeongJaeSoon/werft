@@ -495,7 +495,7 @@ describe("the session that handed work on", () => {
   test("ending the session says that the work it handed on stops too", async () => {
     open({ given: [docs()] });
     await line();
-    await (await setupUser()).click(await sessionCommand("세션 끝내기"));
+    await (await setupUser()).click(await sessionCommand("세션 종료"));
     expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "맡긴 일도 함께 멈춥니다.",
     );
