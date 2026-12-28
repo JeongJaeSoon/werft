@@ -20,6 +20,7 @@ import {
   type CancelledTurnReason,
   TAKEN_BACK_TURN_STOPS,
 } from "../sessions/turn-stops.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
@@ -46,7 +47,8 @@ import { getWait } from "./wait-store.ts";
  * the session: the other's wait still wakes it. A person's stop is.
  */
 
-const { memberships, queueMessages, sessionStops, turns } = schema;
+const { conversationInputs, memberships, queueMessages, sessionStops, turns } =
+  schema;
 
 let client: PGlite;
 let db: Database;
@@ -399,14 +401,22 @@ describe("a person's stop of the leaver's turn, their right there still", () => 
 });
 
 describe("a turn stopped by someone who may stop no more than it", () => {
-  /** Neither of the two: they stopped the turn that armed `theirs`. */
+  // Members who may not control the session. One asked for the turn that armed
+  // `theirs`, one stopped it, and one did neither.
+  let asked: Caller;
   let stopper: Caller;
+  let other: Caller;
 
   beforeEach(async () => {
-    const joined = await person(db, world.workspaceId, "member");
-    if (joined.actor === undefined) throw new Error("they have no actor");
-    const webSessionId = randomUUID() as WebSessionId;
-    stopper = { ...joined, actor: { ...joined.actor, webSessionId } };
+    // Where whoever may use the agent goes on with another's session.
+    await moveToChannel(db, world.sessionId, "public_channel");
+    asked = await person(db, world.workspaceId, "member");
+    stopper = await person(db, world.workspaceId, "member");
+    other = await person(db, world.workspaceId, "member");
+    await db
+      .update(turns)
+      .set({ requesterId: idOf(asked) })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
     await db.insert(sessionStops).values({
       sessionId: world.sessionId,
       idempotencyKey: randomUUID(),
@@ -420,6 +430,9 @@ describe("a turn stopped by someone who may stop no more than it", () => {
 
   /** A turn of their words, done. */
   const says = async (who: Caller, sequence: number) => {
+    // PGlite's clock counts milliseconds: said in the one of the stop, it
+    // would not be since.
+    await Bun.sleep(2);
     await db.insert(turns).values({
       sessionId: world.sessionId,
       sequence,
@@ -449,22 +462,61 @@ describe("a turn stopped by someone who may stop no more than it", () => {
 
   test("its own wait is held through what others say, and another turn's is not", async () => {
     await theirsIsHeld();
-    await says(world.asker, 3);
+    await says(other, 3);
     await theirsIsHeld();
     await otherWakes();
   });
 
   test.each([
     ["whoever stopped it", () => stopper],
-    ["whoever asked for the turn", () => leaver],
+    ["whoever asked for the turn", () => asked],
+    ["whoever began the session", () => world.asker],
+    ["an admin", () => leaver],
   ])("its wait goes on after the next words of %s", async (_, who) => {
     await theirsIsHeld();
     await says(who(), 3);
     await theirsWakes();
   });
 
-  test("a run of the same work once more, stopped, holds the wait too", async () => {
+  test.each([
+    ["whoever stopped it", () => stopper],
+    ["whoever asked for the turn", () => asked],
+    ["an admin", () => leaver],
+  ])(
+    "a post of %s that another's turn took in is their word",
+    async (_, who) => {
+      await says(other, 3);
+      await theirsIsHeld();
+      const third = (await turnsOf(db, world.sessionId)).find(
+        ({ sequence }) => sequence === 3,
+      );
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(conversationInputs).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        topicId: randomUUID(),
+        seq: 1,
+        requesterKind: "user",
+        requesterId: idOf(who()),
+        turnId: third?.id ?? null,
+      });
+      await client.exec("RESET session_replication_role");
+      await theirsWakes();
+    },
+  );
+
+  test("one who may control the session no more is as any other", async () => {
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(eq(memberships.userId, idOf(leaver)));
     await says(leaver, 3);
+    await theirsIsHeld();
+  });
+
+  test("a run of the same work once more, stopped, holds the wait too", async () => {
+    await says(asked, 3);
     await db
       .update(turns)
       .set({ prependedTurn: 2, prependSkipReason: "retry" })

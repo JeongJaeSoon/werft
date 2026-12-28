@@ -143,6 +143,7 @@ export {
   approverCandidatePages,
   behindPrivateChannel,
   channelsToAnswer,
+  controlledByWriter,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,

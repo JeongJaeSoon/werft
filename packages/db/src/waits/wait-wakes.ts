@@ -745,9 +745,12 @@ const wokenTurnUnfinished = () => sql`EXISTS (
  * turn that armed the wait, and of nothing else, holds it though others go on.
  * Read when asked, as what follows.
  */
-const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
+const workStopped = (
+  db: Database,
+  waitId: SQL,
+) => sql<boolean>`(s.admission_state <> 'active'
   OR EXISTS (SELECT 1 FROM agent_waits aw WHERE aw.id = ${waitId}
-    AND ${heldWithTurn(sql`s.id`, sql`aw.armed_turn_sequence`)})
+    AND ${heldWithTurn(db, sql`s.id`, sql`aw.armed_turn_sequence`)})
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
@@ -816,14 +819,14 @@ async function waitsToJudge(
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
               AND (w.author_check_at IS NULL OR w.author_check_at
                 <= ${timestamp(authorCheckOverdue(now))})
-              AND (${sessionIdle(sql`s.id`)} OR ${workStopped(sql`w.id`)}
+              AND (${sessionIdle(sql`s.id`)} OR ${workStopped(db, sql`w.id`)}
                 OR NOT ${sessionWithinLimit(sessionBudget)}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
               WHEN 'session_limit' THEN ${sessionLimitLifted(sessionBudget)}
-              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped(sql`w.id`)}
+              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped(db, sql`w.id`)}
               WHEN 'emergency_stopped' THEN ${sessionIdle(sql`s.id`)}
-                AND NOT ${workStopped(sql`w.id`)} AND ${sessionGoneOnSinceStop()}
+                AND NOT ${workStopped(db, sql`w.id`)} AND ${sessionGoneOnSinceStop()}
               ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld()} END))))
       ORDER BY w.created_at, w.id`),
   );
@@ -1001,7 +1004,7 @@ async function workOf(tx: Database, { id, place }: SessionWait) {
   const { sessionId } = place;
   const [work] = rowsOf<{ idle: boolean; stopped: boolean }>(
     await tx.execute(sql`
-      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped(sql`${id}`)} AS stopped
+      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped(tx, sql`${id}`)} AS stopped
       FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
   if (work === undefined) throw new Error(`session ${sessionId} is not there`);

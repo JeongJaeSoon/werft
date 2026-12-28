@@ -71,7 +71,7 @@ A `reason` on a `deny` answer is kept in the record only and is not passed to th
 - **A stop by an API key**: The next message sent with the same key goes on, and so does a person's. A service key does not end a person's stop.
 - **Routines**: A stop does not hold back a routine's new runs, and a run does not end the stop.
 
-**When someone who can stop only the running turn stops it** (they can write to the session but not control it), only that turn stops, and the place they pressed says so. That turn does not run again, but a message from someone else, or anything else that comes in, can start the session again. A CI wait the stopped turn set, and the answer to work it handed on, go on after whoever stopped it, or whoever asked for that turn, writes again. Work handed on at the request of the person who stopped it ends.
+**When someone who can stop only the running turn stops it** (they can write to the session but not control it), only that turn stops, and the place they pressed says so. That turn does not run again, but a message from someone else, or anything else that comes in, can start the session again. A CI wait the stopped turn set, and the answer to work it handed on, go on once whoever stopped it, whoever asked for that turn, or anyone who can control the session writes again. A message from anyone else does not release them. Work handed on at the request of the person who stopped it ends.
 
 ### Who is called, and where [#who-is-called]
 

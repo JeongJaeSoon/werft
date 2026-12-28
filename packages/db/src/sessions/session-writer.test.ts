@@ -37,6 +37,7 @@ import {
   quarantineLaunch,
 } from "../scheduler/launch-quarantine.ts";
 import * as schema from "../schema.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";
 import { acting, idOf, person } from "../testing/people.ts";
@@ -297,48 +298,6 @@ test("losing the agent refuses what submits work, and no control", async () => {
   });
 });
 
-/** Moves the session to a channel; `null` is one no binding tells the kind of. */
-async function moveToChannel(kind: "public_channel" | null) {
-  const conversationId = randomUUID();
-  const channelId = `C0${randomUUID().slice(0, 8).toUpperCase()}`;
-  const agentId = await agentOf(releaseId);
-  const place = { workspaceId, teamId: "T0WRITER", channelId };
-  await db
-    .insert(schema.channelContexts)
-    .values({ id: randomUUID(), ...place });
-  await db.insert(schema.conversations).values({
-    id: conversationId,
-    agentId,
-    kind: "channel",
-    ...place,
-  });
-  if (kind !== null) {
-    const installationId = randomUUID();
-    await db.insert(schema.slackInstallations).values({
-      id: installationId,
-      workspaceId,
-      appId: `A0${installationId.slice(0, 8)}`,
-      teamId: "T0WRITER",
-    });
-    await db.insert(schema.surfaceBindings).values({
-      id: randomUUID(),
-      workspaceId,
-      agentId,
-      surface: "slack",
-      installationId,
-      externalSurfaceId: channelId,
-      surfaceKind: kind,
-      mode: "on",
-      ceilingActions: [],
-      ceilingDisclosure: "summary",
-    });
-  }
-  await db
-    .update(sessions)
-    .set({ parentConversationId: conversationId })
-    .where(eq(sessions.id, sessionId));
-}
-
 // Using the agent, someone goes on with another's session of a public channel
 // and stops its running turn. The rest stays with those inside the agent, and
 // so does everything where the channel is not known to be public.
@@ -376,9 +335,9 @@ test("a public channel's session: whoever may use its agent interrupts it, and c
     recover: "not_found",
   };
   expect(await outcomes(user)).toEqual(refused);
-  await moveToChannel(null);
+  await moveToChannel(db, sessionId, null);
   expect(await outcomes(user)).toEqual(refused);
-  await moveToChannel("public_channel");
+  await moveToChannel(db, sessionId, "public_channel");
   const narrow = (scope: string) =>
     db
       .update(schema.agentUsage)
@@ -462,7 +421,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
   beforeEach(async () => {
     user = await person(db, workspaceId, "member");
     await unshare("workspace");
-    await moveToChannel("public_channel");
+    await moveToChannel(db, sessionId, "public_channel");
     await db.update(sessions).set({ taskClosing: TASK_CLOSING_DEFAULT });
     const open = {
       agentId: await agentOf(releaseId),
@@ -865,7 +824,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
         principal: starter,
         agentReleaseId: releaseId,
       });
-      await moveToChannel("public_channel");
+      await moveToChannel(db, sessionId, "public_channel");
       await db
         .update(sessions)
         .set({ taskClosing: TASK_CLOSING_DEFAULT })

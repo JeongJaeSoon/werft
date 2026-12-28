@@ -62,14 +62,14 @@ export const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
  * Those of a session's turn that is over by now, with word of them to take.
  * Read when asked: this module may load before `sessions` does.
  */
-const dueReturns = () => ({
+const dueReturns = (db: Database) => ({
   joins: sql`JOIN sessions s ON s.id = u.giver_session_id
     JOIN turns t ON t.session_id = u.giver_session_id
       AND t.sequence = u.giver_turn_sequence`,
   which: sql`${UNTOLD} AND s.admission_state = 'active'
     AND s.source_deleted_at IS NULL
     AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
-    AND NOT ${heldWithTurn(sql`u.giver_session_id`, sql`u.giver_turn_sequence`)}`,
+    AND NOT ${heldWithTurn(db, sql`u.giver_session_id`, sql`u.giver_turn_sequence`)}`,
 });
 
 type Made = {
@@ -295,7 +295,7 @@ export async function returnsToTell(
   { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
 ): Promise<HandoffReturns[]> {
   while (true) {
-    const taken = await takeUp(db, dueReturns(), limit);
+    const taken = await takeUp(db, dueReturns(db), limit);
     if (taken.length === 0) return [];
     const theirTurns = sql`(SELECT o.giver_session_id, o.giver_turn_sequence
       FROM agent_handoffs o WHERE ${uuidIn(sql`o.id`, taken)})`;

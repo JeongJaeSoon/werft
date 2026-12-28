@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { controlledByWriter } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -166,10 +167,12 @@ export const leavesNoRest = (t: SQL) => sql`
 
 /**
  * Whether what turn `sequence` of `session` hung on outside is held: someone
- * who may stop that turn and no more stopped it, and neither they nor whoever
- * asked for it spoke since. The session itself rests on no such stop.
+ * who may stop that turn and no more stopped it, and since then nobody spoke
+ * but people who neither did that, nor asked for the turn, nor may control the
+ * session. The session itself rests on no such stop.
  */
 export const heldWithTurn = (
+  db: Database,
   session: SQL,
   sequence: SQL,
 ) => sql<boolean>`EXISTS (
@@ -187,12 +190,16 @@ export const heldWithTurn = (
         AND lt.delivery_started_at > d.held_at
         AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
         AND ${saidSince(sql.raw("lt"), sql.raw("d"))}
-        AND ((lt.requester_kind = 'user'
-            AND (lt.requester_id = d.stopper OR (stopped.requester_kind = 'user'
-              AND lt.requester_id = stopped.requester_id)))
-          OR EXISTS (SELECT 1 FROM conversation_inputs i
-            WHERE i.turn_id = lt.id AND i.requester_kind = 'user'
-              AND i.requester_id = d.stopper))))`;
+        AND EXISTS (
+          SELECT 1 FROM users writer
+          WHERE ((lt.requester_kind = 'user' AND lt.requester_id = writer.id::text)
+              OR EXISTS (SELECT 1 FROM conversation_inputs i
+                WHERE i.turn_id = lt.id AND i.requester_kind = 'user'
+                  AND i.requester_id = writer.id::text))
+            AND (writer.id::text = d.stopper
+              OR (stopped.requester_kind = 'user'
+                AND writer.id::text = stopped.requester_id)
+              OR ${controlledByWriter(db, sql`d.session_id`, sql`writer.id`)}))))`;
 
 /** Whether anything ever held the session: with nothing, no rest is judged. */
 export async function everHeld(
