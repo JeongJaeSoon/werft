@@ -952,6 +952,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
       const f = fixture();
       put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
       const base = commit(f.repo);
+      if (gh === "tagged") git(f.repo, "tag", "v0.2.0");
       put(f.repo, path, "after\n");
       commit(f.repo);
       const result = plan(f, "push", base, "main", gh, "", env);
@@ -972,7 +973,8 @@ describe("the heavy jobs of a main push and a manual run", () => {
     }
     // images.yml plans the chart publish from k8s, so it stays by path there.
     expect(push("tagged", "docs/a.md", {})).toEqual(none);
-  });
+    // Sixteen plans, each a chain of git processes.
+  }, 30_000);
 
   test("a manual run plans all of them", () => {
     expect(

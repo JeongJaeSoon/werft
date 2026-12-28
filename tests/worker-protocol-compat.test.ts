@@ -235,13 +235,9 @@ describe("compatibilityProblems", () => {
         }),
       } as never,
       z as never,
-      { release: null, commit: "" },
       "output",
     );
-    const worker = describeProtocol(contracts as never, z as never, {
-      release: null,
-      commit: "",
-    });
+    const worker = describeProtocol(contracts as never, z as never);
     expect(
       compatibilityProblems(worker, later).filter((line) =>
         line.trimStart().startsWith("error"),

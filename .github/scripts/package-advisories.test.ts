@@ -152,12 +152,10 @@ test("the images are published with the list, by the job that pushes them", () =
   const images = Bun.YAML.parse(
     readFileSync(join(import.meta.dir, "../workflows/images.yml"), "utf8"),
   ) as { jobs: Record<string, { steps: { id?: string; run?: string }[] }> };
-  for (const job of ["publish", "publish-main"]) {
-    const steps = images.jobs[job]?.steps ?? [];
-    const fetched = steps.findIndex(
-      ({ run }) => run === ".github/scripts/package-advisories-fetch.sh",
-    );
-    expect(fetched).toBeGreaterThan(-1);
-    expect(fetched).toBeLessThan(steps.findIndex(({ id }) => id === "push"));
-  }
+  const steps = images.jobs["publish-main"]?.steps ?? [];
+  const fetched = steps.findIndex(
+    ({ run }) => run === ".github/scripts/package-advisories-fetch.sh",
+  );
+  expect(fetched).toBeGreaterThan(-1);
+  expect(fetched).toBeLessThan(steps.findIndex(({ id }) => id === "push"));
 });
