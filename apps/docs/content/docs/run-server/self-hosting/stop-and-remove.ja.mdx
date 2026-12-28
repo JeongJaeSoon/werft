@@ -30,7 +30,9 @@ scripts/test-ops.sh start
 
 `stop` は api・slack・scheduler・reconciler・maintenance と worker のコンテナ・ネットワークを削除し、DB・workspace の volume は残します。`start` は `current.json` の release をそのまま起動し、healthcheck を待ちます。
 
-設置済みのホストでは `deploy` を拒否します。`pending.json` が残っている場合は `start` も拒否するため、同じ release ファイルで `upgrade` を再実行して解消します。LocalStack の試用設置では、設置を起動したフォルダー以外での `start` も拒否します。LocalStack が作り直されて object を失うためです。エラーに書かれたフォルダーで実行します。保存済みのセッションを捨ててフォルダーを移すには、新しいフォルダーで `stop` の後に `start` を実行します。
+`docker compose down` と `up` を手で実行して起動すると、プライベートアドレスのモデルサーバーや MCP サーバーに最大 5 分つながらないことがあります。前のコンテナが使っていたアドレスをそのサーバーが受け取った場合に起こります。`start` は前のコンテナのアドレスを消してから起動するため、待つ必要はありません。
+
+設置済みのホストでは `deploy` を拒否します。`pending.json` が残っている場合は `start` も拒否するため、同じ release ファイルで `upgrade` を再実行して解消します。LocalStack の試用設置では、設置を起動したフォルダー以外での `start` と `reseed` も拒否します。LocalStack が作り直されて object を失うためです。エラーに書かれたフォルダーで実行します。保存済みのセッションを捨ててフォルダーを移すには、新しいフォルダーで `stop` の後に `start` を実行します。
 
 ホストを再起動すると、`restart: unless-stopped` のコンテナは Docker とともに自動で起動します。事前に止めていた場合は `start` で起動します。LocalStack の試用設置は object をメモリに置くため、再起動すると失います。文脈を保つには[計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳)に従います。
 
