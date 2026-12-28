@@ -1,7 +1,6 @@
 import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
-  SAVES_FAILING_OUTCOME,
   SAVES_NEVER_MADE,
   type SaveBlock,
   type SaveBlockKind,
@@ -195,6 +194,12 @@ const FAILING_COPY: Record<
     `I can't save what changed in this work.${cause} ${outcome} ${pushable ? "If there are changes you need to keep, ask me to push them to GitHub now." : "If there is anything you need to keep, ask me to post it here now."}`,
 };
 
+const TRIED_AGAIN: Record<UserLocale, string> = {
+  ko: "계속 다시 저장해 볼게요. ",
+  ja: "保存は引き続き試します。",
+  en: "I'll keep trying. ",
+};
+
 /**
  * What the thread hears before anything is lost. A push is named only where
  * one can keep the work: `pushable`.
@@ -205,10 +210,11 @@ export function savesFailingNoticeText(
   block: SaveBlock | null,
 ): string {
   const lang = locale ?? DEFAULT_USER_LOCALE;
+  const again = saveTriedAgain(block) ? TRIED_AGAIN[lang] : "";
   return FAILING_COPY[lang](
     pushHelps(pushable, block),
     causeSaid(lang, block),
-    (saveTriedAgain(block) ? SAVES_FAILING_OUTCOME : SAVES_NEVER_MADE)[lang],
+    `${again}${SAVES_NEVER_MADE[lang]}`,
   );
 }
 

@@ -33,14 +33,14 @@ export type SaveBlockKind = (typeof SAVE_BLOCK_KINDS)[number];
 /** `path` is the submodule or file it is about, where its name may be shown. */
 export type SaveBlock = { kind: SaveBlockKind; path: string | null };
 
-const MAY_END_BY_ITSELF: ReadonlySet<SaveBlockKind> = new Set([
+const MAY_END_BY_ITSELF: readonly SaveBlockKind[] = [
   "submodule_remote_silent",
   "changing",
   "program_running",
   "git_limit",
   "storage",
   "unknown",
-]);
+];
 
 /**
  * Whether the work may still be saved with nobody doing anything about it.
@@ -48,7 +48,7 @@ const MAY_END_BY_ITSELF: ReadonlySet<SaveBlockKind> = new Set([
  * waiting does not help. Null is a cause nobody named.
  */
 export const waitingMaySave = (block: SaveBlock | null): boolean =>
-  block === null || MAY_END_BY_ITSELF.has(block.kind);
+  block === null || MAY_END_BY_ITSELF.includes(block.kind);
 
 /** Whether the worker tries the save again by itself, before another turn. */
 export const saveTriedAgain = (block: SaveBlock | null): boolean =>

@@ -96,13 +96,6 @@ export const SAVES_NEVER_MADE: Record<UserLocale, string> = {
   en: "If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
 };
 
-/** What comes of saves that keep failing. */
-export const SAVES_FAILING_OUTCOME: Record<UserLocale, string> = {
-  ko: `계속 다시 저장해 볼게요. ${SAVES_NEVER_MADE.ko}`,
-  ja: `保存は引き続き試します。${SAVES_NEVER_MADE.ja}`,
-  en: `I'll keep trying. ${SAVES_NEVER_MADE.en}`,
-};
-
 const COPY: Record<
   UserLocale,
   {
@@ -321,9 +314,7 @@ export function endingNoticeText(
     saves_failing: [copy.failing, copy.failingUnnamed] as const,
   }[cause];
   const then =
-    cause === "saves_failing"
-      ? SAVES_FAILING_OUTCOME[locale]
-      : copy.unconfirmed;
+    cause === "saves_failing" ? SAVES_NEVER_MADE[locale] : copy.unconfirmed;
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
