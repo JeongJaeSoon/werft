@@ -275,7 +275,7 @@ integration("session share scopes on PostgreSQL", () => {
     });
   });
 
-  test("a private session is not widened, a key's by the workspace's admin neither", async () => {
+  test("a private session is not widened, a key's by the workspace's owner neither", async () => {
     const ws = await workspace();
     const [a, b] = [await person(ws), await person(ws)];
     const owner = await person(ws, "owner");

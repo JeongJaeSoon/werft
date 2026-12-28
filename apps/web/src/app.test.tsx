@@ -88,7 +88,7 @@ describe("상태 화면", () => {
   });
 
   // Nothing public says whether an owner exists, so the screen must not claim it.
-  test("bootstrap 화면은 어드민 유무를 단정하지 않고 안내를 한 번만 한다", async () => {
+  test("bootstrap 화면은 오너 유무를 단정하지 않고 안내를 한 번만 한다", async () => {
     renderAt("/bootstrap", {});
     expect(
       await screen.findByRole("heading", {
@@ -96,7 +96,7 @@ describe("상태 화면", () => {
         name: "설정 링크로 열어야 합니다",
       }),
     ).toBeDefined();
-    expect(screen.queryByText("아직 어드민이 없습니다")).toBeNull();
+    expect(screen.queryByText("아직 오너가 없습니다")).toBeNull();
     expect(screen.getAllByText(/setup-link 명령/)).toHaveLength(1);
     expect(screen.queryByText("로그인이 필요합니다")).toBeNull();
     expect(screen.queryByText("이 화면을 볼 권한이 없습니다")).toBeNull();
@@ -151,7 +151,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner · 어드민",
+        name: "Owner · 오너",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -183,7 +183,7 @@ describe("workspace shell", () => {
       );
       expect(
         await screen.findByRole("button", {
-          name: "Owner · 어드민",
+          name: "Owner · 오너",
         }),
       ).toBeDefined();
       expect(callsTo(api.calls, "/v1/auth/me").length).toBe(3);
@@ -218,7 +218,7 @@ describe("workspace shell", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner · 어드민",
+          name: "Owner · 오너",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -240,7 +240,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner · 어드민",
+        name: "Owner · 오너",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -264,7 +264,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner · 어드민",
+        name: "Owner · 오너",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -372,7 +372,7 @@ describe("bootstrap", () => {
   async function fill() {
     const user = await setupUser();
     await user.type(
-      await screen.findByLabelText("어드민 이메일"),
+      await screen.findByLabelText("오너 이메일"),
       "owner@example.com",
     );
     await user.type(screen.getByLabelText("이름"), "Owner");
@@ -382,7 +382,7 @@ describe("bootstrap", () => {
       screen.getByLabelText("워크스페이스 식별자 (slug)"),
       "acme",
     );
-    await user.click(screen.getByRole("button", { name: "어드민 만들기" }));
+    await user.click(screen.getByRole("button", { name: "오너 만들기" }));
   }
 
   test("설정 링크 없이 열면 폼 없이 링크가 필요하다고만 한다", async () => {
@@ -390,7 +390,7 @@ describe("bootstrap", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "설정 링크로 열어야 합니다",
     );
-    expect(screen.queryByLabelText("어드민 이메일")).toBeNull();
+    expect(screen.queryByLabelText("오너 이메일")).toBeNull();
     expect(callsTo(api.calls, "/v1/auth/setup-link/check")).toEqual([]);
   });
 
@@ -405,7 +405,7 @@ describe("bootstrap", () => {
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("이 설정 링크는 쓸 수 없습니다");
       expect(alert.textContent).toContain("24시간");
-      expect(screen.queryByLabelText("어드민 이메일")).toBeNull();
+      expect(screen.queryByLabelText("오너 이메일")).toBeNull();
       expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
       expect(
         screen
@@ -419,7 +419,7 @@ describe("bootstrap", () => {
     const { api } = renderAt(LINK, {
       "POST /v1/auth/setup-link/check": live,
     });
-    expect(await screen.findByLabelText("어드민 이메일")).toBeDefined();
+    expect(await screen.findByLabelText("오너 이메일")).toBeDefined();
     expect(callsTo(api.calls, "/v1/auth/setup-link/check")[0]?.body).toEqual({
       setup_token: SETUP_TOKEN,
     });
@@ -439,10 +439,10 @@ describe("bootstrap", () => {
   test("칸마다 서버의 길이 한도를 건다", async () => {
     const limits = await import("./auth/limits.ts");
     renderAt(LINK, { "POST /v1/auth/setup-link/check": live });
-    await screen.findByLabelText("어드민 이메일");
+    await screen.findByLabelText("오너 이메일");
     expect(
       [
-        screen.getByLabelText("어드민 이메일").getAttribute("maxlength"),
+        screen.getByLabelText("오너 이메일").getAttribute("maxlength"),
         screen.getByLabelText("이름").getAttribute("maxlength"),
         screen.getByLabelText("워크스페이스 이름").getAttribute("maxlength"),
       ].map(Number),
@@ -461,7 +461,7 @@ describe("bootstrap", () => {
     await fill();
     expect(
       await screen.findByText(
-        "첫 어드민을 만들었습니다. 방금 정한 비밀번호로 로그인하세요.",
+        "첫 오너를 만들었습니다. 방금 정한 비밀번호로 로그인하세요.",
       ),
     ).toBeDefined();
     expect(history.location.pathname).toBe("/login");
@@ -476,7 +476,7 @@ describe("bootstrap", () => {
     expect(history.location.search).not.toContain("owner");
   });
 
-  test("이미 어드민이 있으면(409) 그 자리에서 로그인 링크를 보인다", async () => {
+  test("이미 오너가 있으면(409) 그 자리에서 로그인 링크를 보인다", async () => {
     const { history } = renderAt(LINK, {
       "POST /v1/auth/setup-link/check": live,
       "POST /v1/auth/bootstrap": () =>
@@ -485,7 +485,7 @@ describe("bootstrap", () => {
     await fill();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이미 첫 어드민이 만들어져 있습니다 — 로그인 화면으로 가세요.",
+      "이미 첫 오너가 만들어져 있습니다 — 로그인 화면으로 가세요.",
     );
     expect(alert.textContent).not.toContain("owner@example.com");
     expect(alert.textContent).not.toContain("tttttttt");
@@ -507,7 +507,7 @@ describe("bootstrap", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "이 설정 링크는 쓸 수 없습니다",
     );
-    expect(screen.queryByLabelText("어드민 이메일")).toBeNull();
+    expect(screen.queryByLabelText("오너 이메일")).toBeNull();
   });
 
   test("입력이 틀리면(400) 입력 문구이고 로그인 안내가 없다", async () => {
@@ -676,7 +676,7 @@ describe("i18n·반응형·키보드", () => {
       ).toBeDefined();
       expect(
         screen.getByRole("button", {
-          name: "Owner · 어드민",
+          name: "Owner · 오너",
         }),
       ).toBeDefined();
       expect(window.innerWidth).toBe(width);
@@ -689,7 +689,7 @@ describe("i18n·반응형·키보드", () => {
     // axe label-content-name-mismatch compares an aria-label with the
     // visible text, avatar letter included; the name comes from content.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
-    expect(trigger.textContent).toBe("OWOwner · 어드민");
+    expect(trigger.textContent).toBe("OWOwner · 오너");
     // The address is not written on the row; its title holds it.
     expect(within(trigger).queryByText("owner@example.com")).toBeNull();
     expect(trigger.getAttribute("title")).toBe("owner@example.com");

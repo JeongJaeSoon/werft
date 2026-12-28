@@ -34,8 +34,8 @@ const PEOPLE_ONLY = "oooooo..";
 const EVERYONE = "oooooooo";
 const NOBODY = "........";
 
-// o allowed, . refused, in the order of COLUMNS: primary owner, admin, the
-// agent's admin, a member of its team, one of the team that only holds it, a
+// o allowed, . refused, in the order of COLUMNS: primary owner, owner, the
+// agent's manager, a member of its team, one of the team that only holds it, a
 // member outside it, its key, the primary owner's personal key. One row per action, so a change of who may do what is a
 // change of its row here.
 const MATRIX: Record<AuthorizationAction, [Target, string]> = {
@@ -115,7 +115,7 @@ async function cells(
   const [resource] = MATRIX[action];
   const got = await Promise.all(
     COLUMNS.map((column) =>
-      // Frozen, or the admin's pull request close has no one to let in.
+      // Frozen, or the owner's pull request close has no one to let in.
       reason(column, action, resource, {
         sources,
         sessions: { frozen: async () => true },
@@ -249,7 +249,7 @@ describe("the permission matrix", () => {
     }
   });
 
-  test("an agent's admin or team holds nothing on what no agent owns", async () => {
+  test("an agent's manager or team holds nothing on what no agent owns", async () => {
     const agents = {
       agentOf: async () => null,
       relationTo: async () => "manager" as const,

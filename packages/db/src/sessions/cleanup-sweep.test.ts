@@ -382,7 +382,7 @@ describe("telling a session long unused", () => {
       ["a person's answer", askedOfAPerson],
       ["work running", launchHoldingItsSlot],
       ["a recovery decision", awaitingRecovery],
-      ["an admin's hiding", hiddenByAnAdmin],
+      ["an owner's hiding", hiddenByAnAdmin],
     ];
     for (const [what, keep] of keeps) {
       // Never told while kept.
@@ -946,7 +946,7 @@ describe("closing a deleted session as its restore days run out", () => {
     await keptPastItsDays(launchHoldingItsSlot, "waiting");
   });
 
-  test("a deleted session an admin hid too is neither closed nor put back, however many of its days run out", async () => {
+  test("a deleted session an owner hid too is neither closed nor put back, however many of its days run out", async () => {
     const sessionId = await keptPastItsDays(async (sessionId) => {
       await pushRequested(sessionId);
       await hiddenByAnAdmin(sessionId);

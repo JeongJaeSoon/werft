@@ -91,7 +91,7 @@ function ListError({
   );
 }
 
-/** Teams: groups of people an admin manages. */
+/** Teams: groups of people an owner manages. */
 export function TeamsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -284,7 +284,7 @@ function TeamPage({ id }: { readonly id: string }) {
   // The page offers what the server says the viewer may do, and no more.
   const may = (action: AuthorizationAction) =>
     team.data?.actions?.includes(action) ?? false;
-  // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
+  // Inside the 팀 tab: the page head stays 멤버 and the team's name heads the
   // tab.
   return (
     <div>

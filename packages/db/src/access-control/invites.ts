@@ -138,7 +138,7 @@ async function createInvite(
     inviteRefusal,
   );
   return decided(async (tx) => {
-    // The live-invite unique index would turn two admins inviting the same
+    // The live-invite unique index would turn two owners inviting the same
     // address at once into a 500; this makes the second one wait and
     // replace the first instead. Taken before any row lock.
     await tx.execute(
@@ -466,8 +466,8 @@ async function changeMemberRole(
       .where(inArray(users.id, [userId, actor.userId]))
       .orderBy(asc(users.id))
       .for("share");
-    // Every admin row, the target and the actor, locked in user_id order —
-    // the order offboarding takes its two rows in — so two admins demoting
+    // Every owner row, the target and the actor, locked in user_id order —
+    // the order offboarding takes its two rows in — so two owners demoting
     // each other queue, and the second one counts what the first left.
     const locked = await tx
       .select({
@@ -520,7 +520,7 @@ async function changeMemberRole(
     if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
       return { outcome: "last_owner" };
     }
-    // They are an admin and the role differs, so this would demote them.
+    // They are an owner and the role differs, so this would demote them.
     if (await isPrimaryOwner(tx, userId, actor.workspaceId)) {
       return { outcome: "primary_owner" };
     }

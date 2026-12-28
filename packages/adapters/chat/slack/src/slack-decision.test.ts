@@ -358,7 +358,7 @@ describe("an input of now is judged by its own event", () => {
 });
 
 describe("a mention and its approval", () => {
-  test("a linked member asks, an admin approves, and an unlinked one is told to link", async () => {
+  test("a linked member asks, an owner approves, and an unlinked one is told to link", async () => {
     link("U0B", 1);
     link("U0C", 2, "owner");
 
@@ -373,7 +373,7 @@ describe("a mention and its approval", () => {
     });
 
     // Steps 7–8: C presses approve and C is who is judged, not B.
-    // (94S-798: C answers for B as the workspace's admin.)
+    // (94S-798: C answers for B as the workspace's owner.)
     const approved = await judge(pressing(slackUser("U0C")));
     expect(approved.actorUserId).toBe(userId(2));
     expect(approved.decision.outcome).toBe("allow");
@@ -502,12 +502,12 @@ describe("the channel's stored binding (94S-177)", () => {
     );
   });
 
-  test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
+  test("an owner, the agent's manager and its team start it; an unlinked Slack user is told to link", async () => {
     link("U0A", OUTSIDER, "owner");
     link("U0L", AGENT_ADMIN);
     link("U0B", 1);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
-    // The admin is user 9 too: a workspace manager is inside every agent.
+    // The owner is user 9 too: a workspace owner is inside every agent.
     for (const who of ["U0A", "U0L", "U0B"]) {
       expect(
         (await judge(input(slackUser(who), { resource: start }))).decision

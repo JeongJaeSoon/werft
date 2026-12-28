@@ -23,7 +23,7 @@ import { createPostgresLoginSettingsStore } from "./login-settings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-integration("an admin's apply of the key lifetimes on PostgreSQL", () => {
+integration("an owner's apply of the key lifetimes on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: Database;

@@ -1279,7 +1279,7 @@ describe("authorize when its store cannot be read", () => {
 describe("authorize, for any caller, action and store failure", () => {
   // Written out, not read from the contract: the scopes each role holds, the
   // scope each session action needs, and who takes each management action
-  // (these roles, and the agent's admins where `agentAdmin`).
+  // (these roles, and the agent's managers where `agentAdmin`).
   const ALL: SessionScope[] = [
     "sessions:read",
     "sessions:write",
@@ -1409,7 +1409,7 @@ describe("authorize, for any caller, action and store failure", () => {
     const need = NEEDS[action];
     if (need !== undefined) {
       if (!held.includes(need)) return { allow: false, held };
-      // A card in the console: its requester, a manager or the agent's admin,
+      // A card in the console: its requester, a manager or the agent's manager,
       // and only a signed-in person.
       if (action === "session.approve") {
         return {
@@ -1581,7 +1581,7 @@ describe("authorize, for any caller, action and store failure", () => {
             "session.approve",
             { outcome: "allow", reason_code: "ok" },
           ],
-          // Only the agent's admins approve a binding, a workspace admin
+          // Only the agent's managers approve a binding, a workspace owner
           // included only as one.
           [
             asker({ role: "owner", scopes: ALL }),

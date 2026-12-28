@@ -60,7 +60,7 @@ export interface WebFetchPreflightSettingStore {
   /**
    * Saves the setting with its `set_web_fetch_preflight` receipt and returns
    * the receipt's id. Null when the workspace does not exist or
-   * `actorUserId` is no longer an active admin of it when the write
+   * `actorUserId` is no longer an active owner of it when the write
    * commits.
    */
   setWebFetchPreflight(input: {
@@ -75,7 +75,7 @@ export interface WebSearchSettingStore {
   /**
    * Saves the switch and the domain list with their `set_web_search`
    * receipt and returns the receipt's id. Null when the workspace does not
-   * exist or `actorUserId` is no longer an active admin of it when the write
+   * exist or `actorUserId` is no longer an active owner of it when the write
    * commits.
    */
   setWebSearch(input: {
@@ -91,7 +91,7 @@ export interface PublicWebReadSettingStore {
   /**
    * Saves the workspace's public web read switch with its
    * `set_public_web_read` receipt and returns the receipt's id. Null when the
-   * workspace does not exist or `actorUserId` is no longer an active admin of
+   * workspace does not exist or `actorUserId` is no longer an active owner of
    * it when the write commits.
    */
   setPublicWebRead(input: {
@@ -107,7 +107,7 @@ export interface NewAgentPackagesSettingStore {
    * Saves whether the workspace's new agents start with the public package
    * registries on, with its `set_new_agent_packages` receipt, and returns the
    * receipt's id. Null when the workspace does not exist or `actorUserId` is
-   * no longer an active admin of it when the write commits.
+   * no longer an active owner of it when the write commits.
    */
   setNewAgentPackages(input: {
     workspaceId: string;
@@ -121,7 +121,7 @@ export interface ChannelReadingSettingStore {
   /**
    * Saves how the workspace's agents read Slack channels with its
    * `set_channel_reading` receipt and returns the receipt's id. Null when the
-   * workspace does not exist or `actorUserId` is no longer an active admin of
+   * workspace does not exist or `actorUserId` is no longer an active owner of
    * it when the write commits.
    */
   setChannelReading(input: {
@@ -137,7 +137,7 @@ export interface SharedChannelsSettingStore {
    * Saves what the workspace's agents may do in Slack channels shared with
    * another organization with its `set_shared_channels` receipt and returns the
    * receipt's id. Null when the workspace does not exist or `actorUserId` is no
-   * longer an active admin of it when the write commits.
+   * longer an active owner of it when the write commits.
    */
   setSharedChannels(input: {
     workspaceId: string;
@@ -153,7 +153,7 @@ export interface PersonalMcpReviewSettingStore {
   /**
    * Saves the setting with its `set_personal_mcp_review_all` receipt and
    * returns the receipt's id. Null when the workspace does not exist or
-   * `actorUserId` is no longer an active admin of it when the write commits.
+   * `actorUserId` is no longer an active owner of it when the write commits.
    */
   setReviewAll(input: {
     workspaceId: string;
@@ -189,7 +189,7 @@ export interface WorkspaceNameStore {
 export interface SlackGuestSettingStore {
   /**
    * False when the workspace does not exist or `actorUserId` is no longer an
-   * active admin of it when the write commits. Off is not written where the
+   * active owner of it when the write commits. Off is not written where the
    * setting was never set: that it was is what says guests were once let in.
    */
   setSlackGuestEnabled(input: {

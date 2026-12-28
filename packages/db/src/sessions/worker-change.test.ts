@@ -147,7 +147,7 @@ const byKey = async (told: ToldOfPerson) => ({
   requesterId: await linkedPerson(db, world, told),
   requesterAuth: { method: "personal_key", api_key_id: randomUUID() },
 });
-/** An admin whose linked account is another organization's. */
+/** An owner whose linked account is another organization's. */
 const outsideAdmin = async () => {
   const { workspaceId, agentId } = world;
   const userId = idOf(await person(db, workspaceId, "owner"));

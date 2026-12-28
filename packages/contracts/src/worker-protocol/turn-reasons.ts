@@ -53,7 +53,7 @@ export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
  * The terminal reason of a turn, running or still queued, that ended as an
- * admin hid its conversation. Brought back, nothing starts by itself: the
+ * owner hid its conversation. Brought back, nothing starts by itself: the
  * session goes on from its last checkpoint with the next message.
  */
 export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";

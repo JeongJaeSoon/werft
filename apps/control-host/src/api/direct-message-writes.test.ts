@@ -554,7 +554,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "FORBIDDEN",
       message:
-        "This agent is private; it is open only to the teams its administrators chose",
+        "This agent is private; it is open only to the teams its managers chose",
       details: { reason_code: "agent_private" },
     });
     expect(await rows(agentId)).toEqual({

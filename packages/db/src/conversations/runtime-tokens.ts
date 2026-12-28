@@ -342,7 +342,7 @@ async function noteForEveryWorkspace(
   }
 }
 
-// An admin's act on a token, kept under the workspace they signed in to, as
+// An owner's act on a token, kept under the workspace they signed in to, as
 // their other installation settings are. Never the token's text or hash.
 function adminReceipt(
   audit: ConversationRuntimeRevokeAudit,

@@ -733,7 +733,7 @@ const sessionsOf = (fixture: Fixture) =>
     .where(eq(sessions.workspaceId, fixture.workspaceId))
     .orderBy(asc(sessions.createdAt));
 
-/** Narrows who may use the agent to its managing team and admins. */
+/** Narrows who may use the agent to its managing team and owners. */
 async function usedByItsTeam({ agentId, workspaceId }: Fixture) {
   await db
     .insert(schema.agentUsage)
@@ -745,7 +745,7 @@ async function usedByItsTeam({ agentId, workspaceId }: Fixture) {
 }
 
 /**
- * Leaves the agent with no admin row at all, the way deleting its last admin
+ * Leaves the agent with no manager row at all, the way deleting its last additional
  * team does, and marks it ownerless `days` ago as the reconciler would have.
  */
 async function adminless(fixture: Fixture, days: number) {
@@ -753,7 +753,7 @@ async function adminless(fixture: Fixture, days: number) {
   await db
     .delete(schema.agentAdmins)
     .where(eq(schema.agentAdmins.agentId, fixture.agentId));
-  // The last admin row goes only with its team archived in the same write.
+  // The last manager row goes only with its team archived in the same write.
   await db.transaction(async (tx) => {
     await tx
       .update(schema.memberTeams)
@@ -2041,7 +2041,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inboxStatuses()).toEqual(["processed"]);
   });
 
-  test("an agent with no admin row, marked ownerless 15 days ago, opens the thread's session", async () => {
+  test("an agent with no manager row, marked ownerless 15 days ago, opens the thread's session", async () => {
     const fixture = await agentInSlack("main");
     await adminless(fixture, 15);
     const { handle, notices } = handler();
@@ -2277,7 +2277,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inboxStatuses()).toEqual(["processed"]);
   });
 
-  test("a release whose repository left the catalog, with no GitHub App in the workspace, posts the thread a card for a workspace admin", async () => {
+  test("a release whose repository left the catalog, with no GitHub App in the workspace, posts the thread a card for a workspace owner", async () => {
     const fixture = await agentInSlack("main", {
       repositoryId: "old-repo",
       releasedUnder: (loaded) => ({
@@ -9979,7 +9979,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         await datedLine(
-          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
         ),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -10907,9 +10907,9 @@ describe.each(ENGINES)(
 
     // The agent's line naming both, as each language says it.
     const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
-      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
-      ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
-      en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
+      ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
+      en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
     } as const;
 
     // The card's language, else, the card following the user, the
@@ -12882,7 +12882,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("rollout on: an agent with no admin row, marked ownerless 15 days ago, makes a mention a turn with no line and holds an unmentioned post", async () => {
+    test("rollout on: an agent with no manager row, marked ownerless 15 days ago, makes a mention a turn with no line and holds an unmentioned post", async () => {
       const fixture = await agentInSlack("main", {
         rollout: "on",
         listen: "free",
@@ -13356,7 +13356,7 @@ describe.each(ENGINES)(
     test("rollout on: a DM turn's permit and its model call are charged to the person who wrote it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       // Another person than the agent's owner, so an owner's root would not
-      // pass; an admin, as a plain member has no right to ask.
+      // pass; an owner, as a plain member has no right to ask.
       const memberId = randomUUID();
       await db.insert(users).values({
         id: memberId,
@@ -13579,7 +13579,7 @@ describe.each(ENGINES)(
     }
 
     // The rollout switch machine: shadow → on → shadow
-    // by the switch, as an admin changes it.
+    // by the switch, as an owner changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
       const { handle } = handler();
@@ -14269,7 +14269,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ]);
   });
 
-  test("the requester stops the work of an agent with no admin row, marked ownerless 15 days ago", async () => {
+  test("the requester stops the work of an agent with no manager row, marked ownerless 15 days ago", async () => {
     const { fixture, view, session, post } = await workingThread();
     await adminless(fixture, 15);
     await deliver(fixture, post(at(1), { text: "stop" }));
@@ -14407,7 +14407,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(view.threadNotices).toEqual([]);
   });
 
-  test("someone a workspace admin denied stopping work is told of that, not that the work is another's", async () => {
+  test("someone a workspace owner denied stopping work is told of that, not that the work is another's", async () => {
     const { fixture, view, session, post } = await workingThread();
     const userId = await member(fixture, "U0MEMBER");
     await db.insert(schema.workspacePermissionPolicies).values({
@@ -18494,7 +18494,7 @@ describe.each(ENGINES)(
 
     describe("work paused for heavy token use (T14)", () => {
       const OVER_BUDGET =
-        "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.";
+        "This work has reached the limit an owner set, so it can't continue. Ask an owner to raise the limit.";
       /** Paused at ten million tokens, its spend `costUsd` (the limit is 25). */
       const tokenPaused = async (
         sessionId: string,
@@ -19307,7 +19307,7 @@ describe.each(ENGINES)(
       await drain(handle);
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
-      // An admin's delete: the mark is kept, the post is still in Slack.
+      // An owner's delete: the mark is kept, the post is still in Slack.
       await db.execute(sql`
         INSERT INTO deleted_sources
           (workspace_id, team_id, channel_id, ts, deleted_at, reason)
@@ -19696,7 +19696,7 @@ describe.each(ENGINES)(
       expect(await drain(view.handle)).toMatchObject({ retried: 1 });
       expect(await sessionsOf(fixture)).toEqual([]);
       await storageUp();
-      // The workspace keeps another live admin, so the person can be let go.
+      // The workspace keeps another live owner, so the person can be let go.
       const otherAdmin = randomUUID();
       await db.insert(users).values({
         id: otherAdmin,

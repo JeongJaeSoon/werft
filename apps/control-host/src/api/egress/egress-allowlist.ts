@@ -115,7 +115,7 @@ const savedRefusal = (
  * the console would refuse there now as a package download host or a name
  * that resolves to a private address: kept from before, by a carry of an old
  * list or an add before the address became one. Each `host:port` once; the
- * rows stay for an admin to remove.
+ * rows stay for an owner to remove.
  * Every row is judged at once, and each name is resolved once.
  */
 export async function savedAddressRefusals(

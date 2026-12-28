@@ -211,7 +211,7 @@ export class PublicApi {
     private readonly base: string,
     private readonly key: string,
     private readonly agentId: string,
-    // Answers and admin calls go as a signed-in person: no key makes them.
+    // Answers and owner calls go as a signed-in person: no key makes them.
     private readonly approveCookie?: string,
   ) {}
 

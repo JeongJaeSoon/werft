@@ -319,7 +319,7 @@ export function createPostgresContextFragmentSource(
         }
 
         // A topic's earlier answers: its own turns' only, each judged by
-        // every source it came from. A turn an admin deleted is no row.
+        // every source it came from. A turn an owner deleted is no row.
         if (options?.topicId !== undefined) {
           const turns = rowsOf<
             ConversationColumns & {

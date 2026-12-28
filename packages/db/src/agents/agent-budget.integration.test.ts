@@ -18,7 +18,7 @@ import { person } from "../testing/people.ts";
 import { createPostgresAgentBudgetStore } from "./agent-budget.ts";
 
 /**
- * Two admins' PUTs of one agent's budget limit on separate connections: the
+ * Two owners' PUTs of one agent's budget limit on separate connections: the
  * agent row's lock puts the second behind the first, which PGlite, one
  * statement at a time, cannot show.
  */

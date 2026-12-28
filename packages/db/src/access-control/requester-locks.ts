@@ -323,8 +323,8 @@ export async function lockAgentUsage(
 /**
  * Whether the requester may feed a preview session of `agentId` now: a
  * person signed in themselves (no key, no Slack link) who manages the agent,
- * as a workspace admin or one of its managers. The
- * admin rows are share-locked here in the documented order, so a demotion
+ * as a workspace owner or one of its managers. The
+ * manager rows are share-locked here in the documented order, so a demotion
  * that commits after this either waits for the write or is seen by it.
  */
 export async function lockPreviewManager(
@@ -354,7 +354,7 @@ export async function lockPreviewManager(
 /**
  * `lockPreviewManager` for a write that has not judged the requester's use of
  * the agent yet (a resume, an answer): the use rows are taken first so the
- * admin rows read are held. The caller took `lockRequester` before the
+ * manager rows read are held. The caller took `lockRequester` before the
  * session row.
  */
 export async function lockPreviewFeed(
@@ -412,7 +412,7 @@ export const holdsSession = (
  * whether the requester still answers it by the approver table, where its
  * turn was asked. Whether they are in a private channel is the policy's
  * call, made just before for this person: Slack cannot be asked under the
- * lock. Seeing the session is not asked: an agent's admin answers without.
+ * lock. Seeing the session is not asked: an agent's manager answers without.
  */
 export async function lockApprover(
   tx: Database,
@@ -602,7 +602,7 @@ export async function lockSessionReach(
     .orderBy(asc(sessionShareTargets.id))
     .for("share");
   const inside =
-    // A deleted team has no one inside, a workspace admin neither.
+    // A deleted team has no one inside, a workspace owner neither.
     openedTo !== null &&
     liveTeams.has(openedTo) &&
     (manager ||

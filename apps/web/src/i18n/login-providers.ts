@@ -1,5 +1,5 @@
 /**
- * Settings > Organization > Login: the sign-in providers the admin sets up, and
+ * Settings > Organization > Login: the sign-in providers the owner sets up, and
  * what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
@@ -21,9 +21,9 @@ export const loginProvidersKo = {
   "loginProviders.join.section": "누가 들어오나",
   "loginProviders.join.title": "초대받은 사람만",
   "loginProviders.join.does.invited":
-    "초대를 받아야만 새로 들어옵니다. 이미 있는 구성원은 그대로 로그인합니다.",
+    "초대를 받아야만 새로 들어옵니다. 이미 있는 멤버는 그대로 로그인합니다.",
   "loginProviders.join.does.open":
-    "아래 도메인의 사람은 초대 없이 구성원으로 들어옵니다.",
+    "아래 도메인의 사람은 초대 없이 멤버로 들어옵니다.",
   "loginProviders.join.does.mixed":
     "하나를 고르면 모든 로그인 서비스에 적용됩니다. 고르기 전에는 지금대로 둡니다.",
   "loginProviders.join.mixed":
@@ -146,7 +146,7 @@ export const loginProvidersKo = {
     "허용 도메인은 {max}개까지 적을 수 있습니다.",
   "loginProviders.jit": "초대 없이 가입",
   "loginProviders.jit.off": "받지 않음",
-  "loginProviders.jit.member": "구성원으로 가입",
+  "loginProviders.jit.member": "멤버로 가입",
   "loginProviders.jitOpen":
     "허용 도메인이 없어, 이 공급자가 이메일 주소를 보증한 계정이면 누구나 초대 없이 가입합니다. 주소를 보증하는 공급자면 허용 도메인을 적고, 아니면 “초대받은 사람만”을 켜세요. 허용 도메인을 적으면 그 밖의 계정은 이미 연결된 계정도 로그인이 거절됩니다.",
   "loginProviders.verified": "검증된 이메일",
@@ -222,7 +222,7 @@ export const loginProvidersKo = {
     "같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다.",
   "loginProviders.result.entry.link_required":
     "같은 주소의 계정이 있지만 이 공급자의 다른 계정과 이미 연결되어 있어, 연결하지 않고 로그인되지 않습니다.",
-  "loginProviders.result.entry.joins": "새 구성원으로 가입됩니다.",
+  "loginProviders.result.entry.joins": "새 멤버로 가입됩니다.",
   "loginProviders.result.entry.invite_only":
     "이 주소로 온 초대가 있어야 들어옵니다.",
   "loginProviders.result.entry.domain_not_allowed":

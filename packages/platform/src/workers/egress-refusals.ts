@@ -73,7 +73,7 @@ export function exchangeBudgetRefusal(
       403,
       "BUDGET_EXCEEDED",
       refused.budgetZero
-        ? "The agent has no monthly budget; a workspace admin has to set one"
+        ? "The agent has no monthly budget; a workspace owner has to set one"
         : refused.budgetHeld
           ? "Other calls hold what is left of the budget account this call is charged to"
           : "The budget account this call is charged to cannot hold its reserve",

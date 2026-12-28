@@ -15,7 +15,7 @@ import { agentReleases, agents } from "../schema.ts";
  * waits for this acceptance, and one saved earlier is seen. Approval is not
  * read again: it is recorded once and never withdrawn, so what the service
  * saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
+ * An agent no one administers still starts: an owner names an owner
  * again from the console's ownerless list.
  */
 export async function lockedNotRunnable(

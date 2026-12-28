@@ -109,7 +109,7 @@ async function beginTry(
 }
 
 /**
- * An admin's try at a cleanup that waits for one, the delete included; null
+ * An owner's try at a cleanup that waits for one, the delete included; null
  * when none does. Its outcome goes to `receiptId` from now on.
  */
 export async function recheckSlackAppCleanup(

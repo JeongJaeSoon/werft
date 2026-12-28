@@ -1,6 +1,6 @@
 import { DOCKER_ON_NOT_YET, type UserLocale } from "@werft-ai/contracts";
 
-// Names can be supplied by administrators. A notice never names a Slack
+// Names can be supplied by owners. A notice never names a Slack
 // audience, even in clients which use the fallback text as markup.
 function name(value: string) {
   return value

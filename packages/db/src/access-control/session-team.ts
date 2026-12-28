@@ -59,7 +59,7 @@ export const openedToTeamNames = () =>
   >`(SELECT CASE WHEN tp.ended_at = 'infinity' THEN ${insideTeamNames(sql`tp.agent_id`, sql`tp.team_id`)} ELSE jsonb_build_array(tt.name) END FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, openedToTeamAt)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND tt.archived_at IS NULL)`;
 
 /**
- * The team the session was opened to is not deleted. Every workspace admin is
+ * The team the session was opened to is not deleted. Every workspace owner is
  * inside it then (`personInsideTeamAt`), and nobody is once it is.
  */
 export const openedToLiveTeam: SQL = teamAt(
@@ -106,7 +106,7 @@ export function openToWorkspace(ofThousands = false): SQL {
 /**
  * Whether `userId` is inside the team of the period `tp`: of the present one,
  * whoever is inside the agent now; of one that ended, its people and the
- * workspace's admins, not the agent's.
+ * workspace's owners, not the agent's.
  */
 const insidePeriod = (
   db: Database,

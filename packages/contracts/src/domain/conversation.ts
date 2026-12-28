@@ -226,9 +226,9 @@ export type ConversationTurnDecision =
 export const CONVERSATION_TURN_REASON_MAX = 1000;
 
 /**
- * Why a message carries a delete mark: Slack deleted it, or an admin deleted
+ * Why a message carries a delete mark: Slack deleted it, or an owner deleted
  * the conversation records that held it while the message stays in Slack.
- * Every check treats both alike; a Slack delete replaces an admin's.
+ * Every check treats both alike; a Slack delete replaces an owner's.
  */
 export const DELETED_SOURCE_REASON_VALUES = [
   "slack_deleted",

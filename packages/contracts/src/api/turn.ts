@@ -44,7 +44,7 @@ export const postSessionMessageResponseSchema = z.object({
   // Absent from a server older than it, and whenever nothing held the input.
   held_by: z.literal("session_limit").optional().meta({
     description:
-      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an admin raises the limit.",
+      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an owner raises the limit.",
   }),
 });
 
@@ -233,7 +233,7 @@ export const turnSummarySchema = z.object({
   }),
   source_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
-      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
+      "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an owner deletes it. Null otherwise, and from a server before the field.",
   }),
   unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
     description:

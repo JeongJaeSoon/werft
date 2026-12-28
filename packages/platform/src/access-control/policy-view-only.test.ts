@@ -143,7 +143,7 @@ function policy(
 }
 
 describe("a session shared to view only", () => {
-  test("refuses its reader input, control, recovery and a rename, an admin's rights over the agent included", async () => {
+  test("refuses its reader input, control, recovery and a rename, an owner's rights over the agent included", async () => {
     const { reason, asked } = policy();
     for (const action of REFUSED) {
       expect(await reason(onWeb(READER), action)).toBe("share_view_only");
@@ -230,7 +230,7 @@ describe("a session shared to view only", () => {
     expect(await stops(persons, byKey(KEY), "stop")).toBe("share_view_only");
   });
 
-  test("still takes what an admin does with a reason", async () => {
+  test("still takes what an owner does with a reason", async () => {
     const { reason } = policy();
     const admin = onWeb(READER, "owner");
     for (const action of ["session.control", "session.recover"] as const) {

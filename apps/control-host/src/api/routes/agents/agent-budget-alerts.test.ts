@@ -167,7 +167,7 @@ describe("/v1/agent-budget-alerts over the real policy and stores", () => {
     );
   };
 
-  test("a workspace admin sees the workspace's agents and no other's, each once at the higher line it reached", async () => {
+  test("a workspace owner sees the workspace's agents and no other's, each once at the higher line it reached", async () => {
     // Lines reached in the same millisecond come in id order.
     const items = await read(people.admin);
     expect(
@@ -188,7 +188,7 @@ describe("/v1/agent-budget-alerts over the real policy and stores", () => {
     ).toEqual({ mine: true, other: undefined });
   });
 
-  test("an agent's admin sees that agent and not another", async () => {
+  test("an agent's manager sees that agent and not another", async () => {
     expect(
       (await read(people.agentAdmin)).map((item) => item.agent_id),
     ).toEqual([agentOf.mine]);

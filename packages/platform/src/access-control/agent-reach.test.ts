@@ -187,7 +187,7 @@ describe("decideReach", () => {
     expect(letters(question)).toBe(expected);
   });
 
-  // Before publication everyone but its admins reads as outside.
+  // Before publication everyone but its owners reads as outside.
   test("someone outside is allowed nothing anywhere", () => {
     const places = ["public_channel", "private_channel", "dm", "web"] as const;
     const acts = [
@@ -241,7 +241,7 @@ describe("standingOf", () => {
 
   test.each<[string, Partial<UsageFacts>, AgentStanding]>([
     ["the agent's key", { agentKey: true }, "team_viewer"],
-    ["a workspace admin", { workspaceAdmin: true }, "team_viewer"],
+    ["a workspace owner", { workspaceAdmin: true }, "team_viewer"],
     ["one named on it", { named: true }, "manager"],
     ["one a team makes its manager", inTeam("manager"), "manager"],
     ["one of a team it is on", inTeam("team_member"), "team_member"],

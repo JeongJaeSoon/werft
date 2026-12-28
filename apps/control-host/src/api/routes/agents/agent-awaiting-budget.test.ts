@@ -123,7 +123,7 @@ const slugs = async () =>
     await client.query<{ slug: string }>("SELECT slug FROM agents ORDER BY 1")
   ).rows.map((row) => row.slug);
 
-test("an agent made without a budget waits for one, naming two admins and how many more, until an admin sets it", async () => {
+test("an agent made without a budget waits for one, naming two owners and how many more, until an owner sets it", async () => {
   const admin = await person("Ada", "owner");
   await person("Ben", "owner");
   await person("Cho", "owner");
@@ -155,7 +155,7 @@ test("an agent made without a budget waits for one, naming two admins and how ma
   expect((await agents.countAgents(member)).counts.awaiting_budget).toBe(0);
 });
 
-test("a budget given with a new agent is an admin's to give: from a member the request is refused and no agent is made", async () => {
+test("a budget given with a new agent is an owner's to give: from a member the request is refused and no agent is made", async () => {
   const admin = await person("Ada", "owner");
   const member = await person("Dee", "member");
   const agents = agentsOver();
@@ -182,7 +182,7 @@ test("a budget given with a new agent is an admin's to give: from a member the r
   ).toEqual([{ cost_usd: 25.5, on_receipt: 25.5 }]);
 });
 
-test("an admin demoted between the decision and the write gives no budget", async () => {
+test("an owner demoted between the decision and the write gives no budget", async () => {
   const admin = await person("Ada", "owner");
   await person("Ben", "owner");
   const demoting: AgentStore = {

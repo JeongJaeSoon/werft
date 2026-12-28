@@ -722,7 +722,7 @@ export function createPostgresSessionControl(
           .set({
             ...retained,
             workspaceStamp: null,
-            // The admin's stop is what tells its requester who ended it.
+            // The owner's stop is what tells its requester who ended it.
             ...(input.adminReason === undefined
               ? {}
               : {

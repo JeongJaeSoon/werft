@@ -118,7 +118,7 @@ export function slackChannelKindCheck(deps: {
       return;
     }
     // A run lasts at most the limit, so none starts while one of any replica
-    // is under way, also after an admin moves the time.
+    // is under way, also after an owner moves the time.
     const claimed = await claimScheduledMoment(
       db,
       CLAIM_KEY,

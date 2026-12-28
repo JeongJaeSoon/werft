@@ -33,12 +33,12 @@ const integrationTest = testDatabaseUrl() ? test : test.skip;
 // Listed exactly, so a migration that loses, disables or rewrites one fails
 // as well; a migration that changes one on purpose updates its line here.
 const HAND_WRITTEN = [
-  // An agent of the holding team keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one manager row; checked at commit.
   "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // Any other agent's managing team keeps an active member; checked at commit.
   "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0549: older rows may hold a host past 253 characters, so the CHECK is added
   // NOT VALID and never validated; retention deletes those rows.
@@ -46,10 +46,10 @@ const HAND_WRITTEN = [
   "constraint member_team_members.member_team_members_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint member_team_members.team_managers_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint member_teams.member_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // Every workspace keeps a live admin; checked at commit.
+  // Every workspace keeps a live owner; checked at commit.
   "constraint memberships.memberships_keep_admin_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_admin_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // 0671: the workspace's primary owner stays a live admin; checked at commit.
+  // 0671: the workspace's primary owner stays a live owner; checked at commit.
   "constraint memberships.memberships_keep_primary_owner_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_primary_owner_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0226: a state write marks the session's Slack thread status due at commit.
@@ -76,7 +76,7 @@ const HAND_WRITTEN = [
   "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_primary_owner TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent of the holding team keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one manager row; checked at commit.
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 2db74d5cca130da7620bc361e5ab222f",
   // The workspace's own Slack app is no agent's identity.
   "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
@@ -89,7 +89,7 @@ const HAND_WRITTEN = [
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
   "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 f434237a3126c21bab918af2558fbc88",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
@@ -140,9 +140,9 @@ const HAND_WRITTEN = [
   "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 12100168869ab4876730696c2bd82732",
   // Any other agent's managing team keeps an active member; checked at commit.
   "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
-  // An account just made an admin is held until that commits.
+  // An account just made an owner is held until that commits.
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
-  // Every workspace keeps a live admin; checked at commit.
+  // Every workspace keeps a live owner; checked at commit.
   "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 67bb4547dbd3459602904f768671ea66",
   // 0299, 0433, 0455: a memory revision's content never changes, but once erased.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 0921fa2c9f677df04e178f83c138d771",
@@ -171,7 +171,7 @@ const HAND_WRITTEN = [
   // A session start an earlier control-host writes keeps only the tools the rules allow.
   "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 3440cf05be6d0b7beda94939dc03becb",
   "function settings_console_value_check() trigger language plpgsql volatility=v parallel=u body md5 e883e3d7e91c7d7d3c2696f163ccb436",
-  // 0300: a live admin lost outdates every setup link issued before.
+  // 0300: a live owner lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",
   "function slack_thread_status_of_row() trigger language plpgsql volatility=v parallel=u body md5 82b785c73c74e41ac9d4ca426506e7d3",
   "function slack_thread_status_of_session() trigger language plpgsql volatility=v parallel=u body md5 2dfe6ae6f5da387e822bf624ebaeb999",
@@ -202,16 +202,16 @@ const HAND_WRITTEN = [
   "function workspace_mcp_connections_checked_server() trigger language plpgsql volatility=v parallel=u body md5 6d2f14f31773dbe86e8bebf60c4bddfe",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
   "function workspaces_put_off_deletions() trigger language plpgsql volatility=v parallel=u body md5 5d5366dc1c5c3cb4e85747ae48e9b5c2",
-  // An agent of the holding team keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one manager row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   // Any other agent's managing team keeps an active member; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_managing_team_keep_one AFTER UPDATE OF managing_team_id ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
-  // An agent is made with an admin row; checked at commit.
+  // An agent is made with a manager row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_start_with_admin AFTER INSERT ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agents_start_with_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER member_team_members_keep_one AFTER DELETE OR UPDATE OF removed_at, team_id, user_id ON public.member_team_members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER member_teams_keep_one AFTER UPDATE OF archived_at ON public.member_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
-  // Every workspace keeps a live admin; checked at commit.
+  // Every workspace keeps a live owner; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL) OR (new.workspace_id IS DISTINCT FROM old.workspace_id) OR (new.user_id IS DISTINCT FROM old.user_id)))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",

@@ -31,7 +31,7 @@ const deletionBegun = (table: { id: AnyPgColumn; state: AnyPgColumn }) =>
   sql`(CASE WHEN ${table.state} IN ('deleting', 'deleted') THEN ${table.id}::text ELSE '' END)`;
 
 /**
- * A conversation an admin hid: one Slack thread or DM topic with the sessions
+ * A conversation an owner hid: one Slack thread or DM topic with the sessions
  * opened from it, or one session no thread holds. The row is the hiding:
  * bringing the conversation back deletes it, and a deletion carried out keeps
  * it, so what is written in the thread later stays out as well. An earlier
@@ -59,7 +59,7 @@ export const hiddenConversations = pgTable(
     /** Null once hidden again after a restore, whose record names no one. */
     hiddenByUserId: uuid("hidden_by_user_id"),
     /**
-     * They could see it then, so its people ask an admin to bring it back;
+     * They could see it then, so its people ask an owner to bring it back;
      * else, and once hidden again, the primary owner.
      */
     hiderSaw: boolean("hider_saw").notNull(),

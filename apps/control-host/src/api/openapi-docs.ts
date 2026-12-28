@@ -56,7 +56,7 @@ What a credential holds:
 
 ## Starting a session with an API key
 
-1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. A workspace admin or that agent's admin may.
+1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. A workspace owner or that agent's manager may.
 2. \`GET /v1/usable-agents\` with that key lists its agent alone, once the key could start a session on it.
 3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_id": "<id>", "message": "..."}\`. The agent's settings supply the connection, the model and the repository.
 4. \`GET /v1/sessions/{id}\` follows it.
@@ -173,7 +173,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The cursor fell outside retained history; reread the resource state and start a new stream. Reserved: alpha does not trim events.",
   IDEMPOTENCY_CONFLICT:
     "This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.",
-  BOOTSTRAP_DONE: "An admin already exists; bootstrap runs once.",
+  BOOTSTRAP_DONE: "An owner already exists; bootstrap runs once.",
   REVISION_CONFLICT:
     "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
@@ -205,9 +205,9 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   INVITE_USED: "The invite was already accepted and cannot be used again.",
   INVITE_EXPIRED:
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
-  LAST_OWNER: "The change would leave the workspace with no live admin.",
+  LAST_OWNER: "The change would leave the workspace with no live owner.",
   LAST_AGENT_MANAGER:
-    "The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.",
+    "The change would leave an agent with no manager: a managing team that nobody active is in or manages, or, for an agent of the holding team, no manager person or team. `details.agent_ids`, when present, names the agents. Add a member or another manager first.",
   LAST_TEAM_MANAGER:
     "The change would leave people in the team and nobody active who manages it. Make another of its members a manager first.",
   MANAGER_SUBJECT_INACTIVE:
@@ -240,11 +240,11 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   ENDPOINT_RETIRED:
     "The route is retired and does nothing; its description names what replaced it, if anything. Stop calling it.",
   DECISION_MODEL_REQUIRED:
-    "The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.",
+    "The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until a workspace owner sets one up.",
   CREDENTIAL_UNBOUND:
     "A worker's call to a workspace MCP server with no usable connection is refused with it. Session and message requests no longer return it. Receipts from earlier releases may carry it.",
   AGENT_NOT_RUNNABLE:
-    "The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that.",
+    "The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that.",
   RELEASE_SPEC_UNAVAILABLE:
     "The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.",
   LOGIN_LINK_REQUIRED:
@@ -281,28 +281,28 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PENDING_REQUESTS_OPEN:
     "A request the parked turn waits on is neither answered nor expired yet.",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "The agent's memory setting would be above the workspace's ceiling, named in `error.details.ceiling`; pick that or less, or ask a workspace admin to raise the ceiling.",
+    "The agent's memory setting would be above the workspace's ceiling, named in `error.details.ceiling`; pick that or less, or ask a workspace owner to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
     "The team is still the managing team of live agents, named in `error.details.agent_ids`; give each another managing team first.",
   CONFIG_TOKEN_INVALID:
-    "The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
+    "The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an owner pastes a new one).",
   SLACK_APP_CREATING:
-    "The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.",
+    "The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace owner checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.",
   SLACK_APP_GONE:
     "Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.",
   AGENT_NOT_ACTIVE: "The agent is not published yet; publish it first.",
   SLACK_INSTALL_STATE_INVALID:
     "The install link's state cannot be used: `error.details.reason_code` is `not_found` (unknown or already spent), `expired`, or `workspace`, `actor`, `agent` or `app` (issued to another workspace, person or agent, or for an app the agent no longer has). Start the install again.",
   SLACK_INSTALL_DENIED:
-    "Slack sent the admin back without approving (`error.details.slack_error`, e.g. `access_denied`). Start the install again to retry.",
+    "Slack sent the owner back without approving (`error.details.slack_error`, e.g. `access_denied`). Start the install again to retry.",
   SLACK_INSTALL_REJECTED:
     "Slack's answer was not stored: `error.details.reason_code` is `app` or `team` (another app or Slack team than expected), `enterprise` (an org-wide install), `scope` (`error.details.missing_scopes` lists the bot scopes not granted) or `slack_error` (Slack refused; `error.details.slack_error`).",
   SLACK_INSTALL_CONFLICT:
     "This Slack app is already installed in that Slack team for another workspace.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.",
+    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an owner to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an admin to finish user linking in App integrations > GitHub.",
+    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an owner to finish user linking in App integrations > GitHub.",
 };
 
 function when(
@@ -337,7 +337,7 @@ export function accessNote(
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
   const cookieOnly = context.screenPending
-    ? "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers"
+    ? "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers"
     : "console only (cookie session); not for external callers";
   const who =
     context.auth === "session"

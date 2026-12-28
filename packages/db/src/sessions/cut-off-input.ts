@@ -865,7 +865,7 @@ export async function cutOffInputEdited(
 
 /**
  * The cut-off turn's input, unless a direct source of it was deleted (in
- * Slack, by an admin, or at a web input's Slack alias), its message was
+ * Slack, by an owner, or at a web input's Slack alias), its message was
  * edited since, or it cannot be read where it is kept. The marks are locked
  * as a turn's insert locks them, to the end of the delivery: a delete under
  * way is waited for and seen.

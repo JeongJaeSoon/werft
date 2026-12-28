@@ -30,7 +30,7 @@ export const KEY_SERVICE_REASONS = [
 ] as const;
 export type KeyServiceReason = (typeof KEY_SERVICE_REASONS)[number];
 
-/** What the console tells admins about the installation itself. */
+/** What the console tells owners about the installation itself. */
 export const installationStatusSchema = z.object({
   /** INSTALLATION_PROFILE: `test` trades production guarantees for a trial. */
   profile: z.enum(["production", "test"]),

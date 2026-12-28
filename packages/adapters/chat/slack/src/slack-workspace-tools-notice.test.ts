@@ -134,7 +134,7 @@ test("a turn no one in Slack asked for tells no one why, and one in a direct mes
 
 test("the GitHub tools' line goes where the connected tools' does, in each language, and both in one", async () => {
   expect([ko.githubRefused, en.githubRefused, ja.githubRefused]).toEqual([
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 멤버가 이어서 요청하면 쓸 수 있어요",
     "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
     "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
   ]);

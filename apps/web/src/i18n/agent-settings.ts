@@ -1,11 +1,11 @@
 export const agentSettingsKo = {
   "agent.unpublished.title": "아직 게시하지 않았습니다",
   "agent.unpublished.body":
-    "이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다. 시험해 본 뒤 게시하면 담당 팀이 씁니다.",
+    "이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다. 시험해 본 뒤 게시하면 담당 팀이 씁니다.",
   "agent.unpublished.failed":
     "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 설정 탭에서 고치면 시험할 수 있습니다.",
   "agent.published":
-    "게시했습니다. 이제 담당 팀 {team} 구성원이 이 에이전트를 씁니다.",
+    "게시했습니다. 이제 담당 팀 {team}의 사람이 이 에이전트를 씁니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
@@ -75,7 +75,7 @@ export const agentSettingsKo = {
   "agentCard.connectionHint":
     "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 바뀝니다.",
   "agentCard.connectionNone":
-    "켜진 모델 연결이 없습니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 연결과 모델을 추가해야 합니다.",
+    "켜진 모델 연결이 없습니다. 오너가 설정 > 시스템 설정 > AI 모델에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (이 모델을 제공하지 않음)",
   "agent.save.reason.model_not_in_connection":
@@ -88,7 +88,7 @@ export const agentSettingsKo = {
 export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.title": "Not published yet",
   "agent.unpublished.body":
-    "Only this agent's admins and the workspace's admins see this agent. Test it, then publish it for the responsible team.",
+    "Only this agent's managers and the workspace's owners see this agent. Test it, then publish it for the responsible team.",
   "agent.unpublished.failed":
     "The settings saved last can't be tested: {reason}. Fix them on the Settings tab to test the agent.",
   "agent.published":
@@ -159,14 +159,14 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.card.copyFailed": "Could not copy. Select it and copy it yourself.",
   "agent.readOnly":
     "You can only view this. Only its managers and workspace owners can change the settings.",
-  "agent.readOnly.ask": "To change it, ask the agent's admins: {names}",
+  "agent.readOnly.ask": "To change it, ask the agent's managers: {names}",
   "agentCard.connection": "Model connection",
   "agentCard.connectionPick": "Choose a connection",
   "agentCard.connectionGone": "{id} (disabled or gone)",
   "agentCard.connectionHint":
     "Where the agent calls its model. Saving switches it to this connection.",
   "agentCard.connectionNone":
-    "No model connection is enabled. An admin adds connections and their models under Settings > System > AI models.",
+    "No model connection is enabled. An owner adds connections and their models under Settings > System > AI models.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (does not offer this model)",
   "agent.save.reason.model_not_in_connection":
@@ -179,7 +179,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
 export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.title": "まだ公開していません",
   "agent.unpublished.body":
-    "このエージェントの管理者とワークスペースの管理者だけがこのエージェントを見られます。テストしてから公開すると担当チームが使えます。",
+    "このエージェントの管理者とワークスペースオーナーだけがこのエージェントを見られます。テストしてから公開すると担当チームが使えます。",
   "agent.unpublished.failed":
     "最後に保存した設定ではテストできません: {reason}。設定タブで直すとテストできます。",
   "agent.published":
@@ -255,7 +255,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。管理者が「設定 > システム設定 > AI モデル」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。オーナーが「設定 > システム設定 > AI モデル」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",

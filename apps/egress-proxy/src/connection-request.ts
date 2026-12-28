@@ -51,7 +51,7 @@ const REFUSALS: Record<string, string> = {
   github_api_only:
     "only API requests with the token Werft gave the session go out to this GitHub server; use the gh command",
   github_unavailable:
-    "no GitHub App token could be issued for this session's repositories; an agent administrator can check the GitHub App and its installation",
+    "no GitHub App token could be issued for this session's repositories; an agent manager can check the GitHub App and its installation",
   access_lost: "whoever asked for this work can no longer use this session",
   budget_spent: "this agent's monthly budget is 0 or spent",
 };

@@ -100,7 +100,7 @@ const cleanupRow = async (sessionId: string) =>
       WHERE c.session_id = ${sessionId}::uuid`),
   )[0];
 
-describe("an admin's restore of a session the cleanup hid", () => {
+describe("an owner's restore of a session the cleanup hid", () => {
   test("brings it back as it was, under one receipt, and a second restore answers the first", async () => {
     const at = await sessionIn("deleted");
     const [before] = await db
@@ -233,7 +233,7 @@ describe("the session reads while the cleanup hides a session", () => {
   });
 });
 
-describe("the admin's list of the cleanup", () => {
+describe("the owner's list of the cleanup", () => {
   test("pages each list soonest first, with the counts of every state", async () => {
     const workspaceId = randomUUID();
     const told: string[] = [];
@@ -324,7 +324,7 @@ describe("the admin's list of the cleanup", () => {
     ).toEqual([]);
   });
 
-  test("the deferred list shows the sessions the cleanup put back, first put off first with their reason, and counts them; one an admin restored is not among them", async () => {
+  test("the deferred list shows the sessions the cleanup put back, first put off first with their reason, and counts them; one an owner restored is not among them", async () => {
     const workspaceId = randomUUID();
     const put: Array<{ id: string; reason: string; daysAgo: number }> = [];
     for (const [reason, daysAgo] of [

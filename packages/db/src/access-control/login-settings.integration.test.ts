@@ -254,7 +254,7 @@ integration("who may sign in with a password", () => {
     }
   };
 
-  // Each test starts with passwords on, the bootstrap admin named, and
+  // Each test starts with passwords on, the bootstrap owner named, and
   // every provider an earlier test made turned off.
   beforeEach(async () => {
     if (first === undefined) return;
@@ -383,7 +383,7 @@ integration("who may sign in with a password", () => {
   test("while passwords are closed only the primary owner signs in with one, and nobody else is given one", async () => {
     const member = await person("member");
     const owner = await person("owner");
-    // An admin's link made while passwords were open.
+    // An owner's link made while passwords were open.
     const early = newHash();
     expect(
       (
@@ -532,7 +532,7 @@ integration("who may sign in with a password", () => {
     ).toBe(0);
   });
 
-  test("while passwords are closed an admin issues no reset link and none issued before is taken, whoever it is for", async () => {
+  test("while passwords are closed an owner issues no reset link and none issued before is taken, whoever it is for", async () => {
     const owner = await person("owner");
     const targets = [
       first,
@@ -790,7 +790,7 @@ integration("who may sign in with a password", () => {
           .where(eq(users.id, userId))
       )[0]?.passwordHash;
 
-    test("is issued only for a live admin, and issuing changes no password", async () => {
+    test("is issued only for a live owner, and issuing changes no password", async () => {
       const member = await person("member");
       const off = await person("owner");
       await db
@@ -861,7 +861,7 @@ integration("who may sign in with a password", () => {
       await name(first);
     });
 
-    test("unused, expired, or for someone who is no longer an admin, changes nothing", async () => {
+    test("unused, expired, or for someone who is no longer an owner, changes nothing", async () => {
       const admin = await person("owner", false);
       const expired = await issue(admin.email, 1);
       for (let i = 0; i < 200; i += 1) {
@@ -907,7 +907,7 @@ integration("who may sign in with a password", () => {
     });
   });
 
-  test("an admin whose sign-in lands on an older membership elsewhere is not one who can recover the installation", async () => {
+  test("an owner whose sign-in lands on an older membership elsewhere is not one who can recover the installation", async () => {
     const elsewhere = randomUUID();
     await db
       .insert(workspaces)
@@ -945,7 +945,7 @@ integration("who may sign in with a password", () => {
         }).then((issued) => ({ outcome: issued.outcome, tokenHash }));
       };
 
-      // What a session of theirs acts through: not the admin's membership.
+      // What a session of theirs acts through: not the owner's membership.
       expect(await findLiveMembership(db, split.id)).toEqual({
         workspaceId: elsewhere,
         role: "member",
@@ -960,7 +960,7 @@ integration("who may sign in with a password", () => {
         }),
       ).toEqual({ outcome: "no_password" });
 
-      // A link issued while they were an admin by sign-in dies when the
+      // A link issued while they were an owner by sign-in dies when the
       // older membership comes back.
       await older(true);
       const issued = await link();
@@ -1020,7 +1020,7 @@ integration("who may sign in with a password", () => {
       await db
         .delete(passwordResets)
         .where(eq(passwordResets.workspaceId, elsewhere));
-      // The boss stays the admin there: a workspace keeps one.
+      // The boss stays the owner there: a workspace keeps one.
       await db
         .delete(memberships)
         .where(

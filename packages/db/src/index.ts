@@ -609,7 +609,7 @@ export const createPostgresWorkerPendingStore = (
   logger?: SignalTelling["logger"],
 ) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
 
-/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+/** Keeps a refusal the forward proxy reported, and tells the agent's managers when they come often. */
 export const recordEgressDenial = (
   db: Database,
   report: EgressDenialReport,
@@ -1116,7 +1116,7 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
-/** The admin's list and restore of the sessions the cleanup told or hid. */
+/** The owner's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
   createSessionCleanupAdminWith(db, sessionSources);
 

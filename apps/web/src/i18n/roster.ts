@@ -49,7 +49,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.column.team": "Managing team",
   "roster.table": "Agents",
   "roster.dmOff": "Chat off",
-  "roster.manager": "Agent admin",
+  "roster.manager": "Agent manager",
   "roster.empty": "There are no agents you can talk to.",
   "roster.emptyTab": "No agents in this state.",
   "roster.panel": "Details",

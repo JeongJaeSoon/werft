@@ -2,7 +2,7 @@
 export const personalMcpKo = {
   "personalMcp.title": "MCP 서버",
   "personalMcp.use":
-    "워크스페이스에 등록된 서버를 내 계정으로 씁니다. 저장한 로그인 정보는 어드민도 보거나 바꿀 수 없습니다.",
+    "워크스페이스에 등록된 서버를 내 계정으로 씁니다. 저장한 로그인 정보는 오너도 보거나 바꿀 수 없습니다.",
   "personalMcp.empty": "내 계정을 연결할 수 있는 서버가 없습니다.",
   "personalMcp.state.none": "연결 안 됨",
   "personalMcp.state.active": "연결됨",
@@ -16,7 +16,7 @@ export const personalMcpKo = {
   "personalMcp.reauth":
     "저장한 로그인을 더 쓸 수 없습니다. 다시 로그인하기 전에는 에이전트나 워크스페이스의 계정을 씁니다.",
   "personalMcp.unusable.layer_off":
-    "어드민이 이 서버의 개인 계정을 껐습니다. 연결 해제만 할 수 있습니다.",
+    "오너가 이 서버의 개인 계정을 껐습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.unusable.no_agent":
     "내가 쓸 수 있는 에이전트가 이 서버를 쓰지 않습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.signIn": "로그인",
@@ -63,7 +63,7 @@ export const personalMcpKo = {
 export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.title": "MCP servers",
   "personalMcp.use":
-    "Use servers registered in the workspace on your own account. Admins can neither see nor change the sign-in you store.",
+    "Use servers registered in the workspace on your own account. Owners can neither see nor change the sign-in you store.",
   "personalMcp.empty": "There is no server you can connect your account to.",
   "personalMcp.state.none": "Not connected",
   "personalMcp.state.active": "Connected",
@@ -77,7 +77,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "The stored sign-in no longer works. Until you sign in again, the agent's or the workspace's account is used.",
   "personalMcp.unusable.layer_off":
-    "An admin turned off personal accounts for this server. You can only disconnect.",
+    "An owner turned off personal accounts for this server. You can only disconnect.",
   "personalMcp.unusable.no_agent":
     "No agent you can use uses this server. You can only disconnect.",
   "personalMcp.signIn": "Sign in",
@@ -125,7 +125,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
 export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.title": "MCP サーバー",
   "personalMcp.use":
-    "ワークスペースに登録されたサーバーを自分のアカウントで使います。保存したログイン情報は、管理者も見たり変えたりできません。",
+    "ワークスペースに登録されたサーバーを自分のアカウントで使います。保存したログイン情報は、オーナーも見たり変えたりできません。",
   "personalMcp.empty": "自分のアカウントを接続できるサーバーはありません。",
   "personalMcp.state.none": "未接続",
   "personalMcp.state.active": "接続済み",
@@ -139,7 +139,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "保存したログインはもう使えません。再ログインするまでは、エージェントかワークスペースのアカウントを使います。",
   "personalMcp.unusable.layer_off":
-    "管理者がこのサーバーの個人のアカウントをオフにしました。できるのは接続の解除だけです。",
+    "オーナーがこのサーバーの個人のアカウントをオフにしました。できるのは接続の解除だけです。",
   "personalMcp.unusable.no_agent":
     "自分が使えるエージェントは、このサーバーを使っていません。できるのは接続の解除だけです。",
   "personalMcp.signIn": "ログイン",

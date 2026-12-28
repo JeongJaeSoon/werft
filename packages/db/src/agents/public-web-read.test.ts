@@ -57,7 +57,7 @@ const receiptsOf = async (operation: string) =>
       .where(eq(receipts.operation, operation))
   ).map((row) => row.result);
 
-/** The admin leaves the workspace's managers: a member now. */
+/** The owner leaves the workspace's managers: a member now. */
 const demote = () =>
   db
     .update(memberships)
@@ -78,7 +78,7 @@ beforeEach(async () => {
     },
     { id: other, slug: "other", name: "other", settings: {} },
   ]);
-  // A second admin, so the first can be demoted: a workspace keeps one.
+  // A second owner, so the first can be demoted: a workspace keeps one.
   const keeperId = crypto.randomUUID();
   await db.insert(users).values([
     { id: adminId, email: "admin@example.com", displayName: "admin" },
@@ -103,7 +103,7 @@ const change = () => ({
 });
 
 describe("one agent's public web read switch", () => {
-  test("is off until an admin turns it on; a change leaves a receipt, saving the same value none", async () => {
+  test("is off until an owner turns it on; a change leaves a receipt, saving the same value none", async () => {
     const store = createPostgresAgentPublicWebReadStore(db);
     expect(await store.read(ws, agentId)).toEqual({
       public_web_read: false,
@@ -157,7 +157,7 @@ describe("the workspace's public web read switch", () => {
     ).toEqual({ public_web_read: false, workspace_public_web_read: true });
   });
 
-  test("[보안] an admin who left the managers saves neither switch", async () => {
+  test("[보안] an owner who left the managers saves neither switch", async () => {
     await demote();
     expect(
       await createPostgresPublicWebReadSetting(db).setPublicWebRead({

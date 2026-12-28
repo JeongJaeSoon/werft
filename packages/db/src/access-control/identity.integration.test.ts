@@ -152,7 +152,7 @@ integration("identity tables on PostgreSQL", () => {
           ],
           [
             "23514",
-            `INSERT INTO api_keys (id, key_hash, owner_id, kind, scopes) VALUES ($1, sha256('k2'::bytea), 'o', 'operator', ARRAY['sessions:admin'])`,
+            `INSERT INTO api_keys (id, key_hash, owner_id, kind, scopes) VALUES ($1, sha256('k2'::bytea), 'o', 'operator', ARRAY['sessions:owner'])`,
             [randomUUID()],
           ],
           [

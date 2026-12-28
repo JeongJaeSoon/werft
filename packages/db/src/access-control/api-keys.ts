@@ -202,7 +202,7 @@ async function writeReceipt(
   });
 }
 
-// The reason an admin gave, from the revoke's receipt. The receipt is stamped
+// The reason an owner gave, from the revoke's receipt. The receipt is stamped
 // at its transaction's start and `revoked_at` after it, so the two are matched
 // by the key, within a window the index can read.
 const adminRevocationReason = sql<

@@ -549,7 +549,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     expect(await judged(worker.sessionId)).toEqual([null]);
   });
 
-  test("an admin lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
+  test("an owner lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
     const gateway = gatewayAt();
     const worker = await memberSession(gateway, "read_write", 2);
     const adminId = crypto.randomUUID();
@@ -2419,7 +2419,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     [
       "a team's people",
       async (worker: Worker) => {
-        // The team keeps somebody, as an agent needs an admin.
+        // The team keeps somebody, as an agent needs an owner.
         await teamPerson(db, worker.workspaceId);
         await db
           .update(schema.memberTeamMembers)

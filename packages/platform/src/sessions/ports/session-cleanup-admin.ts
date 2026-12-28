@@ -9,7 +9,7 @@ import type { SessionViewer } from "./session-share-store.ts";
 
 export type SessionCleanupList = (typeof SESSION_CLEANUP_LIST_VALUES)[number];
 
-/** One session of the cleanup as an admin lists it: ids, times, no text but its title. */
+/** One session of the cleanup as an owner lists it: ids, times, no text but its title. */
 export type SessionCleanupRow = {
   sessionId: string;
   state: (typeof SESSION_CLEANUP_ROW_STATE_VALUES)[number];

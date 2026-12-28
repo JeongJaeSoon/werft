@@ -8,7 +8,7 @@ import { SessionServiceError } from "./service-errors.ts";
 const manage: RoleAction = "installation.settings.manage";
 
 /**
- * How people sign in is a signed-in admin's to change, and
+ * How people sign in is a signed-in owner's to change, and
  * not an API key's, whatever it holds. Returns who to record the change as.
  */
 export async function requireSignInAdmin(

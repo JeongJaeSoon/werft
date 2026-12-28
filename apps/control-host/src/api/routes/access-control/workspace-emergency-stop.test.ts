@@ -160,7 +160,7 @@ describe("POST /v1/workspaces/{id}/emergency-stop and /reenable", () => {
 });
 
 describe("the workspace's stop and turn-on over the real policy and stores", () => {
-  test("an admin's are done with a receipt and a decision row each; a member's and another workspace's admin's are refused, on record, and change nothing", async () => {
+  test("an owner's are done with a receipt and a decision row each; a member's and another workspace's owner's are refused, on record, and change nothing", async () => {
     const pool = await migratedPGlite();
     try {
       const db = drizzle(pool, { schema }) as unknown as schema.Database;
@@ -315,7 +315,7 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
     }
   });
 
-  test("an agent's admin, a disabled user, a disabled member and a service caller stop nothing and turn nothing on, and leave no receipt", async () => {
+  test("an agent's manager, a disabled user, a disabled member and a service caller stop nothing and turn nothing on, and leave no receipt", async () => {
     const pool = await migratedPGlite();
     try {
       const db = drizzle(pool, { schema }) as unknown as schema.Database;
@@ -359,7 +359,7 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
       await db
         .insert(agentAdmins)
         .values({ workspaceId: WORKSPACE, agentId, userId: agentAdmin.userId });
-      // Admins both, one signed off as a user and one as a member.
+      // Owners both, one signed off as a user and one as a member.
       const disabledUser = await person("owner");
       await db
         .update(users)

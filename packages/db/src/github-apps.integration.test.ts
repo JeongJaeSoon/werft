@@ -261,7 +261,7 @@ integration("the GitHub App on PostgreSQL", () => {
       { outcome: "outranked" },
     );
     const admin = await person(ws, "owner");
-    // Keeps the workspace with a live admin once `admin` leaves it.
+    // Keeps the workspace with a live owner once `admin` leaves it.
     await person(ws, "owner");
     const audit = admin();
     await db

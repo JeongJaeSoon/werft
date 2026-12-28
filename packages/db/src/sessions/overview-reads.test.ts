@@ -193,7 +193,7 @@ beforeAll(async () => {
       .where(eq(schema.agents.id, agent[which]));
   }
   await db.insert(schema.agentAdmins).values(
-    // Nobody waits on an admin who left.
+    // Nobody waits on an owner who left.
     [person.keeper, person.left].map((userId) => ({
       workspaceId: ws,
       agentId: agent.mine,
@@ -514,7 +514,7 @@ describe("the overview", () => {
 
   test.each([
     ["owner", "a workspace owner"],
-    ["keeper", "an agent's admin"],
+    ["keeper", "an agent's manager"],
     ["asker", "a member who staffs nothing"],
   ] as const)(
     "%s: every figure is as long as the list it opens",

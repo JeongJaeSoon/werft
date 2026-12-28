@@ -119,7 +119,7 @@ const banner = () =>
     return found;
   });
 
-describe("naming the admins who can set a budget", () => {
+describe("naming the owners who can set a budget", () => {
   const named = (locale: Locale, owners: string[], more_owners: number) =>
     adminNames((key, vars) => translate(locale, key, vars), locale, {
       owners,
@@ -156,10 +156,10 @@ describe("a session whose agent has a budget of 0", () => {
       return field;
     });
 
-  test("an admin reads why and gets the way to the budget; the composer is closed with the reason under it", async () => {
+  test("an owner reads why and gets the way to the budget; the composer is closed with the reason under it", async () => {
     const opened = openSession();
     const top = await banner();
-    // Whether they are the agent's own admin changes nothing they read.
+    // Whether they are the agent's own manager changes nothing they read.
     await settled(opened);
     expect(agentReads(opened)).toEqual([`/v1/agents/${AGENT_ID}`]);
     expect(top.textContent).toContain(
@@ -183,7 +183,7 @@ describe("a session whose agent has a budget of 0", () => {
     expect(document.querySelector("textarea")?.disabled ?? true).toBe(true);
   });
 
-  test("a member reads whom to ask, the agent's own admin also that it is $0, and neither gets a button", async () => {
+  test("a member reads whom to ask, the agent's own manager also that it is $0, and neither gets a button", async () => {
     const who = memberMe();
     const names = { admins: ["정서윤", "박민수"], more: 1 };
     const member = openSession({
@@ -194,7 +194,7 @@ describe("a session whose agent has a budget of 0", () => {
     const top = await banner();
     await settled(member);
     expect(top.textContent).toBe(
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 쓸 수 있습니다.",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤, 박민수 외 1명)가 예산을 정하면 쓸 수 있습니다.",
     );
     expect(top.querySelector("a") === null).toBe(true);
     cleanup();
@@ -203,7 +203,7 @@ describe("a session whose agent has a budget of 0", () => {
     const own = await banner();
     await waitFor(() =>
       expect(own.textContent).toBe(
-        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 움직입니다.",
+        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(정서윤, 박민수 외 1명)가 예산을 정하면 움직입니다.",
       ),
     );
     expect(own.querySelector("a") === null).toBe(true);
@@ -217,7 +217,7 @@ describe("a session whose agent has a budget of 0", () => {
     };
     const ZERO = { ...REFUSED, budget_zero: "true" };
     const BOX =
-      "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 어드민이 예산을 정하면 바로 쓸 수 있습니다.";
+      "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 오너가 예산을 정하면 바로 쓸 수 있습니다.";
     const stopped = () =>
       session({
         attention: {
@@ -275,9 +275,9 @@ describe("a session whose agent has a budget of 0", () => {
 
   test("the agent's own answer says whether its manager is reading; without that word they are anyone's", async () => {
     const MEMBER =
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 쓸 수 있습니다.";
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 쓸 수 있습니다.";
     const AGENT_ADMIN =
-      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 움직입니다.";
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(정서윤)가 예산을 정하면 움직입니다.";
     const { actions: _, ...unsaid } = agentServer({
       awaitingBudget: () => ({ owners: ["정서윤"], more_owners: 0 }),
     }).detail();
@@ -372,7 +372,7 @@ describe("a session whose agent has a budget of 0", () => {
     expect(
       (
         await screen.findByText(
-          "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민이 예산을 정하면 쓸 수 있습니다.",
+          "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너가 예산을 정하면 쓸 수 있습니다.",
         )
       ).isConnected,
     ).toBe(true);

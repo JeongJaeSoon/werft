@@ -352,7 +352,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "GET /v1/usage/tools/{name}/calls",
   ];
   for (const label of PERSON_ONLY) {
-    test(`${label} passes the middleware with an admin's cookie`, async () => {
+    test(`${label} passes the middleware with an owner's cookie`, async () => {
       const declaration = GUARDED.find(
         (candidate) =>
           `${candidate.method.toUpperCase()} ${candidate.path}` === label,
@@ -499,7 +499,7 @@ describe("a turn's tool calls and a session's checkpoints take no key", () => {
         expect(bodyRead()).toBe(false);
       });
     }
-    test(`${route.operationId}: a signed-in admin's cookie passes the middleware`, async () => {
+    test(`${route.operationId}: a signed-in owner's cookie passes the middleware`, async () => {
       expect(
         await world.passes({ cookie: world.web.cookieFor("owner") }, route),
       ).toBe(true);

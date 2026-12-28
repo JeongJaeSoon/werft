@@ -59,7 +59,7 @@ describe("the expiry a key gets when it is issued", () => {
   });
 });
 
-describe("the lifetimes an admin may save", () => {
+describe("the lifetimes an owner may save", () => {
   test("the defaults are a sign-in's 90 days, a key's 365 and the organization admin key's 90", () => {
     expect(CREDENTIAL_LIFETIME_DEFAULT_DAYS).toEqual({
       web_session_max_days: 90,

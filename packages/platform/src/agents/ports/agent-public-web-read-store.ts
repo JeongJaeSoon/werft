@@ -13,7 +13,7 @@ export interface AgentPublicWebReadStore {
     agentId: string,
   ): Promise<AgentPublicWebRead | null>;
   /**
-   * Under the agent row's lock, with the acting person still an admin of the
+   * Under the agent row's lock, with the acting person still an owner of the
    * workspace. A change writes its `set_agent_public_web_read` receipt in
    * the same transaction.
    */

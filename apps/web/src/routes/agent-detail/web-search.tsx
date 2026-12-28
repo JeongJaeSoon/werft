@@ -10,7 +10,7 @@ import { useI18n } from "../../i18n/i18n.tsx";
 
 /**
  * Whether this agent may use WebSearch, for whoever manages it. Only the
- * workspace's admins get a switch, and only while the workspace has it on.
+ * workspace's owners get a switch, and only while the workspace has it on.
  */
 export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();

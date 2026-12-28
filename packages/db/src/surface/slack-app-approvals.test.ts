@@ -152,7 +152,7 @@ test("only installed apps of the workspace's live agents are listed", async () =
   expect(await names(null)).toEqual(["installed"]);
 });
 
-test("someone who is not a workspace admin is listed the agents they administer, and null without any", async () => {
+test("someone who is not a workspace owner is listed the agents they administer, and null without any", async () => {
   const member = await person(db, workspaceId, "member");
   const nobody = await person(db, workspaceId, "member");
   await agentApp("theirs", { administeredBy: member });
@@ -160,11 +160,11 @@ test("someone who is not a workspace admin is listed the agents they administer,
   expect(await names(member)).toEqual(["theirs"]);
   expect(await names(nobody)).toBeNull();
 
-  // An agent without an app still makes them its admin.
+  // An agent without an app still makes them its owner.
   await agentApp("no app", { administeredBy: nobody, identity: "none" });
   expect(await names(nobody)).toEqual([]);
 
-  // A member disabled since keeps the row that made them admin, not the right.
+  // A member disabled since keeps the row that made them owner, not the right.
   await db
     .update(memberships)
     .set({ disabledAt: new Date() })
@@ -361,7 +361,7 @@ test("a start or a token from someone who lost the right, or for an app no longe
     (await apps().storeBotToken(tokenInput(app, by))).outcome,
   ];
 
-  // Their caller is as it was; only the admin row is gone.
+  // Their caller is as it was; only the manager row is gone.
   const other = await person(db, workspaceId, "member");
   await db
     .update(agentAdmins)

@@ -352,7 +352,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     await addMember("other@example.com");
     cookies.admin = await login("agent-admin@example.com");
     cookies.other = await login("other@example.com");
-    // The admin's own team, so the agents they make can name it. This app
+    // The owner's own team, so the agents they make can name it. This app
     // has no team routes.
     teamId = crypto.randomUUID();
     await db
@@ -763,7 +763,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(refused.code).toBe("FORBIDDEN");
   });
 
-  test("a private session nobody shared is kept from the agent's admin, and the 20 fill from what they can see", async () => {
+  test("a private session nobody shared is kept from the agent's manager, and the 20 fill from what they can see", async () => {
     const visible = await session(githubRelease, adminId);
     const hidden = await session(githubRelease, ownerId, true);
     const seen: string[] = [];

@@ -43,7 +43,7 @@ export const agentFollowUpsKo = {
     "에이전트의 대화가 꺼져 있었습니다",
   "agent.followUps.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.followUps.reason.provider_refused":
-    "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+    "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.asker_gone":
@@ -96,7 +96,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.source_deleted":
     "A message the agent read was deleted",
   "agent.followUps.reason.agent_stopped": "The agent was stopped",
-  "agent.followUps.reason.no_manager": "The agent had no admin",
+  "agent.followUps.reason.no_manager": "The agent had no manager",
   "agent.followUps.reason.channel_unreachable":
     "The channel could not be reached",
   "agent.followUps.reason.channel_shared":
@@ -107,7 +107,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
     "The agent's conversations were off",
   "agent.followUps.reason.budget_refused": "The agent's budget ran short",
   "agent.followUps.reason.provider_refused":
-    "Skipped because of a problem with the model connection. Please let a workspace admin know.",
+    "Skipped because of a problem with the model connection. Please let a workspace owner know.",
   "agent.followUps.reason.waits_for_person":
     "The same answer came three times in a row; it waits for a person",
   "agent.followUps.reason.asker_gone":
@@ -170,7 +170,7 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.budget_refused":
     "エージェントの予算が足りませんでした",
   "agent.followUps.reason.provider_refused":
-    "モデル接続に問題があるためスキップしました。ワークスペース管理者に知らせてください。",
+    "モデル接続に問題があるためスキップしました。ワークスペースオーナーに知らせてください。",
   "agent.followUps.reason.waits_for_person":
     "同じ返答が 3 回続いたため、人を待っています",
   "agent.followUps.reason.asker_gone":

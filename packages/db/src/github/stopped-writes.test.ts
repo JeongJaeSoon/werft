@@ -66,7 +66,7 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A session at work in a Slack channel, and an admin of its workspace. */
+/** A session at work in a Slack channel, and an owner of its workspace. */
 async function stage() {
   const { sessionId } = await claimedSession(
     db,
@@ -95,7 +95,7 @@ async function stage() {
     id: userId,
     email: `${userId}@example.invalid`,
     passwordHash: "argon2id$placeholder",
-    displayName: "the admin",
+    displayName: "the owner",
   });
   await db.insert(memberships).values({ workspaceId, userId, role });
   const principal = callerFor(
@@ -170,7 +170,7 @@ async function stage() {
     agentId,
     workspaceId,
     principal,
-    /** Ends the session: with a reason, as an admin does. */
+    /** Ends the session: with a reason, as an owner does. */
     end: async (adminReason?: string) => {
       const [row] = await db
         .select({ ownerId: sessions.ownerId, revision: sessions.revision })
@@ -340,7 +340,7 @@ describe("[보안] a session's writes to GitHub", () => {
     60_000,
   );
 
-  test("are refused once an admin ended it, each kind of them and one granted before", async () => {
+  test("are refused once an owner ended it, each kind of them and one granted before", async () => {
     const staged = await stage();
     const { sent, comment } = await commenting(staged);
     const waiting = await comment();
@@ -361,7 +361,7 @@ describe("[보안] a session's writes to GitHub", () => {
   }, 60_000);
 
   test.each(["agent", "channel", "workspace", "revoked execution"] as const)(
-    "leave an admin's own close open after an admin's end, until a %s stop holds",
+    "leave an owner's own close open after an owner's end, until a %s stop holds",
     async (which) => {
       const staged = await stage();
       const { sent, comment } = await commenting(staged);
@@ -378,7 +378,7 @@ describe("[보안] a session's writes to GitHub", () => {
     60_000,
   );
 
-  test("let an admin's own close, and no other write named one, through after an admin's end", async () => {
+  test("let an owner's own close, and no other write named one, through after an owner's end", async () => {
     const staged = await stage();
     const { sent, comment } = await commenting(staged);
     await staged.end("handed out what it should not");

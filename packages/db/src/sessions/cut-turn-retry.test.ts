@@ -1168,7 +1168,7 @@ type Asker = {
 // ask: the retry is judged on the row alone, for whoever started the session.
 const ASKERS: Asker[] = [
   {
-    name: "an administrator denied submission after the first delivery",
+    name: "an owner denied submission after the first delivery",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
       const caller = await person(db, workspaceId, "owner");

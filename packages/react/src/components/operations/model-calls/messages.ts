@@ -430,7 +430,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     numbers: "이 호출과 이어진 번호",
     numbersNote:
       "검색 상자에 붙여 넣으면 그 번호의 호출을 모두 찾습니다. 턴 번호는 세션 ID와 함께 봅니다.",
-    numbersAdmin: "실행 번호와 추적 ID는 어드민에게만 보입니다.",
+    numbersAdmin: "실행 번호와 추적 ID는 오너에게만 보입니다.",
     numberOf: {
       call: "모델 호출 번호",
       session: "세션 ID",
@@ -677,7 +677,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     numbers: "Numbers tied to this call",
     numbersNote:
       "Paste one into the search box to find every call with that number. Read a turn number together with its session ID.",
-    numbersAdmin: "Only admins see the run number and the trace ID.",
+    numbersAdmin: "Only owners see the run number and the trace ID.",
     numberOf: {
       call: "Model call number",
       session: "Session ID",
@@ -925,7 +925,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     numbers: "この呼び出しにつながる番号",
     numbersNote:
       "検索欄に貼り付けると、その番号の呼び出しをすべて探します。ターン番号はセッションIDと合わせて見ます。",
-    numbersAdmin: "実行番号とトレースIDは管理者にだけ表示されます。",
+    numbersAdmin: "実行番号とトレースIDはオーナーにだけ表示されます。",
     numberOf: {
       call: "モデル呼び出し番号",
       session: "セッションID",

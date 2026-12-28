@@ -681,7 +681,7 @@ describe("inbox screen", () => {
         ),
     });
 
-    test("an agent's admin sees the setup of the agents they manage and no one else's", async () => {
+    test("an agent's manager sees the setup of the agents they manage and no one else's", async () => {
       const mine = agentItem("managing_channel_invite_needed", {
         id: randomUUID(),
         name: "내 에이전트",

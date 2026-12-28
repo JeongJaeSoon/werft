@@ -1079,7 +1079,7 @@ describe("checkpoints given up at start (CHECKPOINT_OBJECTS_LOST=forget)", () =>
     expect(await openCount()).toBe(3);
   });
 
-  test("an administrator closes the notices they read; the rest stay open and counted", async () => {
+  test("an owner closes the notices they read; the rest stay open and counted", async () => {
     const open = await openLostCheckpointNotices(db);
     expect(open.map((notice) => notice.sessions)).toEqual([2, 1]);
     const [first, later] = open.map((notice) => notice.id) as [string, string];
@@ -1088,7 +1088,7 @@ describe("checkpoints given up at start (CHECKPOINT_OBJECTS_LOST=forget)", () =>
       [closer, other].map((id) => ({
         id,
         email: `${id}@example.test`,
-        displayName: "Admin",
+        displayName: "Owner",
       })),
     );
     await closeLostCheckpointNotices(db, { ids: [first], closedBy: closer });

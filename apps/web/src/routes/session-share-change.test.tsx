@@ -485,7 +485,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     expect(sharePosts(api)).toEqual([]);
   });
 
-  test("구성원 목록을 볼 수 없는 사람은 팀에 속한 사람에서 찾고, 구성원 목록을 부르지 않는다", async () => {
+  test("멤버 목록을 볼 수 없는 사람은 팀에 속한 사람에서 찾고, 멤버 목록을 부르지 않는다", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...(await routes({ who: me(undefined, "member") })),
       [`GET /v1/teams/${TEAM_ID}`]: () =>
@@ -783,7 +783,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
     ["다른 사람이 만든", otherOwner],
     ["API 키가 연", { channel: "api", created_by: null }],
   ] as const)(
-    "%s 나만 보는 세션은 보는 사람(인수자, 키의 admin)에게 나만 보기가 아니라 만든 사람만 보기로 읽힌다",
+    "%s 나만 보는 세션은 보는 사람(인수자, 키의 owner)에게 나만 보기가 아니라 만든 사람만 보기로 읽힌다",
     async (_, over) => {
       renderAt(
         `/sessions/${SESSION_ID}?tab=info`,

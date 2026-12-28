@@ -237,9 +237,9 @@ describe("an agent's allowed and refused addresses", () => {
     const lines = await within(refused).findByRole("table", {
       name: "막힌 주소",
     });
-    expect(lines.textContent).toContain("어드민이 차단한 주소");
+    expect(lines.textContent).toContain("오너가 차단한 주소");
     expect(lines.textContent).toContain(
-      "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+      "오너가 차단한 주소라 허용을 요청할 수 없습니다.",
     );
     expect(within(lines).queryByRole("button")).toBeNull();
   });
@@ -417,11 +417,11 @@ const FIXED_BY = {
   traversal: "경로를 정해 둔 주소에서는",
   websocket: "websocket을 쓸 수 없습니다",
   tls_handshake_failed: "도구가 Werft 인증서를 믿게 설정하세요",
-  web_search_off: "어드민이 웹 검색을 켜야 합니다",
+  web_search_off: "오너가 웹 검색을 켜야 합니다",
   foreign_key: "비밀 값의 환경 변수를 그대로 쓰게 하세요",
   look_around: "에이전트에게 직접 시키세요",
   two_connections: "요청을 나누어 보내게 하세요",
-  place: "구성원이 새로 시켜야 합니다",
+  place: "멤버가 새로 시켜야 합니다",
   no_key: "[변경]에서 값을 다시 넣으세요",
   key_unusable: "[변경]에서 값을 다시 넣으세요",
   github_read_only: "push는 git으로",
@@ -471,7 +471,7 @@ describe("[보안] a refused line offers the button only where allowing the addr
     [
       "the workspace's",
       [listed("A_KEY", "docs.example.com", { ...strict, level: "workspace" })],
-      '어드민이 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
+      '오너가 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
     ],
     [
       "the agent's",
@@ -501,7 +501,7 @@ describe("[보안] a refused line offers the button only where allowing the addr
     });
 });
 
-describe("asking the workspace admins to allow a refused address", () => {
+describe("asking the workspace owners to allow a refused address", () => {
   test("each line shows where the agent's request stands; an open or allowed one has no button, a returned one shows why and can be asked again", async () => {
     renderAt(
       ACCESS,
@@ -728,10 +728,10 @@ const posts = (api: {
     .filter((call) => call.method === "POST")
     .map((call) => [call.path, call.body]);
 
-describe("[보안] a workspace admin allowing a refused address on the agent's tab", () => {
+describe("[보안] a workspace owner allowing a refused address on the agent's tab", () => {
   const READ_ONLY = ["GET", "HEAD", "OPTIONS"];
 
-  test("only an admin of the workspace gets the button; the agent's own admin is still left to ask", async () => {
+  test("only an owner of the workspace gets the button; the agent's own manager is still left to ask", async () => {
     for (const [who, allows, asks] of [
       [me(), 3, 0],
       [memberMe(), 0, 3],
@@ -875,7 +875,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
     });
     const refused = await section("막힌 주소");
     await within(refused).findByText(
-      "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+      "오너가 차단한 주소라 허용을 요청할 수 없습니다.",
     );
     expect(within(refused).queryByText("허용됨")).toBeNull();
     expect(
@@ -899,7 +899,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
     ).toHaveLength(3);
   });
 
-  test("a private address is sent again only once the admin confirms it, and a refusal is said in the dialog", async () => {
+  test("a private address is sent again only once the owner confirms it, and a refusal is said in the dialog", async () => {
     const answers = [
       () =>
         apiError(400, "BAD_REQUEST", "private", false, {

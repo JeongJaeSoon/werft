@@ -62,7 +62,7 @@ afterEach(async () => {
   await client.close();
 });
 
-/** The first setup, or the recovery of an installation that lost its admins. */
+/** The first setup, or the recovery of an installation that lost its owners. */
 async function setUp(): Promise<string> {
   const { workspace } = await bootstrapAdmin(db, {
     requestId: null,
@@ -137,7 +137,7 @@ test("an agent made in a new installation has public package downloads on", asyn
   expect((await made(by)).packages_enabled).toBe(true);
 });
 
-test("[보안] an upgraded installation's new agents start off until an admin changes it, and its agents keep their own value", async () => {
+test("[보안] an upgraded installation's new agents start off until an owner changes it, and its agents keep their own value", async () => {
   const by = await adminOf(await earlier());
   const on = await made(by);
   const off = await made(by);
@@ -170,7 +170,7 @@ test("[보안] an upgraded installation's new agents start off until an admin ch
   expect(await enabledNow(on.id)).toBe(true);
 });
 
-test("[보안] an upgraded installation stays off when a new setup link brings its admins back", async () => {
+test("[보안] an upgraded installation stays off when a new setup link brings its owners back", async () => {
   const workspaceId = await earlier();
   const lost = randomUUID();
   await db.insert(users).values({
@@ -179,7 +179,7 @@ test("[보안] an upgraded installation stays off when a new setup link brings i
     passwordHash: "x",
     displayName: "lost",
   });
-  // Written as disabled: the database refuses to take the last admin away.
+  // Written as disabled: the database refuses to take the last owner away.
   await db.insert(memberships).values({
     workspaceId,
     userId: lost,
@@ -190,7 +190,7 @@ test("[보안] an upgraded installation stays off when a new setup link brings i
   expect((await made(await adminOf(workspaceId))).packages_enabled).toBe(false);
 });
 
-test("[보안] only an active admin of the workspace changes it", async () => {
+test("[보안] only an active owner of the workspace changes it", async () => {
   const workspaceId = await earlier();
   const elsewhere = randomUUID();
   await db

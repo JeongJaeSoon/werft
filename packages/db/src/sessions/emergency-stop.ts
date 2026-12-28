@@ -57,7 +57,7 @@ export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
 /**
  * What stops the sessions: an emergency stop someone may end, the deletion
- * of their agent, which no one ends, or an admin hiding their conversation.
+ * of their agent, which no one ends, or an owner hiding their conversation.
  * The deletion pauses for no reason of the platform's, since a pause reason
  * names what a resume waits for; the hiding pauses nothing (`stopSession`).
  */
@@ -78,7 +78,7 @@ const CAUSES = {
   },
   [TURN_CONVERSATION_HIDDEN_REASON]: {
     by: "hiding of its conversation",
-    cut: "cut off by an admin hiding its conversation",
+    cut: "cut off by an owner hiding its conversation",
   },
 } as const;
 type StopInput = { now: Date; attempt: number; cause?: StopCause };
@@ -155,7 +155,7 @@ export async function stopSessionsWork(
  * A session that joins the channel while its agent is stopped there (made
  * as the stop ran, linked after it) is stopped as it joins, as the stop
  * would have. The caller holds the channel's lock, as the stop does. The
- * same, for `cause`, of one that joins a thread an admin hid.
+ * same, for `cause`, of one that joins a thread an owner hid.
  * Refused without the surface's part, before any statement.
  */
 export async function stopJoiningSession(
@@ -200,7 +200,7 @@ const REQUEST_STOPPED_BY: Record<SessionStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "an emergency stop of its workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "the deletion of its agent",
-  [REQUEST_CANCELLED_BY_HIDING]: "an admin hiding its conversation",
+  [REQUEST_CANCELLED_BY_HIDING]: "an owner hiding its conversation",
 };
 const cancelledByStop = (reason: SessionStopReason) => ({
   code: "REQUEST_STALE",

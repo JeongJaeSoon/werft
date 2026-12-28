@@ -118,7 +118,7 @@ const emergencyStop = () =>
     reason: "a leak suspected",
   });
 
-/** The agent on again, as after an admin ended the stop. */
+/** The agent on again, as after an owner ended the stop. */
 const reenabled = () =>
   sql(
     `UPDATE agents SET status = 'active', emergency_stopped_at = NULL,
@@ -1061,7 +1061,7 @@ describe("a stop reaches the work handed on from a thread", () => {
     expect(text).toContain("It came to 412.");
   });
 
-  describe("[보안] an admin hides the thread", () => {
+  describe("[보안] an owner hides the thread", () => {
     const hiding = () => hidingBy(w.db, w.world.workspaceId, w.admin);
 
     test("while the work goes on: it ends, its session is hidden too, and no answer of it wakes a turn", async () => {

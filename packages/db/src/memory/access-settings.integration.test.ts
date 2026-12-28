@@ -71,7 +71,7 @@ async function person(workspaceId: string, role: WorkspaceRole) {
   return id;
 }
 
-/** An agent whose own admin is `adminUserId`, when given. */
+/** An agent whose own owner is `adminUserId`, when given. */
 async function agent(workspaceId: string, adminUserId?: string) {
   const id = crypto.randomUUID();
   await fixtureAgent(
@@ -250,7 +250,7 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(await receiptsOf("set_agent_memory_access", ws)).toHaveLength(1);
   });
 
-  test("the setting is saved by an admin or the agent's own admin, under the lock; no one else, and no deleted agent", async () => {
+  test("the setting is saved by an owner or the agent's own manager, under the lock; no one else, and no deleted agent", async () => {
     const ws = await workspace();
     const member = await person(ws, "member");
     const agentAdmin = await person(ws, "member");
@@ -288,7 +288,7 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(row?.memoryAccess).toBe("read_write");
   });
 
-  test("the ceiling is saved by an active workspace admin only", async () => {
+  test("the ceiling is saved by an active workspace owner only", async () => {
     const ws = await workspace();
     expect(await setCeiling(ws, await person(ws, "member"), "off")).toEqual({
       outcome: "actor_inactive",
@@ -301,7 +301,7 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(await receiptsOf("set_memory_ceiling", ws)).toEqual([]);
   });
 
-  test("an admin of another workspace reading this agent's setting is not found", async () => {
+  test("an owner of another workspace reading this agent's setting is not found", async () => {
     const ws = await workspace();
     const agentId = await agent(ws);
     expect(

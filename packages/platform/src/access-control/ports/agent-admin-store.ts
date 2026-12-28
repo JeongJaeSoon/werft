@@ -24,7 +24,7 @@ export type AgentAdmins = {
     createdBy: string | null;
     createdAt: Date;
   }[];
-  /** The managing team, with the names of those it makes admins. */
+  /** The managing team, with the names of those it makes managers. */
   managingTeam: {
     teamId: string;
     name: string;
@@ -34,9 +34,9 @@ export type AgentAdmins = {
 
 /**
  * `subject_not_found`: no live member or live team by that id in the agent's
- * workspace. `unchanged`: already an admin (add) or already not (remove).
+ * workspace. `unchanged`: already a manager (add) or already not (remove).
  * `last_manager`: the removal would leave an agent of the holding team with no
- * admin row; any other agent's admins are its managing team's members.
+ * manager row; any other agent's managers are its managing team's members.
  */
 export type AgentAdminChangeResult =
   | { outcome: "added" | "removed" | "unchanged"; admins: AgentAdmins }
@@ -111,9 +111,9 @@ export interface AgentAdminStore {
     count: number;
   }>;
   /**
-   * Names an admin of an agent no one administers, in one transaction that
+   * Names a manager of an agent no one administers, in one transaction that
    * judges the actor's role again and refuses unless the agent has a live
-   * admin afterwards.
+   * manager afterwards.
    */
   assignOwnerless(input: {
     actor: TeamActor;

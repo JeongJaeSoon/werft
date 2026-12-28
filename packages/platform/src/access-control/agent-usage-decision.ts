@@ -13,7 +13,7 @@ import {
  * when several hold:
  * - `public`: the agent is open to the workspace.
  * - `team`: a live member of a team the private agent lists.
- * - `workspace`: a workspace admin.
+ * - `workspace`: a workspace owner.
  * - `manager`: a manager of the agent, by a row of their own or through a team.
  * - `team_member`: someone else on the agent's team, or on the holding team.
  * - `agent_key`: a key bound to this very agent.

@@ -15,7 +15,7 @@ import {
 /**
  * Whether `actor` is shown what a call would have cost and what was left of
  * the agent's budget: who may read that budget. A session with no agent has
- * the workspace's admins alone.
+ * the workspace's owners alone.
  */
 export const seesBudgetAmounts = (
   authorization: AuthorizationPolicy,

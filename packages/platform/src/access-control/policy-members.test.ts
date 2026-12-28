@@ -29,7 +29,7 @@ type Row = readonly [
   enable: MemberVerdict,
 ];
 
-// The actor is an admin. Columns are change to admin/member, disable, enable.
+// The actor is an owner. Columns are change to admin/member, disable, enable.
 const rows = [
   ["self", "live", S, S, S, S],
   ["owner", "live", U, A, A, U],
@@ -52,7 +52,7 @@ const actions: readonly MemberAction[] = [
 describe("member policy truth table", () => {
   for (const [subject, state, ...expected] of rows) {
     const name = subject === "self" ? "self" : `${subject} (${state})`;
-    test(`admin → ${name}`, () => {
+    test(`owner → ${name}`, () => {
       const actor = { userId: "actor", role: "owner" } as const;
       const target = {
         userId: subject === "self" ? "actor" : "target",
@@ -71,7 +71,7 @@ describe("member policy truth table", () => {
     });
   }
 
-  test("an admin may assign every role", () => {
+  test("an owner may assign every role", () => {
     expect(assignableRoles()).toEqual(["owner", "member"]);
   });
 });

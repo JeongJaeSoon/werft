@@ -92,7 +92,7 @@ function ToolsNamed({
 
 type Choice = "follow" | "allow" | "block";
 
-/** What a server does with a tool no admin chose for, as a sentence. */
+/** What a server does with a tool no owner chose for, as a sentence. */
 export const TOOL_DEFAULT_LINE = {
   read_only: "workspaceMcp.toolRules.default.read_only",
   allow_all: "workspaceMcp.toolRules.default.allow_all",
@@ -128,7 +128,7 @@ const wordsOf = (choices: Rules["choices"]) =>
     ),
   );
 
-/** What the server's tools may do, and an admin's word for each. */
+/** What the server's tools may do, and an owner's word for each. */
 export function WorkspaceMcpTools({
   server,
   busy,

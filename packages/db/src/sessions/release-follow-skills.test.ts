@@ -69,7 +69,7 @@ afterEach(async () => {
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-/** The agent a release belongs to, its workspace, and an admin of it. */
+/** The agent a release belongs to, its workspace, and an owner of it. */
 async function agentOf(releaseId: string) {
   const row = await releaseAgent(db, releaseId);
   const admin = idOf(await person(db, row.workspaceId, "owner"));
@@ -165,7 +165,7 @@ const runTurn = (worker: TestWorker, through = gateway) =>
   runNextTurn(through, worker);
 /**
  * Another release of the agent `earlier` belongs to, made active: what an
- * admin's save does.
+ * owner's save does.
  */
 const activated = (earlier: string, spec: Partial<SpecSource>) =>
   activatedRelease(db, earlier, spec);
@@ -425,7 +425,7 @@ describe("a turn boundary that leaves the skills as they are", () => {
     const { worker } = await claim(sessionId);
     await runTurn(worker);
     await send(sessionId, "second input");
-    // Marked on the row: only an agent's admin starts or writes to one.
+    // Marked on the row: only an agent's manager starts or writes to one.
     await db
       .update(schema.sessions)
       .set({ preview: true })

@@ -124,7 +124,7 @@ async function someone(
   return { caller, id, slackUserId };
 }
 
-/** `by` revokes `owner`'s personal key: as an admin of theirs, or their own. */
+/** `by` revokes `owner`'s personal key: as an owner of theirs, or their own. */
 async function revokeKey(
   by: Person,
   owner: Person,
@@ -149,7 +149,7 @@ async function revokeKey(
     receiptId: randomUUID(),
     ...(options.byAdmin === false
       ? {}
-      : { byAdmin: { ownerUserId: owner.id, reason: "typed by an admin" } }),
+      : { byAdmin: { ownerUserId: owner.id, reason: "typed by an owner" } }),
   });
   expect(revoked.outcome).toBe("revoked");
 }

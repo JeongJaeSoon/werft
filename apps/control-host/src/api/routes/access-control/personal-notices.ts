@@ -87,7 +87,7 @@ export async function readPersonalNotices(
           null,
         )
       : null,
-    read("New admin", () => identity.newAdminsToldTo(...of), []),
+    read("New owner", () => identity.newAdminsToldTo(...of), []),
     teams
       ? read(
           "Team manager",

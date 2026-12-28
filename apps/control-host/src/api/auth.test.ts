@@ -649,7 +649,7 @@ async function errorCode(response: Response): Promise<string> {
 }
 
 describe("bootstrap", () => {
-  test("a setup link creates the first admin once; using it again is refused", async () => {
+  test("a setup link creates the first owner once; using it again is refused", async () => {
     const h = harness();
     const first = await h.bootstrap();
     expect(first.status).toBe(201);
@@ -1144,7 +1144,7 @@ describe("account recovery", () => {
     expect(text).not.toContain("apr_");
   });
 
-  test("a link for another admin is recorded as such; one for an admin elsewhere is refused", async () => {
+  test("a link for another owner is recorded as such; one for an owner elsewhere is refused", async () => {
     const h = harness();
     const { member, issue, workspace } = await withMember(h);
     const membership = h.identity.memberships.find(
@@ -1293,7 +1293,7 @@ describe("primary owner transfer", () => {
     expect(workspace.primaryOwnerUserId).toBe(next.userId);
   });
 
-  test("only the primary owner transfers, and only to a live admin here", async () => {
+  test("only the primary owner transfers, and only to a live owner here", async () => {
     const h = harness();
     const { owner, workspace, join, transfer } = await seated(h);
     const admin = await join("owner");
@@ -1463,7 +1463,7 @@ describe("primary owner transfer", () => {
     expect(since).toHaveLength(1);
   });
 
-  test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {
+  test("me names the keys an owner revoked for 14 days, and a failed read leaves them out", async () => {
     const h = harness();
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
@@ -1810,7 +1810,7 @@ describe("login, logout, me", () => {
     expect(body.workspace?.settings.kill_switch).toBe(false);
     expect(body.permissions).toContain("audit_retention.manage");
     expect(body.permissions).toContain("team.manage");
-    // The bootstrapped admin is the primary owner.
+    // The bootstrapped owner is the primary owner.
     expect(body.user?.primary_owner).toBe(true);
     expect(body.permissions).toContain("session.audit_read");
 
@@ -1834,7 +1834,7 @@ describe("login, logout, me", () => {
     expect(after.status).toBe(401);
   });
 
-  test("an admin who is not the primary owner is told so, and has no audit read", async () => {
+  test("an owner who is not the primary owner is told so, and has no audit read", async () => {
     const h = harness();
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
@@ -2002,8 +2002,8 @@ describe("login, logout, me", () => {
     );
   });
 
-  test("permissions follow the policy's role table, an admin's beyond a member's", () => {
-    // Audit read is the primary owner's alone, not every admin's.
+  test("permissions follow the policy's role table, an owner's beyond a member's", () => {
+    // Audit read is the primary owner's alone, not every owner's.
     expect(permissionsOf("owner", true)).toContain("session.audit_read");
     expect(permissionsOf("owner", false)).not.toContain("session.audit_read");
     expect(permissionsOf("member", false).sort()).toEqual([

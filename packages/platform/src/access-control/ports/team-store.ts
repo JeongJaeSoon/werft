@@ -70,7 +70,7 @@ export type RenameTeamResult =
   | { outcome: "not_found" | "name_taken" | "actor_inactive" };
 
 /**
- * `actor_inactive`: the person is no longer a live admin of the workspace nor
+ * `actor_inactive`: the person is no longer a live owner of the workspace nor
  * a live member of the team. `unchanged`: the channel already was this; no
  * receipt.
  */
@@ -121,7 +121,7 @@ export interface TeamStore {
   ): Promise<RenameTeamResult>;
   /**
    * Names the Slack channel the team's agents announce themselves in, or
-   * takes it off with null. Open to the workspace's admins and to the team's
+   * takes it off with null. Open to the workspace's owners and to the team's
    * own live members, who administer its agents.
    */
   setManagingChannel(
@@ -172,7 +172,7 @@ export interface TeamStore {
     userId: string,
     query: PaginationQuery,
   ): Promise<TeamPage<Pick<Team, "id" | "name"> & { role: TeamMemberRole }>>;
-  /** The workspace's live admins by name, which any member may read. */
+  /** The workspace's live owners by name, which any member may read. */
   workspaceAdmins(
     workspaceId: string,
   ): Promise<{ displayName: string | null; primaryOwner: boolean }[]>;

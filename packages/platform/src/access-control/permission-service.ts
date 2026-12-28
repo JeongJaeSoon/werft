@@ -30,7 +30,7 @@ export function requirePermissionRevision(current: number, expected: number) {
     );
 }
 
-/** Only a workspace manager on the console can inspect or change assignments. */
+/** Only a workspace owner on the console can inspect or change assignments. */
 export function createPermissionService({
   authorization,
   store,

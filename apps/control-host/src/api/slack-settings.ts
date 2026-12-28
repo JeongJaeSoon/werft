@@ -45,7 +45,7 @@ function resendWaitMs(): number {
 }
 
 /**
- * The admins' Slack settings for the whole installation. A changed address
+ * The owners' Slack settings for the whole installation. A changed address
  * commits first; then every created agent app of every workspace is sent
  * the address in effect, and what Slack said comes back per app. A failed
  * app keeps its old address and is retried from the answer.

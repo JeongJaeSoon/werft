@@ -15,7 +15,7 @@ import {
 
 /**
  * Reads, for a routine made in a thread, why no run of it may work in the
- * thread now. The thread first: its link revoked, hidden by an admin or its
+ * thread now. The thread first: its link revoked, hidden by an owner or its
  * work by the cleanup, or a session the routine's run does not reach (behind a
  * door that is not its channel's, or shared with named people alone). Then the
  * work in it, when it is stopped. A thread that holds no session stops

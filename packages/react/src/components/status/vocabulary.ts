@@ -220,7 +220,7 @@ export function sessionStateName(
   session: SessionStateFields,
 ): SessionStateName {
   const { status } = session;
-  // An admin's stop outlasts whatever the work was at when it came, and a
+  // An owner's stop outlasts whatever the work was at when it came, and a
   // stopped session at rest is not one waiting for the next message.
   if (
     session.pause_reason === "emergency_stopped" ||

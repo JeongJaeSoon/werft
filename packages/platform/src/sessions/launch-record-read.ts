@@ -35,7 +35,7 @@ export const levelOfRuntime = (runtime: WorkerRuntime): SecurityLevel =>
 
 /**
  * How a session's workers were launched. Only whoever may read the session at
- * all, and of them only the workspace's admins and the agent's admins.
+ * all, and of them only the workspace's owners and the agent's managers.
  */
 export function createLaunchRecordReadService(deps: {
   authorization: AuthorizationPolicy;

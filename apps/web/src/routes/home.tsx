@@ -50,8 +50,8 @@ const STEP_ACTION = {
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 /**
- * The overview, for whoever looks after agents: a workspace admin all of them,
- * an agent admin their own. Anyone else goes on to the inbox.
+ * The overview, for whoever looks after agents: a workspace owner all of them,
+ * an agent manager their own. Anyone else goes on to the inbox.
  */
 export function HomeScreen() {
   const { t } = useI18n();
@@ -116,7 +116,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
         ? "unknown"
         : stateOf(members);
   const firstPage = sessions.data?.pages[0];
-  // An empty installation's first steps are the admins' alone.
+  // An empty installation's first steps are the owners' alone.
   const installs = useHasPermission("installation.settings.manage");
   const connections = useQuery({
     ...settingsConnectionsQuery(client, installs),
@@ -145,7 +145,7 @@ function Overview({ admin }: { readonly admin: boolean }) {
         },
       ]
     : [];
-  // Installing the GitHub App is the workspace managers' alone.
+  // Installing the GitHub App is the workspace owners' alone.
   const installsGitHub = useHasPermission("workspace.manage");
   const githubApp = useGitHubSettings(installsGitHub);
   const githubSkip = useGitHubSkip(useMe()?.workspace?.id ?? "");

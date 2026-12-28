@@ -21,7 +21,7 @@ export type AgentTeamChangeRecord = {
 };
 
 /**
- * `team_not_found`: no live team by that id (for an admin).
+ * `team_not_found`: no live team by that id (for a manager).
  * `team_not_allowed`: anyone else naming a team they are not in.
  * `team_holding`: the team only holds agents that had none before teams were
  * required; no one names it as a destination.
@@ -37,7 +37,7 @@ type ManagingTeamRefusal = {
 
 /**
  * `team_empty`: nobody active manages the team, so the agent would have no
- * admin through it.
+ * manager through it.
  */
 export type SetManagingTeamResult =
   | { outcome: "set" | "unchanged"; agent: Agent }

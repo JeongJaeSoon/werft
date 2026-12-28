@@ -281,7 +281,7 @@ export function createTeamService(deps: {
       return {
         items: page.items.map(({ id, name, role }) => ({ id, name, role })),
         next_cursor: page.nextCursor,
-        // Names alone: who to ask. The member list stays the admins'.
+        // Names alone: who to ask. The member list stays the owners'.
         owners: (await store.workspaceAdmins(workspaceId)).map((admin) => ({
           display_name: admin.displayName,
           primary_owner: admin.primaryOwner,
@@ -419,7 +419,7 @@ export function createTeamService(deps: {
           actor_inactive: () =>
             new SessionServiceError(
               "FORBIDDEN",
-              "The caller is no longer a team member or an admin",
+              "The caller is no longer a team member or an owner",
               undefined,
               { reason_code: "role" },
             ),

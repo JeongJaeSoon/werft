@@ -64,15 +64,15 @@ const REFUSED: Record<ConversationWaitRefusal, string> = {
   audience_unconfirmed:
     "who can see this channel could not be checked just now. Say so, and that they can ask again in a moment.",
   budget_refused:
-    "what you do by yourself is paid from your own monthly budget, and there is none left or none set. Say so, and that an admin can set it in the Werft console.",
+    "what you do by yourself is paid from your own monthly budget, and there is none left or none set. Say so, and that an owner can set it in the Werft console.",
   repository_unclear:
     "`repository` was left out, and you do not work in exactly one. Give its owner/name, or reply to ask which one.",
   not_readable:
-    "there is no such pull request that you may read for this person here. Say only that you cannot see it, not whether it exists, and that an admin decides which repositories you work in.",
+    "there is no such pull request that you may read for this person here. Say only that you cannot see it, not whether it exists, and that an owner decides which repositories you work in.",
   other_thread:
     "only a reply in the thread you are in is waited for, not one in another thread or behind a link. Say so, and that they can ask you in that thread. To wait here, leave out `thread`.",
   ci_read_disabled:
-    "reading CI results is turned off for you. Say so, and that an admin can turn it on in your GitHub settings.",
+    "reading CI results is turned off for you. Say so, and that an owner can turn it on in your GitHub settings.",
   unavailable:
     "GitHub could not be read just now. Say so, and that they can ask again in a moment.",
   cancelled_by_person:

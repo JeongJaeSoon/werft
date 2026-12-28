@@ -18,7 +18,7 @@ export function repositoryNoticeFallback(
 
 /**
  * SQL: the active member `m` is still what they are told as (`as`): the
- * requester needs nothing more, a workspace admin that role, and anyone else
+ * requester needs nothing more, a workspace owner that role, and anyone else
  * to administer the agent.
  */
 const standsAs = (db: Database, as: SQL, agentId: SQL): SQL => sql`CASE ${as}
@@ -122,9 +122,9 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   });
 
 /**
- * SQL: the outbox row `row`, a line to an agent's admin (`agent_admin_dm`),
- * may still go. Only a repository notice can fall back to workspace managers,
- * and only while no live agent administrator exists. One telling that what a
+ * SQL: the outbox row `row`, a line to an agent's manager (`agent_admin_dm`),
+ * may still go. Only a repository notice can fall back to workspace owners,
+ * and only while no live agent manager exists. One telling that what a
  * person asked for was cancelled goes to them as the asker.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>

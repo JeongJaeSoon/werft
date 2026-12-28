@@ -183,7 +183,7 @@ export function secretAad(fields: SecretAadFields): Buffer {
 
 /**
  * The workspace, purpose and owner of a stored secret, for the key service.
- * The id of an installation setting is one an admin typed, so it goes as a
+ * The id of an installation setting is one an owner typed, so it goes as a
  * digest.
  */
 export function secretContext(

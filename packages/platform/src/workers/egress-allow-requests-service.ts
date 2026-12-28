@@ -31,16 +31,16 @@ import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
 
-// Requests to allow an address an agent was refused. The agent's admins ask
+// Requests to allow an address an agent was refused. The agent's managers ask
 // from the console, only for an address the agent was refused; owners and
-// admins allow (through the allowed addresses' own judgment) or return them.
+// owners allow (through the allowed addresses' own judgment) or return them.
 // Nothing here opens a connection: an allowed address is a row the egress
 // proxy asks about.
 
 export type EgressAllowRequestServiceDeps = {
   authorization: AuthorizationPolicy;
   store: EgressAllowRequestStore;
-  /** What an address passes before it is allowed, as an admin's add does. */
+  /** What an address passes before it is allowed, as an owner's add does. */
   judge: EgressDestinationService["judge"];
   newId?: () => string;
 };
@@ -88,13 +88,13 @@ const REFUSALS = {
     refused(
       "BAD_REQUEST",
       "not_denied",
-      "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
+      "This agent has no recorded refusal of this address. Once the agent is refused it again, its managers can ask for it",
     ),
   address_blocked: () =>
     refused(
       "REVISION_CONFLICT",
       "address_blocked",
-      "A block row shuts this address, and a block wins over every allow. A workspace admin removes the block first",
+      "A block row shuts this address, and a block wins over every allow. A workspace owner removes the block first",
     ),
   requesters_archived: () =>
     refused(
@@ -147,7 +147,7 @@ export function createEgressAllowRequestService(
   });
 
   return {
-    /** An agent's admin asks for an address that agent was refused. */
+    /** An agent's manager asks for an address that agent was refused. */
     async create(
       caller: Caller,
       rawAgentId: string,
@@ -186,7 +186,7 @@ export function createEgressAllowRequestService(
       return { outcome: created.outcome, request: created.request };
     },
 
-    /** What one agent asked, every state: the agent's admins and managers. */
+    /** What one agent asked, every state: the agent's managers and managers. */
     async listOfAgent(
       caller: Caller,
       rawAgentId: string,
@@ -213,7 +213,7 @@ export function createEgressAllowRequestService(
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** The workspace's open (or closed) requests: owners and admins. */
+    /** The workspace's open (or closed) requests: owners. */
     async list(
       caller: Caller,
       query: ListEgressAllowRequestsQuery,

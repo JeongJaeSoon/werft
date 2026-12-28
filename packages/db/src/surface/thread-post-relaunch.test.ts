@@ -315,7 +315,7 @@ describe("an attempt whose engine listed the post tool as allowed, refused a pos
     expect(await listed(first.worker)).toBe("allow");
     expect((await poll(first.worker)).input?.turn_id).toBe("1");
 
-    // An admin turns the switch on while the first engine runs.
+    // An owner turns the switch on while the first engine runs.
     await reviewAll(true);
     expect(await post(first.worker, "The result.")).toBe("unreviewed");
     expect(await post(first.worker, "The result, again.")).toBe("unreviewed");

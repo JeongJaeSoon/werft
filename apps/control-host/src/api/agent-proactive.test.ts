@@ -57,7 +57,7 @@ const web = (userId: string, role: WorkspaceRole): Caller =>
     randomUUID(),
   );
 
-// An administrator's own key, on the API: whoever holds it is no console
+// An owner's own key, on the API: whoever holds it is no console
 // session.
 const adminKey = (): Caller =>
   callerFor(
@@ -147,8 +147,8 @@ async function refusal(work: Promise<unknown>) {
 
 describe("who reads and changes an agent's speaking first", () => {
   const ALLOWED = {
-    "a workspace admin": web(people.admin, "owner"),
-    "an admin of the agent": web(people.agentAdmin, "member"),
+    "a workspace owner": web(people.admin, "owner"),
+    "a manager of the agent": web(people.agentAdmin, "member"),
     "a member of the managing team": web(people.teamMember, "member"),
   };
   // Outside the agent, a person is not told it exists.

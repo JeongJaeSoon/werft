@@ -227,7 +227,7 @@ describe("open task proposals across agents", () => {
     });
   });
 
-  test("a workspace admin off the managing team lists it", async () => {
+  test("a workspace owner off the managing team lists it", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
     const admin = await w.person("owner");
@@ -235,7 +235,7 @@ describe("open task proposals across agents", () => {
     expect(ids(await w.list(admin))).toEqual([proposalId]);
   });
 
-  test("one of the agent's own admins off the managing team lists it", async () => {
+  test("one of the agent's own managers off the managing team lists it", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
     const own = await w.person("member");
@@ -267,7 +267,7 @@ describe("open task proposals across agents", () => {
     expect(await w.list(member)).toEqual({ items: [], nextCursor: null });
   });
 
-  test("one in a channel the reader may not see is no line of the list nor theirs to skip, their agent's admin or not; its agent is still asked about", async () => {
+  test("one in a channel the reader may not see is no line of the list nor theirs to skip, their agent's manager or not; its agent is still asked about", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
     const admin = await w.person("owner");
@@ -349,7 +349,7 @@ describe("open task proposals across agents", () => {
     expect(ids(await w.list(member))).toEqual([open.proposalId]);
   });
 
-  test("an archived agent's open proposal is not listed, to an admin either", async () => {
+  test("an archived agent's open proposal is not listed, to an owner either", async () => {
     const w = await world();
     await w.propose();
     const member = await w.person("member", true);
@@ -449,7 +449,7 @@ describe("skipping an open task proposal in one's own list", () => {
     expect(await skipRows({ proposalId })).toEqual([]);
   });
 
-  test("an agent's own admin and a workspace admin off the team may skip it", async () => {
+  test("an agent's own manager and a workspace owner off the team may skip it", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
     const own = await w.person("member");

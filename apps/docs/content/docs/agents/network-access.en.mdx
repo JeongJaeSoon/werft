@@ -3,7 +3,7 @@ title: "Allowed addresses"
 description: Add external domains workspace agents may reach without credentials, inspect refused addresses, and handle allow requests.
 ---
 
-This page explains how workspace admins and agent admins add and inspect allowed external network destinations for agents, check refused addresses, and handle allow requests.
+This page explains how workspace owners and agent managers add and inspect allowed external network destinations for agents, check refused addresses, and handle allow requests.
 
 By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential. Public package downloads are the one exception: an agent made in a new installation of Werft can download from the [public package registries](#package-registries) with nothing registered.
 
@@ -15,13 +15,13 @@ Allowed addresses are managed only on the console screens. They are not for API 
 
 | Role | Allowed addresses | Refused addresses | Allow requests |
 | --- | --- | --- | --- |
-| Workspace admin | Read, add, and remove all | Read all | Allow and decline |
-| Agent admin | Read addresses applying to their agent | Read for their agent | Submit and read status |
+| Workspace owner | Read, add, and remove all | Read all | Allow and decline |
+| Agent manager | Read addresses applying to their agent | Read for their agent | Submit and read status |
 | Regular member · API key | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
 ## Add and remove allowed addresses
 
-Workspace admins manage entries in the console under **Settings > System > Website access** (`/settings/workspace/network-access`).
+Workspace owners manage entries in the console under **Settings > System > Website access** (`/settings/workspace/network-access`).
 
 1. Under **Add address**, enter the host, port (defaults to `443`, blank is `443`), and scope (whole workspace or one agent).
 2. To pick methods or paths, open **Advanced**. The default is **Read only** (GET, HEAD, OPTIONS), so adding without opening Advanced saves a read-only entry. **All requests** does not check the method, and **Custom** opens only the methods you pick (picking none does not save). Under **Path patterns**, write one regular expression per line. Their meaning and limits are in [Narrow by method and path](#methods-and-paths).
@@ -35,11 +35,11 @@ An agent's **Connections** tab shows the date the agent last reached each addres
 
 ### Block an address [#block]
 
-A workspace admin can block a `host:port` (or a `*.` name) by choosing **Block** in the **Add address** dialog, or by sending `kind: "block"` to the API. A block names a host, a port and a scope; it cannot be narrowed to methods or paths.
+A workspace owner can block a `host:port` (or a `*.` name) by choosing **Block** in the **Add address** dialog, or by sending `kind: "block"` to the API. A block names a host, a port and a scope; it cannot be narrowed to methods or paths.
 
 - A block wins over every allow for the address. A block on the workspace also shuts an agent's allow. A covered allow row is not removed; it says "Block wins".
 - A covered address cannot be requested or approved (`address_blocked`). Remove the block first.
-- A refusal a block made is recorded with the reason "blocked by an admin".
+- A refusal a block made is recorded with the reason "blocked by an owner".
 - **It does not apply to model, Git or MCP requests.** The routes that carry credentials do not read blocks; remove that connection to stop them. The [direct call](#credential-addresses) to a model connection address is shut by a block.
 - **Only that port of that name is blocked.** A block on `example.org:443` leaves `example.org:80` as it was. To block other ports too, add a row for each. If public web reading is on, other ports of the site or its IP address may still be open for reading only.
 - New connections are refused as soon as the block is saved, and open connections usually close within 30 seconds. While the server does not answer, they can last about 90 seconds longer.
@@ -107,7 +107,7 @@ Common addresses can be brought into the table together with **Import a set**. S
 - A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
 - Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`github_content`). The API takes `preset` in the body too.
 - An address Werft already opens, such as a public package registry, is saved and shows the "already open" notice above.
-- Only workspace admins import and save. Agent managers get no button.
+- Only workspace owners import and save. Agent managers get no button.
 
 The sets (port `443`, read only):
 
@@ -152,14 +152,14 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent admin or a workspace admin reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent manager or a workspace owner reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
 | `reasons` value | Meaning |
 | --- | --- |
 | `not_listed` | Not an allowed address |
-| `blocked` | Blocked by an admin |
+| `blocked` | Blocked by an owner |
 | `method` | Method not allowed |
 | `path` | Path not allowed |
 | `traversal` | A path that could be read another way |
@@ -192,8 +192,8 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
-| One agent (admins · agent admins) | Agent detail › **Connections** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
+| Whole workspace (owners only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| One agent (owners · agent managers) | Agent detail › **Connections** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
 
@@ -209,9 +209,9 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 
 | Scope | API |
 | --- | --- |
-| One session (admins and agent admins who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
-| Whole workspace (admins only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest date first; `agent_id: null` for sessions without an agent) |
-| One agent (admins · agent admins) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
+| One session (owners and agent managers who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
+| Whole workspace (owners only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest date first; `agent_id: null` for sessions without an agent) |
+| One agent (owners · agent managers) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
 
 Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. The console has no screen for reached addresses, so read them through the API.
 
@@ -221,25 +221,25 @@ All three accept `route` to read one route, and page by 50 rows (up to 100 with 
 
 ## Submit and handle allow requests
 
-Agent admins can ask workspace admins to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify.
+Agent managers can ask workspace owners to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify.
 
-### Agent admins: submit an allow request
+### Agent managers: submit an allow request [#agent-admins-submit-an-allow-request]
 
-1. On the agent's **Connections** tab under **Blocked addresses**, click **Ask to allow** on the row. Each row shows where its request stands (**Not requested**, **Requested**, **Allowed** or **Declined**). Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
-2. Optionally add a one-line note for the workspace admins and submit.
+1. On the agent's **Connections** tab under **Blocked addresses**, click **Ask to allow** on the row. Each row shows where its request stands (**Not requested**, **Requested**, **Allowed** or **Declined**). Rows with an open or already-allowed request hide the button. Workspace owners see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
+2. Optionally add a one-line note for the workspace owners and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
 4. Track request status (Requested, Allowed, or Declined with reason) on the agent's **Connections** tab. A declined request shown there is only one that this agent also asked for.
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
-When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
+When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace owner sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
 
-### Workspace admins: review and decide requests
+### Workspace owners: review and decide requests [#workspace-admins-review-and-decide-requests]
 
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
 2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise with **Read only**. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog. Only an entry with **All requests** lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
-4. To decline a request, enter a reason and press **Decline**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason.
+4. To decline a request, enter a reason and press **Decline**. The reason is shown to the requesting agent managers, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason.
 
 ### Allow request responses and error codes
 
@@ -262,7 +262,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 | [Public web reading](#public-web-read) | A public address that is not in the table, reached by name, for GET, HEAD and OPTIONS only | The whole workspace or one agent | You do not list addresses one by one. Write requests do not open. |
 | [Web search](#web-search) | Sends the search terms to the model provider's search | The whole workspace, with an off switch per agent | The agent does not open an address itself. It has nothing to do with the two ways above. |
 
-If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` and so on) in the allowed addresses, those calls do not go through the model connection (an in-house LiteLLM, for example), so they are not counted in usage or cost. The app does not block them.
+If an owner puts an LLM service address (`api.anthropic.com`, `api.openai.com` and so on) in the allowed addresses, those calls do not go through the model connection (an in-house LiteLLM, for example), so they are not counted in usage or cost. The app does not block them.
 
 ## Reading with WebFetch [#webfetch]
 
@@ -274,14 +274,14 @@ If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 
 ## Public web reading [#public-web-read]
 
-When a workspace admin turns it on, a public address that is not in the allowed address table opens read only (GET, HEAD, OPTIONS) if it is reached by name. It is off by default.
+When a workspace owner turns it on, a public address that is not in the allowed address table opens read only (GET, HEAD, OPTIONS) if it is reached by name. It is off by default.
 
 | Scope | Where to change it | API |
 | --- | --- | --- |
 | Whole workspace | **Public web reading** under **Settings > System > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
 | One agent | **Public web reading** on the agent's **Connections** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
 
-It applies to an agent's sessions when either of the two is on. Only workspace admins turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
+It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
 
 Check these before you turn it on.
 
@@ -304,14 +304,14 @@ A request other than GET, HEAD or OPTIONS is listed under [refused addresses](#c
 
 The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. The session's package tools are set up to go this way, and a direct connection to a registry's address is refused ([settings by tool, and tools that do not work](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)).
 
-A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed. A version that fixes a serious vulnerability does not wait, and one in a lockfile on the team's default branch [does not wait when its hash matches](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A [version known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) is always refused. Files fetched from an address an admin opened directly do not go through these checks.
+A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed. A version that fixes a serious vulnerability does not wait, and one in a lockfile on the team's default branch [does not wait when its hash matches](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A [version known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) is always refused. Files fetched from an address an owner opened directly do not go through these checks.
 
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |
-| One agent | **Package downloads** on the agent's **Settings** tab | Agent admins, workspace admins | `packages_enabled` of `PATCH /v1/agents/{id}` |
-| The default for agents made from now on | **New agents fetch from public registries** under **Settings > System > Website access** | Workspace admins | `POST /v1/workspaces/{id}/new-agent-packages` |
+| One agent | **Package downloads** on the agent's **Settings** tab | Agent managers, workspace owners | `packages_enabled` of `PATCH /v1/agents/{id}` |
+| The default for agents made from now on | **New agents fetch from public registries** under **Settings > System > Website access** | Workspace owners | `POST /v1/workspaces/{id}/new-agent-packages` |
 
-- A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an admin turns it on.
+- A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
 - Changing the default leaves existing agents as they are. Change them in each agent's settings.
 - Turning an agent's switch off refuses the next request of a session that is already running, too.
 - Each change leaves a receipt (`update_agent` for an agent, `set_new_agent_packages` for the default).
@@ -322,8 +322,8 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
-| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace admins |
-| One agent | Follows the workspace | Agent detail **Connections** tab › **Web search** | Workspace admins (agent admins only read it) |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace owners |
+| One agent | Follows the workspace | Agent detail **Connections** tab › **Web search** | Workspace owners (agent managers only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
 - Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Blocked addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
@@ -332,7 +332,7 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 
 ### Search domain list [#web-search-domains]
 
-In the same section a workspace admin can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
+In the same section a workspace owner can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
 
 - Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
 - **Allow list**: the egress proxy sets `allowed_domains` on the model call's web search tool. It keeps the domains the model chose that are on the list, and uses the whole list when none is. It drops the model's `blocked_domains` (the API takes only one of the two).
@@ -342,7 +342,7 @@ In the same section a workspace admin can pick an **Allow list** or a **Block li
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 
@@ -379,8 +379,8 @@ A connection belongs to the workspace or to one agent.
 
 | | Workspace connection | Agent connection |
 | --- | --- | --- |
-| Register, store a key, delete | Workspace admins and the primary owner | That agent's admins, workspace admins, and the primary owner |
-| Change what it is attached to | Workspace admins and the primary owner | Not possible. Delete it and register it again |
+| Register, store a key, delete | Workspace owners and the primary owner | That agent's managers, workspace owners, and the primary owner |
+| Change what it is attached to | Workspace owners and the primary owner | Not possible. Delete it and register it again |
 | Which agents use it | Every agent | That agent only |
 | Screen | **Workspace settings > Connections & tools > Secrets** | **Secrets** in the agent's **Connections** tab |
 | API path | `/v1/workspace/api-connections` | `/v1/agents/{id}/api-connections` |
@@ -395,27 +395,27 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 
 A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom the value was changed. Changing only the requests it is attached to leaves that date as it is. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
 
-An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an admin nor an admin of the agent sees a notice in place of the list.
+An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an owner nor a manager of the agent sees a notice in place of the list.
 
-When an agent admin's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace admins allow it there directly. A workspace value opens its addresses itself, so it says **Blocked** only when an admin blocked the address. To use it, an admin has to lift the block.
+When an agent manager's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace owners allow it there directly. A workspace value opens its addresses itself, so it says **Blocked** only when an owner blocked the address. To use it, an owner has to lift the block.
 
 A row whose name and address are registered with no value saved yet says **No value**. Until a value is saved, nothing is attached to requests and its address is not opened.
 
 ### Requests a value is attached to [#secret-methods]
 
-Admins choose which requests a workspace value is attached to. The list shows the choice under **Attached to**.
+Owners choose which requests a workspace value is attached to. The list shows the choice under **Attached to**.
 
 - **Read only** (default): It is attached to requests that read (GET, HEAD, OPTIONS). If an [allowed address](#methods-and-paths) opens more at the same address and port, it is attached to those requests too.
 - **All requests**: It is also attached to requests that send or change something (POST and the like). No allowed address is needed.
 
-An agent's value has no such choice. A value an agent admin adds goes out only within the requests an admin has opened. An admin can open them in two ways.
+An agent's value has no such choice. A value an agent manager adds goes out only within the requests an owner has opened. An owner can open them in two ways.
 
 - **An allowed address**: The value is attached to the methods and paths that entry opens. If the entry opens POST, the value is attached to POST too. Narrowing or removing the entry takes effect from the next request.
 - **A workspace value with the same name and the same address**: The agent's value is attached in its place, to the requests that value is attached to. A value with another name or another address has no effect.
 
 A request blocked because no value is attached to it shows under [Refused addresses](#check-refused-addresses), with the reason and what to do. If an agent's value was blocked on a POST, open that request with an allowed address.
 
-A value whose methods or paths were set through the API is attached exactly as set, even if an allowed address opens more. A value an agent admin adds still goes out only within the requests an admin has opened, however widely its methods are set. **Change** shows its present limits. Save without choosing to keep them. Choosing **Read only** or **All requests** removes them.
+A value whose methods or paths were set through the API is attached exactly as set, even if an allowed address opens more. A value an agent manager adds still goes out only within the requests an owner has opened, however widely its methods are set. **Change** shows its present limits. Save without choosing to keep them. Choosing **Read only** or **All requests** removes them.
 
 ### Register through the API [#api-connections-api]
 
@@ -447,11 +447,11 @@ If `env` in a repository's `.werft` file has the same name as a connection, the 
 
 ### Which addresses open [#api-connection-addresses]
 
-- **Registered by an admin**: When a workspace admin or the primary owner registers a connection, its address opens for that connection without an allowed address entry.
-- **Registered by an agent admin**: It opens no new address. The key is added only where the address is already allowed, within the allowed methods and paths. A blocked request shows up under [refused addresses](#check-refused-addresses) and leads to an [allow request](#submit-and-handle-allow-requests).
+- **Registered by an owner**: When a workspace owner or the primary owner registers a connection, its address opens for that connection without an allowed address entry.
+- **Registered by an agent manager**: It opens no new address. The key is added only where the address is already allowed, within the allowed methods and paths. A blocked request shows up under [refused addresses](#check-refused-addresses) and leads to an [allow request](#submit-and-handle-allow-requests).
 - **The address of a replaced workspace connection**: If the agent connection has the same host and port and the workspace connection has a key, the address stays open, and the agent's key is attached to the requests the workspace connection opens. Deleting the workspace connection closes it from the next request.
 
-An entry that blocks or narrows that host and port always applies. Only workspace admins change outbound network settings.
+An entry that blocks or narrows that host and port always applies. Only workspace owners change outbound network settings.
 
 An address that only public web read opens gets no key, since nobody named it as allowed.
 
@@ -469,15 +469,15 @@ Each request leaves one row with the time, session, connection, method, path, an
 
 ### View the requests [#secret-requests]
 
-Workspace admins see every agent's requests in the **Requests** tab of **Secrets**. Agent admins see their agent's requests in its **Connections** tab. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
+Workspace owners see every agent's requests in the **Requests** tab of **Secrets**. Agent managers see their agent's requests in its **Connections** tab. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
 
-- **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an admin.
+- **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an owner.
 - **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, the ones with an unknown result, and the date of the last use. These totals are not shown while you filter by who asked.
 - **Download CSV** holds the lines the screen shows, with the same filters. It does not hold the totals.
-- **When an agent's responsible team has changed**, the agent's admins see only the requests made since the present team took it. The CSV and the date a secret was last used follow the same rule. A workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
+- **When an agent's responsible team has changed**, the agent's managers see only the requests made since the present team took it. The CSV and the date a secret was last used follow the same rule. A workspace owner sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
 
 ## Read next
 
-- [Permissions](/agents/permissions): tool permission modes, agent admins, and workspace MCP servers
+- [Permissions](/agents/permissions): tool permission modes, agent managers, and workspace MCP servers
 - [Status and lifecycle](/sessions/lifecycle): inspecting blocked destinations in session history
 - [Isolation](/run-server/self-hosting/explanation/isolation): egress proxy judging and token binding

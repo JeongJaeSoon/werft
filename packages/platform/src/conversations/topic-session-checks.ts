@@ -21,7 +21,7 @@ type Seen = {
   /** The topic's turn this process last handed out. */
   turnId: ConversationTurnId;
   runtimeId: ConversationRuntimeId;
-  /** The conversation's last admin delete when the turn was handed out; NaN when unread. */
+  /** The conversation's last owner delete when the turn was handed out; NaN when unread. */
   recordsDeletedAt: number | null;
   handedOutAt: number;
   /** Every source the topic's live session may hold, as far as it is known. */

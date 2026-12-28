@@ -94,7 +94,7 @@ export function NowFigures({ now }: { readonly now: number }) {
     counts.data && !counts.isError
       ? viewerSessionCounts(counts.data.counts)
       : undefined;
-  // Every owner's sessions for the installation's operator; for anyone else
+  // Every owner's sessions for the server's operator; for anyone else
   // the ones they may view. An older server sends the operator none, and the
   // figures are then said to be of what they may view. While that read is out
   // or failed, those would pass for all.

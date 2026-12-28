@@ -179,7 +179,7 @@ beforeEach(async () => {
   bindingId = set.binding.id;
 });
 
-describe("what waits for a channel an admin gives up", () => {
+describe("what waits for a channel an owner gives up", () => {
   /** A post of a session attached to a thread of the channel, waiting. */
   async function attachedPost() {
     const sessionId = randomUUID();

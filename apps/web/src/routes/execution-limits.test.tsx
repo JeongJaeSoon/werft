@@ -521,7 +521,7 @@ describe("a switch", () => {
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
   });
 
-  test("shows what the server answers, with what another admin saved meanwhile", async () => {
+  test("shows what the server answers, with what another owner saved meanwhile", async () => {
     open(DEFAULTS, {
       [`PATCH ${API}`]: () =>
         json(200, {
@@ -637,7 +637,7 @@ describe("deleting unused sessions", () => {
     session_cleanup_after_days: { value: 30, saved: true },
   });
 
-  test("[보안] an admin who is not the primary owner finds it locked, with who may change it", async () => {
+  test("[보안] an owner who is not the primary owner finds it locked, with who may change it", async () => {
     open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
     const button = (await changeButton("cleanup")) as HTMLButtonElement;
     expect(button.disabled).toBe(true);

@@ -331,7 +331,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     });
   }
 
-  // Offboarding as a fresh admin of the workspace.
+  // Offboarding as a fresh owner of the workspace.
   async function offboardBy(workspaceId: string, userId: string) {
     return setAccess(workspaceId, await member(workspaceId, "owner"), userId);
   }
@@ -601,11 +601,11 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
     });
 
-    test("two admins offboarding each other leave one admin standing", async () => {
+    test("two owners offboarding each other leave one owner standing", async () => {
       const ws = await workspace();
       const first = await member(ws, "owner");
       const second = await member(ws, "owner");
-      // The first admin's offboarding of the second is under way.
+      // The first owner's offboarding of the second is under way.
       const commit = await offboardingInFlight(ws, second);
       const reverse = setAccess(ws, second, first);
       await lockWaiter();
@@ -863,7 +863,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       expect(await membershipDisabledAt(ws, owner)).toBeNull();
     });
 
-    test("a member, a disabled admin and a stranger's workspace are refused", async () => {
+    test("a member, a disabled owner and a stranger's workspace are refused", async () => {
       const ws = await workspace();
       const owner = await member(ws, "owner");
       const plain = await member(ws, "member");
@@ -885,7 +885,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
     });
 
-    test("an admin manages another admin, but not the account of an admin elsewhere, membership off or not", async () => {
+    test("an owner manages another owner, but not the account of an owner elsewhere, membership off or not", async () => {
       const ws = await workspace();
       const actor = await member(ws, "owner");
       const peer = await member(ws, "owner");
@@ -926,7 +926,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
       expect(await cookieRevoked(cookie)).toBe(false);
 
-      // An admin there too, the account is theirs to stop.
+      // An owner there too, the account is theirs to stop.
       await db
         .insert(memberships)
         .values({ workspaceId: other, userId: owner, role: "owner" });

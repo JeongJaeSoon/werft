@@ -17,7 +17,7 @@ import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
  * does not hold them.
  */
 const NAMED_TO_THOSE_TOLD = {
-  "the workspace's admins alone may call it": [
+  "the workspace's owners alone may call it": [
     "applyCredentialLifetimes",
     "assignAgentManager",
     "auditReadConversation",

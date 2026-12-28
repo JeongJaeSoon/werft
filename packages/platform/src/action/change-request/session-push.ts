@@ -42,7 +42,7 @@ const LISTINGS_AT_ONCE = 4;
 const SENDING_EVERY_MS = 30_000;
 
 export const PUSH_NOT_LENT =
-  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An administrator changes that in the agent's GitHub tab; tell the requester.";
+  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An owner changes that in the agent's GitHub tab; tell the requester.";
 
 const LEND_REFUSALS = {
   not_lent: PUSH_NOT_LENT,
@@ -417,7 +417,7 @@ const SETTINGS_CHANGED = "the repository's settings have changed; push again";
 const NOT_SENT = { id: null, unknown: false };
 const CUT_OFF = "the push was cut off before this was sent; push it again";
 const NO_ROOM =
-  "the server's disk has no room left for this push, so nothing was sent; push fewer commits at a time, or tell the requester that whoever runs the installation has to make room";
+  "the server's disk has no room left for this push, so nothing was sent; push fewer commits at a time, or tell the requester that the server's operator has to make room";
 
 const bindingOf = (target: PushTarget) =>
   repositoryBinding(target.repositoryId, target.repository);
@@ -442,7 +442,7 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
     return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;
   }
   if (refusal === "push_failed" && reasonCode !== undefined) {
-    return `GitHub refused a change under .github/workflows, because this push has no workflows permission (${reasonCode}); an administrator turns it on`;
+    return `GitHub refused a change under .github/workflows, because this push has no workflows permission (${reasonCode}); an owner turns it on`;
   }
   const { message } = pushRefusalError(refusal, reasonCode);
   return [

@@ -1,7 +1,7 @@
 export const agentNewKo = {
   "agents.newTitle": "새 에이전트",
   "agents.newIntro":
-    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 시험해 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 에이전트 관리자와 어드민만 이 에이전트를 봅니다.",
+    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 시험해 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 에이전트 관리자와 오너만 이 에이전트를 봅니다.",
   "agents.name": "이름",
   "agents.slug": "식별자",
   "agents.description": "설명",
@@ -26,7 +26,7 @@ export const agentNewKo = {
     "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: {reason}. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
   "agents.flow.later": "나중에 하기",
   "agents.flow.done":
-    "{name} 에이전트를 게시했습니다. 이제 담당 팀 {team} 구성원이 이 에이전트를 씁니다.",
+    "{name} 에이전트를 게시했습니다. 이제 담당 팀 {team}의 사람이 이 에이전트를 씁니다.",
   "agents.flow.leaveTitle": "저장하지 않고 나갈까요?",
   "agents.flow.leaveConsequence":
     "여기서 쓰고 저장하지 않은 내용은 사라집니다. 남기려면 '저장하고 시험하기'를 누르세요.",
@@ -37,7 +37,7 @@ export const agentNewKo = {
   "agents.flow.editSettings": "설정 고치기",
   "agents.flow.publishLater": "나중에 게시",
   "agents.preview.unpublished":
-    "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
+    "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다.",
   "agents.preview.empty":
     "메시지를 보내면 미리보기 세션이 시작됩니다. 미리보기 세션은 나만 봅니다.",
   "agents.preview.message": "보낼 메시지",
@@ -51,7 +51,7 @@ export const agentNewKo = {
     "이 설정을 쓰기 전에 미리보기 세션으로 시험합니다. 미리보기 세션은 나만 봅니다.",
   "agents.publish.title": "이 에이전트를 게시할까요?",
   "agents.publish.consequence":
-    "게시하면 담당 팀 {team} 구성원이 이 에이전트를 쓸 수 있습니다.",
+    "게시하면 담당 팀 {team}의 사람이 이 에이전트를 쓸 수 있습니다.",
   "agents.publish.confirm": "게시",
   "agents.publish.publishing": "게시하는 중…",
   "agents.publish.channelLabel": "관리 Slack 채널",
@@ -90,7 +90,7 @@ export const agentNewKo = {
 export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "New agent",
   "agents.newIntro":
-    "Create an agent in four steps. Save in 'What it does', test it in a preview, then publish it for the responsible team. Until it is published, only agent admins and admins see it.",
+    "Create an agent in four steps. Save in 'What it does', test it in a preview, then publish it for the responsible team. Until it is published, only agent managers and owners see it.",
   "agents.name": "Name",
   "agents.slug": "Identifier",
   "agents.description": "Description",
@@ -127,7 +127,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.editSettings": "Change settings",
   "agents.flow.publishLater": "Publish later",
   "agents.preview.unpublished":
-    "Not published yet. Only this agent's admins and the workspace's admins see this agent.",
+    "Not published yet. Only this agent's managers and the workspace's owners see this agent.",
   "agents.preview.empty":
     "Sending a message starts a preview session. Only you see preview sessions.",
   "agents.preview.message": "Message",
@@ -180,7 +180,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
 export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "新規エージェント",
   "agents.newIntro":
-    "4ステップで作成します。「役割」で保存したあとプレビューでテストし、公開すると担当チームが使えます。公開するまではエージェント管理者と管理者だけがこのエージェントを見られます。",
+    "4ステップで作成します。「役割」で保存したあとプレビューでテストし、公開すると担当チームが使えます。公開するまではエージェント管理者とオーナーだけがこのエージェントを見られます。",
   "agents.name": "名前",
   "agents.slug": "識別子",
   "agents.description": "説明",
@@ -216,7 +216,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.editSettings": "設定を直す",
   "agents.flow.publishLater": "あとで公開",
   "agents.preview.unpublished":
-    "まだ公開していません。このエージェントの管理者とワークスペースの管理者だけがこのエージェントを見られます。",
+    "まだ公開していません。このエージェントの管理者とワークスペースオーナーだけがこのエージェントを見られます。",
   "agents.preview.empty":
     "メッセージを送るとプレビューセッションが始まります。プレビューセッションは自分だけが見られます。",
   "agents.preview.message": "メッセージ",

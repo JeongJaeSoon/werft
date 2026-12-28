@@ -590,7 +590,7 @@ describe("a cut-off input that cannot be given again", () => {
     });
   });
 
-  test("deleted in Slack or by an admin: left out, recorded, and a redelivery leaves it out too", async () => {
+  test("deleted in Slack or by an owner: left out, recorded, and a redelivery leaves it out too", async () => {
     const worker = await runningTurn();
     await send(worker.sessionId, "second input");
     const workspaceId = await inWorkspace(worker.sessionId);

@@ -762,7 +762,7 @@ describe("usage service", () => {
     }
   });
 
-  test("installation figures are refused to anyone but the owner and admins, before anything is read", async () => {
+  test("installation figures are refused to anyone but the owner, before anything is read", async () => {
     for (const caller of [
       user("member"),
       serviceKey(),
@@ -800,7 +800,7 @@ describe("usage service", () => {
     expect(asked).toEqual(Array(3).fill({ kind: "installation" }));
   });
 
-  test("the execution queue reads the last hour for an admin, and a figure with no turn behind it is null, not 0", async () => {
+  test("the execution queue reads the last hour for an owner, and a figure with no turn behind it is null, not 0", async () => {
     queueFlowAsked.length = 0;
     for (const [record, figures] of [
       [
@@ -1163,7 +1163,7 @@ describe("usage service", () => {
     ]);
   });
 
-  test("[보안] scope=agent sums the time the reader's team managed the agent; an admin's is all of it", async () => {
+  test("[보안] scope=agent sums the time the reader's team managed the agent; an owner's is all of it", async () => {
     const changedAt = "2026-10-05T00:00:00.000Z";
     const before = { agentId: AGENT, since: null, until: changedAt };
     const after = { agentId: AGENT, since: changedAt, until: null };
@@ -2071,7 +2071,7 @@ describe("usage service", () => {
     }
   });
 
-  test("people: the workspace's for its owner and admins, one agent's after it is found, nobody else's", async () => {
+  test("people: the workspace's for its owner, one agent's after it is found, nobody else's", async () => {
     const peopleQuery = (agentId?: string) =>
       usagePeopleQuerySchema.parse({
         since: "2026-10-01",
@@ -2127,7 +2127,7 @@ describe("usage service", () => {
     ]);
   });
 
-  test("seat time: the workspace's admins alone, narrowed to a team or an agent too", async () => {
+  test("seat time: the workspace's owners alone, narrowed to a team or an agent too", async () => {
     const TEAM = crypto.randomUUID();
     const read = (caller: Caller, narrow = {}) =>
       service().getUsageSeatTime(
@@ -2169,7 +2169,7 @@ describe("usage service", () => {
     ]);
   });
 
-  test("the costliest sessions: a member's own, an admin's workspace, each read as the caller", async () => {
+  test("the costliest sessions: a member's own, an owner's workspace, each read as the caller", async () => {
     const read = (caller: Caller, query: object) =>
       service(record, 0, behindDoors).getUsageSessions(
         caller,
@@ -2476,7 +2476,7 @@ describe("agent costs", () => {
     setSystemTime();
   });
 
-  test("a workspace admin reads every agent the reader found, in the order asked, over thirty UTC days with today the last", async () => {
+  test("a workspace owner reads every agent the reader found, in the order asked, over thirty UTC days with today the last", async () => {
     const unknown = crypto.randomUUID();
     const costs = await read(user("owner"), [THEIRS, unknown, IDLE, MINE]);
     expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
@@ -2496,7 +2496,7 @@ describe("agent costs", () => {
     ]);
   });
 
-  test("an agent's admin reads that agent alone, and the others leave no trace", async () => {
+  test("an agent's manager reads that agent alone, and the others leave no trace", async () => {
     const both = await read(user("member"), [THEIRS, MINE], adminOfMine);
     expect(both.items).toEqual([{ agent_id: MINE, cost_micros: 96_400_000 }]);
     // Asking for an agent it may not read answers as asking without it.

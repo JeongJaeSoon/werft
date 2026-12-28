@@ -166,7 +166,7 @@ export async function runReauthAction(
         case "not_live_admin":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
-            "Only an active admin of this workspace can become the primary owner",
+            "Only an active owner of this workspace can become the primary owner",
             undefined,
             { reason_code: "not_eligible" },
           );

@@ -64,8 +64,8 @@ async function members(workspaceId: string, count: number, role = "member") {
 }
 
 /**
- * A workspace with an admin and an agent its managing team of `size`
- * members administers, with no admin row of its own; the team in user id
+ * A workspace with an owner and an agent its managing team of `size`
+ * members administers, with no manager row of its own; the team in user id
  * order.
  */
 async function world(size: number) {

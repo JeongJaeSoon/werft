@@ -217,7 +217,7 @@ beforeAll(async () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
   }
-  // A draft: only its admins see it.
+  // A draft: only its owners see it.
   await fixtureAgent(
     db,
     {

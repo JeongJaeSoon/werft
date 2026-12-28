@@ -42,7 +42,7 @@ export function createPostgresApiConnectionStore(
     NO_CREDENTIAL_ROUTES,
 ): ApiConnectionStore {
   // The right is read again inside the write's transaction: a person removed
-  // from the agent's administrators meanwhile changes nothing.
+  // from the agent's managers meanwhile changes nothing.
   async function authorize(
     tx: Database,
     caller: Caller,
@@ -182,7 +182,7 @@ export function createPostgresApiConnectionStore(
           id,
           workspaceId,
           agentId: agentId === null ? null : parseAgentId(agentId),
-          // Opening an address is a workspace admin's to do.
+          // Opening an address is a workspace owner's to do.
           opensHosts: actor.workspaceAdmin,
           name: request.name,
           ...rules,

@@ -16,7 +16,7 @@ export const frozenPullRequestSchema = z
 
 /**
  * A session frozen because its requester was disabled. It takes no further
- * input. A workspace admin may end it and close its pull requests without
+ * input. A workspace owner may end it and close its pull requests without
  * reading it.
  */
 export const frozenSessionSchema = z

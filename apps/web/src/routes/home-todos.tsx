@@ -161,7 +161,7 @@ export function useHomeTodos(now: number) {
   const dayResults = useQuery(shadowDayResultsQuery(client));
   const linked = useQuery(linkedAccountsQuery(client));
   const keys = useQuery(apiKeysQuery(client));
-  // A key an admin gave an expiry shows from then, not only in its last week.
+  // A key an owner gave an expiry shows from then, not only in its last week.
   const expiring = (keys.data?.items ?? []).filter((key) => {
     const state = expiryState(key.expires_at);
     return (

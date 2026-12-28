@@ -17,7 +17,7 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.instructionsRefused":
     "저장소의 지침 파일을 쓸 수 없습니다({size} KiB를 넘는 파일, 저장소 밖을 가리키는 링크 등). 대화 판단은 고정 기준만 쓰고, 파일이 그대로면 세션도 시작하지 않습니다.",
   "agent.settingsHistory.colActions": "되돌리기",
-  "agent.settingsHistory.byMember": "구성원",
+  "agent.settingsHistory.byMember": "멤버",
   "agent.settingsHistory.emptyBody":
     "저장한 설정을 쓰기 시작하면 여기에 남습니다.",
   "agent.settingsHistory.accessKept": "되돌리기에 들지 않음",

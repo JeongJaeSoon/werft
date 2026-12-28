@@ -228,7 +228,7 @@ describe("a channel that is told of moved memory", () => {
       },
     ],
     [
-      "a channel an admin gave up",
+      "a channel an owner gave up",
       ["1/0", "0/0"],
       async () => {
         const installationId = await installation();

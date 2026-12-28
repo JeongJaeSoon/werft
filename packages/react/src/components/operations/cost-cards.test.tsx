@@ -179,7 +179,7 @@ describe("살펴볼 것", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]?.textContent).toContain("단가가 없는 모델 호출 4건");
     expect(lines[1]?.textContent).toContain(
-      "어드민이 $0으로 바꾼 모델 호출 18건",
+      "오너가 $0으로 바꾼 모델 호출 18건",
     );
     expect(lines[1]?.textContent).toContain("토큰 1.1M.");
     expect(lines[1]?.textContent).toEndWith(
@@ -221,7 +221,7 @@ describe("살펴볼 것", () => {
     const one = words(summary(1, [1]));
     expect(one).toContain("2 items");
     expect(one).toContain("1 call on a model without a price");
-    expect(one).toContain("1 call on a model an admin set to $0");
+    expect(one).toContain("1 call on a model an owner set to $0");
     const many = words(summary(2));
     expect(many).toContain("1 item");
     expect(many).toContain("2 calls on models without a price");

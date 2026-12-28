@@ -100,7 +100,7 @@ describe("[보안] an agent's secrets", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     expect(
-      await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다."),
+      await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다."),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("DEPLOY_HOOK_KEY");
     expect(document.body.textContent).not.toContain("hooks.example.com");
@@ -146,7 +146,7 @@ describe("[보안] an agent's secrets", () => {
     ).toBeNull();
   });
 
-  test("a workspace admin finds the way to the workspace's own list", async () => {
+  test("a workspace owner finds the way to the workspace's own list", async () => {
     open([REPORT], {}, me());
     const link = await screen.findByRole("link", {
       name: "워크스페이스 비밀 값",
@@ -168,7 +168,7 @@ describe("[보안] an agent's secrets", () => {
     await user.type(field("주소"), "other.example.com");
     expect(dialog.textContent).toContain("워크스페이스에도 있는 이름입니다.");
     expect(dialog.textContent).toContain(
-      "아직 막힌 주소입니다. 저장해도 어드민이 허용해야 값이 붙습니다.",
+      "아직 막힌 주소입니다. 저장해도 오너가 허용해야 값이 붙습니다.",
     );
     // The address the replaced one opens stays open under it.
     await user.clear(field("주소"));
@@ -219,12 +219,12 @@ describe("[보안] an agent's secrets", () => {
     }
     expect(own?.textContent).toContain("[변경]에서 값을 넣으세요.");
     expect(shared?.textContent).toContain(
-      "어드민이 워크스페이스 설정에서 값을 넣어야 합니다.",
+      "오너가 워크스페이스 설정에서 값을 넣어야 합니다.",
     );
     expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
   });
 
-  test("a workspace secret an admin's block holds back says who can lift it", async () => {
+  test("a workspace secret an owner's block holds back says who can lift it", async () => {
     open(
       [
         listed("REPORT_API_KEY", "report.example.com", {
@@ -248,11 +248,11 @@ describe("[보안] an agent's secrets", () => {
     const [row] = await rows();
     expect(row?.textContent).toContain("막힘");
     expect(row?.textContent).toContain(
-      "쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
+      "쓰려면 오너가 외부 사이트 접속에서 차단을 풀어야 합니다.",
     );
   });
 
-  test("a workspace secret held back with no block says the address is to be allowed, and an admin allows it there", async () => {
+  test("a workspace secret held back with no block says the address is to be allowed, and an owner allows it there", async () => {
     open(
       [
         listed("MODEL_KEY", "llm.example.com", {
@@ -398,7 +398,7 @@ describe("[보안] an agent's secrets", () => {
       open([VENDOR], { [`GET ${ASKED}`]: requests });
       await waitFor(async () =>
         expect((await rows())[0]?.textContent).toContain(
-          "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
+          "에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 오너에게 바로 부탁해도 됩니다.",
         ),
       );
       const [row] = await rows();
@@ -458,7 +458,7 @@ describe("[보안] an agent's secrets", () => {
     });
   });
 
-  test("a workspace admin allows a blocked address on the spot", async () => {
+  test("a workspace owner allows a blocked address on the spot", async () => {
     open([VENDOR], {}, me());
     await waitFor(async () =>
       expect(

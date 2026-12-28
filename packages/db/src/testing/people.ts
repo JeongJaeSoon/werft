@@ -47,7 +47,7 @@ export async function person(
 
 export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 
-/** An admin of a new workspace, inside its `fixtureRelease`'s agent. */
+/** An owner of a new workspace, inside its `fixtureRelease`'s agent. */
 export async function newWorkspaceAdmin(db: Database): Promise<Caller> {
   const workspaceId = randomUUID();
   await fixtureRelease(db, workspaceId);
@@ -88,7 +88,7 @@ export async function teamPerson(
   return userId;
 }
 
-/** A new admin of the workspace, as a change of its settings names one. */
+/** A new owner of the workspace, as a change of its settings names one. */
 export const newAdmin = async (db: Database, workspaceId: string) => ({
   userId: idOf(await person(db, workspaceId, "owner")),
 });
@@ -128,7 +128,7 @@ export async function joinTeam(
 }
 
 /**
- * An owner, the managing team's manager and a plain member of it (both admins of
+ * An owner, the managing team's manager and a plain member of it (both managers of
  * the agent), and a second team the manager is not in.
  */
 export async function cast(

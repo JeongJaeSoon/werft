@@ -1107,7 +1107,7 @@ export function sessionHandoffsQuery(client: ApiClient, id: string) {
 
 /**
  * The destinations the egress proxy refused the session, oldest first. Only
- * the agent's and the workspace's admins may read them; anyone else gets 403.
+ * the agent's and the workspace's owners may read them; anyone else gets 403.
  */
 export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
   return queryOptions(

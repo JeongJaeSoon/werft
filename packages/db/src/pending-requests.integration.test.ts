@@ -1201,7 +1201,7 @@ integration("pending requests and answers on PostgreSQL", () => {
         index % 2 === 0 ? deny(index + 1) : allow(!allowed),
       ),
     ];
-    // Each by another admin, the first from the API and the seven refused
+    // Each by another owner, the first from the API and the seven refused
     // from the console: who answered, from where, and whom an allow is kept
     // for differ between the recorded answer and every other.
     const sent = await Promise.all(

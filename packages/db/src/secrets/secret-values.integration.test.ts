@@ -320,7 +320,7 @@ integration("secret values on PostgreSQL", () => {
       { outcome: "outranked" },
     );
     const disabled = await person(workspaceId, "owner");
-    // Keeps the workspace with a live admin once `disabled` is disabled.
+    // Keeps the workspace with a live owner once `disabled` is disabled.
     await person(workspaceId, "owner");
     await db
       .update(memberships)

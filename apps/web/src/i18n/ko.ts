@@ -94,17 +94,17 @@ import { workspaceSlackSystemKo } from "./workspace-slack-system.ts";
  */
 export const slackKo = {
   "slack.error.config":
-    "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 어드민에게 설정을 요청하세요.",
+    "워크스페이스의 Slack 앱 생성 설정이 필요합니다. 오너에게 설정을 요청하세요.",
   "slack.error.refused":
-    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
+    "Slack이 요청을 거절했습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.noAnswer":
     "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
   "slack.error.unknown":
-    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 어드민에게 알려 주세요.",
+    "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: {code}). 코드를 오너에게 알려 주세요.",
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -191,7 +191,7 @@ export const slackKo = {
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
   "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
-  "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
+  "slack.configToken.askAdmin": "오너에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
   "slack.working": "준비 중…",
@@ -297,7 +297,7 @@ export const slackKo = {
   "slack.judgments.knobs":
     "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
-    "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+    "판단 기록은 워크스페이스 오너와 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
   "slack.judgments.empty": "볼 수 있는 판단 기록이 없습니다",
   "slack.judgments.emptyHint":
@@ -436,7 +436,7 @@ export const slackKo = {
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.title": "{channel}에서 긴급 정지",
   "slack.emergencyStop.description":
-    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 어드민이 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
+    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 오너가 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
   "slack.emergencyStop.reasonHint": "감사 기록에 남습니다.",
   "slack.emergencyStop.reasonRequired": "이유를 입력하세요.",

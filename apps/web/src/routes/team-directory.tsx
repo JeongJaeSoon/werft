@@ -78,7 +78,7 @@ export function teamDirectorySearch(
 
 /**
  * The work side's team page, read only and the same for every member. Changes
- * are made under 관리 › 구성원, so whoever may make them gets the way there.
+ * are made under 관리 › 멤버, so whoever may make them gets the way there.
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
@@ -447,7 +447,7 @@ export function directoryTeams(
  * The agents a team manages, as this page shows them: null for a team that is
  * not mine unless I manage teams. The list may hold another team's agent the
  * reader administers on its own; the page still keeps that team's agents to
- * its people and the admins.
+ * its people and the owners.
  */
 export function teamAgents<A extends Pick<AgentListItem, "managing_team_id">>(
   team: DirectoryTeam,

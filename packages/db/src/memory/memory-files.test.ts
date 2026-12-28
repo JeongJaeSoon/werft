@@ -161,7 +161,7 @@ describe("the memory files in an agent's folders", () => {
     const readers: Record<string, MemoryFileReader> = {
       inside: s.as(s.inside, true, s.first, s.shared),
       outside: s.as(s.outside),
-      // One of the managing team who manages the agent and is no admin.
+      // One of the managing team who manages the agent and is no owner.
       lead: s.as(lead),
       // The same, managing nothing, in the channel.
       mate: s.as(lead, false, s.first),

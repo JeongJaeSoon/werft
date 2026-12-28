@@ -497,10 +497,10 @@ const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
   auditReadSession: "a read, the primary owner's with a reason",
   auditReadSessionToolCalls: "a read, the primary owner's with a reason",
   answerPendingRequest: "the approver table says who answers",
-  rejudgeSession: "an admin's, and gives the agent no work",
+  rejudgeSession: "an owner's, and gives the agent no work",
 };
 
-test("a person who only views a session, an admin too, is refused every write but those named", async () => {
+test("a person who only views a session, an owner too, is refused every write but those named", async () => {
   const outcomes: Record<string, string> = {};
   const writes = declared.filter((route) => route.method !== "get");
   for (const route of writes) {
@@ -512,7 +512,7 @@ test("a person who only views a session, an admin too, is refused every write bu
       {
         method: route.method.toUpperCase(),
         headers: {
-          // An admin holds every scope, so nothing else refuses them first.
+          // An owner holds every scope, so nothing else refuses them first.
           Cookie: signedIn.cookieFor("owner", { userId: MEMBER }),
           [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
           "Idempotency-Key": crypto.randomUUID(),

@@ -163,14 +163,14 @@ describe("기억 탭의 폴더와 파일", () => {
     );
     const about = () =>
       screen.getByRole("complementary", { name: "이 파일에 대해" });
-    expect(about().textContent).toContain("구성원 모두");
+    expect(about().textContent).toContain("멤버 모두");
     await user.click(
       tree.getByRole("button", { name: "장애 알림을 보내는 순서" }),
     );
     await article("장애 알림을 보내는 순서");
     expect(about().textContent).toContain("정서윤, 박하린");
     expect(about().textContent).toContain(
-      "채널 밖의 모두. 어드민도 채널에 없으면 듣지 못함",
+      "채널 밖의 모두. 오너도 채널에 없으면 듣지 못함",
     );
     const read = within(about())
       .getAllByRole("listitem")

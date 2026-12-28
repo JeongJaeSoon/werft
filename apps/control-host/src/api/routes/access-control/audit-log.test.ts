@@ -626,7 +626,7 @@ test("a waiting export whose client leaves drops out of the line: the one behind
   expect(third.got.at(-1)).toEqual({ kind: "end", rows: 4 });
 });
 
-test("a waiting export whose admin signs out ends without rows and leaves the line", async () => {
+test("a waiting export whose owner signs out ends without rows and leaves the line", async () => {
   const gate = holdRunning();
   const { app } = appWith(
     { rows: 4, onPage: gate.onPage },
@@ -899,7 +899,7 @@ test("agent_id reaches the reader for a page, an export and a count; one that is
   }
 });
 
-test("how many reads a row stands for, and when the last was, reach an admin in the list and in the export; a row that counts none carries no such field", async () => {
+test("how many reads a row stands for, and when the last was, reach an owner in the list and in the export; a row that counts none carries no such field", async () => {
   const counted = { count: 7, last_at: "2026-11-20T00:59:59.123456Z" };
   const { app } = appWith({ rows: 1, counted });
   const page = listAuditEventsResponseSchema.parse(
@@ -973,7 +973,7 @@ test("a key left in a stored reason is masked in the export", async () => {
   expect(auditExportRowSchema.parse(exported[0])).toMatchObject(shown);
 });
 
-test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {
+test("an MCP call's server, tool and agent reach an owner, and nobody else: a member or an API key is refused before any row is read", async () => {
   const server = `server-${crypto.randomUUID()}`;
   const tool = `tool-${crypto.randomUUID()}`;
   const agentId = crypto.randomUUID();

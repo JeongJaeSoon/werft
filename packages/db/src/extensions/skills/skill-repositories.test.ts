@@ -292,7 +292,7 @@ describe("registering", () => {
     expect((await store.remove(two.managed(one.id))).outcome).toBe("not_found");
   });
 
-  test("only a live owner or admin writes", async () => {
+  test("only a live owner writes", async () => {
     const { workspaceId, owner, register, managed, id } = await registered();
     const member = await person(workspaceId, "member");
     const admin = await person(workspaceId, "owner");
@@ -776,7 +776,7 @@ describe("reading through the App's installation", () => {
 });
 
 describe("a repository of another workspace", () => {
-  /** Two workspaces, each with an admin; the repository is the first's. */
+  /** Two workspaces, each with an owner; the repository is the first's. */
   async function twoWorkspaces() {
     const mine = await registered();
     const other = await workspace();

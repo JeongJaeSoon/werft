@@ -79,13 +79,13 @@ test("a key is found by its whole text: one that starts with csp_, with werft_ o
   }
 });
 
-test("a key an admin revoked answers like a key that never was, and only that key does", async () => {
+test("a key an owner revoked answers like a key that never was, and only that key does", async () => {
   const { issue, ask } = await memberKeys();
   const leaked = await issue();
   const kept = await issue();
   expect((await ask(leaked.token)).status).not.toBe(401);
 
-  // What the admin's revoke writes to the key; the reason goes to the receipt.
+  // What the owner's revoke writes to the key; the reason goes to the receipt.
   await db
     .update(schema.apiKeys)
     .set({ revokedAt: new Date() })

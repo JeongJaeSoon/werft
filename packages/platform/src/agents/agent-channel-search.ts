@@ -11,7 +11,7 @@ import type { AgentChannelSearchStore } from "./ports/agent-channel-search-store
 
 /**
  * One agent's search of its chat's public channels: read by whoever reads the
- * agent's settings, turned off or back on by an admin of the workspace alone,
+ * agent's settings, turned off or back on by an owner of the workspace alone,
  * signed in.
  */
 export function createAgentChannelSearchService(deps: {
@@ -49,7 +49,7 @@ export function createAgentChannelSearchService(deps: {
       if (caller.subject.principal?.kind !== "user" || !userId) {
         throw new SessionServiceError(
           "FORBIDDEN",
-          "Channel search is turned on or off by a signed-in admin, not with an API key",
+          "Channel search is turned on or off by a signed-in owner, not with an API key",
           undefined,
           { reason_code: "person_required" },
         );

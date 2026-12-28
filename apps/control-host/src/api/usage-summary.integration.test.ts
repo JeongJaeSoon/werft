@@ -87,7 +87,7 @@ integration("usage summary on PostgreSQL", () => {
     alice: crypto.randomUUID(),
     bob: crypto.randomUUID(),
     // In no team: outside every test agent but the one dave is named an
-    // admin of.
+    // owner of.
     carol: crypto.randomUUID(),
     dave: crypto.randomUUID(),
   };
@@ -345,7 +345,7 @@ integration("usage summary on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
   });
 
-  test("scope=installation and GET /v1/limits are the signed-in owner's and admins' alone", async () => {
+  test("scope=installation and GET /v1/limits are the signed-in owner's and owners' alone", async () => {
     const period = { since: "2002-01-01", until: "2003-01-01" };
     await session(user("alice", "member"), "2002-05-01T00:00:00Z", 1, 10);
     await session(testCaller(LEGACY_OWNER), "2002-06-01T00:00:00Z", 2, 20);
@@ -483,7 +483,7 @@ integration("usage summary on PostgreSQL", () => {
     for (const [label, caller] of [
       ["owner", user("owner", "owner")],
       ["admin", user("admin", "owner")],
-      ["the agent's admin", user("dave", "member")],
+      ["the agent's manager", user("dave", "member")],
       ["its managing team's member", user("alice", "member")],
     ] as const) {
       const body = await summary(caller, query);
@@ -533,11 +533,11 @@ integration("usage summary on PostgreSQL", () => {
 
     for (const [label, caller] of [
       ["member", user("carol", "member")],
-      ["another agent's admin", user("dave", "member")],
+      ["another agent's manager", user("dave", "member")],
       ["agent key", key(agentKey, null, agentId)],
       ["personal key", key(personalKey, ids.alice)],
     ] as const) {
-      const agent = label === "another agent's admin" ? otherAgent : agentId;
+      const agent = label === "another agent's manager" ? otherAgent : agentId;
       expect(
         await refusal(summary(caller, { ...query, agent_id: agent })),
         label,
@@ -696,7 +696,7 @@ integration("usage summary on PostgreSQL", () => {
       10,
       agentReleaseId,
     );
-    // Another person's session, which the admin reading the figures may not
+    // Another person's session, which the owner reading the figures may not
     // open: it adds its counts and nothing of its pull requests.
     const alices = await session(
       user("alice", "member"),
@@ -1138,7 +1138,7 @@ integration("usage summary on PostgreSQL", () => {
     const shown = await read(user("admin", "owner"), agentScope);
     expect(shown).toMatchObject({ achievement_count: 3 });
     // Alice's private session: its conversation achievement carries the
-    // session's title and link. An admin who cannot open the session gets no
+    // session's title and link. An owner who cannot open the session gets no
     // row of it; the counts still include them.
     const secret = "Alice's private plan";
     await db.update(sessions).set({ title: secret }).where(eq(sessions.id, s2));
@@ -1546,7 +1546,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
   const recentSince = () =>
     new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
 
-  test("admins read GET /v1/limits and scope=installation; a member gets 403", async () => {
+  test("owners read GET /v1/limits and scope=installation; a member gets 403", async () => {
     const installation =
       "/v1/usage/summary?scope=installation&since=2026-10-01";
     const tools = "/v1/usage/tools?scope=installation&since=2026-10-01";

@@ -689,7 +689,7 @@ describe("who reaches an agent, path by path", () => {
     expect(await relations()).toEqual(["manager", "member", null]);
     await setScope("workspace");
     expect(await relations()).toEqual(["manager", "member", "member"]);
-    // Before publication only its admins are inside, and no one else uses it.
+    // Before publication only its owners are inside, and no one else uses it.
     await client.query(
       "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
       [agentId],

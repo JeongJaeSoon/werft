@@ -32,19 +32,19 @@ export const workspaceGeneralKo = {
   "workspace.estop.resumed": "다시 켰습니다. 새 세션과 대화를 다시 받습니다.",
   "workspace.transfer.row": "프라이머리 오너 넘기기",
   "workspace.transfer.rowHint":
-    "다른 어드민에게 프라이머리 오너를 넘깁니다. 넘긴 뒤 나는 어드민으로 남습니다.",
+    "다른 오너에게 프라이머리 오너를 넘깁니다. 넘긴 뒤 나는 오너로 남습니다.",
   "workspace.transfer.action": "넘기기",
   "workspace.transfer.pending": "넘기는 중",
   "workspace.transfer.now":
     "바로 넘어갑니다. 받는 사람의 수락을 기다리지 않고, 받는 사람에게 알립니다.",
   "workspace.transfer.after":
-    "넘긴 뒤 나는 어드민으로 남습니다. 감사 보기, 기록 설정, 로그인 수단은 새 프라이머리 오너만 다룹니다.",
+    "넘긴 뒤 나는 오너로 남습니다. 감사 보기, 기록 설정, 로그인 수단은 새 프라이머리 오너만 다룹니다.",
   "workspace.transfer.undo":
     "되돌리려면 새 프라이머리 오너가 다시 넘겨야 합니다. 넘긴 일은 감사 기록에 남습니다.",
-  "workspace.transfer.to": "받는 어드민",
+  "workspace.transfer.to": "받는 오너",
   "workspace.transfer.toHint":
-    "활성 어드민 가운데서 고릅니다. 구성원에게 넘기려면 먼저 어드민으로 올립니다.",
-  "workspace.transfer.noAdmin": "맞는 활성 어드민이 없습니다.",
+    "활성 오너 가운데서 고릅니다. 멤버에게 넘기려면 먼저 오너로 올립니다.",
+  "workspace.transfer.noAdmin": "맞는 활성 오너가 없습니다.",
   "workspace.transfer.password": "본인 확인: 내 비밀번호",
   "workspace.transfer.signIn": "본인 확인: 다시 로그인",
   "workspace.transfer.signInHint":
@@ -52,7 +52,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.signInAction": "다시 로그인하고 넘기기",
   "workspace.transfer.refusedTitle": "넘기지 못했습니다",
   "workspace.transfer.unproven":
-    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
+    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버 운영자에게 운영자 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.otherAccount":
     "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다. 같은 계정으로 다시 해 보세요.",
   "workspace.transfer.domain":
@@ -60,21 +60,21 @@ export const workspaceGeneralKo = {
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
   "workspace.transfer.methodUnconfirmed":
-    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다. 그때나 원래 수단을 쓸 수 없을 때는 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
+    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다. 그때나 원래 수단을 쓸 수 없을 때는 서버 운영자에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
   "workspace.transfer.unconfirmed":
     "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
   "workspace.transfer.cancelled": "다시 로그인하기를 마치지 않았습니다.",
   "workspace.transfer.docs": "운영자 명령 문서",
   "workspace.transfer.type": "받는 사람의 이름 입력",
-  "workspace.transfer.typeFirst": "먼저 받는 어드민을 고르세요.",
+  "workspace.transfer.typeFirst": "먼저 받는 오너를 고르세요.",
   "workspace.transfer.typeHint":
     "{name} 님의 이름을 그대로 입력하면 버튼이 켜집니다.",
   "workspace.transfer.done": "{name} 님에게 프라이머리 오너를 넘겼습니다.",
   "workspace.transfer.wrong":
     "비밀번호가 맞지 않거나, 이제 프라이머리 오너가 아닙니다. 넘기지 않았습니다.",
   "workspace.transfer.notEligible":
-    "고른 사람이 이제 활성 어드민이 아닙니다. 넘기지 않았습니다. 다른 어드민을 고르세요.",
+    "고른 사람이 이제 활성 오너가 아닙니다. 넘기지 않았습니다. 다른 오너를 고르세요.",
   "workspace.transfer.cannotEnter":
     "비밀번호 로그인이 꺼져 있는 동안에는 비밀번호가 있는 사람에게만 넘길 수 있습니다. 넘기지 않았습니다.",
 } as const;
@@ -117,19 +117,19 @@ export const workspaceGeneralEn: Record<
     "Turned on. New sessions and conversations are taken again.",
   "workspace.transfer.row": "Transfer primary owner",
   "workspace.transfer.rowHint":
-    "Hands the primary owner role to another admin. You stay an admin afterwards.",
+    "Hands the primary owner role to another owner. You stay an owner afterwards.",
   "workspace.transfer.action": "Transfer",
   "workspace.transfer.pending": "Transferring",
   "workspace.transfer.now":
     "It takes effect at once. The new owner does not need to accept, and is notified.",
   "workspace.transfer.after":
-    "You stay an admin. Only the new primary owner handles audit views, record settings and sign-in methods.",
+    "You stay an owner. Only the new primary owner handles audit views, record settings and sign-in methods.",
   "workspace.transfer.undo":
     "To undo it, the new primary owner must transfer it back. The transfer is kept in the audit log.",
   "workspace.transfer.to": "New primary owner",
   "workspace.transfer.toHint":
-    "Choose among active admins. To give it to a member, make them an admin first.",
-  "workspace.transfer.noAdmin": "No active admin matches.",
+    "Choose among active owners. To give it to a member, make them an owner first.",
+  "workspace.transfer.noAdmin": "No active owner matches.",
   "workspace.transfer.password": "Confirm it is you: your password",
   "workspace.transfer.signIn": "Confirm it is you: sign in again",
   "workspace.transfer.signInHint":
@@ -137,7 +137,7 @@ export const workspaceGeneralEn: Record<
   "workspace.transfer.signInAction": "Sign in again and transfer",
   "workspace.transfer.refusedTitle": "The role was not transferred",
   "workspace.transfer.unproven":
-    "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the person who runs the server to transfer it with the operator command.",
+    "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the server's operator to transfer it with the operator command.",
   "workspace.transfer.otherAccount":
     "You signed in again with another account than the one you are using. Try again with the same account.",
   "workspace.transfer.domain":
@@ -145,7 +145,7 @@ export const workspaceGeneralEn: Record<
   "workspace.transfer.passwordNow":
     "This account has a password. Confirm it is you with the password.",
   "workspace.transfer.methodUnconfirmed":
-    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it. In that case, or if you cannot use your original method, ask the person who runs the server to transfer it there with the admin set-primary-owner command.",
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it. In that case, or if you cannot use your original method, ask the server's operator to transfer it there with the admin set-primary-owner command.",
   "workspace.transfer.notOwner": "You are no longer the primary owner.",
   "workspace.transfer.unconfirmed":
     "Signing in again could not be confirmed. It may have taken too long or ended in another window. Try again.",
@@ -158,7 +158,7 @@ export const workspaceGeneralEn: Record<
   "workspace.transfer.wrong":
     "The password is wrong, or you are no longer the primary owner. Nothing was transferred.",
   "workspace.transfer.notEligible":
-    "The person you chose is no longer an active admin. Nothing was transferred. Choose another admin.",
+    "The person you chose is no longer an active owner. Nothing was transferred. Choose another owner.",
   "workspace.transfer.cannotEnter":
     "While password login is off, the role goes only to someone who has a password. Nothing was transferred.",
 };
@@ -201,19 +201,19 @@ export const workspaceGeneralJa: Record<
     "オンにしました。新しいセッションと会話を再び受け付けます。",
   "workspace.transfer.row": "プライマリーオーナーを移す",
   "workspace.transfer.rowHint":
-    "プライマリーオーナーをほかの管理者に移します。移したあと、あなたは管理者として残ります。",
+    "プライマリーオーナーをほかのオーナーに移します。移したあと、あなたはオーナーとして残ります。",
   "workspace.transfer.action": "移す",
   "workspace.transfer.pending": "移しています",
   "workspace.transfer.now":
     "すぐに移ります。受け取る人の承諾は待たず、受け取る人に通知します。",
   "workspace.transfer.after":
-    "移したあと、あなたは管理者として残ります。監査閲覧、記録の設定、ログイン方法は、新しいプライマリーオーナーのみが扱います。",
+    "移したあと、あなたはオーナーとして残ります。監査閲覧、記録の設定、ログイン方法は、新しいプライマリーオーナーのみが扱います。",
   "workspace.transfer.undo":
     "元に戻すには、新しいプライマリーオーナーが再度移す必要があります。移したことは監査ログに残ります。",
-  "workspace.transfer.to": "受け取る管理者",
+  "workspace.transfer.to": "受け取るオーナー",
   "workspace.transfer.toHint":
-    "有効な管理者から選びます。メンバーに移すには、先に管理者にします。",
-  "workspace.transfer.noAdmin": "該当する有効な管理者がいません。",
+    "有効なオーナーから選びます。メンバーに移すには、先にオーナーにします。",
+  "workspace.transfer.noAdmin": "該当する有効なオーナーがいません。",
   "workspace.transfer.password": "本人確認: あなたのパスワード",
   "workspace.transfer.signIn": "本人確認: 再ログイン",
   "workspace.transfer.signInHint":
@@ -221,7 +221,7 @@ export const workspaceGeneralJa: Record<
   "workspace.transfer.signInAction": "再ログインして移す",
   "workspace.transfer.refusedTitle": "移せませんでした",
   "workspace.transfer.unproven":
-    "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
+    "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーの運用者に、運用者コマンドで移すよう依頼してください。",
   "workspace.transfer.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしました。同じアカウントでやり直してください。",
   "workspace.transfer.domain":
@@ -229,21 +229,21 @@ export const workspaceGeneralJa: Record<
   "workspace.transfer.passwordNow":
     "このアカウントにはパスワードがあります。パスワードで本人確認をしてください。",
   "workspace.transfer.methodUnconfirmed":
-    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。その場合や元の方法が使えない場合は、サーバーを管理する人に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。その場合や元の方法が使えない場合は、サーバーの運用者に、サーバーで admin set-primary-owner コマンドを使って移すよう依頼してください。",
   "workspace.transfer.notOwner": "すでにプライマリーオーナーではありません。",
   "workspace.transfer.unconfirmed":
     "再ログインを確認できませんでした。時間が過ぎたか、別のウィンドウで終わった可能性があります。もう一度お試しください。",
   "workspace.transfer.cancelled": "再ログインが完了しませんでした。",
   "workspace.transfer.docs": "運用者コマンドのドキュメント",
   "workspace.transfer.type": "受け取る人の名前を入力",
-  "workspace.transfer.typeFirst": "先に受け取る管理者を選んでください。",
+  "workspace.transfer.typeFirst": "先に受け取るオーナーを選んでください。",
   "workspace.transfer.typeHint":
     "「{name}」をそのまま入力するとボタンが有効になります。",
   "workspace.transfer.done": "{name} さんにプライマリーオーナーを移しました。",
   "workspace.transfer.wrong":
     "パスワードが違うか、すでにプライマリーオーナーではありません。移していません。",
   "workspace.transfer.notEligible":
-    "選んだ人は、もう有効な管理者ではありません。移していません。別の管理者を選んでください。",
+    "選んだ人は、もう有効なオーナーではありません。移していません。別のオーナーを選んでください。",
   "workspace.transfer.cannotEnter":
     "パスワードログインがオフの間は、パスワードを持つ人にだけ移せます。移していません。",
 };

@@ -258,7 +258,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     ]);
   });
 
-  test("every server is on until an admin turns it off; a change writes a receipt, the same set none", async () => {
+  test("every server is on until an owner turns it off; a change writes a receipt, the same set none", async () => {
     const { agentId, workspaceId, owner, ownerId, tracker, wiki } =
       await setup();
     expect(await onOf(owner, agentId)).toEqual([tracker, wiki].sort());

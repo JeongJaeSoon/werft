@@ -126,11 +126,11 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
   ],
   [
     "workspace_account_needs_reauth",
-    "the workspace's account on this MCP server has to be connected again by a workspace admin; do not call the server again in this turn, and say so in your answer",
+    "the workspace's account on this MCP server has to be connected again by a workspace owner; do not call the server again in this turn, and say so in your answer",
   ],
   [
     "agent_account_needs_reauth",
-    "the agent's account on this MCP server has to be connected again by an admin of the agent; do not call the server again in this turn, and say so in your answer",
+    "the agent's account on this MCP server has to be connected again by a manager of the agent; do not call the server again in this turn, and say so in your answer",
   ],
   [
     "workspace_server_unavailable",
@@ -145,7 +145,7 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
 export const PACKAGES_OFF_REASONS = new Map([
   [
     "switched_off",
-    "the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+    "the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
   ],
   [
     "agent_paused",

@@ -34,7 +34,7 @@ const ROUNDS = 20;
 // team to an ownerless agent, at once: the naming lands with someone in the
 // team still live (an archive after it goes through the archive's own
 // exception), or reads the other write and is refused. Never a naming
-// committed with no live admin left.
+// committed with no live owner left.
 integration(
   "naming a team to an ownerless agent while the team is archived or its member disabled",
   () => {
@@ -78,7 +78,7 @@ integration(
       await database.drop();
     }, 60_000);
 
-    // An agent whose only admin's membership is disabled, and a live team
+    // An agent whose only owner's membership is disabled, and a live team
     // with one enabled member that administers nothing yet.
     async function round() {
       const ws = randomUUID();
@@ -283,9 +283,9 @@ integration(
     // the agent is ownerless. A held transaction locks the team and adds the
     // member back, uncommitted. The naming starts from a read that still has
     // that member, waits on the team lock, and goes on once the re-add
-    // commits: the admin row is already there, so the naming adds nothing and
+    // commits: the manager row is already there, so the naming adds nothing and
     // must not claim it did.
-    test("a team already admin of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
+    test("a team already manager of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
       const r = await round();
       await db.insert(agentAdminTeams).values({
         workspaceId: r.ws,
@@ -334,7 +334,7 @@ integration(
       }
     });
 
-    test("a naming that commits first: the team is the admin at its commit, and a later archive goes through its own exception", async () => {
+    test("a naming that commits first: the team is the owner at its commit, and a later archive goes through its own exception", async () => {
       const r = await round();
       const receiptId = randomUUID();
       expect(

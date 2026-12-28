@@ -54,7 +54,7 @@ const SERVER: WorkspaceMcpServer = {
   connection: {
     state: "active",
     reauth_reason: null,
-    connected_by: { user_id: ADMIN, display_name: "Admin" },
+    connected_by: { user_id: ADMIN, display_name: "Owner" },
     connected_at: "2026-11-15T00:00:00.000Z",
     granted_scope: "read:issues",
     access_expires_at: "2026-11-15T01:00:00.000Z",
@@ -72,7 +72,7 @@ const SERVER: WorkspaceMcpServer = {
   tools_skipped: 0,
   tools_read_at: "2026-11-15T00:00:00.000Z",
   default_install: true,
-  created_by: { user_id: ADMIN, display_name: "Admin" },
+  created_by: { user_id: ADMIN, display_name: "Owner" },
   created_at: "2026-11-15T00:00:00.000Z",
 };
 

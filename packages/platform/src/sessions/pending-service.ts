@@ -40,7 +40,7 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "An emergency stop of the workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
-  [REQUEST_CANCELLED_BY_HIDING]: "An admin hiding the conversation",
+  [REQUEST_CANCELLED_BY_HIDING]: "An owner hiding the conversation",
   [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
 };
 
@@ -98,7 +98,7 @@ export function createPendingRequestService(deps: {
 
     /**
      * The open requests of the caller's workspace they may answer, wherever
-     * the session is shared: an agent's admin answers a request without
+     * the session is shared: an agent's manager answers a request without
      * seeing the rest of the session.
      */
     async listAnswerable(
