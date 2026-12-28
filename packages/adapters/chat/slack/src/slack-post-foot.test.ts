@@ -17,6 +17,7 @@ const NONE: SurfacePostFoot = {
   unreadFiles: 0,
   asked: null,
   opensSession: null,
+  answers: null,
 };
 const PROGRESS = "100.000200";
 const QUESTION = "100.000500";
@@ -28,6 +29,7 @@ const WAITS: SurfacePostFoot = {
   unreadFiles: 0,
   asked: null,
   opensSession: null,
+  answers: null,
 };
 const logger = { info: () => {}, warn: () => {} };
 const link = (ts: string) =>
@@ -183,6 +185,20 @@ test("a reply carries the line as it is sent, and is drawn the same with the lin
   const later = JSON.stringify(edits.edits[0]);
   expect(later).toContain("|진행 글 보기>");
   expect(later).not.toContain("기다림");
+});
+
+test("an answer in a thread shows the words of the talk it answers above it, as words alone", async () => {
+  const answers = "and the logs\n```\n<!channel> please";
+  const { edits } = await redrawn({ said: { ...NONE, answers } });
+  const [said] = edits[0]?.blocks as { text: { text: string } }[];
+  const [quote, ...answer] = (said?.text.text ?? "").split("\n");
+  expect(quote).toBe("> and the logs ' please");
+  expect(answer.join("\n").trim()).toBe("Added it to the *PR*.");
+
+  const long = { ...NONE, answers: "logs ".repeat(400) };
+  const cut = (await redrawn({ said: long })).edits[0]?.text ?? "";
+  expect(cut).toContain("…\n");
+  expect(cut.length).toBeLessThan(400);
 });
 
 test("a redrawn answer a person asked for stays open; one nobody asked for may be folded, a table's words alike", async () => {

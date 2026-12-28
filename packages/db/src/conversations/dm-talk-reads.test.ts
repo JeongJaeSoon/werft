@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTopicId,
+  type ListDmThreadsQuery,
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   callerFor,
@@ -18,11 +21,12 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
-import { asks, QUESTION } from "../testing/asking-session.ts";
+import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
+import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 import { createPostgresDmTalkReadStore } from "./dm-talk-reads.ts";
 
@@ -92,10 +96,7 @@ const talkOf = async (
       ...query,
     }),
   );
-const threadsOf = async (
-  dm: Dm,
-  query: { limit?: number; cursor?: string } = {},
-) =>
+const threadsOf = async (dm: Dm, query: Partial<ListDmThreadsQuery> = {}) =>
   listDmThreadsResponseSchema.parse(
     await service().listThreads(callerOf(dm), world.agentId, {
       limit: 50,
@@ -204,6 +205,21 @@ describe("a DM read as one talk", () => {
     expect((await talkOf(dm)).items[1]).toMatchObject({ open: false });
   });
 
+  test("leaves what the work asks about a message of the thread to the thread", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    const { requestId } = await asks(db, asked.sessionId, PERMISSION);
+    expect(linesOf(await talkOf(dm))).toEqual(["look into it", "? permission"]);
+    await work.saidInThread(dm, asked.sessionId, "and the third?");
+    await client.query(
+      `UPDATE pending_requests SET turn_id =
+         (SELECT id FROM turns WHERE session_id = $1 AND sequence = 2)
+       WHERE request_id = $2`,
+      [asked.sessionId, requestId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual(["look into it"]);
+  });
+
   test("pages back through messages and answers with none lost or twice", async () => {
     const dm = await world.person({ linked: false });
     for (const text of ["one", "two"]) {
@@ -259,6 +275,22 @@ describe("a DM's threads", () => {
       [later.topicId, "resting", "idle", "rested later"],
       [rested.topicId, "resting", "idle", "rested"],
     ]);
+    // As the session's own list has it, which kind of answer it waits for.
+    expect(items.map(({ session }) => session?.awaiting)).toEqual([
+      ["question"],
+      [],
+      [],
+      [],
+    ]);
+    await client.query(
+      "UPDATE turns SET status = 'failed', terminal_reason = 'worker_gone' WHERE session_id = $1",
+      [rested.sessionId],
+    );
+    expect(
+      (await threadsOf(dm)).items.map(
+        ({ session }) => session?.last_turn_cut_off,
+      ),
+    ).toEqual([false, false, false, true]);
     expect(items[0]?.from_talk).toEqual([
       {
         turn_id: "1",
@@ -288,11 +320,24 @@ describe("[보안] a DM's talk and threads", () => {
     const other = await world.person({ linked: false });
     const asked = await askedFor(other, "my own secret plan");
     await ended(asked.sessionId, 1, "kept to us");
-    await askedFor(mine, "mine");
+    const own = await askedFor(mine, "mine");
     expect(linesOf(await talkOf(mine))).toEqual(["mine"]);
     expect(
       (await threadsOf(mine)).items.map((item) => item.first_message?.preview),
     ).toEqual(["mine"]);
+
+    // Asked for alone, by the thread or by its session.
+    await askedFor(mine, "another");
+    const alone = async (of: { topicId: string; sessionId: string }) => {
+      const topic_id = of.topicId as ConversationTopicId;
+      const session_id = of.sessionId as SessionId;
+      return [
+        ...(await threadsOf(mine, { topic_id })).items,
+        ...(await threadsOf(mine, { session_id })).items,
+      ].map((item) => item.id as string);
+    };
+    expect(await alone(own)).toEqual([own.topicId, own.topicId]);
+    expect(await alone(asked)).toEqual([]);
   });
 
   test("tell nothing of work their person may not see", async () => {
@@ -375,4 +420,38 @@ describe("[보안] a DM's talk and threads", () => {
     });
     expect(linesOf(await talkOf(dm)).at(-1)).toBe("> null");
   });
+});
+
+test("a Slack message of the talk, in no thread, may go to the DM's own tasks, and to none of another DM's", async () => {
+  const dm = await world.person();
+  await dm.writeInSlack("so the DM is known");
+  const asked = await dm.writeOnWeb("look into it");
+  await dm.mirrored(asked.receipt.inputId);
+  await dm.askedForWork(asked.turnId);
+  await work.effects(dm).spawn(asked.turnId);
+  const [thread] = await work.threadsOf(dm);
+  const { turnId, topicId } = await dm.writeInSlack("how is it going?");
+  const store = createPostgresConversationReadToolStore(db);
+  const tasks = async () => {
+    const turn = await store.toolTurn(turnId);
+    if (turn === null) throw new Error("no turn");
+    const open = await store.openTasks({
+      turn,
+      viewer: {
+        userId: dm.userId,
+        apiKeyId: null,
+        agentIds: [],
+        privateChannels: [],
+      },
+      limit: 20,
+    });
+    return open.map((task) => String(task.sessionId));
+  };
+  expect(await tasks()).toEqual([thread?.session_id ?? "no work"]);
+  // The person's Slack account is another one now, and so is its DM.
+  await client.query(
+    "UPDATE conversation_topics SET slack_channel_id = 'D0OTHER' WHERE id = $1",
+    [topicId],
+  );
+  expect(await tasks()).toEqual([]);
 });

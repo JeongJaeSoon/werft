@@ -872,6 +872,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(admitted.outcome === "admitted" && admitted.turn.place).toEqual({
       kind: "dm",
       personUserId: userId,
+      channel: { teamId: TEAM, channelId: "D0DM" },
     });
     expect(
       admitted.outcome === "admitted" && admitted.turn.thread?.channelId,

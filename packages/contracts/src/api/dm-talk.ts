@@ -17,7 +17,10 @@ import {
   dmMessageSchema,
   dmTopicItemSchema,
 } from "./direct-messages.ts";
-import { sessionStatusSchema, TERMINAL_TURN_STATUS_VALUES } from "./session.ts";
+import {
+  sessionSummarySchema,
+  TERMINAL_TURN_STATUS_VALUES,
+} from "./session.ts";
 
 // A person's own DM with an agent as one talk: what stands in the DM itself,
 // and the threads its work is in.
@@ -120,12 +123,18 @@ export const dmThreadSchema = dmTopicItemSchema
   .extend({
     group: z.enum(DM_THREAD_GROUP_VALUES),
     /** The thread's work; null for one that has none the person may see. */
-    session: z
-      .object({
-        id: sessionIdSchema,
-        title: z.string().nullable(),
-        status: sessionStatusSchema,
+    session: sessionSummarySchema
+      .pick({
+        id: true,
+        title: true,
+        status: true,
+        admission_state: true,
+        pause_reason: true,
+        last_turn_cut_off: true,
+        closed_unfinished: true,
       })
+      .required()
+      .extend({ awaiting: sessionSummarySchema.shape.awaiting.unwrap() })
       .strict()
       .nullable(),
     /**
@@ -146,7 +155,11 @@ export const dmThreadSchema = dmTopicItemSchema
   })
   .strict();
 
-export const listDmThreadsQuerySchema = paginationQuerySchema;
+export const listDmThreadsQuerySchema = paginationQuerySchema.extend({
+  /** This one thread alone, by its id or by the session its work is in. */
+  topic_id: conversationTopicIdSchema.optional(),
+  session_id: sessionIdSchema.optional(),
+});
 /** Those waiting first, then those worked on, each the latest first. */
 export const listDmThreadsResponseSchema = pageSchema(dmThreadSchema).strict();
 

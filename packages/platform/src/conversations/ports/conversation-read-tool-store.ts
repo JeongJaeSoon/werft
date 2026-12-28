@@ -35,7 +35,12 @@ export type ConversationToolPlace =
       /** Not known to be public: a kind no binding names is held private. */
       private: boolean;
     }
-  | { kind: "dm"; personUserId: string };
+  | {
+      kind: "dm";
+      personUserId: string;
+      /** The DM in Slack, once Slack has placed the topic there. */
+      channel?: { teamId: string; channelId: string };
+    };
 
 /** The turn a read tool call is for, as the server holds it, never as asked. */
 export type ConversationToolTurn = {
@@ -48,7 +53,10 @@ export type ConversationToolTurn = {
   requester: { kind: string; id: string };
   installationId: string | null;
   place: ConversationToolPlace;
-  /** The topic's Slack thread; null for a web topic Slack has not placed. */
+  /**
+   * The topic's Slack thread; null for a web topic Slack has not placed, and
+   * for a DM's own talk, which is in none.
+   */
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;

@@ -35,9 +35,16 @@ export interface DmTalkReadStore {
       places: Map<ConversationTopicId, DirectMessageTopicPlace>;
     }
   >;
-  /** The DM's threads: waiting, then working, then resting, the latest first. */
+  /**
+   * The DM's threads: waiting, then working, then resting, the latest first;
+   * only the one asked for by its id or its session where one is.
+   */
   threads(
-    input: OwnDm & Page,
+    input: OwnDm &
+      Page & {
+        topicId?: ConversationTopicId | undefined;
+        sessionId?: SessionId | undefined;
+      },
   ): Promise<{ items: DmThread[]; nextCursor: string | null }>;
   /** One message written in the talk itself; null when none is there. */
   message(

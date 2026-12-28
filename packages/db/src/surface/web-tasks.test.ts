@@ -256,12 +256,23 @@ describe("what the work of a thread says", () => {
       if (row === undefined) throw new Error("nothing to send");
       const begun = await world.outbox.beginSend(row);
       if (typeof begun !== "object") throw new Error(`not sent: ${begun}`);
-      return begun.alsoInTalk === true;
+      const foot = await world.outbox.postFoot?.(row.id);
+      return { inTalk: begun.alsoInTalk === true, answers: foot?.answers };
     };
-    expect(await told(1)).toBe(true);
-    expect(await told(2)).toBe(false);
-    expect(await told(3)).toBe(true);
-    expect(await told(4)).toBe(true);
+    expect(await told(1)).toEqual({ inTalk: true, answers: null });
+    expect(await told(2)).toEqual({ inTalk: false, answers: null });
+    expect(await told(3)).toEqual({ inTalk: true, answers: "and the logs" });
+    // The message it goes on with stands above the thread.
+    expect(await told(4)).toEqual({ inTalk: true, answers: null });
+
+    // Deleted in Slack, the words are not said again.
+    const { ts: gone } = await dm.mirrored(third.receipt.inputId);
+    await client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [world.workspaceId, world.teamId, dm.channelId, gone],
+    );
+    expect(await told(3)).toEqual({ inTalk: true, answers: null });
   });
 });
 

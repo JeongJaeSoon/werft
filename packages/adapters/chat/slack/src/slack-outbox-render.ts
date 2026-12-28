@@ -298,10 +298,11 @@ export function slackOutboxFoot(
 ): string | undefined {
   if (body.foot === undefined) return undefined;
   const { text, link, web } = body.foot;
-  return [
+  const parts = [
     ...(text === "" ? [] : [guard(text)]),
     ...[link, web].flatMap((to) => (to ? [`<${to.url}|${to.label}>`] : [])),
-  ].join(" · ");
+  ];
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 export function slackOutboxPresentation(

@@ -50,3 +50,20 @@ export type {
   SessionWatching,
   SessionWatchRow,
 } from "./session-watching.ts";
+export {
+  MoveMenu,
+  type MoveMenuProps,
+  type MoveTo,
+} from "./talk-move-menu.tsx";
+export {
+  PassedFromTalk,
+  type RenderTalkLink,
+  TalkLayout,
+  type TalkLink,
+  type TalkThreadRow,
+  ThreadLine,
+  ThreadLines,
+  ThreadList,
+  ThreadsButton,
+  ThreadsHead,
+} from "./talk-threads.tsx";

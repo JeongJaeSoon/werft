@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { dmWork } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   createPostgresTalkRecordStore,
@@ -202,6 +203,37 @@ describe("what a run of a DM's talk that starts anew is told", () => {
     }
   });
 
+  test("[보안] of the threads, only those of work the person may see now and no admin hid", async () => {
+    const [dm, other] = [await world.person(), await world.person()];
+    const work = dmWork(db, world);
+    const thread = async (of: Dm, title: string) => {
+      const asked = await work.askedFor(of, `ask for ${title}`);
+      await work.ended(asked.sessionId, 1, `result of ${title}`);
+      await client.query("UPDATE sessions SET title = $2 WHERE id = $1", [
+        asked.sessionId,
+        title,
+      ]);
+      return asked;
+    };
+    await thread(dm, "seen work");
+    const lost = await thread(dm, "lost work");
+    const hidden = await thread(dm, "hidden work");
+    await thread(other, "their work");
+    await client.query(
+      `UPDATE sessions SET created_by_user_id = $2, parent_conversation_id = $3
+       WHERE id = $1`,
+      [lost.sessionId, other.userId, other.conversationId],
+    );
+    await hide(hidden.topicId);
+
+    const now = await dm.writeOnWeb("how is it going?");
+    const text = await told(dm, now.receipt.topicId, now.turnId);
+    expect(text).toContain("result of seen work");
+    for (const title of ["lost work", "hidden work", "their work"]) {
+      expect(text).not.toContain(`result of ${title}`);
+    }
+  });
+
   test("the notes in place of the messages they are of", async () => {
     const dm = await world.person();
     const { topicId } = await onWeb(dm, "the long story", "I see.");
@@ -215,10 +247,17 @@ describe("what a run of a DM's talk that starts anew is told", () => {
   test("not a message Slack deleted, nor notes made of it; what else they were of is back", async () => {
     const dm = await world.person();
     const { topicId, ts } = await onSlack(dm, "a slip", "Heard the slip.");
-    await onWeb(dm, "keep this", "Kept.");
+    // Its words are kept here too, whatever becomes of its post.
+    const web = await onWeb(dm, "a slip on the web", null);
+    const post = await dm.mirrored(web.id);
+    const kept = await onWeb(dm, "keep this", "Kept.");
     await summedUp(topicId, "a slip, and a thing to keep");
     await deletedInSlack(dm, ts);
+    await deletedInSlack(dm, post.ts);
     expect(await notes(topicId)).toEqual([]);
+    expect(
+      (await folds().read(topicId, 50)).messages.map(({ id }) => id),
+    ).toEqual([kept.id]);
     const now = await dm.writeOnWeb("go on");
     const text = await told(dm, topicId, now.turnId);
     expect(text).toContain("keep this");

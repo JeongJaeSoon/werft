@@ -809,10 +809,15 @@ describe("createConversationReadTools", () => {
       [page, "none"],
     ]);
     expect((await listed(turnOf(), null))[1]).toEqual([null, "none"]);
-    // A DM's threads are in the channel of the turn's own.
+    // A DM's threads are in its own channel, whichever thread the turn is in,
+    // the DM's talk being in none.
     const dm = turnOf({
-      place: { kind: "dm", personUserId: crypto.randomUUID() },
-      thread: { teamId: "T1", channelId: "D1", ts: "1.0" },
+      place: {
+        kind: "dm",
+        personUserId: crypto.randomUUID(),
+        channel: { teamId: "T1", channelId: "D1" },
+      },
+      thread: null,
     });
     expect(await listed(dm, origin)).toEqual([
       [slackMessageUrl("D1", "90.000100"), "none"],

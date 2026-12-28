@@ -621,7 +621,7 @@ export function createConversationReadTools(deps: {
     const channelId =
       turn.place.kind === "channel"
         ? turn.place.channelId
-        : turn.thread?.channelId;
+        : turn.place.channel?.channelId;
     return threadTs === null || channelId === undefined
       ? sessionUrlOf(deps.consoleOrigin ?? null, sessionId)
       : slackMessageUrl(channelId, threadTs);

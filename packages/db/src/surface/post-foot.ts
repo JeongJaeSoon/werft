@@ -1,5 +1,6 @@
 import type { SurfacePostFoot } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { talkWordsAnswered } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -134,6 +135,7 @@ export async function postFootOf(
     progress_ts: string | null;
     unread_files: number;
     opens_session: string | null;
+    answers: string | null;
   }>(
     await db.execute(sql`
       SELECT o.session_link_id, o.workspace_id, i.team_id, o.installation_id,
@@ -145,7 +147,12 @@ export async function postFootOf(
            AND p.status = 'sent' AND p.channel_id = o.channel_id
          ORDER BY p.seq DESC LIMIT 1) AS progress_ts,
         ${unreadFileCount(sql`session_links.session_id`)} AS unread_files,
-        CASE WHEN ${firstInThread} THEN session_links.session_id END AS opens_session
+        CASE WHEN ${firstInThread} THEN session_links.session_id END AS opens_session,
+        CASE WHEN ${firstOfTurn} THEN ${talkWordsAnswered({
+          session: sql`o.session_id`,
+          turn: sql`o.sources_turn`,
+          workspaceId: sql`o.workspace_id`,
+        })} END AS answers
       ${ofReply}
       WHERE o.id = ${id}::uuid
         AND (o.kind = 'reply'
@@ -163,6 +170,7 @@ export async function postFootOf(
       progressTs: row.progress_ts,
       unreadFiles: row.unread_files,
       opensSession: row.opens_session,
+      answers: row.answers,
     };
   }
   const [, who, slackUserId, askedTs] =
@@ -204,6 +212,7 @@ export async function postFootOf(
     progressTs: row.progress_ts,
     unreadFiles: row.unread_files,
     opensSession: row.opens_session,
+    answers: row.answers,
   };
 }
 

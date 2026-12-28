@@ -64,6 +64,8 @@ export type SurfaceFootLine = {
   link?: LineLink;
   /** Last, the same work on the web. */
   web?: LineLink;
+  /** Above the post's words, those it answers, on one line. */
+  quote?: string;
 };
 
 /** What the line under an agent's post says of the work, read as it is drawn. */
@@ -85,4 +87,6 @@ export type SurfacePostFoot = {
   unreadFiles: number;
   /** The post is the thread's first answer: the session it links to on the web. */
   opensSession: string | null;
+  /** The person's words of the talk the post answers, where it stands apart from them. */
+  answers: string | null;
 };

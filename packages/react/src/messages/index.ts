@@ -47,6 +47,7 @@ import {
 } from "./session-stopped.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 import { statusEn, statusJa, statusKo } from "./status.ts";
+import { talkEn, talkJa, talkKo } from "./talk.ts";
 
 export {
   flowEn,
@@ -89,7 +90,8 @@ export type ModuleMessageKey =
   | keyof typeof githubFailuresKo
   | keyof typeof receiptKo
   | keyof typeof requestsKo
-  | keyof typeof statusKo;
+  | keyof typeof statusKo
+  | keyof typeof talkKo;
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
 
 export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
@@ -111,6 +113,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...receiptKo,
     ...requestsKo,
     ...statusKo,
+    ...talkKo,
   },
   ja: {
     ...sessionsJa,
@@ -130,6 +133,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...receiptJa,
     ...requestsJa,
     ...statusJa,
+    ...talkJa,
   },
   en: {
     ...sessionsEn,
@@ -149,5 +153,6 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...receiptEn,
     ...requestsEn,
     ...statusEn,
+    ...talkEn,
   },
 };
