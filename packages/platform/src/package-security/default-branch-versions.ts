@@ -72,6 +72,54 @@ export async function defaultBranchVersions(
     : mergeLockedVersions(found.flat());
 }
 
+/** The lockfiles under a commit that are read. */
+const lockfilesUnder = async (
+  { history }: LockfileRepository,
+  commitSha: string,
+): Promise<GitHubTreeFile[]> =>
+  (await history.files(commitSha))
+    .filter(
+      ({ path, size }) =>
+        isLockfile(path) && size !== null && size <= LOCKFILE_BYTES,
+    )
+    .sort((a, b) => a.path.split("/").length - b.path.split("/").length)
+    .slice(0, LOCKFILES);
+
+/** What one of them holds; nothing for one that does not parse. */
+async function versionsOfFile(
+  { logger }: Pick<DefaultBranchVersionsDeps, "logger">,
+  repository: LockfileRepository,
+  { path, sha }: GitHubTreeFile,
+): Promise<LockedVersion[]> {
+  const text = new TextDecoder().decode(await repository.readBlob(sha));
+  try {
+    return versionsInLockfile(path, text);
+  } catch {
+    logger.warn("A lockfile of a default branch does not parse", { path });
+    return [];
+  }
+}
+
+/**
+ * Every version the default branch's lockfiles hold now, whoever put it
+ * there; null when the branch is still at `known`.
+ */
+export async function lockedVersionsNow(
+  deps: Pick<DefaultBranchVersionsDeps, "logger">,
+  repository: LockfileRepository,
+  known: string | null,
+): Promise<{ commitSha: string; versions: LockedVersion[] } | null> {
+  const { defaultBranch } = await repository.getRepository();
+  const { commitSha } = await repository.getBranchHead(defaultBranch);
+  if (commitSha === known) return null;
+  const read = await Promise.all(
+    (await lockfilesUnder(repository, commitSha)).map((file) =>
+      versionsOfFile(deps, repository, file),
+    ),
+  );
+  return { commitSha, versions: mergeLockedVersions(read.flat()) };
+}
+
 async function versionsOf(
   deps: DefaultBranchVersionsDeps,
   repository: LockfileRepository,
@@ -80,13 +128,7 @@ async function versionsOf(
   const { id, defaultBranch } = await repository.getRepository();
   const { history } = repository;
   const { commitSha: head } = await repository.getBranchHead(defaultBranch);
-  const lockfiles = (await history.files(head))
-    .filter(
-      ({ path, size }) =>
-        isLockfile(path) && size !== null && size <= LOCKFILE_BYTES,
-    )
-    .sort((a, b) => a.path.split("/").length - b.path.split("/").length)
-    .slice(0, LOCKFILES);
+  const lockfiles = await lockfilesUnder(repository, head);
   if (lockfiles.length === 0) return [];
 
   const before = await history.headBefore(defaultBranch, days);
@@ -178,20 +220,9 @@ async function versionsOf(
   }
 
   const read = await Promise.all(
-    lockfiles.map(async (file) => {
-      if (!(await counts(file))) return [];
-      const text = new TextDecoder().decode(
-        await repository.readBlob(file.sha),
-      );
-      try {
-        return versionsInLockfile(file.path, text);
-      } catch {
-        deps.logger.warn("A lockfile of a default branch does not parse", {
-          path: file.path,
-        });
-        return [];
-      }
-    }),
+    lockfiles.map(async (file) =>
+      (await counts(file)) ? versionsOfFile(deps, repository, file) : [],
+    ),
   );
   return read.flat();
 }

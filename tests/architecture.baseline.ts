@@ -653,6 +653,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/domain/follow-ups.ts",
   "packages/contracts/src/extensions/mcp/google-drive-mcp.ts",
   "packages/contracts/src/github/github-rules.ts",
+  "packages/contracts/src/package-security/index.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",
   "packages/contracts/src/shared/execution.ts",

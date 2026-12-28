@@ -321,7 +321,8 @@ export type GitHubTokenUse =
   | "release_instructions"
   | "conversation_read"
   | "config_read"
-  | "lockfile_read";
+  | "lockfile_read"
+  | "pull_request_checks_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -382,6 +383,20 @@ export interface GitHubLockfileReadGate {
     GitHubApi,
     "getRepository" | "getBranchHead" | "readBlob" | "history"
   > | null>;
+}
+
+/** What reading how a pull request's checks stand takes. */
+export const PULL_REQUEST_CHECKS_READ_PERMISSIONS: GitHubPermissions =
+  Object.freeze({ actions: "read", checks: "read", pull_requests: "read" });
+
+export interface GitHubPullRequestChecksReadGate {
+  /**
+   * An API holding a `PULL_REQUEST_CHECKS_READ_PERMISSIONS` token, asked for
+   * as a config read is: by the repository's author App.
+   */
+  pullRequestChecksRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getPullRequest" | "getCommitCi"> | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */

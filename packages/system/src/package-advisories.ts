@@ -18,6 +18,20 @@ export const PACKAGE_ECOSYSTEMS = [
 ] as const;
 export type PackageEcosystem = (typeof PACKAGE_ECOSYSTEMS)[number];
 
+/**
+ * The registries whose packages are judged, by the ecosystem the list files
+ * them in.
+ */
+export const JUDGED_ECOSYSTEMS = {
+  npm: "npm",
+  rubygems: "RubyGems",
+  go: "Go",
+  pypi: "PyPI",
+  crates: "crates.io",
+  maven: "Maven",
+} as const satisfies Record<string, PackageEcosystem>;
+export type JudgedRegistry = keyof typeof JUDGED_ECOSYSTEMS;
+
 export const PACKAGE_ADVISORIES_FORMAT = 1;
 /** The list's file, where it is published and in the images. */
 export const PACKAGE_ADVISORIES_FILE = "package-advisories-v1.gz";

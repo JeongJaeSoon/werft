@@ -1,0 +1,151 @@
+import type { RepositoryUpdateView } from "@werft-ai/contracts/package-security";
+import type { Principal } from "../../access-control/index.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type {
+  PackageHoldReason,
+  PullRequestChecks,
+  VulnerablePackage,
+} from "./package-records.ts";
+
+/** One version of a package; `*` is the package itself, every version. */
+export type PackageVersion = {
+  registry: string;
+  name: string;
+  version: string;
+};
+
+/** A session the viewer sees that took the version, or was refused it. */
+export type PackageSessionRow = {
+  sessionId: string;
+  title: string | null;
+  agentId: string | null;
+  at: Date;
+};
+
+/** The sessions of one version: those the viewer sees, and how many more. */
+export type PackageSessions = {
+  sessions: PackageSessionRow[];
+  /** How many of those the viewer sees there are, listed or not. */
+  sessionCount: number;
+  hiddenSessionCount: number;
+};
+
+export type PackageAllowanceRow = {
+  id: string;
+  allowedByUserId: string;
+  allowedAt: Date;
+  until: Date;
+};
+
+export type PackageBlockRow = PackageVersion & {
+  reason: PackageHoldReason;
+  /** The advisory that says it is malicious. */
+  advisoryId: string | null;
+  /** When a release that is too new is taken. */
+  availableAt: Date | null;
+  blockedAt: Date;
+  allowance: PackageAllowanceRow | null;
+};
+
+export type PackageInstallRow = PackageVersion & {
+  installedAt: Date;
+  sessionCount: number;
+};
+
+type Page = { cursor?: string | undefined; limit: number };
+type Reader = { workspaceId: string; viewer: SessionViewer };
+
+export type PackageBlockFilter = PackageHoldReason | "allowed";
+
+/** A repository's vulnerable packages, as the viewer sees them. */
+export type RepositoryUpdateRow = {
+  repositoryId: string;
+  /** `owner/name`. */
+  name: string;
+  /** Those a session the viewer sees took and the lockfiles still hold. */
+  packages: VulnerablePackage[];
+  /** The agent of the latest of those sessions. */
+  lastAgentId: string | null;
+  /** The session the viewer sees that updates them. */
+  session: {
+    sessionId: string;
+    title: string | null;
+    agentId: string | null;
+    status: string;
+    checks: PullRequestChecks | null;
+    /** Its open pull request. */
+    pullRequest: { number: number; url: string } | null;
+  } | null;
+  /** The routine that updates them on its own. */
+  automatic: {
+    routineId: string;
+    agentId: string;
+    schedule: NonNullable<RepositoryUpdateView["automatic"]>["schedule"];
+    timeZone: string;
+    channelId: string;
+    on: boolean;
+  } | null;
+};
+
+export type PackageAlertRow = PackageVersion & {
+  id: string;
+  advisoryId: string;
+  installedAt: Date;
+  foundAt: Date;
+};
+
+export type PackageSecurityStore = {
+  /** The repositories sessions the viewer sees took packages in, unordered. */
+  updates(
+    query: Reader & { repositoryId?: string | undefined },
+  ): Promise<RepositoryUpdateRow[]>;
+  /** Whether any session is at the repository's updates, or left a pull request open. */
+  updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
+  /** Remembers what a session was started for; once a session. */
+  startedUpdate(sessionId: string, repositoryId: string): Promise<void>;
+  /** The alerts nobody resolved, the latest found first. */
+  alerts(query: Reader): Promise<(PackageAlertRow & PackageSessions)[]>;
+  /** False for one that is not there or was resolved. */
+  resolveAlert(input: {
+    workspaceId: string;
+    alertId: string;
+    userId: string;
+    principal: Principal;
+    receiptId: string;
+  }): Promise<boolean>;
+  /**
+   * The versions refused, latest first. A malicious one is there whoever's
+   * session asked for it; one that is too new only by the sessions the viewer
+   * sees, and no longer once it can be taken.
+   */
+  blocks(
+    query: Reader & Page & { filter?: PackageBlockFilter | undefined },
+  ): Promise<{ items: PackageBlockRow[]; nextCursor: string | null }>;
+  block(
+    query: Reader & PackageVersion & { reason: PackageHoldReason },
+  ): Promise<(PackageBlockRow & PackageSessions) | null>;
+  /** The versions taken by the sessions the viewer sees, latest first. */
+  installs(
+    query: Reader & Page & { name?: string | undefined },
+  ): Promise<{ items: PackageInstallRow[]; nextCursor: string | null }>;
+  install(
+    query: Reader & PackageVersion,
+  ): Promise<(PackageInstallRow & PackageSessions) | null>;
+  /** Lets a refused version in until `until`; one already let in stays as it was. */
+  allow(input: {
+    workspaceId: string;
+    version: PackageVersion;
+    reason: PackageHoldReason;
+    until: Date;
+    userId: string;
+    principal: Principal;
+    receiptId: string;
+  }): Promise<PackageAllowanceRow>;
+  /** Refuses it again from now on. False where nothing of that id lets it in. */
+  endAllowance(input: {
+    workspaceId: string;
+    allowanceId: string;
+    principal: Principal;
+    receiptId: string;
+  }): Promise<boolean>;
+};

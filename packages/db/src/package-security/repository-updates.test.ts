@@ -1,0 +1,504 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type {
+  PackageFindingsStore,
+  PackageSecurityStore,
+  VulnerablePackage,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresPackageFindingsStore,
+  createPostgresPackageSecurityStore,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  packageAlerts,
+  packageUpdateSessions,
+  receipts,
+  repositoryLockfiles,
+  sessionOutcomes,
+  sessionPackageNotices,
+  sessionPackageVersions,
+  sessions,
+  slackApps,
+  slackMemberNotices,
+} from "../schema.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "../surface/slack-installations.ts";
+import {
+  type PackagesWorld,
+  packagesRepository,
+  packagesSession,
+  packagesWorld,
+} from "../testing/package-sessions.ts";
+import { idOf, person } from "../testing/people.ts";
+import { recordPackageInstalls } from "./package-installs.ts";
+
+let client: PGlite;
+let db: Database;
+let store: PackageSecurityStore;
+let findings: PackageFindingsStore;
+let world: PackagesWorld;
+let repositoryId: string;
+
+const LIST = createHash("sha256").update("one").digest("hex");
+const COMMIT = createHash("sha1").update("one").digest("hex");
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  store = createPostgresPackageSecurityStore(db);
+  findings = createPostgresPackageFindingsStore(db);
+});
+
+afterAll(() => client.close());
+
+beforeEach(async () => {
+  world = await packagesWorld(db);
+  repositoryId = await packagesRepository(db, `app-${randomUUID()}`);
+  // Only this test's repositories are due anything.
+  await db.delete(repositoryLockfiles);
+  await db.delete(packageUpdateSessions);
+  await db.delete(sessionPackageVersions);
+});
+
+type Taker = Awaited<ReturnType<typeof packagesSession>>;
+
+const session = (
+  seen: boolean,
+  repository: string | undefined = repositoryId,
+) =>
+  packagesSession(db, world, {
+    seen,
+    ...(repository !== undefined && { repositoryId: repository }),
+  });
+
+const take = ({ tokenHash }: Taker, ...names: string[]) =>
+  recordPackageInstalls(db, {
+    tokenHash,
+    packages: names.map((name) => ({
+      registry: "npm",
+      package: name,
+      version: "2.3.0",
+      early: null,
+    })),
+  });
+
+const vulnerable = (
+  name: string,
+  severity: "critical" | "high" = "high",
+): VulnerablePackage => ({
+  registry: "npm",
+  name,
+  version: "2.3.0",
+  severity,
+  fixed: "2.3.2",
+  advisories: [{ id: "GHSA-xxxx-xxxx-xxxx", summary: "Example" }],
+});
+
+const key = (repository = repositoryId) => ({
+  workspaceId: world.workspaceId,
+  repositoryId: repository,
+});
+
+/** The lockfiles as read: `names` are held, and all of them vulnerable. */
+async function lockfiles(names: string[], repository = repositoryId) {
+  await findings.trackRepositories();
+  await findings.saveLockfiles(key(repository), {
+    commitSha: COMMIT,
+    versions: names.map((name) => ["npm", name, "2.3.0"]),
+  });
+  await findings.saveVulnerable(
+    { ...key(repository), commitSha: COMMIT },
+    LIST,
+    names.map((name) => vulnerable(name)),
+  );
+}
+
+const reader = () => ({ workspaceId: world.workspaceId, viewer: world.viewer });
+const updates = () => store.updates(reader());
+
+async function pullRequest(
+  { sessionId }: Taker,
+  number: number,
+  state: "open" | "merged" = "open",
+) {
+  await db.insert(sessionOutcomes).values({
+    id: randomUUID(),
+    ownerId: world.workspaceId,
+    sessionId,
+    type: "github_pull_request",
+    url: `https://github.com/acme/app/pull/${number}`,
+    repositoryId,
+    externalId: String(number),
+    state,
+    stateChangedAt: new Date(),
+    ...(state === "merged" && { mergedAt: new Date() }),
+  });
+}
+
+describe("the repositories with updates", () => {
+  test("hold what a seen session took and the lockfiles still hold", async () => {
+    const taker = await session(true);
+    await take(taker, "still-held", "gone-since");
+    await lockfiles(["still-held", "never-taken"]);
+    expect(await updates()).toEqual([
+      {
+        repositoryId,
+        name: `acme/${repositoryId}`,
+        packages: [vulnerable("still-held")],
+        lastAgentId: world.agentId,
+        session: null,
+        automatic: null,
+      },
+    ]);
+  });
+
+  test("say nothing of what only a session not seen took", async () => {
+    const hidden = await session(false);
+    await take(hidden, "their-lib");
+    await lockfiles(["their-lib", "ours"]);
+    expect(await updates()).toEqual([]);
+    expect(await store.updates({ ...reader(), repositoryId })).toEqual([]);
+
+    // The row a seen session brings has none of it either, an update the
+    // hidden one makes included.
+    const seen = await session(true);
+    await take(seen, "ours");
+    await store.startedUpdate(hidden.sessionId, repositoryId);
+    await pullRequest(hidden, 7);
+    const rows = await updates();
+    expect(rows).toMatchObject([
+      { packages: [vulnerable("ours")], session: null },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("their-lib");
+    expect(JSON.stringify(rows)).not.toContain("/pull/7");
+  });
+
+  test("are of the reader's workspace, and not there before the lockfiles were read", async () => {
+    await take(await session(true), "lib");
+    await findings.trackRepositories();
+    expect(await updates()).toEqual([]);
+    await lockfiles(["lib"]);
+    expect(await updates()).toHaveLength(1);
+    const other = await packagesWorld(db);
+    expect(
+      await store.updates({
+        workspaceId: other.workspaceId,
+        viewer: other.viewer,
+      }),
+    ).toEqual([]);
+  });
+
+  test("know a package by any spelling its registry takes for one", async () => {
+    const { tokenHash } = await session(true);
+    const pypi = (name: string) => ({
+      registry: "pypi" as const,
+      package: name,
+      version: "1.0",
+      early: null,
+    });
+    await recordPackageInstalls(db, {
+      tokenHash,
+      packages: [pypi("typing-extensions")],
+    });
+    await lockfiles([]);
+    const held = {
+      ...vulnerable("Typing_Extensions"),
+      registry: "pypi",
+      version: "1.0",
+    } as const;
+    await findings.saveVulnerable({ ...key(), commitSha: COMMIT }, LIST, [
+      held,
+    ]);
+    expect((await updates())[0]?.packages).toEqual([held]);
+  });
+
+  test("show the session with the open pull request, or else the latest", async () => {
+    const [taker, first, second] = [
+      await session(true),
+      await session(true),
+      await session(true),
+    ];
+    await take(taker, "lib");
+    await lockfiles(["lib"]);
+    for (const { sessionId } of [first, second]) {
+      await store.startedUpdate(sessionId, repositoryId);
+    }
+    await db
+      .update(packageUpdateSessions)
+      .set({ startedAt: sql`now() - interval '1 hour'` })
+      .where(eq(packageUpdateSessions.sessionId, first.sessionId));
+    const shown = async () => (await updates())[0]?.session;
+    expect(await shown()).toMatchObject({
+      sessionId: second.sessionId,
+      pullRequest: null,
+    });
+    await pullRequest(second, 8, "merged");
+    expect((await shown())?.pullRequest).toBeNull();
+    await pullRequest(first, 7);
+    expect(await shown()).toMatchObject({
+      sessionId: first.sessionId,
+      agentId: world.agentId,
+      pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7" },
+    });
+  });
+
+  test("are under way while any session makes them, or its pull request is open", async () => {
+    const underWay = (workspaceId = world.workspaceId) =>
+      store.updateUnderWay(workspaceId, repositoryId);
+    const hidden = await session(false);
+    expect(await underWay()).toBe(false);
+    await store.startedUpdate(hidden.sessionId, repositoryId);
+    expect(await underWay()).toBe(true);
+    expect(await underWay(randomUUID())).toBe(false);
+    await db
+      .update(sessions)
+      .set({ status: "idle" })
+      .where(eq(sessions.id, hidden.sessionId));
+    expect(await underWay()).toBe(false);
+    await pullRequest(hidden, 12);
+    expect(await underWay()).toBe(true);
+  });
+});
+
+describe("what is due a look", () => {
+  test("a repository a session took packages in, once and then hourly, or once its update merged", async () => {
+    await take(await session(true), "lib");
+    const claim = () => findings.claimLockfileReads(10);
+    expect(await claim()).toEqual([]);
+    await findings.trackRepositories();
+    expect(await claim()).toEqual([{ ...key(), commitSha: null }]);
+    expect(await claim()).toEqual([]);
+    await findings.saveLockfiles(key(), { commitSha: COMMIT, versions: [] });
+    const triedBefore = (ago: string) =>
+      db.update(repositoryLockfiles).set({
+        triedAt: sql`now() - ${ago}::interval`,
+        readAt: sql`now() - ${ago}::interval`,
+      });
+    await triedBefore("5 minutes");
+    expect(await claim()).toEqual([]);
+    const updating = await session(true);
+    await store.startedUpdate(updating.sessionId, repositoryId);
+    await pullRequest(updating, 9, "merged");
+    expect(await claim()).toEqual([{ ...key(), commitSha: COMMIT }]);
+    await db.delete(sessionOutcomes);
+    await triedBefore("61 minutes");
+    expect(await claim()).toHaveLength(1);
+  });
+
+  test("a repository the list in use has not judged", async () => {
+    await take(await session(true), "lib");
+    await lockfiles(["lib"]);
+    expect(await findings.uncheckedRepositories(LIST, 10)).toEqual([]);
+    const next = createHash("sha256").update("two").digest("hex");
+    expect(await findings.uncheckedRepositories(next, 10)).toEqual([
+      { ...key(), commitSha: COMMIT, versions: [["npm", "lib", "2.3.0"]] },
+    ]);
+    // Judged from lockfiles that were read again meanwhile: not kept.
+    await findings.saveVulnerable(
+      {
+        ...key(),
+        commitSha: createHash("sha1").update("old").digest("hex"),
+      },
+      next,
+      [],
+    );
+    expect(await findings.uncheckedRepositories(next, 10)).toHaveLength(1);
+    expect((await updates())[0]?.packages).toHaveLength(1);
+  });
+
+  test("the checks of an open pull request, every other minute", async () => {
+    const updating = await session(true);
+    await store.startedUpdate(updating.sessionId, repositoryId);
+    expect(await findings.claimChecksReads(10)).toEqual([]);
+    await pullRequest(updating, 11);
+    expect(await findings.claimChecksReads(10)).toEqual([
+      { ...key(), sessionId: updating.sessionId, pullRequest: 11 },
+    ]);
+    expect(await findings.claimChecksReads(10)).toEqual([]);
+    await findings.saveChecks(updating.sessionId, "failing");
+    await take(updating, "lib");
+    await lockfiles(["lib"]);
+    expect((await updates())[0]?.session?.checks).toBe("failing");
+  });
+});
+
+describe("what a session's repositories held", () => {
+  test("is not known while one of them is unread", async () => {
+    const taker = await session(true);
+    await take(taker, "lib");
+    await findings.trackRepositories(taker.sessionId);
+    expect(await findings.lockedOfSession(taker.sessionId)).toBeNull();
+    expect(await findings.claimLockfileReads(10, taker.sessionId)).toEqual([
+      { ...key(), commitSha: null },
+    ]);
+    await findings.saveLockfiles(key(), {
+      commitSha: COMMIT,
+      versions: [["npm", "lib", "2.3.0"]],
+    });
+    expect(await findings.lockedOfSession(taker.sessionId)).toEqual([
+      ["npm", "lib", "2.3.0"],
+    ]);
+  });
+
+  test("the agent is told of a package once", async () => {
+    const { sessionId } = await session(true);
+    await findings.addNotices(sessionId, [vulnerable("lib", "critical")]);
+    await findings.addNotices(sessionId, [
+      { ...vulnerable("lib"), version: "2.3.1" },
+      vulnerable("other"),
+    ]);
+    const told = await db
+      .select()
+      .from(sessionPackageNotices)
+      .where(eq(sessionPackageNotices.sessionId, sessionId))
+      .orderBy(sessionPackageNotices.name);
+    expect(told).toMatchObject([
+      { name: "lib", version: "2.3.0", severity: "critical", toldAt: null },
+      { name: "other", version: "2.3.0" },
+    ]);
+  });
+});
+
+describe("a version found to be malicious after it was taken", () => {
+  const BAD = {
+    registry: "npm",
+    name: "foo-utils",
+    version: "2.3.0",
+    advisoryId: "MAL-2026-000000",
+  };
+
+  async function ownApp() {
+    const [appId, teamId] = [`A${randomUUID()}`, `T${randomUUID()}`];
+    await db.insert(slackApps).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      kind: "link",
+      state: "created",
+      appId,
+      clientId: "1.own",
+      redirectUrl: "https://console.example.invalid/callback",
+    });
+    const app = { appId, teamId };
+    await registerSlackInstallation(db, {
+      ...app,
+      workspaceId: world.workspaceId,
+    });
+    await verifySlackInstallation(db, { ...app, botUserId: "B0OWN" });
+  }
+
+  const told = async () =>
+    new Map(
+      (
+        await db
+          .select()
+          .from(slackMemberNotices)
+          .where(eq(slackMemberNotices.workspaceId, world.workspaceId))
+      ).map(({ userId, kind }) => [userId, kind]),
+    );
+
+  test("raises one alert, and tells the admins and who started the sessions once", async () => {
+    await ownApp();
+    const member = await person(db, world.workspaceId, "member");
+    const bystander = await person(db, world.workspaceId, "member");
+    const seen = await session(true);
+    const theirs = await session(false);
+    await db
+      .update(sessions)
+      .set({ createdByUserId: idOf(member) })
+      .where(eq(sessions.id, theirs.sessionId));
+    await take(seen, "foo-utils");
+    await take(theirs, "foo-utils");
+    await findings.raiseAlerts([BAD]);
+    await findings.raiseAlerts([BAD]);
+
+    const alerts = await store.alerts(reader());
+    expect(alerts).toEqual([
+      {
+        id: expect.any(String),
+        ...BAD,
+        installedAt: expect.any(Date),
+        foundAt: expect.any(Date),
+        sessions: [expect.objectContaining({ sessionId: seen.sessionId })],
+        sessionCount: 1,
+        hiddenSessionCount: 1,
+      },
+    ]);
+    expect(JSON.stringify(alerts)).not.toContain(theirs.sessionId);
+    const notices = await told();
+    expect(notices.get(world.adminId)).toBe("malicious_package_found");
+    expect(notices.get(idOf(world.starter))).toBe("malicious_package_found");
+    expect(notices.get(idOf(member))).toBe("malicious_package_taken");
+    expect(notices.has(idOf(bystander))).toBe(false);
+  });
+
+  test("is not raised for one an admin had let in, or in a workspace that never took it", async () => {
+    await store.allow({
+      workspaceId: world.workspaceId,
+      version: BAD,
+      reason: "known_malware",
+      until: new Date(Date.now() + 86_400_000),
+      userId: world.adminId,
+      principal: world.admin,
+      receiptId: randomUUID(),
+    });
+    await take(await session(true), "foo-utils");
+    await findings.raiseAlerts([BAD]);
+    expect(await store.alerts(reader())).toEqual([]);
+  });
+
+  test("leaves once an admin of its workspace resolves it, and stays away", async () => {
+    await take(await session(true), "foo-utils");
+    await findings.raiseAlerts([BAD]);
+    const [alert] = await store.alerts(reader());
+    const resolve = (workspaceId: string) =>
+      store.resolveAlert({
+        workspaceId,
+        alertId: alert?.id ?? "",
+        userId: world.adminId,
+        principal: world.admin,
+        receiptId: randomUUID(),
+      });
+    expect(await resolve(randomUUID())).toBe(false);
+    expect(await resolve(world.workspaceId)).toBe(true);
+    expect(await resolve(world.workspaceId)).toBe(false);
+    await findings.raiseAlerts([BAD]);
+    expect(await store.alerts(reader())).toEqual([]);
+    expect(
+      await db
+        .select({ result: receipts.result, actor: receipts.actor })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, world.workspaceId),
+            eq(receipts.operation, "resolve_package_alert"),
+          ),
+        ),
+    ).toMatchObject([
+      {
+        result: { package: "foo-utils", version: "2.3.0" },
+        actor: { actor_user_id: world.adminId },
+      },
+    ]);
+    expect(
+      await db
+        .select({ by: packageAlerts.resolvedByUserId })
+        .from(packageAlerts)
+        .where(eq(packageAlerts.workspaceId, world.workspaceId)),
+    ).toEqual([{ by: world.adminId }]);
+  });
+});

@@ -73,6 +73,11 @@ const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
   facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
 };
+const FOUND: MemberNotice = {
+  kind: "malicious_package_found",
+  facts: { name: "foo-utils", version: "1.0.6" },
+};
+const TAKEN: MemberNotice = { ...FOUND, kind: "malicious_package_taken" };
 
 const message = (
   notice: MemberNotice,
@@ -362,6 +367,21 @@ describe("what a notice says", () => {
       "ja",
       "管理者になりました\nサーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
+    [
+      FOUND,
+      "ko",
+      "설치한 패키지가 악성으로 확인됐습니다\n이 워크스페이스의 세션이 설치한 패키지(foo-utils 1.0.6)가 악성으로 확인됐습니다. 이 패키지를 설치한 세션에서 쓴 비밀 값을 교체하세요.",
+    ],
+    [
+      TAKEN,
+      "en",
+      "An installed package was found to be malicious\nfoo-utils 1.0.6, which a session you started installed, was found to be malicious. Replace the secrets used in that session. If you can't, tell a workspace admin.",
+    ],
+    [
+      TAKEN,
+      "ja",
+      "インストール済みのパッケージが悪意のあるものと確認されました\nあなたが開始したセッションがインストールした foo-utils 1.0.6 が、悪意のあるパッケージと確認されました。そのセッションで使ったシークレットを交換してください。交換する権限がない場合は、ワークスペース管理者に知らせてください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
@@ -385,6 +405,8 @@ describe("what a notice says", () => {
       HIDDEN,
       ADDED,
       approve,
+      FOUND,
+      TAKEN,
     ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
@@ -399,6 +421,8 @@ describe("what a notice says", () => {
       `${CONSOLE}/sessions/hidden/h1`,
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
+      `${CONSOLE}/package-security`,
+      `${CONSOLE}/sessions`,
     ]);
   });
 

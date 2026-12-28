@@ -1480,6 +1480,24 @@ describe("credentials and receipts", () => {
     expect(await without.gate.lockfileRead(read)).toBeNull();
   });
 
+  test("[보안] a read of a pull request's checks gets a token that only reads", async () => {
+    const { gate, author } = harness();
+    expect(
+      await gate.pullRequestChecksRead({
+        workspaceId: "owner-a",
+        repositoryId: "app",
+      }),
+    ).not.toBeNull();
+    expect(
+      author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([
+      [
+        "pull_request_checks_read",
+        { actions: "read", checks: "read", pull_requests: "read" },
+      ],
+    ]);
+  });
+
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {
     const { grant, state, author } = harness();
     await grant({ purpose: "clone" });

@@ -141,7 +141,13 @@ describe("the advisory list", () => {
       fix("GHSA-1", "2.0.1", [">=1.0.0 <2.0.1"], "critical"),
       fix("GHSA-2", "1.4.0", [">=1.3.0 <1.4.0"]),
       // A line of an older list, and a fix an advisory names below its flaw.
-      { ...fix("GHSA-3", "9.0.0", []), flaw: undefined },
+      {
+        kind: "fix",
+        ecosystem: "npm",
+        name: "some",
+        id: "GHSA-3",
+        version: "9.0.0",
+      },
       fix("GHSA-4", "1.0.0", ["1.3.5"]),
     ]);
     expect(list.vulnerabilities("npm", "some", "1.3.5")).toEqual([

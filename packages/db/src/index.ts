@@ -79,6 +79,8 @@ import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from
 import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
 import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
+import { createPackageFindingsStoreWith } from "./package-security/package-findings-store.ts";
+import { createPackageSecurityStoreWith } from "./package-security/package-security-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
@@ -90,6 +92,7 @@ import {
   lockRoutinesOn,
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
+import { updatesRoutine } from "./routines/updates-routine.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
@@ -181,6 +184,7 @@ import {
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
+import { enqueueMemberNotice } from "./surface/member-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
@@ -1156,6 +1160,17 @@ export const createPostgresSessionPurge = (
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
+
+/** The package security screen, a deleted source's title withheld. */
+export const createPostgresPackageSecurityStore = (db: Database) =>
+  createPackageSecurityStoreWith(db, {
+    servedTitle: sessionSources.servedTitle,
+    updatesRoutine,
+  });
+
+/** What is found in the packages sessions took, telling people of an alert. */
+export const createPostgresPackageFindingsStore = (db: Database) =>
+  createPackageFindingsStoreWith(db, enqueueMemberNotice);
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>

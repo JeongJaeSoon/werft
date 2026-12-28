@@ -36,7 +36,13 @@ export type PackageInstall = {
 export type PackageHoldReason = "known_malware" | "release_too_new";
 
 /** A version an admin let in, as the packages route is told of it. */
-export type PackageAllowance = { version: string; reason: PackageHoldReason };
+export type PackageAllowance = {
+  registry: string;
+  package: string;
+  /** `*` is every version. */
+  version: string;
+  reason: PackageHoldReason;
+};
 
 /** A version a repository's lockfile holds: its registry, name and version. */
 export type RepositoryLockedVersion = [
@@ -47,8 +53,28 @@ export type RepositoryLockedVersion = [
 
 export type PackageAdvisoryNote = {
   id: string;
-  severity: FlawSeverity;
   summary: string;
+};
+
+/** A version with a known serious vulnerability that has a fix. */
+export type VulnerablePackage = {
+  registry: string;
+  name: string;
+  version: string;
+  /** Of the worst of `advisories`, which comes first. */
+  severity: FlawSeverity;
+  /** The version that fixes all of them. */
+  fixed: string;
+  advisories: PackageAdvisoryNote[];
+};
+
+/** A vulnerable version a session added, as its agent is told of it. */
+export type PackageNotice = {
+  name: string;
+  version: string;
+  severity: FlawSeverity;
+  advisoryId: string;
+  fixed: string;
 };
 
 /** How the checks of a pull request stand. */

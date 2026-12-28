@@ -35,6 +35,8 @@ export const packageAdvisoryList = pgTable(
     generatedAt: timestamp("generated_at", { withTimezone: true }),
     triedAt: timestamp("tried_at", { withTimezone: true }),
     failing: boolean().notNull().default(false),
+    // The list every version taken before it was last checked against.
+    checkedSha256: text("checked_sha256"),
   },
   (table) => [
     check("package_advisory_list_one_row_check", sql`${table.id}`),
@@ -194,6 +196,8 @@ export const repositoryLockfiles = pgTable(
     triedAt: timestamp("tried_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // The advisory list its vulnerable packages were worked out from.
+    checkedSha256: text("checked_sha256"),
   },
   (table) => [
     primaryKey({
@@ -288,7 +292,7 @@ export const sessionPackageNotices = pgTable(
     advisoryId: text("advisory_id").notNull(),
     fixed: text().notNull(),
     // The attempt whose heartbeat took it, and when.
-    toldAttemptId: uuid("told_attempt_id"),
+    toldAttemptId: text("told_attempt_id"),
     toldAt: timestamp("told_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

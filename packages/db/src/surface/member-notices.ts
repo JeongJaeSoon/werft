@@ -437,7 +437,9 @@ export function createPostgresMemberNoticeStore(
           const skip =
             unreachable(row) ??
             // For who is an admin as it is sent, not as it was queued.
-            (row.notice.kind === "admin_added" && !row.admin
+            ((row.notice.kind === "admin_added" ||
+              row.notice.kind === "malicious_package_found") &&
+            !row.admin
               ? "not_an_admin"
               : null) ??
             (row.linked_id === row.slack_user_id ? null : "account_changed");

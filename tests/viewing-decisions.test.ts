@@ -125,6 +125,21 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/admin/session-cleanups": [
     [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
   ],
+  "/v1/admin/package-security/updates": [
+    [`${DB}/package-security/repository-updates.ts`, "shownTo("],
+  ],
+  "/v1/admin/package-security/update": [
+    [`${DB}/package-security/repository-updates.ts`, "shownTo("],
+  ],
+  "/v1/admin/package-security/alerts": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/package-security/block": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/package-security/install": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
+  ],
   "/v1/admin/sessions":
     "session.admin_list: who made each session and its state, no title",
   "/v1/admin/conversation-hiding-preview": [

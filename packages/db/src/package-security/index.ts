@@ -5,6 +5,7 @@ export {
   settlePackageAdvisoryFetch,
   storePackageAdvisoryList,
 } from "./advisory-list.ts";
+export { allowancesOfPackagesToken } from "./allowances.ts";
 export {
   recordPackageHold,
   type SessionPackagesSwitch,
@@ -12,3 +13,5 @@ export {
 } from "./package-holds.ts";
 export { recordPackageInstalls } from "./package-installs.ts";
 export { sessionOfPackagesToken } from "./packages-token.ts";
+export { recordUpdateSession } from "./repository-updates.ts";
+export { packageNoticesOf, takePackageNotices } from "./session-notices.ts";

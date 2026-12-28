@@ -23,6 +23,7 @@
     "./follow-ups-api": "./src/conversations/follow-ups-api.ts",
     "./repository-reads": "./src/conversations/repository-reads.ts",
     "./task-proposals-api": "./src/conversations/task-proposals-api.ts",
+    "./package-security": "./src/package-security/index.ts",
     "./watches-api": "./src/waits/watches-api.ts",
     "./conversation-waits": "./src/domain/conversation-waits.ts",
     "./errors": "./src/shared/error-definitions.ts"

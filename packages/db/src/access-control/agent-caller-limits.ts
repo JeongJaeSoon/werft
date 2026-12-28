@@ -318,6 +318,7 @@ async function reachOf(
   },
 ): Promise<SessionReach> {
   const github = await sessionGitHubMcpOf(tx, {
+    id: null,
     agentReleaseId: releaseId,
     githubPolicySource: input.githubPolicySource,
   });

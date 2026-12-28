@@ -48,6 +48,7 @@ import {
   type GitHubLockfileReadGate,
   GitHubPermissionError,
   type GitHubPermissions,
+  type GitHubPullRequestChecksReadGate,
   type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
@@ -56,6 +57,7 @@ import {
   type GitHubWork,
   githubRefusalMessage,
   LOCKFILE_READ_PERMISSIONS,
+  PULL_REQUEST_CHECKS_READ_PERMISSIONS,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
@@ -131,7 +133,8 @@ export function createGitHubGate(deps: {
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
   GitHubConfigReadGate &
-  GitHubLockfileReadGate {
+  GitHubLockfileReadGate &
+  GitHubPullRequestChecksReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -144,7 +147,11 @@ export function createGitHubGate(deps: {
   };
   async function contentsRead(
     read: GitHubReleaseRead | GitHubConfigRead,
-    purpose: "release_instructions" | "config_read" | "lockfile_read",
+    purpose:
+      | "release_instructions"
+      | "config_read"
+      | "lockfile_read"
+      | "pull_request_checks_read",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
     const release = "ownerId" in read;
@@ -788,6 +795,14 @@ export function createGitHubGate(deps: {
         { workspaceId, repositoryId },
         "lockfile_read",
         LOCKFILE_READ_PERMISSIONS,
+      );
+      return grant?.api ?? null;
+    },
+    async pullRequestChecksRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "pull_request_checks_read",
+        PULL_REQUEST_CHECKS_READ_PERMISSIONS,
       );
       return grant?.api ?? null;
     },

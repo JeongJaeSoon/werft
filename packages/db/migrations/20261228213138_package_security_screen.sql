@@ -67,7 +67,7 @@ CREATE TABLE "session_package_notices" (
 	"severity" text NOT NULL,
 	"advisory_id" text NOT NULL,
 	"fixed" text NOT NULL,
-	"told_attempt_id" uuid,
+	"told_attempt_id" text,
 	"told_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_package_notices_pk" PRIMARY KEY("session_id","registry","name"),

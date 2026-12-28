@@ -5,8 +5,10 @@ import {
   PACKAGE_REGISTRY_NAMES,
   type PackageRegistry,
 } from "@werft-ai/platform";
-import { PACKAGE_ECOSYSTEMS } from "@werft-ai/system/package-advisories";
-import { JUDGED_ECOSYSTEMS } from "../apps/egress-proxy/src/package-security/judge.ts";
+import {
+  JUDGED_ECOSYSTEMS,
+  PACKAGE_ECOSYSTEMS,
+} from "@werft-ai/system/package-advisories";
 import {
   packageAdvisoryList,
   packageAlerts,
@@ -50,6 +52,7 @@ const COLUMNS = {
       generatedAt: "when the list was made",
       triedAt: "when a newer one was last looked for",
       failing: "whether that try failed",
+      checkedSha256: "of the list the versions taken were last judged by",
     },
   },
   package_versions: {
@@ -112,6 +115,7 @@ const COLUMNS = {
       versions: "public packages in its lockfiles",
       readAt: "time",
       triedAt: "time",
+      checkedSha256: "of the list they were last judged by",
     },
   },
   repository_vulnerable_packages: {
