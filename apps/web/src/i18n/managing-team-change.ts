@@ -206,7 +206,7 @@ export const managingTeamChangeEn: Record<
   "teamCut.reconnectBody":
     "The value you enter is added only to requests to {hosts}.",
   "teamCut.reconnectAsk":
-    "A workspace admin has to allow the address. If it is refused, ask for it under the refusal log in this tab.",
+    "A workspace admin has to allow the address. If it is blocked, ask for it under Blocked addresses in this tab.",
   "teamCut.reconnecting": "Connecting…",
   "teamCut.reconnected": "Reconnected {name}.",
   "teamCut.taken":

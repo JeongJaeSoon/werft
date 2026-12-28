@@ -270,6 +270,7 @@ function TeamDetail({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const managesTeams = useHasPermission("team.manage");
   const read = useQuery(teamQuery(client, row.id));
   const detail = read.data as GetTeamResponse | undefined;
   const principal = useMe()?.principal;
@@ -295,6 +296,21 @@ function TeamDetail({
               role: t(TEAM_ROLE_LABEL[row.myRole]),
             })}
           </Text>
+        ) : null}
+        {/* Its people pick the team's managing channel there; whoever manages
+            teams has the page's own button. */}
+        {row.myRole && !managesTeams ? (
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="mt-1 justify-self-start"
+          >
+            <RouterLink to="/members/teams/$teamId" params={{ teamId: row.id }}>
+              {t("teams.directory.settings")}
+              <ChevronRight aria-hidden="true" />
+            </RouterLink>
+          </Button>
         ) : null}
       </div>
       <section className="grid gap-1">

@@ -116,6 +116,7 @@ export const teamsKo = {
     "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
   "teams.directory.admins": "어드민: {names}",
   "teams.directory.manage": "관리에서 바꾸기",
+  "teams.directory.settings": "팀 설정",
   "teams.directory.pick": "팀을 고르면 구성원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
   "teams.directory.agentCount": "맡은 에이전트 {count}",
@@ -245,6 +246,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
   "teams.directory.admins": "Admins: {names}",
   "teams.directory.manage": "Change in admin",
+  "teams.directory.settings": "Team settings",
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
@@ -377,6 +379,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "チームの作成や人の追加・削除は管理者が行います。",
   "teams.directory.admins": "管理者: {names}",
   "teams.directory.manage": "管理で変更",
+  "teams.directory.settings": "チームの設定",
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",
   "teams.directory.detailLabel": "チーム情報",

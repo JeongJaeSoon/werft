@@ -187,10 +187,10 @@ test("the page keeps its title while it loads and when it cannot", async () => {
   await screen.findByRole("heading", { name: "역할과 권한" });
   expect(screen.queryByRole("tab") === null).toBe(true);
   await act(async () =>
-    answer(apiError(503, "DEPENDENCY_UNAVAILABLE", "down", true)),
+    answer(apiError(503, "BACKEND_UNAVAILABLE", "down", true)),
   );
   await screen.findByRole("button", { name: "다시 시도" });
-  expect(document.body.textContent).not.toContain("DEPENDENCY_UNAVAILABLE");
+  expect(document.body.textContent).not.toContain("BACKEND_UNAVAILABLE");
   screen.getByRole("heading", { name: "역할과 권한" });
 });
 

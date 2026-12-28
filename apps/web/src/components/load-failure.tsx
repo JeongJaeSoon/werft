@@ -24,8 +24,9 @@ export function failedRead(read: {
 }
 
 /**
- * A read that failed: what to do about it, never the API's error code, with a
- * button that asks again. A read that failed while an earlier answer is still
+ * A read that failed: what to do about it, with a button that asks again. The
+ * API's error code shows only where there are no words for it, as the one thing
+ * to quote when asking for help. A read that failed while an earlier answer is still
  * on screen (`kept`) is an alert above it. A 403 is not this; each screen says
  * who may see it instead.
  */
@@ -54,11 +55,24 @@ export function LoadFailure({
       : undefined) ??
     guidanceFor(code, locale) ??
     t("error.UNKNOWN");
+  // "UNKNOWN" is the client's own word for an answer that names no code.
+  const wordless =
+    !guidance && code !== "UNKNOWN" && said === t("error.UNKNOWN")
+      ? code
+      : undefined;
   if (kept) {
     return (
       <Alert variant="red" role="alert">
         <AlertTitle>{t("status.loadFailed")}</AlertTitle>
-        <AlertDescription>{said}</AlertDescription>
+        <AlertDescription>
+          {said}
+          {wordless ? (
+            <>
+              {" "}
+              <code className="wrap-anywhere">{wordless}</code>
+            </>
+          ) : null}
+        </AlertDescription>
         {stale ? <AlertDescription>{stale}</AlertDescription> : null}
         <AlertActions>
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
@@ -72,6 +86,7 @@ export function LoadFailure({
     <ErrorState
       title={t("status.loadFailed")}
       guidance={said}
+      code={wordless}
       retry={onRetry}
       retryLabel={t("common.retry")}
     />
