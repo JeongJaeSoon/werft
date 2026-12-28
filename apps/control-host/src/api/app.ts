@@ -288,8 +288,8 @@ export class ApiHttpError extends CodedError<ApiErrorCode> {
 
 // A lost connection or a pool line that stopped moving (isConnectionFailure;
 // a line that moves is waited out, never answered), insufficient resources (53xxx:
-// too many connections, disk full), operator intervention (57xxx: owner
-// shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
+// too many connections, disk full), operator intervention (57xxx: a
+// shutdown on command, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
 // 55P03 a lock_timeout: nothing it wrote landed, so the same request can
 // simply be sent again), or the request's own deadline. Walks the cause

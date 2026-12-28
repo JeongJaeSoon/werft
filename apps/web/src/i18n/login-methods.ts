@@ -82,7 +82,7 @@ export const loginMethodsKo = {
   "loginMethods.unlinkRemaining":
     "이 수단을 끊으면 남은 수단으로만 로그인할 수 있습니다. 남은 수단으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
-    "비밀번호가 지워집니다. 다시 쓰려면 새로 만들어야 합니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
+    "비밀번호가 삭제됩니다. 새 비밀번호는 워크스페이스 오너만 만들 수 있습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
     "{name} 로그인을 해제했습니다. 세션 {count}개가 로그아웃됐습니다.",
   "loginMethods.done.linked":
@@ -180,7 +180,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkRemaining":
     "Once you disconnect this method, you can sign in only with the ones that remain. Check first that you can sign in with one of them.",
   "loginMethods.unlinkConsequence.password":
-    "Your password is erased. To use one again you have to create a new one. Every session signed in with the password is logged out, this one included if it is one of them.",
+    "Your password is deleted. Only a workspace owner can create a new one for themselves. Every session signed in with the password is logged out, this one included if it is one of them.",
   "loginMethods.done.unlinked":
     "Disconnected the {name} login. {count} sessions were logged out.",
   "loginMethods.done.linked":
@@ -281,7 +281,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkRemaining":
     "この方法の連携を解除すると、残りの方法でしかログインできません。残りの方法でログインできるか、先に確認してください。",
   "loginMethods.unlinkConsequence.password":
-    "パスワードは消去されます。もう一度使うには、新しく作成します。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
+    "パスワードは削除されます。新しいパスワードを作成できるのはワークスペースオーナーだけです。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
   "loginMethods.done.unlinked":
     "{name} ログインの連携を解除しました。セッションを {count} 件ログアウトしました。",
   "loginMethods.done.linked":

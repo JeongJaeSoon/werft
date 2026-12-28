@@ -374,9 +374,9 @@ const kept = (ids: readonly string[] | undefined): Kept =>
   new Set(ids?.map((id) => id.toLowerCase()));
 
 /**
- * Takes the named owners away but those kept. A manager of the new team, and
- * that team itself, manages the agent through it: their rows always go, and are
- * not among those answered.
+ * Takes the managers named to the agent away but those kept. A manager of the
+ * new team, and that team itself, manages the agent through it: their rows
+ * always go, and are not among those answered.
  */
 async function cutAdmins(
   tx: Database,

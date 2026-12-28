@@ -99,8 +99,15 @@ export async function requireReauthActionPermitted(
         id: workspaceId,
       });
       return;
-    // Their own account, from their own session.
+    // The first one is for whoever may come to hold the emergency sign-in.
     case "create_password":
+      if (!authorization) throw notOwner();
+      await requirePermitted(authorization, caller, "workspace.manage", {
+        kind: "workspace",
+        id: workspaceId,
+      });
+      return;
+    // Their own account, from their own session.
     case "link_login_method":
       return;
     default:
@@ -196,6 +203,7 @@ export async function runReauthAction(
         }),
       );
       if (outcome === "has_password") throw hasPassword();
+      if (outcome === "not_owner") throw notOwner();
       if (outcome !== "created") {
         throw reauthRefused(deps.logger, who, outcome);
       }
@@ -223,6 +231,14 @@ export async function runReauthAction(
       return unhandled(kind);
   }
 }
+
+const notOwner = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "Only an owner of the workspace makes their first one here",
+    undefined,
+    { reason_code: "role" },
+  );
 
 const hasPassword = () =>
   new SessionServiceError(

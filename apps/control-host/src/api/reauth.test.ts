@@ -1328,6 +1328,25 @@ describe("making the first password after signing in again", () => {
     expect(await logsIn(SAM, word)).toBe(401);
   });
 
+  test("[보안] a member starts none, and one who stopped being an owner on the way ends with none", async () => {
+    const at = { sub: "demoted-at-a", email: "demoted@example.com" };
+    const demoted = await joinAtA(at);
+    const word = made();
+    const finish = await answered(
+      await begin(demoted.session, word),
+      a,
+      again(at),
+    );
+    await db
+      .update(schema.memberships)
+      .set({ role: "member" })
+      .where(eq(schema.memberships.userId, demoted.id));
+    expect((await finish([demoted.session])).status).toBe(403);
+    const refused = await begin(demoted.session, word);
+    expect(refused.status).toBe(403);
+    expect(await logsIn(at.email, word)).toBe(401);
+  });
+
   test("it is sent with this action alone, and this action with it", async () => {
     expect((await begin(sam.session)).status).toBe(400);
     expect((await begin(sam.session, "short")).status).toBe(400);

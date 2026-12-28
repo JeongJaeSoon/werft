@@ -124,8 +124,8 @@ export const agentSchema = z
         "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
     }),
     /**
-     * The team whose members administer the agent (in the holding team that
-     * took agents which had none, only its managers). Every agent has one.
+     * The team whose managers manage the agent; its other members use it.
+     * Every agent has one.
      */
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */

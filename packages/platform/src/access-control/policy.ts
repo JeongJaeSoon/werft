@@ -780,7 +780,7 @@ export function createAuthorizationPolicy(
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }
-    // A manager who is not the primary owner is refused before the share is
+    // An owner who is not the primary owner is refused before the share is
     // read; a member and a key meet the role table further down as before.
     if (
       needs?.workspace === "primary_owner" &&

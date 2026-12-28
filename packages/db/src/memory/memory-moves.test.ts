@@ -1187,16 +1187,15 @@ describe("the memory files that no folder could be chosen for", () => {
     expect((await counts()).slice(6).sort()).toEqual(["1/0", "1/0", null]);
   });
 
-  test("a mover with no name but their email is told of in the plain words alone, and a channel the agent left is told nothing", async () => {
+  test("a mover without a name is told of in the plain words alone, and a channel the agent left is told nothing", async () => {
     const s = await scene();
     const first = await s.channel("C0FIRST", {
       kind: "channel",
       ...at("C0FIRST"),
     });
-    await client.query(
-      "UPDATE users SET display_name = upper(email) WHERE id = $1",
-      [idOf(s.admin)],
-    );
+    await client.query("UPDATE users SET display_name = ' ' WHERE id = $1", [
+      idOf(s.admin),
+    ]);
     const from = { by: await s.session(), from: [said("C0FIRST")] };
     const a = await s.file("a.md", from);
     const b = await s.file("b.md", from);

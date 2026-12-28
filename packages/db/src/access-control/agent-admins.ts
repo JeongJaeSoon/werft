@@ -46,10 +46,10 @@ import { shownName } from "./user-names.ts";
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
- * team of the workspace for a manager, else only one the actor is in.
- * Share-locks the team, then the actor's member row. The holding team of migration 0243 is
- * never a destination, for anyone: its agents keep their old session
- * visibility, which another agent must not get by being moved there. `keep` is
+ * team of the workspace for an owner, else only one the actor is in.
+ * Share-locks the team, then the actor's member row. The holding team of
+ * migration 0243 is never a destination, for anyone: its agents keep their old
+ * session visibility, which another agent must not get by being moved there. `keep` is
  * the agent's current team, which may stay.
  */
 export async function managingTeamAllowed(

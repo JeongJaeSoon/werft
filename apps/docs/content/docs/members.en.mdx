@@ -56,7 +56,7 @@ Invite tokens are single-use. Accepting signs the person in immediately and writ
 ### Accepting with a password
 
 1. Open the invite link to reach the **Accept invite** screen.
-2. Choose **No, I am new here** to set a new password (12 characters or more) and optional name (defaults to the email), or choose **Yes, I have an account** to enter your current password (unchanged; a wrong password returns `401` and leaves the invite unspent).
+2. Choose **No, I am new here** to set a new password (12 characters or more) and optional name (defaults to the part of the email before `@`), or choose **Yes, I have an account** to enter your current password (unchanged; a wrong password returns `401` and leaves the invite unspent).
 
 This toggle changes only the form fields. The server checks whether an account already exists under the invited email: if one exists, even choosing **No, I am new here** verifies the entered password against the existing account and ignores the name field.
 

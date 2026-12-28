@@ -19,7 +19,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
-import { useMe } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonKey } from "../components/refusal.ts";
@@ -167,6 +167,8 @@ export function LoginMethods() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const me = useMe();
+  // The first password is an owner's to make, as the server judges.
+  const makesPassword = useHasPermission("workspace.manage");
   const [held, leaveFor] = useLeave();
   const queryClient = useQueryClient();
   const key = scopedKey(client, "my-login-methods");
@@ -396,7 +398,7 @@ export function LoginMethods() {
             />
           );
         })}
-        {byPassword ? null : (
+        {byPassword || !makesPassword ? null : (
           <MethodRow
             name={t("loginMethods.password")}
             state={{ on: false, label: t("loginMethods.state.none") }}

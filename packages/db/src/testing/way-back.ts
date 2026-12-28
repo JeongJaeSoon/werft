@@ -9,6 +9,7 @@ export const ROLE_MIGRATIONS = [
   "_agent_keeps_live_manager",
   "_owner_recovered_notices",
   "_drop_grants",
+  "_names_without_email",
 ] as const;
 
 // Where the upgrade's steps are: a release moves them from the first folder

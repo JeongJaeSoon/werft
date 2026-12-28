@@ -904,15 +904,15 @@ test("[보안] only the workspace's own owner leaves GitHub out of its first ste
     send(cookieFor("member"), body),
     send(cookieFor("member"), "not json"),
     send(null, body),
-    send(cookieFor("admin"), body, OTHER_WORKSPACE),
-    send(cookieFor("admin"), "{}"),
-    send(cookieFor("admin"), " ".repeat(REQUEST_BODY_MAX_BYTES) + body),
+    send(cookieFor("owner"), body, OTHER_WORKSPACE),
+    send(cookieFor("owner"), "{}"),
+    send(cookieFor("owner"), " ".repeat(REQUEST_BODY_MAX_BYTES) + body),
   ])
     statuses.push((await sent).status);
   expect(statuses).toEqual([403, 403, 401, 404, 400, 413]);
   expect(githubSkips).toEqual([]);
 
-  const saved = await send(cookieFor("admin"), body);
+  const saved = await send(cookieFor("owner"), body);
   expect(await saved.json()).toEqual({
     github_setup_skipped: true,
     receipt_id: PUBLIC_WEB_READ_RECEIPT,

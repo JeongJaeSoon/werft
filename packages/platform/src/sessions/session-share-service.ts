@@ -110,7 +110,11 @@ export function createSessionShareService(deps: {
       });
       const share = await store.get(caller.ownerId, sessionId);
       if (!share) throw NOT_FOUND();
-      return shareView(share);
+      const { audience_teams, ...view } = shareView(share);
+      // A key reads no team's name: it is told the ids alone.
+      return caller.subject.principal.kind === "user" && audience_teams
+        ? { ...view, audience_teams }
+        : view;
     },
 
     async getShareAccess(

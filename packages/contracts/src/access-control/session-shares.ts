@@ -64,7 +64,7 @@ export const sessionShareSchema = z
     }),
     audience_teams: z.array(z.string()).optional().meta({
       description:
-        "While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, and from a server older than the field.",
+        "While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, to an API key, and from a server older than the field.",
     }),
     audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
       description:

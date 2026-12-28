@@ -36,13 +36,14 @@ function renameSelf(
       return { outcome: "not_member" as const };
     }
     if (user.displayName !== input.displayName) {
-      await tx
+      const [saved] = await tx
         .update(users)
         .set({ displayName: input.displayName })
-        .where(eq(users.id, input.userId));
+        .where(eq(users.id, input.userId))
+        .returning({ displayName: users.displayName });
       await writeUserWorkspaceReceipt(tx, input, "rename_self", {
         from: user.displayName,
-        to: input.displayName,
+        to: saved?.displayName,
       });
     }
     return { outcome: "saved" as const };
@@ -51,7 +52,7 @@ function renameSelf(
 
 function fillBlankName(db: Database, input: RenameSelfInput): Promise<void> {
   return db.transaction(async (tx) => {
-    const filled = await tx
+    const [filled] = await tx
       .update(users)
       .set({ displayName: input.displayName })
       .where(
@@ -60,11 +61,11 @@ function fillBlankName(db: Database, input: RenameSelfInput): Promise<void> {
           sql`${users.displayName} !~ '[^[:space:]]'`,
         ),
       )
-      .returning({ id: users.id });
-    if (filled.length === 0) return;
+      .returning({ displayName: users.displayName });
+    if (!filled) return;
     await writeUserWorkspaceReceipt(tx, input, "rename_self", {
       from: "",
-      to: input.displayName,
+      to: filled.displayName,
       via: "login_provider",
     });
   });

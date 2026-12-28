@@ -350,7 +350,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       name: "ci-deploy",
       agent_id: agentIds.mine,
       created_by: memberId,
-      created_by_user: { id: memberId, display_name: "member@example.com" },
+      created_by_user: { id: memberId, display_name: "member" },
       last_used_at: null,
     });
     agentKey = created.secret;
@@ -743,7 +743,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       .parse(raw)
       .items.find((key) => key.id === agentKeyId);
     expect(row).toMatchObject({
-      created_by_user: { id: memberId, display_name: "member@example.com" },
+      created_by_user: { id: memberId, display_name: "member" },
       last_used_at: usedAt?.toISOString(),
     });
     for (const item of raw.items) {

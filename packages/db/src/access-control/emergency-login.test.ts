@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  invites,
   loginMethods,
   loginSettings,
   memberships,
@@ -24,7 +25,9 @@ import {
   consumePasswordReset,
   createWebSession,
   issueOperatorPasswordReset,
+  issuePasswordReset,
 } from "./identity.ts";
+import { createPostgresInviteStore } from "./invites.ts";
 import { createPostgresLoginMethodStore } from "./login-methods.ts";
 import { createPostgresLoginSettingsStore } from "./login-settings.ts";
 import {
@@ -245,6 +248,72 @@ describe("making the first password", () => {
       },
     ]);
     expect(await signsIn(other)).toBe(true);
+  });
+
+  test("[보안] is an owner's: a member makes none, nor does an owner who became one", async () => {
+    const member = idOf(await person(db, workspaceId, "member"));
+    for (const userId of [member, other]) {
+      await dropPassword(userId);
+      const { proof } = await provider(userId);
+      await db
+        .update(memberships)
+        .set({ role: "member" })
+        .where(eq(memberships.userId, userId));
+      expect(await createPassword(userId, proof())).toBe("not_owner");
+      expect(await signsIn(userId)).toBe(false);
+    }
+    expect(await resultOf("link_login_method")).toEqual([]);
+  });
+
+  test("a member's invite and the link to replace a password work as they did", async () => {
+    const email = "new@example.invalid";
+    const tokenHash = randomBytes(32);
+    await db.insert(invites).values({
+      id: randomUUID(),
+      workspaceId,
+      email,
+      role: "member",
+      tokenHash,
+      invitedBy: owner,
+      expiresAt: new Date(Date.now() + HOUR),
+    });
+    const joined = randomUUID();
+    const accepted = await createPostgresInviteStore(db).acceptInvite({
+      tokenHash,
+      account: {
+        kind: "new",
+        userId: joined,
+        passwordHash: randomUUID(),
+        displayName: "New",
+        loginMethodId: randomUUID(),
+      },
+      session: {
+        id: randomUUID(),
+        tokenHash: randomBytes(32),
+        ttlMs: HOUR,
+        userAgent: null,
+        maxLive: 5,
+      },
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
+    expect(accepted).toMatchObject({ outcome: "accepted", role: "member" });
+    expect(await signsIn(joined)).toBe(true);
+
+    const made = link();
+    const reset = await issuePasswordReset(db, {
+      id: made.id,
+      tokenHash: made.tokenHash,
+      ttlMs: made.ttlMs,
+      receiptId: made.receiptId,
+      userId: joined,
+      workspaceId,
+      issuedBy: owner,
+      issuerPasswordHash: hash,
+      requestId: randomUUID(),
+    });
+    expect(reset.outcome).toBe("issued");
+    expect(await useLink(made.tokenHash)).toMatchObject({ outcome: "reset" });
   });
 
   test("another account's sign-in makes none", async () => {

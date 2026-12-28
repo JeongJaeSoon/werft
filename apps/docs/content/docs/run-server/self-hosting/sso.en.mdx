@@ -141,7 +141,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
-- Unlinking your password deletes it. An account without a password makes one with **Create** on the same screen: enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
+- Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -158,6 +158,8 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 ### 10. Close password sign-in and emergency login [#10-비밀번호-로그인-닫기와-비상-관리자]
 
 To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, the primary owner can sign in with a password in case providers fail. This is the **emergency login**.
+
+While it is on, someone with a password still signs in with it after losing their provider account. To allow company login alone, turn password login off, and [disable](/members) people who left in Werft too.
 
 Nobody is chosen for the emergency login: it always goes with the primary owner, and moves when that role is transferred. While password sign-in is closed, the primary owner's password cannot be unlinked (`409`, `emergency_login`).
 
