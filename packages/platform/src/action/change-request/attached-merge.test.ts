@@ -465,6 +465,13 @@ describe.each([
         unanswered ? true : undefined,
       );
     }
+    // Only read when GitHub did not answer, so nothing was closed.
+    const unread = others();
+    unread.readStatus = 502;
+    expect((await refusalOf(closeOther(unread))).details).toMatchObject({
+      refusal: "forge_failed",
+    });
+    expect(unread.receipts.at(-1)?.result.unanswered).toBeUndefined();
   });
 
   test("one in a repository off the agent's list is refused before GitHub is asked", async () => {

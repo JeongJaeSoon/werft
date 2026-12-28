@@ -235,7 +235,10 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     emergencyStopped: false,
   };
   const fail = (call: string) => {
-    if (world.stoppedAtSend && call !== "find") {
+    if (
+      world.stoppedAtSend &&
+      ["create", "update", "merge", "comment"].includes(call)
+    ) {
       throw new GitHubGateError(
         "session_stopped",
         "gate-receipt",
