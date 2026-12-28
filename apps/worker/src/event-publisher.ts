@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { isRetryable, type WorkerGatewayClient } from "@werft-ai/runtime-core";
 
-import { fittedEvent, jsonBytes } from "./event-size.ts";
+import { answerParts, fittedEvent, jsonBytes } from "./event-size.ts";
 import type { SecretScrubber } from "./secret-scrubber.ts";
 
 type Queued = { event: WorkerEvent; bytes: number; turnId: string | null };
@@ -132,12 +132,15 @@ export class EventPublisher {
           : { masked_secrets: maskedSecrets }),
       });
       // Masked before it is cut: half a value would not be found.
-      const fitted = fittedEvent(
-        this.scrubber.forReader(whole),
-        EVENTS_MAX_BYTES,
-      );
-      this.queue.push({ event: fitted, bytes: jsonBytes(fitted), turnId });
-      this.nextSequence += 1;
+      const masked = this.scrubber.forReader(whole);
+      for (const part of answerParts(masked, EVENTS_MAX_BYTES)) {
+        const fitted = fittedEvent(
+          { ...part, source_sequence: this.nextSequence },
+          EVENTS_MAX_BYTES,
+        );
+        this.queue.push({ event: fitted, bytes: jsonBytes(fitted), turnId });
+        this.nextSequence += 1;
+      }
     }
     this.wake();
     this.kick();

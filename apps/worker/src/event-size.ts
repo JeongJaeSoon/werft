@@ -7,6 +7,56 @@ export const jsonBytes = (value: unknown): number =>
   Buffer.byteLength(JSON.stringify(value));
 
 /**
+ * `event` as it is, or a long answer as events of at most `maxBytes` that
+ * readers join again (`continues`): nothing of an answer is left out. As for
+ * `fittedEvent`, only once its secrets are masked.
+ */
+export function answerParts(event: WorkerEvent, maxBytes: number) {
+  if (event.event !== "assistant" || jsonBytes(event) <= maxBytes) {
+    return [event];
+  }
+  const message = event.data.message as { content?: unknown } | undefined;
+  const [block] = Array.isArray(message?.content) ? message.content : [];
+  if (block?.type !== "text" || typeof block.text !== "string") return [event];
+  const { masked_secrets, ...rest } = event;
+  const part = (text: string, first: boolean): WorkerEvent => ({
+    ...rest,
+    ...(first && masked_secrets !== undefined ? { masked_secrets } : {}),
+    data: {
+      ...event.data,
+      message: { ...message, content: [{ ...block, text }] },
+      ...(first ? {} : { continues: true as const }),
+    },
+  });
+  const room = maxBytes - jsonBytes(part("", false)) - 64;
+  // Too much beside the text to be cut into parts.
+  if (room < LEAST_KEPT_BYTES) return [event];
+  const parts: WorkerEvent[] = [];
+  for (let left: string = block.text; left !== ""; ) {
+    const text = left.slice(0, startWithin(left, room));
+    parts.push(part(text, parts.length === 0));
+    left = left.slice(text.length);
+  }
+  return parts;
+}
+
+/** How much of `text` one part of `room` bytes takes. */
+function startWithin(text: string, room: number): number {
+  let end = Math.min(text.length, room);
+  for (;;) {
+    const bytes = jsonBytes(text.slice(0, end));
+    if (bytes <= room) break;
+    end = Math.floor((end * room) / bytes);
+  }
+  if (end === text.length) return end;
+  // At a line's end where one is near: a reader that does not join the parts
+  // then breaks no line in two.
+  const line = text.lastIndexOf("\n", end - 1) + 1;
+  if (line > end / 2) return line;
+  return /[\uD800-\uDBFF]/.test(text.charAt(end - 1)) ? end - 1 : end;
+}
+
+/**
  * `event` in at most `maxBytes` of JSON: its long texts are cut in the middle,
  * all at one length, and the console says how much is missing there. Lists and
  * objects still too large after that become the start and end of their JSON.
