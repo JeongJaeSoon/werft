@@ -6,11 +6,8 @@ import { refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 
 /** What the follow-up tool tells the model it is for. */
 export const FOLLOW_UP_TOOL_DESCRIPTION = [
-  "Sets a reminder: one time to look at this thread again by yourself. When it comes, Werft starts a new turn of yours here, and what you find you say in this thread. Use it when the person asks you to look, check or remind them again later, once. Call it a reminder to people, 리마인드 in Korean and リマインド in Japanese, as their screens do.",
-  "`action` is `set` with `after_minutes`, how long from now, and `note`, what to look at then in your own words: you read it again at that time. For a time of day, such as tomorrow at nine, set it once and read the answer: it says the time now and the time set on the clock of the person who asked, so set it again if it is not when they meant. Or `cancel` to turn off the reminder set in this thread.",
-  "A thread has one at a time: setting another takes the place of the same person's, and one someone else asked for stays as it is. For something again and again, such as every ten minutes or at a set time every day or week, use propose_routine if you have it, not this.",
-  "Promise to come back only after this tool answered that it is set. Each time you come back is paid from your own monthly budget.",
-  "It is not the turn's decision: after it answers, call a decision tool, and with reply say when you will look again, or why you cannot.",
+  "Sets a reminder: one time to look at this thread again by yourself, such as tomorrow at three. Werft starts a new turn of yours here then, and what you find you say in this thread. Use it when the person asks you to look, check or tell them again later, once; for something again and again, use propose_routine if you have it. To people it is a reminder, 리마인드 in Korean and リマインド in Japanese.",
+  "A thread has one at a time: setting another takes the place of the same person's. Promise to come back only after this answered that it is set. It is not the turn's decision: then say with reply when you will look again, or why you cannot.",
 ].join(" ");
 
 /** The contract's followUpToolArgsSchema judges it. */
@@ -21,13 +18,15 @@ export const FOLLOW_UP_TOOL_INPUT_SCHEMA = {
     after_minutes: {
       type: "number",
       exclusiveMinimum: 0,
-      description: "Required to set, in minutes from now; left out to cancel.",
+      description:
+        "Required to set, in minutes from now. For a time of day, set it once: the answer says the time now and the time set on the person's clock, so set it again if it is not when they meant.",
     },
     note: {
       type: "string",
       minLength: 1,
       maxLength: TASK_INTERPRETATION_TEXT_MAX,
-      description: "Required to set; left out to cancel.",
+      description:
+        "Required to set: what to look at then, in your own words. You read it again then.",
     },
   },
   required: ["action"],

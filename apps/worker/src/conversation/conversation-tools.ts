@@ -35,8 +35,9 @@ import {
 } from "@werft-ai/contracts";
 import { agentError, wrongInputError } from "@werft-ai/contracts/agent-error";
 import {
+  CONVERSATION_WAIT_INPUT_SCHEMA,
   CONVERSATION_WAIT_TOOL,
-  conversationWaitToolArgsSchema,
+  readConversationWaitInput,
 } from "@werft-ai/contracts/conversation-waits";
 import {
   FOLLOW_UP_TOOL,
@@ -64,11 +65,7 @@ import type {
   ConversationRepositoryReadToolName,
   ConversationTurnSource,
 } from "./turn-source.ts";
-import {
-  WAIT_TOOL_DESCRIPTION,
-  WAIT_TOOL_INPUT_SCHEMA,
-  waitToolAnswer,
-} from "./wait-tool.ts";
+import { WAIT_TOOL_DESCRIPTION, waitToolAnswer } from "./wait-tool.ts";
 
 /** What each read tool tells the model it is for. */
 export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
@@ -80,21 +77,25 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
     "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given. Only this thread's in a channel another organization shares or is invited to.",
 };
 
-// What was read goes into this turn's plan, never into what the channel sees.
-const SUMMARY_ONLY =
-  "A proposal carries a summary and places, never the code or log read.";
 /** What each repository read tool tells the model it is for. */
 export const REPOSITORY_READ_TOOL_DESCRIPTIONS: Record<
   ConversationRepositoryReadToolName,
   string
 > = {
-  list_repositories: `Lists the repositories this agent may read: each one's \`id\`, owner/name and default branch. The other repository reads, and a proposal's \`repository\`, take that id. ${SUMMARY_ONLY}`,
-  read_repository_tree: `Lists one level of a repository's default branch: each entry's name, type and size. \`path\` is the folder; none is the root. ${SUMMARY_ONLY}`,
-  read_repository_file: `Reads a window of a file's lines on a repository's default branch, from \`from_line\` (none is the first). The answer says the file's line count and where the next window starts: ask again from there to read on. A file too large or not of text gives its type and size alone. ${SUMMARY_ONLY}`,
-  read_pull_request: `Reads a pull request of a repository by its \`number\`: its title, state, head, base, how many files it changes, and its description. ${SUMMARY_ONLY}`,
-  read_pull_request_files: `Lists the files a repository's pull request \`number\` changes, a \`page\` at a time (none is the first; the answer names the next): each one's name, its old name if renamed, status and lines added and removed. With \`path\`, a file's name as listed, reads a window of that file's patch from \`from_line\` instead. ${SUMMARY_ONLY}`,
-  read_ci_status: `Reads the checks and workflow runs of a repository's pull request, by \`pull_request_number\`, or of a commit, by \`commit_sha\`: one of the two, never both. Each run's name, status, conclusion and link, and a workflow run's \`run_id\`. ${SUMMARY_ONLY}`,
-  read_ci_log: `Reads a workflow run's log from its end back, by the \`run_id\` read_ci_status gives: its failed job's, or the job \`job_id\` names. The answer says the job, the run's failed jobs, and \`earlier_before_line\`: pass it as \`before_line\` to read the lines before. A run with no failed job lists its jobs instead. ${SUMMARY_ONLY}`,
+  list_repositories:
+    "Lists the repositories this agent may read: `id`, owner/name and default branch. The other reads, and a proposal's `repository`, take that id.",
+  read_repository_tree:
+    "Lists one level of a repository's default branch; no `path` is the root.",
+  read_repository_file:
+    "Reads lines of a file on a repository's default branch, `from_line` on. The answer says where the next window starts.",
+  read_pull_request:
+    "Reads a pull request by its `number`: title, state, head, base, how many files it changes, and description.",
+  read_pull_request_files:
+    "Lists the files a pull request changes, a `page` at a time. With `path`, as listed, reads that file's patch instead, `from_line` on.",
+  read_ci_status:
+    "Reads the checks and workflow runs of a pull request or of a commit, one of the two: how each stands, and a run's `run_id`.",
+  read_ci_log:
+    "Reads a workflow run's log from its end back, by the `run_id` read_ci_status gives: its failed job's, or `job_id`'s. The answer's `earlier_before_line`, as `before_line`, reads the lines before.",
 };
 
 /**
@@ -102,18 +103,18 @@ export const REPOSITORY_READ_TOOL_DESCRIPTIONS: Record<
  * other instructions: read for a plan, not for the work itself.
  */
 export const REPOSITORY_READ_INSTRUCTIONS =
-  "Before you propose, read only what the plan needs, narrowest first: the CI status, then the file a failure names. Leave wide reading to the task. If the turn runs short, propose with what you read and say what you did not see.";
+  "Before you propose, read only what the plan needs, narrowest first: the CI status, then the file a failure names. Leave wide reading to the task. If the turn runs short, propose with what you read and say what is missing. A proposal carries a summary and places, never the code or log read.";
 
 /** What each channel read tool tells the model it is for. */
 export const CHANNEL_READ_TOOL_DESCRIPTIONS: Record<ChannelReadTool, string> = {
   read_channel:
-    "Reads the posts of a channel of this workspace, this one or another, oldest first: only when the question needs what was said there. `channel` is its name, its id, or its link as a message carries it (<#C...>). `days` is how many days back to look; leave it out unless the person named a period. The answer says the period, and, when there are older posts in it, `earlier_before`: call again with it as `before` to read on. Replies inside threads are not in it. Where you read is added under your answer for you: write no such line yourself.",
+    "Reads the posts of this or another channel, oldest first and without replies inside threads, only when the question needs them. `channel` is its name, id or link (<#C...>). Give `days` back only when the person named a period; the answer's `earlier_before`, as `before`, reads on. Where you read is added under your answer for you: write no such line.",
   search_channels:
-    "Searches the posts of this workspace's public channels, those you are not in too, the nearest first: for a question whose channel no one named, or one you are not in. `query` is what to look for, in the words a post would use. `channel` keeps to one channel, by its name, its id or its link. Read a channel you are in with read_channel first when you know which one it is, and search again only with a query that says something new. In all you write, your answer and a task's text alike, tell what you found in your own words: copy no part of a post, and give no link to one and no time of day of one. Where it was found is added under your answer for you: write no such line yourself.",
+    "Searches the posts of this workspace's public channels: for a question whose channel no one named, or one you are not in. `query` is in the words a post would use; `channel` keeps to one. In all you write, an answer and a task alike, tell what you found in your own words: copy no part of a post, and give no link to one and no time of day of one. Where it was found is added under your answer for you.",
 };
 
 const ENDS_TURN =
-  "Write `reason` in the language the thread is in: people read it in this conversation's record. It is this turn's one decision: call one decision tool once, then end the turn.";
+  "`reason` says why, for people, in the thread's language. It is the turn's one decision.";
 const WITHIN_REACH =
   "The goal and the end must be ones a task can reach, as your instructions say of a task.";
 /** What each decision tool tells the model it is for. */
@@ -121,14 +122,14 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   ConversationTurnDecision,
   string
 > = {
-  reply: `Answers the person in this conversation with \`body\`, and says why in \`reason\`. ${ENDS_TURN}`,
-  route_to_task: `Hands this message to one of the conversation's open tasks, by the \`id\` find_work gives for one that \`takes_messages\`, and says why. ${ENDS_TURN}`,
-  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. It ends with its answer in its thread. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
-  no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
-  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, in the language the thread is in, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, only when the thread says it, and \`run_token_max\` only when they named a most tokens each run may use. \`results_in\` is where the person said each run's result goes: \`thread\` for this thread, \`channel\` for a new thread in this channel each run, and \`unsaid\` when they did not say, never your guess: the answer then tells you where it goes, and you call again with that. Do not guess the time zone or ask for it first: left out, it is the one of the person's own profile, and the draft shows it. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, or to be told only if something there needs work ("tell me if anything needs fixing"), not to do a set task or report every time: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, or without one when the thread does not say which, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, never in this thread, and its \`instructions\` say what is worth proposing: leave \`sources\` out when they want each run's result told to them here, whatever it finds. With \`sources\`, \`results_in\` is \`channel\`. Do not ask which repository, first or beside another question: with only one to use, it is taken and the draft shows it. Your own past tasks are \`past_tasks\`. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do, with nothing of how the draft is made and no button named, as the draft has its own. When \`body\` says where results go, it is the place \`results_in\` names and no other: with \`channel\`, never that they come in this thread. It starts nothing: the routine runs only once a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
-  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and your own work with find_work. \`body\` is what the thread is told: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, said politely and formally to a person who may start it, in the language the thread is in, as plain text with no **, ## or code fence. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. ${WITHIN_REACH} \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take: both go to the task after its \`goal\`, and only when this turn read something; none of it is posted, so repeat none of it in \`body\`. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
-  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Write \`title\` and \`goal\` as the name of a piece of work, not as a sentence, with no period at the end: in Korean end \`goal\` in "-기" ("링크가 열리는지 확인하고 결과 정리하기"), in Japanese in a plain verb ("リンクが開くか確認し、結果をまとめる"), in English start it with a verb ("Check that the links open and sum up the results"). Do not call the people here "the user". \`body\` stays in polite full sentences. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
-  report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. Says why in \`reason\`. ${ENDS_TURN}`,
+  reply: `Answers the person in this conversation with \`body\`. ${ENDS_TURN}`,
+  route_to_task: `Hands this message to one of the conversation's open tasks, by the \`id\` find_work gives for one that \`takes_messages\`. ${ENDS_TURN}`,
+  spawn_task: `Starts a new task for this conversation, which answers in its thread: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. The person's message goes with it. Write no answer: the server tells the thread whether it started. ${ENDS_TURN}`,
+  no_reply: `Stays quiet: nothing is said. ${ENDS_TURN}`,
+  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule, which runs only once a person starts the draft. Use it only when they asked for something to happen at set times. \`instructions\`, in the thread's language, say what each run does so that it can be done with no one watching. In \`schedule\`, \`time\` is on the 24-hour clock; once and every_hours take \`date\`, weekly \`days\` (0 is Sunday), monthly \`day\`, every_hours \`hours\`. Give \`time_zone\`, an IANA name, only when the thread says it, and \`run_token_max\` only when they named one: do not guess or ask for the zone, the draft shows the one of the person's profile. \`results_in\` is where the person said each run's result goes: \`thread\`, \`channel\` for a new thread in this channel each run, or \`unsaid\` when they did not say, never your guess: the answer then tells you where it goes, and you call again with that. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, or to be told only if something there needs work ("tell me if anything needs fixing"), not to do a set task or report every time: \`code\`, \`issues\` (pull requests too) or \`ci\`, with a \`repository\` by its owner/name when the thread says which; \`connector\` with a workspace MCP \`server\`; or your own \`past_tasks\`. Such a routine only reads and proposes in the channel: \`results_in\` is \`channel\`, and \`instructions\` say what is worth proposing. Do not ask which repository: the draft shows it. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do and, if it says where results go, the place \`results_in\` names. Name no button in it, nor how the draft is made. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread: it starts only if a person presses Start. Read first, then propose once: the thread, the channel summary, earlier turns and your own work with find_work. \`body\` is all the thread is told: what you suggest and why, politely and formally, in one or two sentences of plain text on one line, at most ${PROPOSAL_BODY_MAX} characters, in the thread's language. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there. ${WITHIN_REACH} \`changes\` is whether it would change files, GitHub or another service: the post says which, and that it goes on in this thread, so leave both out of \`body\`. \`repository\`, when it is not the agent's usual one, is its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` its steps, only when this turn read something: the task gets both, and none of it is posted. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. Nothing is posted when this thread already has an open proposal or open work. ${ENDS_TURN}`,
+  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Write \`title\` and \`goal\` as the name of a piece of work, not as a sentence, with no period at the end: in Korean end \`goal\` in "-기" ("링크가 열리는지 확인하고 결과 정리하기"), in Japanese in a plain verb ("リンクが開くか確認し、結果をまとめる"), in English start it with a verb ("Check that the links open and sum up the results"). Do not call the people here "the user". \`body\` stays in polite full sentences. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. ${ENDS_TURN}`,
+  report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. ${ENDS_TURN}`,
 };
 
 /**
@@ -185,11 +186,9 @@ function foldProposal(
     : { decision: { ...decision, goal: handed } };
 }
 
-const text = (maxLength: number) => ({
-  type: "string",
-  minLength: 1,
-  maxLength,
-});
+// Every request carries these whole, so they say only what a model goes by:
+// the contract judges a call, and refuses an empty text or an unknown field.
+const text = (maxLength: number) => ({ type: "string", maxLength });
 const takes = (
   fields: Record<string, unknown>,
   optional: Record<string, unknown> = {},
@@ -201,7 +200,6 @@ const takes = (
     reason: text(CONVERSATION_TURN_REASON_MAX),
   },
   required: [...Object.keys(fields), "reason"],
-  additionalProperties: false,
 });
 /**
  * What each decision tool takes, as the engine is told: its decision in
@@ -285,7 +283,7 @@ export const DECISION_INPUT_SCHEMAS: Record<
           properties: {
             kind: {
               type: "string",
-              enum: ["code", "issues", "ci", "connector"],
+              enum: ["code", "issues", "ci", "connector", "past_tasks"],
             },
             repository: text(128),
             server: text(128),
@@ -346,7 +344,6 @@ const repositoryArgs = (
   type: "object",
   properties: { repository: text(128), ...fields },
   required: ["repository", ...required],
-  additionalProperties: false,
 });
 const line = { type: "integer", minimum: 1 };
 /**
@@ -406,13 +403,11 @@ export const CHANNEL_READ_INPUT_SCHEMAS: Record<
       before: { type: "string", pattern: SLACK_TS_PATTERN.source },
     },
     required: ["channel"],
-    additionalProperties: false,
   },
   search_channels: {
     type: "object",
     properties: { query: text(CHANNEL_SEARCH_QUERY_MAX), channel: text(255) },
     required: ["query"],
-    additionalProperties: false,
   },
 };
 
@@ -596,7 +591,7 @@ export class ConversationTools {
       },
       [CONVERSATION_WAIT_TOOL]: {
         description: WAIT_TOOL_DESCRIPTION,
-        inputSchema: WAIT_TOOL_INPUT_SCHEMA,
+        inputSchema: CONVERSATION_WAIT_INPUT_SCHEMA,
         call: (signal, input) => this.wait(key, input, signal),
       },
       [SCHEDULED_WORK_TOOL]: {
@@ -616,7 +611,7 @@ export class ConversationTools {
     );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-11:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-12:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
       tools: [
         ...reads,
         ...repositories,
@@ -716,7 +711,7 @@ export class ConversationTools {
   ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
     if (turn === undefined) return noTurn();
-    const parsed = conversationWaitToolArgsSchema.safeParse(input);
+    const parsed = readConversationWaitInput(input);
     if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     const args = parsed.data;
     const told = this.told.get(key);

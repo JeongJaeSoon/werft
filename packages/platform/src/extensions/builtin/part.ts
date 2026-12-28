@@ -139,10 +139,17 @@ export const errorResult = (error: AgentError): WerftMcpToolResult => ({
 });
 
 /** The JSON Schema a model is given of a tool's arguments. */
-export const toolInputSchema = (input: z.ZodType): Record<string, unknown> => ({
-  type: "object",
-  ...z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
-});
+export function toolInputSchema(input: z.ZodType): Record<string, unknown> {
+  const { $schema: _, ...schema } = z.toJSONSchema(input, {
+    io: "input",
+    unrepresentable: "any",
+    override: ({ jsonSchema }) => {
+      // It says over again, at length, what `format` says.
+      if (jsonSchema.format !== undefined) delete jsonSchema.pattern;
+    },
+  });
+  return { type: "object", ...schema };
+}
 
 /** A tool whose arguments are parsed with `input` before `call` sees them. */
 export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {

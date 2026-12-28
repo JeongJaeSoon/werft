@@ -5,6 +5,7 @@ import {
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_WAIT_INPUT_SCHEMA,
   CONVERSATION_WAIT_REFUSAL_VALUES,
   CONVERSATION_WAIT_TOOL,
   conversationWaitToolArgsSchema,
@@ -12,7 +13,7 @@ import {
 import { errorOf, expectWrong } from "../testing/agent-errors.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
-import { WAIT_TOOL_INPUT_SCHEMA, waitToolAnswer } from "./wait-tool.ts";
+import { waitToolAnswer } from "./wait-tool.ts";
 
 type Answer = Awaited<ReturnType<ConversationTurnSource["waitTool"]>>;
 
@@ -22,7 +23,6 @@ const turn = {
 };
 const live = new AbortController().signal;
 const ASKED = {
-  action: "wait",
   for: "pr_checks",
   pull_request_number: 12,
   note: "say how the checks went",
@@ -86,7 +86,7 @@ describe("the tool a conversation turn waits with", () => {
     const on = await call(CONVERSATION_WAIT_TOOL, ASKED);
     expect(on.isError).toBe(false);
     expect(on.text).toContain(until);
-    expect(calls).toEqual([{ of: turn, args: ASKED }]);
+    expect(calls).toEqual([{ of: turn, args: { action: "wait", ...ASKED } }]);
     const until_local = "2026-12-31 09:00 (Asia/Seoul)";
     answer = { outcome: "waiting", until, until_local };
     const local = await call(CONVERSATION_WAIT_TOOL, ASKED);
@@ -106,22 +106,37 @@ describe("the tool a conversation turn waits with", () => {
       repository: "acme/api",
       until: "2026-12-31T00:00:00Z",
     };
-    const reply = {
-      action: "wait",
-      for: "slack_reply",
-      note: "go on with the answer",
-    };
-    expect(Object.keys(WAIT_TOOL_INPUT_SCHEMA.properties).sort()).toEqual(
-      [...Object.keys(all), "thread"].sort(),
-    );
-    for (const args of [all, reply, { ...reply, thread: "1765875600.0009" }]) {
-      expect(conversationWaitToolArgsSchema.safeParse(args).success).toBe(true);
+    const reply = { for: "slack_reply", note: "go on with the answer" };
+    expect(
+      Object.keys(CONVERSATION_WAIT_INPUT_SCHEMA.properties ?? {}).sort(),
+    ).toEqual([...Object.keys(all), "take_back", "thread"].sort());
+    for (const [args, sent] of [
+      [all, { action: "wait", ...all }],
+      [reply, { action: "wait", ...reply }],
+      [
+        { ...reply, thread: "1765875600.0009" },
+        { action: "wait", ...reply, thread: "1765875600.0009" },
+      ],
+      [
+        { ...ASKED, take_back: true },
+        { action: "cancel", for: "pr_checks", pull_request_number: 12 },
+      ],
+      [
+        { for: "slack_reply", take_back: true },
+        { action: "cancel", for: "slack_reply" },
+      ],
+    ]) {
+      await call(CONVERSATION_WAIT_TOOL, args as Record<string, unknown>);
+      expect(calls.splice(0)).toEqual([{ of: turn, args: sent }]);
+      expect(conversationWaitToolArgsSchema.safeParse(sent).success).toBe(true);
     }
-    const bad = await call(CONVERSATION_WAIT_TOOL, {
-      ...ASKED,
-      repository: "../elsewhere",
-    });
-    expectWrong(bad, "repository");
+    for (const [wrong, field] of [
+      [{ ...ASKED, repository: "../elsewhere" }, "repository"],
+      [{ for: "pr_checks", pull_request_number: 12 }, "note"],
+      [{ for: "pr_merged", note: "go on" }, "pull_request_number"],
+    ] as const) {
+      expectWrong(await call(CONVERSATION_WAIT_TOOL, wrong), field);
+    }
     expect(calls).toEqual([]);
   });
 

@@ -314,14 +314,14 @@ const input = z
       .enum(STATUS_ABOUT_VALUES)
       .optional()
       .describe(
-        "One part in full: `connections` (GitHub, Slack, MCP servers, skills, tools), `network` (addresses refused here and those allowed), `packages`, `secrets` (names only), `budget`, `approvals` (requests a person has to answer), `waits`, or `session`. Left out: a line of each, and what needs attention.",
+        "One part in full, such as `connections` (GitHub, Slack, MCP servers, skills, tools), `network` (addresses refused and allowed) or `approvals` (what a person has to answer). Left out: a line of each, and what needs attention.",
       ),
     error: z
       .string()
       .regex(/^e_[0-9a-f]{8}$/)
       .optional()
       .describe(
-        "The `id` of an error of this session, to ask whether it still stands. Leave `about` out.",
+        "The `id` of an error of this session: whether it still stands. Leave `about` out.",
       ),
   })
   .refine(
@@ -332,7 +332,7 @@ const input = z
 const definition = {
   name: WERFT_STATUS_TOOL,
   description:
-    "Says how you stand in Werft now, read only: what you are connected to, what was stopped here and whether it still is, what waits on a person, your budget. Look here before you say what you can or cannot do, or how to connect something in Werft: people do it in the Werft console, never with a command-line login. What it does not tell here, it says so. It never gives a secret value.",
+    "Says how you stand in Werft now, read only: your connections, what was stopped here and whether it still is, what waits on a person, your budget. Look here before you say what you can or cannot do, or how to connect something: people do that in the Werft console, never with a command-line login. It never gives a secret value.",
   input,
 };
 

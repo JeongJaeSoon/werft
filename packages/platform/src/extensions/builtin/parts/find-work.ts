@@ -91,28 +91,29 @@ export type FindWorkPlace<Place> =
   /** The call's turn may read no more. */
   | null;
 
+const DAY =
+  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+// Not a pattern of the schema: the model is told it in words, and shorter.
 const day = z
   .string()
-  .regex(
-    /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/,
-  )
-  .refine((text) => !Number.isNaN(Date.parse(text)), "Not a date");
+  .refine(
+    (text) => DAY.test(text) && !Number.isNaN(Date.parse(text)),
+    "Not a day such as 2026-01-31, or a time with its zone",
+  );
 
 const input = z
   .strictObject({
     id: z
       .uuid()
       .optional()
-      .describe(
-        "The id of one piece of work, to read it in detail. Leave every other field out.",
-      ),
+      .describe("One piece of work, in detail. Leave every other field out."),
     words: z
       .array(z.string().trim().min(1).max(80))
       .min(1)
       .max(8)
       .optional()
       .describe(
-        "Words to look for, each on its own. Give the words people would have used, also in the other languages they write in.",
+        "Looked for each on its own: those people would have used, in every language they write in.",
       ),
     from: day
       .optional()
@@ -123,7 +124,7 @@ const input = z
       .min(1)
       .optional()
       .describe(
-        "Only work that stands so. `proposed` and `not_taken_up` are your own proposals: open, and those nobody started.",
+        "`proposed` and `not_taken_up` are your own proposals: open, and those nobody started.",
       ),
     routine: z
       .boolean()
@@ -145,7 +146,7 @@ const input = z
 const definition = {
   name: FIND_WORK_TOOL,
   description:
-    "Finds your own work, past and going on: tasks, routine runs and proposals. With nothing given, the latest; with `id`, one in detail. Look here before you say what you did before, whether something is done, or that you do not know of it, and before you start or propose something: when one already does it, start nothing new and say where it stands with its `link`, never its id. With no `pull_requests`, nobody outside it can use a change it made: do not say that it is fixed. It looks through titles, the first request and the last answer, and gives only what everyone who reads your answer here may see.",
+    "Finds your own work, past and going on: tasks, routine runs and proposals. With nothing given, the latest. Look here before you say what you did before, whether something is done, or that you do not know of it, and before you start or propose something: when one already does it, start nothing new and say where it stands with its `link`, never its id. With no `pull_requests`, nobody outside it can use a change it made: do not say that it is fixed. It gives only what everyone who reads your answer here may see.",
   input,
 };
 

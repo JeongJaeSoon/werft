@@ -21,7 +21,7 @@ import {
   DECISION_INPUT_SCHEMAS,
   PROPOSAL_FOLDED_FIELDS,
   REPOSITORY_READ_INPUT_SCHEMAS,
-  REPOSITORY_READ_TOOL_DESCRIPTIONS,
+  REPOSITORY_READ_INSTRUCTIONS,
 } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 
@@ -176,9 +176,7 @@ describe("ConversationTools", () => {
       const schema = DECISION_INPUT_SCHEMAS[tool] as {
         properties: Record<string, unknown>;
         required: string[];
-        additionalProperties: boolean;
       };
-      expect(schema.additionalProperties).toBe(false);
       expect(Object.keys(schema.properties).sort()).toEqual(
         [...schema.required, ...(OPTIONAL[tool] ?? [])].sort(),
       );
@@ -1113,16 +1111,14 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-11:reply,no_reply,propose_task;;;;",
+      "conversation-tools-12:reply,no_reply,propose_task;;;;",
     );
   });
 
-  test("every repository read tool says a proposal carries a summary and places, never the code or log read", () => {
-    for (const tool of REPOSITORY_TOOLS) {
-      expect(REPOSITORY_READ_TOOL_DESCRIPTIONS[tool]).toEndWith(
-        "A proposal carries a summary and places, never the code or log read.",
-      );
-    }
+  test("a turn that reads a repository is told once that a proposal carries none of the code or log read", () => {
+    expect(REPOSITORY_READ_INSTRUCTIONS).toContain(
+      "never the code or log read",
+    );
   });
 
   test("each repository read tool's schema names what the contract takes, and nothing more", () => {
@@ -1145,12 +1141,10 @@ describe("a session's repository read tools", () => {
     for (const [tool, schema] of Object.entries(
       REPOSITORY_READ_INPUT_SCHEMAS,
     ) as [string, Record<string, unknown>][]) {
-      const { properties, required, additionalProperties } = schema as {
+      const { properties, required } = schema as {
         properties: Record<string, unknown>;
         required: string[];
-        additionalProperties: boolean;
       };
-      expect(additionalProperties).toBe(false);
       const all = Object.fromEntries(
         Object.keys(properties).map((field) => [field, samples[field]]),
       );

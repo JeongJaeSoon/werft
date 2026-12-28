@@ -103,16 +103,14 @@ const searchInput = z.object({
   language: z
     .enum(DOCS_LANGUAGES)
     .optional()
-    .describe(
-      "The language you answer in. One your settings fix comes first; Korean without either",
-    ),
+    .describe("The one you answer in; one your settings fix comes first"),
   limit: z
     .number()
     .int()
     .min(1)
     .max(SEARCH_RESULTS_MAX)
     .optional()
-    .describe(`How many results, 1 to ${SEARCH_RESULTS_MAX}; 5 if not given`),
+    .describe("How many results; 5 if not given"),
 });
 
 const releasedAs = ({ version }: WerftMcpPartContext) =>

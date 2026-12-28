@@ -328,10 +328,9 @@ describe("wait_for", () => {
   });
 
   test("the agent is told whose reviews count, and of no wait on Slack", () => {
-    const { description } = world().tool;
-    expect(description).toContain(
-      "Only reviews by people who may write to the repository count",
-    );
-    expect(description).not.toContain("Slack");
+    const { description, inputSchema } = world().tool;
+    const told = `${description} ${JSON.stringify(inputSchema)}`;
+    expect(told).toContain("a person who may write to the repository");
+    expect(told).not.toContain("Slack");
   });
 });
