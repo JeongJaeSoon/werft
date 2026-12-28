@@ -15,6 +15,7 @@ import {
   NOT_FOUND,
   readsPresentTeamOnly,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { installationHostsRefusal } from "../extensions/index.ts";
@@ -336,13 +337,14 @@ export function createEgressDestinationService(
       kind: "workspace",
       id: caller.ownerId,
     });
-    const userId = consoleUser(caller);
-    return {
-      principal: caller,
-      actorUserId: userId,
-      workspaceId: caller.ownerId,
-    };
+    return changeBy(caller);
   }
+
+  const changeBy = (caller: Caller): EgressDestinationChange => ({
+    principal: caller,
+    actorUserId: consoleUser(caller),
+    workspaceId: caller.ownerId,
+  });
 
   /** What host:port resolves to; private only once acknowledged. */
   async function judged(
@@ -462,15 +464,25 @@ export function createEgressDestinationService(
       caller: Caller,
       body: CreateEgressDestinationRequest,
     ): Promise<{ destination: EgressDestination; created: boolean }> {
-      const change = await manager(caller);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
       const block = body.kind === "block";
-      // Shutting an address is safe whatever it resolves to, so only its
-      // spelling is checked.
-      const rules = block ? blockRules(body) : egressEntryRulesOf(body);
-      const { host, network } = block
-        ? { host: blockHost(body.host), network: null }
-        : await judge(body.host, port, body.acknowledge_private === true);
+      const { change, rules, host, network } =
+        await requirePermittedOnceConfirmed(
+          authorization,
+          caller,
+          "workspace.manage",
+          { kind: "workspace", id: caller.ownerId },
+          async () => {
+            const change = changeBy(caller);
+            // Shutting an address is safe whatever it resolves to, so only
+            // its spelling is checked.
+            const rules = block ? blockRules(body) : egressEntryRulesOf(body);
+            const address = block
+              ? { host: blockHost(body.host), network: null }
+              : await judge(body.host, port, body.acknowledge_private === true);
+            return { change, rules, ...address };
+          },
+        );
       const id = parseEgressDestinationId(newId());
       if (id === null) throw new Error("a destination id is not a UUID");
       const added = await store.add({

@@ -111,6 +111,32 @@ describe("GET /v1/installation/settings/export", () => {
       503,
     );
   });
+
+  test("how much it holds is answered as an ordinary read, and every refusal maps to its status", async () => {
+    const path = `${EXPORT_PATH}/counts`;
+    const readOnly: unknown[] = [];
+    const counts = { connections: 1, settings: 2 };
+    const answered = await request(
+      {
+        exportCounts: async ({ subject }) => {
+          readOnly.push(subject.read_only);
+          return counts;
+        },
+      },
+      "GET",
+      path,
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(counts);
+    expect(readOnly).toEqual([true]);
+    expect(
+      (await request({ exportCounts: refusing("FORBIDDEN") }, "GET", path))
+        .status,
+    ).toBe(403);
+    expect((await request({ exportCounts: outage }, "GET", path)).status).toBe(
+      503,
+    );
+  });
 });
 
 describe("GET /v1/installation/settings/todo", () => {
