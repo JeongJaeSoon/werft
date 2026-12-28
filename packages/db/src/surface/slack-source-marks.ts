@@ -32,6 +32,7 @@ import { endWaitsOfSource } from "../waits/index.ts";
 import {
   applyEditedText,
   type EditedTexts,
+  editedTextKey,
   sealEditedText,
 } from "./edited-texts.ts";
 import { dropSlackFile } from "./session-files.ts";
@@ -222,22 +223,21 @@ export function createPostgresSlackSourceMarkStore(
       return recorded;
     },
     async markEdited(mark, body, original) {
+      const textKey =
+        editedTexts === undefined || original === undefined
+          ? null
+          : await editedTextKey(editedTexts.secretKey);
       const recorded = await db.transaction(async (tx) => {
         await tx.execute(lockSlackChannelMarks(mark, "shared"));
         await tx.execute(lockSlackSourceMark(mark));
         // Kept only for an agent that has not taken the message: the edits of
         // one that has follow its input.
         const sealed =
-          editedTexts === undefined ||
+          textKey === null ||
           original === undefined ||
           (await takenBy(tx, original.agentId, mark))
             ? null
-            : sealEditedText(
-                editedTexts.secretKey,
-                mark,
-                mark.at,
-                original.text,
-              );
+            : sealEditedText(textKey, mark, mark.at, original.text);
         // The later edit's text, or none; the same edit, told to another
         // agent's app, takes away none.
         const kept = (column: "edited_nonce" | "edited_ciphertext") => {

@@ -564,7 +564,7 @@ export const slackRemovalStores = (
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ): Pick<
   SlackServicesStageDeps,
   | "inbox"

@@ -12,6 +12,7 @@ import {
   type WorkerCapabilities,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -429,6 +430,9 @@ const fenceOf = ({ scope }: { scope: WorkerScope }) => ({
   authRevision: scope.auth_revision,
 });
 
+const testKey = () =>
+  SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+
 /** The turn's message as a server that makes stand-ins with `key` hands it. */
 const handed = (
   worker: { scope: WorkerScope },
@@ -445,7 +449,7 @@ const handed = (
 test("a worker's first turn says what each stand-in is for, and no later one does", async () => {
   const { sessionId } = await sessionWithConfig();
   await db.delete(schema.repositoryConfigs);
-  const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  const key = testKey();
   await keyedConnection(sessionId);
   const turn = await firstTurn(sessionId);
   const { gateway, worker, input } = turn;
@@ -577,7 +581,7 @@ test.each(["stays", "goes"] as const)(
       ...GITHUB_STAND_IN_NAMES,
     ]);
     // Nor a word of the connection or its address.
-    expect(await handed(worker, 1, secretKey)).toBe("hello");
+    expect(await handed(worker, 1, testKey())).toBe("hello");
     // Nor a repository attached during the run.
     await attachedAt(worker.scope, "a".repeat(40));
     const fence = fenceOf(worker);
@@ -592,7 +596,7 @@ test.each(["stays", "goes"] as const)(
       // As text: this worker's engine was started without them.
       expect(next.message).toContain(publicValue);
       // Nor told of a stand-in it was started without.
-      expect(await handed(worker, 2, secretKey)).not.toContain("SERVICE_KEY");
+      expect(await handed(worker, 2, testKey())).not.toContain("SERVICE_KEY");
       expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
         { repository_id: "sample-app", env: { STAGE: publicValue } },
       ]);

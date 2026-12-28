@@ -1,9 +1,7 @@
 import {
-  derivedSecretKey,
   openWithKey,
-  type SealedSecret,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -18,12 +16,13 @@ import { rowsOf } from "../statement-rows.ts";
 /** How long an edited text waits for its message, from the edit. */
 export const EDITED_TEXT_RETENTION_MS = 15 * 60_000;
 
-/** What the master key is derived under for an edited text. */
-const EDITED_TEXT_KEY_USE = "slack-edited-text";
+/** The key an edited text is sealed under: had before the transaction it is for. */
+export const editedTextKey = (box: SecretBox): Promise<Buffer> =>
+  box.useKey("slack-edited-text");
 
 /** What keeps and reads edited texts. */
 export type EditedTexts = {
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   /** A waiting row's payload with the edited text in place of its own. */
   rewrite(
     payload: Record<string, unknown>,
@@ -59,33 +58,24 @@ const aadOf = (place: EditedPlace, at: Date) =>
   );
 
 export const sealEditedText = (
-  key: SecretKey,
+  key: Buffer,
   place: EditedPlace,
   at: Date,
   text: string,
-): SealedSecret =>
-  sealWithKey(
-    derivedSecretKey(key, EDITED_TEXT_KEY_USE),
-    aadOf(place, at),
-    text,
-  );
+) => sealWithKey(key, aadOf(place, at), text);
 
 /** Null for one that does not open, as after a change of the master key. */
 function openEditedText(
-  key: SecretKey,
+  key: Buffer,
   place: EditedPlace,
   at: Date,
   sealed: { nonce: Uint8Array; ciphertext: Uint8Array },
 ): string | null {
   try {
-    return openWithKey(
-      derivedSecretKey(key, EDITED_TEXT_KEY_USE),
-      aadOf(place, at),
-      {
-        nonce: Buffer.from(sealed.nonce),
-        ciphertext: Buffer.from(sealed.ciphertext),
-      },
-    );
+    return openWithKey(key, aadOf(place, at), {
+      nonce: Buffer.from(sealed.nonce),
+      ciphertext: Buffer.from(sealed.ciphertext),
+    });
   } catch (error) {
     if (error instanceof SecretDecryptError) return null;
     throw error;
@@ -113,6 +103,7 @@ export async function applyEditedText(
       WHERE (workspace_id, team_id, channel_id, ts) = ${placeKey(place)}`),
   );
   if (marked === undefined) return;
+  const key = await editedTextKey(texts.secretKey);
   await db.transaction(async (tx) => {
     await tx.execute(lockSlackSourceMark(place));
     const rows = rowsOf<{
@@ -158,7 +149,7 @@ export async function applyEditedText(
       }
       if (row.nonce === null || row.ciphertext === null) continue;
       const at = new Date(row.edited_at);
-      const text = openEditedText(texts.secretKey, place, at, {
+      const text = openEditedText(key, place, at, {
         nonce: row.nonce,
         ciphertext: row.ciphertext,
       });

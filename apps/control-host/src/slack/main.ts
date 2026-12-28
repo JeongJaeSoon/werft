@@ -399,7 +399,7 @@ export async function slackRoutinesThenOutbox(
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ) {
   return createPostgresSlackInboundEventStore(db, {
     logger,
