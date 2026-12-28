@@ -36,7 +36,10 @@
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
-#                        given, also when the run fails
+#                        given, also when the run fails. Every run leaves there
+#                        the logs of Postgres, the workers, the scheduler and
+#                        the reconciler, how each worker ended, the CPU
+#                        pressure and where the sessions stood at the end
 #   UPGRADE_RUNTIME_REPLICAS
 #                        conversation runtimes that upgrade ends on (2); 1 has
 #                        a gap while the one is replaced
@@ -86,6 +89,7 @@ kind_claim_cluster
 forward_pid=""
 follow_pids=""
 traffic_pid=""
+record_pid=""
 auth="$STATE_DIR/upgrade-auth-header"
 work="$STATE_DIR/upgrade-work"
 # follow_logs <tag> <component>...: keeps what those components' Pods log from
@@ -113,11 +117,81 @@ show_followed() {
       "$followed" | tail -n 150 || true
   done
 }
+# record_log <pod>: its log across container restarts, until it is gone.
+record_log() {
+  trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+  trap 'exit 0' TERM
+  while k get "$1" >/dev/null 2>&1; do
+    kubectl -n "$NAMESPACE" logs --timestamps -f "$1" >>"$work/pod-${1#pod/}.log" 2>/dev/null &
+    wait $! || true
+    sleep 1
+  done
+}
+# What tells why a worker went, or the database: a Pod's log and exit code go
+# with it, so they are kept from the start on.
+record() {
+  local pod seen=" "
+  trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+  trap 'exit 0' TERM
+  kubectl -n "$NAMESPACE" get pods -w -l werft.session-id -o json 2>/dev/null |
+    jq -c --unbuffered '{at: (now | todate), name: .metadata.name, deleted: .metadata.deletionTimestamp, phase: .status.phase, reason: .status.reason, state: [.status.containerStatuses[]?.state]}' \
+      >"$work/pod-worker-states.log" &
+  while :; do
+    [ ! -r /proc/pressure/cpu ] ||
+      echo "$(date -u +%T) $(head -n 1 /proc/pressure/cpu)" >>"$work/pod-cpu-pressure.log"
+    for pod in $(k get pods -l app=postgres -o name 2>/dev/null) \
+      $(k get pods -l 'app.kubernetes.io/component in (scheduler,reconciler)' -o name 2>/dev/null) \
+      $(k get pods -l werft.session-id -o name 2>/dev/null); do
+      case "$seen" in *" $pod "*) continue ;; esac
+      seen="${seen}${pod} "
+      record_log "$pod" &
+    done
+    sleep 2
+  done
+}
+# Where every session stands, without what it says.
+session_rows() {
+  local q
+  for q in \
+    "select 'session', id, status, admission_state, pause_reason, execution_id, checkpoint_pending_reason from sessions" \
+    "select 'turn', session_id, sequence, status, terminal_reason, started_at, ended_at from turns" \
+    "select 'attempt', session_id, id, state, end_reason, started_at, last_heartbeat_at, lease_expires_at, ended_at from attempts" \
+    "select 'execution', session_id, id, desired_state, observed_state, observed_at from executions" \
+    "select 'launch', execution_id, slot_released_at, drain_requested_at, handover_requested_at, replacement_reason from worker_launches" \
+    "select 'request', session_id, request_id, created_at, park_at, parked_at, expires_at, answered_at, resolved_at, settled_at, settled_outcome, settled_reason from pending_requests" \
+    "select 'control', session_id, kind, issued_at, settled_at from control_intents"; do
+    k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$q" 2>&1 || true
+  done
+}
+# Whether the database ran through: a pass over a recovery says little, and a
+# failure after one is not the chart's.
+postgres_stayed_up() {
+  local log="$work/postgres-all.log"
+  cat "$work"/pod-postgres-*.log >"$log" 2>/dev/null || true
+  if ! grep -q 'database system is ready to accept connections' "$log"; then
+    echo "postgres: no log to tell a recovery by" >&2
+    return 1
+  fi
+  if grep -qE 'terminating any other active server processes|automatic recovery in progress|in recovery mode' "$log"; then
+    echo "postgres: went into recovery" >&2
+    grep -E 'was terminated by signal|exited with exit code|automatic recovery in progress' "$log" | cut -c1-300 | tail -n 10 >&2 || true
+    return 1
+  fi
+  echo "postgres: no recovery in its log"
+}
 finish() {
   local status=$?
   local pid
+  if [ -d "$work" ] && [ -f "$KUBECONFIG" ]; then
+    session_rows >"$work/pod-session-rows.log"
+    k logs --timestamps deploy/postgres >"$work/pod-postgres-at-the-end.log" 2>&1 || true
+    if ! postgres_stayed_up && [ "$status" = 0 ]; then
+      echo "FAIL k8s-upgrade: every step passed, but the database did not run through" >&2
+      status=1
+    fi
+  fi
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
-  for pid in $follow_pids $traffic_pid; do kill "$pid" 2>/dev/null || true; done
+  for pid in $follow_pids $traffic_pid $record_pid; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
   if [ -n "${UPGRADE_EVIDENCE_DIR:-}" ]; then
     mkdir -p "$UPGRADE_EVIDENCE_DIR" &&
@@ -166,6 +240,8 @@ if [ -n "$FROM_RELEASE" ]; then
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
 fi
 EXTRA_VALUES="$work/legacy-values.yaml" "$here/up.sh"
+record &
+record_pid=$!
 echo "kind: $(kind version)"
 k set env "deploy/${fullname}-scheduler" EXECUTION_K8S_NAMESPACE-
 k rollout status "deploy/${fullname}-scheduler" --timeout=600s
