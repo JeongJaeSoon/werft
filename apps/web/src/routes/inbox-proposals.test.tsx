@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusedFrom, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -372,6 +372,53 @@ test("a start that fails keeps both buttons to press again", async () => {
     ).toHaveLength(2),
   );
 });
+
+for (const [where, press, beside] of [
+  [
+    "stands by [시작] when [넘기기] is pressed meanwhile",
+    (detail: HTMLElement) =>
+      within(detail).getByRole("button", { name: "넘기기" }),
+    true,
+  ],
+  [
+    "stands by [시작] when a tab is pressed meanwhile",
+    () => screen.getByRole("tab", { name: /^제안/ }),
+    true,
+  ],
+  [
+    "is said over the page's foot once another row is picked",
+    () => screen.getByRole("link", { name: "용량 점검" }),
+    false,
+  ],
+] as const)
+  test(`a start refused late ${where}`, async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((open) => {
+      release = open;
+    });
+    renderAt(
+      "/inbox",
+      routes(
+        () => [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")],
+        {
+          [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]:
+            async () => {
+              await gate;
+              return apiError(500, "INTERNAL", "x");
+            },
+        },
+      ),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    const start = await within(detail).findByRole("button", { name: "시작" });
+    await user.click(start);
+    await user.click(press(detail));
+    await act(async () => release());
+    await screen.findByRole("alert");
+    expect(document.querySelector("[data-refusal-note]") !== null).toBe(beside);
+    if (beside) expect(refusedFrom() === start).toBe(true);
+  });
 
 test("the second click of a double click does not skip the next one", async () => {
   let items = [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")];

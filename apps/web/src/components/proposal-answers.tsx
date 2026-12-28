@@ -17,6 +17,7 @@ import {
 } from "../i18n/i18n.tsx";
 import { inboxProposalsKey, proposalsKey } from "./inbox-proposals.ts";
 import { reasonKey } from "./refusal.ts";
+import { useSentPress } from "./sent-press.ts";
 
 const START_RESULT_LABEL = {
   started: "agent.conversations.proposal.start.started",
@@ -94,18 +95,19 @@ export function ProposalAnswers({
   // Someone who has to link their account presses again after.
   const ended = said !== null && said.reason !== "unlinked";
 
+  const sent = useSentPress();
   const send = async (which: "start" | "skip", press: () => Promise<void>) => {
+    const refused = sent();
     setBusy(which);
     setSaid(null);
     setFailed(null);
     try {
       await press();
     } catch (error) {
-      setFailed(
-        isApiError(error)
-          ? (reasonKey(error, START_REFUSAL) ?? errorKey(error.code))
-          : "error.UNKNOWN",
-      );
+      const why = isApiError(error)
+        ? (reasonKey(error, START_REFUSAL) ?? errorKey(error.code))
+        : "error.UNKNOWN";
+      if (refused(t(why))) setFailed(why);
     }
     setBusy(null);
   };

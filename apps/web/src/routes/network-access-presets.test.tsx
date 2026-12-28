@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { EgressDestination } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  refusedFrom,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -222,6 +226,27 @@ describe("허용 주소 [묶음 가져오기]", () => {
     expect(rows[0]?.textContent).toContain(
       "에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
     );
+  });
+
+  test("저장하는 동안 다른 것을 눌러도, 저장하지 못했다는 말은 [저장]에서 온 것으로 뜬다", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((open) => {
+      release = open;
+    });
+    renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: async () => {
+        await gate;
+        return apiError(500, "INTERNAL", "x");
+      },
+    });
+    const user = await importSets(["GitHub downloads"]);
+    const save = await screen.findByRole("button", { name: "저장 (2줄)" });
+    await user.click(save);
+    await user.click(screen.getAllByRole("tab").at(0) ?? expect.unreachable());
+    release();
+    await refusalNote();
+    expect(refusedFrom() === save).toBe(true);
   });
 
   test("Werft가 이미 연다는 안내가 붙은 201도 저장으로 세고, 그 줄을 저장 전 목록에서 뺀다", async () => {

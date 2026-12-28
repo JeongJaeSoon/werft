@@ -18,7 +18,11 @@ import {
   type ReadDmTopicResponse,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
-import { setViewport } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  refusedFrom,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { dmEn, dmJa, dmKo } from "../i18n/dm.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
@@ -1905,6 +1909,36 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     await screen.findByText(dmKo["dm.composerOff"]);
     absent(within(messages).queryByRole("textbox"));
+  });
+
+  test("거울 다시 보내기가 늦게 거절되면 그 사이 누른 것이 아니라 [다시 보내기] 곁에서 말한다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const lines = message({ mirror: "unconfirmed" });
+    const answer = Promise.withResolvers<Response>();
+    renderAt(`/dm/${reviewer.id}?topic=${id}`, {
+      ...dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(200, topicRead(id, [lines])),
+        },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+      [`POST /v1/agents/${reviewer.id}/dm/messages/${lines.id}/mirror`]: () =>
+        answer.promise,
+    });
+    const messages = await pane("글");
+    const resend = (await within(messages).findByRole("button", {
+      name: dmKo["dm.mirror.resend"],
+    })) as HTMLButtonElement;
+    resend.click();
+    within(messages).getByRole("textbox", { name: FIELD }).click();
+    answer.resolve(apiError(500, "INTERNAL", "x"));
+    await refusalNote();
+    expect(refusedFrom() === resend).toBe(true);
   });
 
   test("확인하지 못한 거울은 다시 보내기로 거울 route를 부르고 주제를 다시 읽는다", async () => {

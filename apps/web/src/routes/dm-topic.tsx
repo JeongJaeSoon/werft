@@ -61,6 +61,7 @@ import {
   MissingTopic,
   TopicHideRequest,
 } from "../components/own-conversation-hiding.tsx";
+import { useSentPress } from "../components/sent-press.ts";
 import { SessionStateText } from "../components/session-state.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -759,7 +760,9 @@ function MirrorResend({
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
+  const sent = useSentPress();
   const resend = async () => {
+    const refused = sent();
     setBusy(true);
     setFailed(null);
     try {
@@ -771,7 +774,8 @@ function MirrorResend({
     } catch (error) {
       // Not unconfirmed any more: Slack has it, or a send is on its way.
       if (!isApiError(error, "REVISION_CONFLICT")) {
-        setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+        const why = isApiError(error) ? errorKey(error.code) : "error.UNKNOWN";
+        if (refused(t(why))) setFailed(why);
       }
     } finally {
       setBusy(false);
