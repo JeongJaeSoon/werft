@@ -65,7 +65,6 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  createPostgresWorkspaceMcpStore,
   createRepositoryNetworkCarry,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
@@ -274,6 +273,7 @@ import { routeEgressReports } from "./egress/egress-forward.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
+  mcpStoresFor,
   repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
@@ -1177,10 +1177,10 @@ const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
   return own === null ? null : new Set(own);
 };
-const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
+const mcpStores = mcpStoresFor(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: workspaceMcpStore,
+  ...mcpStores,
   secretStoreOn: secretKey !== null,
   remote: {
     // A server from before the network column: public rules.
@@ -1273,8 +1273,8 @@ carryOperatorPrivateOnStart({
     carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   },
   mcpServers: {
-    rows: () => workspaceMcpStore.unjudged(),
-    carry: workspaceMcpStore.carryOperatorPrivate,
+    rows: () => mcpStores.store.unjudged(),
+    carry: mcpStores.store.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
@@ -1435,7 +1435,7 @@ const agentGitHub = createAgentGitHubService({
   selection: githubRepositories.selection,
   pinned: { apps: githubAppStore, pins: githubPins },
 });
-const agentWorkspaceMcp = wireAgentMcp(db, authorization, workspaceMcpStore);
+const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
@@ -1749,7 +1749,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access),
+    ...wireMcpEgress(db, logger, access, authorization),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,

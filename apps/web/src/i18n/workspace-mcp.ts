@@ -231,6 +231,14 @@ export const workspaceMcpKo = {
     "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
   "workspaceMcp.error.not_connected":
     "연결되지 않은 서버입니다. 먼저 연결하세요.",
+  "workspaceMcp.error.service_account_unsupported":
+    "이 서버는 서비스 계정으로 연결할 수 없습니다.",
+  "workspaceMcp.error.service_account_key_invalid":
+    "서비스 계정의 JSON 키 파일이 아닙니다. Google Cloud에서 내려받은 파일을 그대로 올리세요.",
+  "workspaceMcp.error.tool_refused":
+    "로그인은 되었지만 서버가 이 계정의 호출을 거절해 연결하지 않았습니다. 필요한 API를 모두 켰는지, 이 계정이 서비스를 쓸 수 있는지 확인하세요.",
+  "workspaceMcp.error.folders_unsupported":
+    "이 서버의 폴더는 확인할 수 없습니다.",
   "workspaceMcp.error.console_origin_unset":
     "콘솔 주소(CONSOLE_ORIGIN)가 설정되지 않아 OAuth로 연결할 수 없습니다. 운영자에게 설정을 요청하세요.",
   "workspaceMcp.error.web_session_required":
@@ -391,6 +399,10 @@ export const workspaceMcpKo = {
   "agentMcpConnection.disconnectedNotRevoked":
     "{name}의 에이전트 계정을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
   "agentMcpConnection.callbackBack": "에이전트로 돌아가기",
+  "agentMcpConnection.again":
+    "에이전트 관리자나 오너가 다시 연결할 때까지 이 계정을 쓰던 곳에서 이 서버의 도구를 쓰지 못합니다.",
+  "workspaceMcp.signInNotReady":
+    "오너가 MCP 서버 화면에서 이 서버의 로그인을 먼저 준비해야 합니다.",
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
@@ -628,6 +640,14 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Someone else changed these settings meanwhile, so nothing was saved. The saved values were read again. Check them, then make your change.",
   "workspaceMcp.error.not_connected":
     "The server is not connected. Connect it first.",
+  "workspaceMcp.error.service_account_unsupported":
+    "This server cannot be connected with a service account.",
+  "workspaceMcp.error.service_account_key_invalid":
+    "This is not a service account's JSON key file. Upload the file as you downloaded it from Google Cloud.",
+  "workspaceMcp.error.tool_refused":
+    "The sign-in worked, but the server refused a call from this account, so it was not connected. Check that every API it needs is on and that the account may use the service.",
+  "workspaceMcp.error.folders_unsupported":
+    "This server's folders cannot be checked.",
   "workspaceMcp.error.console_origin_unset":
     "The console address (CONSOLE_ORIGIN) is not set, so OAuth cannot be used. Ask the operator to set it.",
   "workspaceMcp.error.web_session_required":
@@ -793,6 +813,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentMcpConnection.disconnectedNotRevoked":
     "Disconnected the agent account of {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
   "agentMcpConnection.callbackBack": "Back to the agent",
+  "agentMcpConnection.again":
+    "What used this account cannot use the server's tools until an agent manager or an owner connects it again.",
+  "workspaceMcp.signInNotReady":
+    "An owner must first set up this server's sign-in on the MCP servers page.",
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
@@ -1032,6 +1056,14 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "その間にほかの人がこの設定を変更したため、保存しませんでした。保存されている値を読み直しました。確認してから変更してください。",
   "workspaceMcp.error.not_connected":
     "接続されていないサーバーです。先に接続してください。",
+  "workspaceMcp.error.service_account_unsupported":
+    "このサーバーはサービスアカウントでは接続できません。",
+  "workspaceMcp.error.service_account_key_invalid":
+    "サービスアカウントのJSONキーファイルではありません。Google Cloudからダウンロードしたファイルをそのままアップロードしてください。",
+  "workspaceMcp.error.tool_refused":
+    "ログインはできましたが、サーバーがこのアカウントの呼び出しを拒否したため接続しませんでした。必要なAPIがすべてオンか、このアカウントがサービスを使えるかを確認してください。",
+  "workspaceMcp.error.folders_unsupported":
+    "このサーバーのフォルダは確認できません。",
   "workspaceMcp.error.console_origin_unset":
     "コンソールのアドレス（CONSOLE_ORIGIN）が未設定のため OAuth で接続できません。運用者に設定を依頼してください。",
   "workspaceMcp.error.web_session_required":
@@ -1201,4 +1233,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentMcpConnection.disconnectedNotRevoked":
     "{name} のエージェントのアカウントを切断しました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
   "agentMcpConnection.callbackBack": "エージェントに戻る",
+  "agentMcpConnection.again":
+    "エージェント管理者かオーナーがもう一度接続するまで、このアカウントを使っていた場所ではこのサーバーのツールを使えません。",
+  "workspaceMcp.signInNotReady":
+    "先にオーナーが MCP サーバー画面でこのサーバーのログインを準備する必要があります。",
 };

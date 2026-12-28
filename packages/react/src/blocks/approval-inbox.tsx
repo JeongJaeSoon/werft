@@ -23,9 +23,9 @@ import { shortSessionId } from "../components/session/session-overview.tsx";
 import { useMinute } from "../components/session/use-minute.ts";
 import { useWerft } from "../provider.tsx";
 import { useAnswering } from "../sessions.ts";
+import { focusLost } from "./focus-lost.ts";
 import {
   type ApprovalLayout,
-  focusLost,
   PendingAnswers,
   type SessionActionProps,
 } from "./session-actions.tsx";

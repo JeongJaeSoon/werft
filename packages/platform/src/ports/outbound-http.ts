@@ -8,11 +8,15 @@ export type OutboundRequest = {
   body?: string;
   /** The whole request's deadline; the implementation's own when absent. */
   timeoutMs?: number;
+  /** A longer body fails the request; the implementation's own when absent. */
+  maxBodyBytes?: number;
 };
 export type OutboundResponse = {
   status: number;
   headers: Headers;
   text: string;
+  /** The body as it came, for one that is not text. */
+  bytes?: Uint8Array;
 };
 /**
  * Throws OutboundRefusedError when the request may not be sent, did not

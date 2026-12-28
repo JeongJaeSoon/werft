@@ -616,6 +616,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       async recordSelfApproval() {
         throw new Error("never reached");
       },
+      async confirmOf() {
+        return undefined;
+      },
       async requestOutcome() {
         throw new Error("never reached");
       },
@@ -700,6 +703,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
           refused.push(input);
           return "receipt-self";
         },
+        async confirmOf() {
+          return undefined;
+        },
         async requestOutcome() {
           throw new Error("never reached");
         },
@@ -755,6 +761,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         },
         async recordSelfApproval() {
           return "receipt-self";
+        },
+        async confirmOf() {
+          return undefined;
         },
         async requestOutcome() {
           throw new Error("never reached");

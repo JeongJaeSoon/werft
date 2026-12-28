@@ -1,4 +1,5 @@
 import {
+  type McpConnectionAccount,
   type PersonalMcpConnection,
   WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
@@ -13,7 +14,30 @@ import {
   toolListIsWhole,
   type WorkspaceMcpServerRecord,
 } from "../ports/workspace-mcp-store.ts";
+import { iconView } from "./server-icon.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
+
+/** The account a connection is of, where the server said. */
+export const accountView = ({
+  account,
+}: WorkspaceMcpServerRecord["connection"]): {
+  account?: McpConnectionAccount;
+} =>
+  account === null
+    ? {}
+    : { account: { email: account.email, service_account: account.service } };
+
+/**
+ * Whether someone can sign in now: a server that only signs in with OAuth
+ * needs a client, set by an owner or registered on the first sign-in.
+ */
+export const signInReady = ({
+  acceptedAuthKinds,
+  oauth,
+}: WorkspaceMcpServerRecord): boolean =>
+  acceptedAuthKinds.includes("bearer") ||
+  (oauth !== null &&
+    (oauth.client !== null || oauth.registrationEndpoint !== null));
 
 const person = (value: { userId: string; displayName: string } | null) =>
   value === null
@@ -79,6 +103,7 @@ export function workspaceMcpServerViewOf(
     id: record.id,
     name: record.name,
     url: record.url,
+    ...iconView(record),
     auth_kind: record.authKind,
     accepted_auth_kinds: record.acceptedAuthKinds,
     connection_layers: record.connectionLayers,
@@ -104,6 +129,7 @@ export function workspaceMcpServerViewOf(
       connected_at: connection.connectedAt?.toISOString() ?? null,
       granted_scope: connection.grantedScope,
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
+      ...accountView(connection),
     },
     tool_default: toolDefaultView(record.toolDefault),
     tools: [
@@ -183,6 +209,7 @@ export function personalMcpConnectionViewOf(
   return {
     server_id: record.id,
     name: record.name,
+    ...iconView(record),
     accepted_auth_kinds: record.acceptedAuthKinds,
     connection: {
       state: connection.state,
@@ -191,7 +218,9 @@ export function personalMcpConnectionViewOf(
       connected_at: connection.connectedAt?.toISOString() ?? null,
       granted_scope: connection.grantedScope,
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
+      ...accountView(connection),
     },
+    sign_in_ready: signInReady(record),
     tool_count: heldToolCount(record),
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
     ...(unusable ? { unusable } : {}),

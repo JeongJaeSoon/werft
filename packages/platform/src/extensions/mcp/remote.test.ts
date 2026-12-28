@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import {
+  createFakeGoogleMcp,
+  type FakeGoogleService,
+} from "@werft-ai/testkit/fakes/google-mcp";
 import {
   FAKE_ISSUER,
   FAKE_MCP_URL,
@@ -12,6 +17,7 @@ import {
   type WorkspaceMcpOAuthPin,
 } from "../ports/workspace-mcp-store.ts";
 import {
+  authorizationUrl,
   bearerChallengeOf,
   discover,
   exchangeCode,
@@ -19,6 +25,7 @@ import {
   manualAuthMethod,
   refreshTokens,
   registerClient,
+  sameIssuer,
   scopeWidens,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
@@ -55,6 +62,52 @@ describe("bearerChallengeOf", () => {
       resourceMetadata: null,
       scope: null,
     });
+  });
+});
+
+describe("authorizationUrl", () => {
+  const paramsFor = (issuer: string) =>
+    new URL(
+      authorizationUrl({
+        pin: {
+          issuer,
+          authorizationEndpoint: `${FAKE_ISSUER}/authorize`,
+          tokenEndpoint: `${FAKE_ISSUER}/token`,
+          revocationEndpoint: null,
+          registrationEndpoint: null,
+          resource: FAKE_MCP_URL,
+          scope: "read:issues",
+          issParameterSupported: true,
+          tokenEndpointAuthMethods: [],
+          client: null,
+        },
+        client: {
+          registration: "manual",
+          clientId: "example-client",
+          authMethod: "none",
+        },
+        redirectUri: "https://console.example.com/callback",
+        state: "example-state",
+        challenge: "example-challenge",
+      }),
+    ).searchParams;
+
+  test("Google is asked for a refresh token, however its issuer is written; no other server is sent those parameters", () => {
+    for (const issuer of [
+      "https://accounts.google.com",
+      "https://accounts.google.com/",
+    ]) {
+      expect(paramsFor(issuer).get("access_type")).toBe("offline");
+      expect(paramsFor(issuer).get("prompt")).toBe("consent");
+    }
+    for (const issuer of [
+      FAKE_ISSUER,
+      "https://accounts.google.com.example.com",
+      "https://accounts.google.com/other",
+    ]) {
+      expect(paramsFor(issuer).has("access_type")).toBe(false);
+      expect(paramsFor(issuer).has("prompt")).toBe(false);
+    }
   });
 });
 
@@ -128,6 +181,32 @@ describe("discover", () => {
       expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe(reason);
     });
   }
+
+  const issuers: [string, string, boolean][] = [
+    ["https://as.example", "https://as.example", true],
+    ["https://as.example/", "https://as.example", true],
+    ["https://as.example", "https://as.example/", true],
+    ["https://as.example/t", "https://as.example/t/", true],
+    ["https://as.example//", "https://as.example", false],
+    ["https://as.example/t", "https://as.example", false],
+    ["https://as.example", "http://as.example", false],
+    ["https://as.example", "https://as.example:8443", false],
+    ["https://as.example", "https://other.example", false],
+    ["https://as.example", "https://AS.example", false],
+    ["https://as.example", "", false],
+  ];
+  for (const [named, published, same] of issuers) {
+    test(`issuers "${named}" and "${published}" are ${same ? "one server" : "two"}`, () => {
+      expect(sameIssuer(named, published)).toBe(same);
+    });
+  }
+
+  test("metadata whose issuer differs by the trailing slash alone is taken", async () => {
+    const { deps: d } = deps({ metadata: { issuer: `${FAKE_ISSUER}/` } });
+    expect((await discover(d, FAKE_MCP_URL)).oauth?.pin.issuer).toBe(
+      FAKE_ISSUER,
+    );
+  });
 
   test("a URL the policy refuses is never sent", async () => {
     const { remote, deps: d } = deps();
@@ -322,6 +401,55 @@ describe("listTools", () => {
       serverName: "tracker",
       token: FAKE_TOKEN,
     });
+
+  test("an address that stands for other servers lists theirs too, and a part that fails fails the read", async () => {
+    const google = createFakeGoogleMcp({ accepts: () => false });
+    const services: Record<string, FakeGoogleService> = {
+      [GOOGLE_DRIVE_MCP.url]: "drive",
+      [GOOGLE_DRIVE_MCP.parts.docs]: "docs",
+      [GOOGLE_DRIVE_MCP.parts.sheets]: "sheets",
+    };
+    const listed = (down?: FakeGoogleService) =>
+      listTools(
+        {
+          allowsUrl: () => true,
+          http: async ({ url, method, headers, body }) => {
+            const service = services[url];
+            if (service === undefined || service === down) {
+              return { status: 503, text: "", headers: new Headers() };
+            }
+            const answer = await google.handle(
+              service,
+              new Request(url, { method, headers, body } as RequestInit),
+            );
+            return {
+              status: answer.status,
+              text: await answer.text(),
+              headers: answer.headers,
+            };
+          },
+        },
+        {
+          url: GOOGLE_DRIVE_MCP.url,
+          serverName: "google-drive",
+          token: FAKE_TOKEN,
+        },
+      );
+    const { tools, skipped, incomplete } = await listed();
+    expect(tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ["list_recent_files", true],
+      ["search_files", true],
+      ["download_file_content", true],
+      ["create_file", false],
+      ["trash_file", false],
+      ["read_doc", true],
+      ["update_doc", false],
+      ["get_values", true],
+      ["update_values", false],
+    ]);
+    expect([skipped, incomplete]).toEqual([0, null]);
+    expect(await reasonOf(listed("sheets"))).toBe("mcp_failed");
+  });
 
   test("tools are not counted: 300 tools over three pages are all kept, the 300th last", async () => {
     const page = (from: number) =>

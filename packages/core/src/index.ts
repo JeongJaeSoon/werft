@@ -18,6 +18,11 @@ export {
   githubRefNamesAgentBranch,
 } from "@werft-ai/contracts/github-rules";
 export {
+  GOOGLE_DRIVE_MCP,
+  isGoogleDriveMcp,
+  SERVICE_ACCOUNT_KEY_FILE_MAX,
+} from "@werft-ai/contracts/google-drive-mcp";
+export {
   agentAdditionalTeamsQuery,
   agentCountsQuery,
   agentListsFilter,

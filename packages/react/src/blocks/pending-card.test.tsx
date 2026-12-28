@@ -250,6 +250,39 @@ describe("requests over the message box", () => {
     await settle();
     expect(posted[0]).toMatchObject({ action: "allow", remember: "session" });
   });
+
+  test.each(["composer", "card"] as const)(
+    "an option of the call's MCP server is sent as the choice, in the %s layout",
+    async (layout) => {
+      const { view, posted } = show(
+        [
+          {
+            ...run("trash"),
+            confirm: {
+              server: "google-drive",
+              message: "Go on?",
+              options: [
+                { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+                { value: "ALLOW_FILE", label: "Always allow", kind: "lasting" },
+              ],
+              account: { owner: "agent" },
+              lasting_answerable: true,
+            },
+          } as PendingRequest,
+        ],
+        layout,
+      );
+      fireEvent.click(
+        view.getByRole("button", { name: "Other ways to allow" }),
+      );
+      fireEvent.click(view.getByText("Always allow"));
+      await settle();
+      expect(posted[0]).toMatchObject({
+        action: "allow",
+        choice: "ALLOW_FILE",
+      });
+    },
+  );
 });
 
 describe("a question with options", () => {
