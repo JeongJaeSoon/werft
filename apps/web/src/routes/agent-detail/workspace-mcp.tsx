@@ -50,6 +50,11 @@ import {
 } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import {
+  isGoogleDrive,
+  McpServerMark,
+  mcpServerTitle,
+} from "../../components/mcp-server-mark.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
@@ -184,7 +189,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
           answer.receipt_id === null
             ? "agentWorkspaceMcp.tools.unchanged"
             : "agentWorkspaceMcp.tools.saved",
-          { name: server.name },
+          { name: mcpServerTitle(server) },
         ),
       });
     },
@@ -330,12 +335,27 @@ function ServerRow({
     connection !== null ||
     server.connected_by !== null ||
     (!server.unchecked && server.tools.length > 0);
-  const name = <Code className="wrap-anywhere">{server.name}</Code>;
+  const title = mcpServerTitle(server);
+  const name = (
+    <>
+      <McpServerMark id={server.server_id} server={server} size="cell" />
+      {title === server.name ? (
+        <Code className="wrap-anywhere">{title}</Code>
+      ) : (
+        <span className="wrap-anywhere">{title}</span>
+      )}
+    </>
+  );
+  // The agent's own account, once it has one: another never stands in for it.
+  const stands =
+    server.agent_connection && server.agent_connection.state !== "none"
+      ? server.agent_connection.state
+      : server.state;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
-    <StatusText status={STATE_DOT[server.state]}>
-      {t(`workspaceMcp.state.${server.state}`)}
+    <StatusText status={STATE_DOT[stands]}>
+      {t(`workspaceMcp.state.${stands}`)}
     </StatusText>
   );
   const blockedText =
@@ -391,7 +411,9 @@ function ServerRow({
                   {name}
                 </button>
               ) : (
-                <span className="pl-5.5">{name}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 pl-5.5">
+                  {name}
+                </span>
               )}
               {cut ? <CutBadge /> : null}
             </span>
@@ -415,7 +437,7 @@ function ServerRow({
         </TableCell>
         <TableCell variant="switch" keepOnPhone>
           <Switch
-            aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}
+            aria-label={t("agentWorkspaceMcp.toggle", { name: title })}
             checked={server.on}
             disabled={locked}
             aria-disabled={busy || undefined}
@@ -429,7 +451,8 @@ function ServerRow({
         <TableRow id={detailId}>
           <TableCell colSpan={4} className="whitespace-normal py-3">
             <div className="flex flex-col gap-3">
-              {server.connected_by ? (
+              {/* Google Drive's lines name the account itself. */}
+              {server.connected_by && !isGoogleDrive(server) ? (
                 <Text as="span" variant="meta" className="wrap-anywhere">
                   {t("agentWorkspaceMcp.actingAs", {
                     name: server.connected_by.display_name,

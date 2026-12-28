@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mcpConfirmRequestSchema } from "../api/mcp-confirm.ts";
 import {
   permissionClassifierSchema,
   workingFolderSchema,
@@ -29,6 +30,10 @@ export const permissionRequestSchema = z
     // then names no folder; an older server refuses it, and the worker asks
     // again without it.
     folder: workingFolderSchema.optional(),
+    // An MCP server asks a person about the call, which has already been let
+    // out to it: the answer is one of its options. Never remembered, parked
+    // or offered as a rule.
+    confirm: mcpConfirmRequestSchema.optional(),
     // The run's permission policy (`policy_digest` on a grant).
     policy_digest: sha256HexSchema.optional(),
   })

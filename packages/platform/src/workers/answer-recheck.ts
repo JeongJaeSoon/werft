@@ -3,6 +3,7 @@ import {
   AuthorizationUndecidedError,
 } from "../access-control/index.ts";
 import { judgeGiver, judgeGiverSafely } from "../action/index.ts";
+import { mcpChoiceReach } from "../sessions/index.ts";
 import type {
   DeliveredAnswer,
   WorkerPendingStore,
@@ -80,13 +81,17 @@ export function standingAnswers(
         allow.withdrawn !== true &&
         allow.ended !== true
       ) {
+        const reach = mcpChoiceReach(allow.confirm, answer.choice);
         const judged = await judgeGiverSafely(
           authorization,
           {
             sessionId,
             ownerScope: allow.ownerScope,
             allow: { requestId: answer.request_id, subject: allow.subject },
-            lasting: answer.remember !== undefined,
+            lasting: answer.remember !== undefined || reach.lasting === true,
+            ...(reach.lasting_account === undefined
+              ? {}
+              : { account: reach.lasting_account }),
             requestId: answer.request_id,
           },
           (error) =>

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lookupEveryTimeStream } from "@werft-ai/db/pool";
+import { lookupEveryTimeStream, READS_MOVED_CALLS } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { Client } from "pg";
 
@@ -147,6 +147,14 @@ export class ProvenListener {
     if (this.#proofTimer) clearTimeout(this.#proofTimer);
     this.#proofTimer = null;
     this.#listening = true;
+    // Only now: behind a transaction-mode pooler a name says nothing of who
+    // is connected, and no notice arrives. Left unnamed, it keeps model calls
+    // from being moved and nothing else.
+    void client
+      .query("SELECT set_config('application_name', $1, false)", [
+        this.#options.applicationName + READS_MOVED_CALLS,
+      ])
+      .catch(() => {});
     this.#options.logger.info(`${this.#options.name} connected`, {
       channel: this.#options.channel,
     });

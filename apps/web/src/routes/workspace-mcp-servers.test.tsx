@@ -152,6 +152,16 @@ const pageOf = async (name: string) => {
   }
   return screen.getByRole("main");
 };
+/** Past the window that offers the services Werft knows, to the one that takes an address. */
+const byAddress = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: /서버 주소로 등록/,
+    }),
+  );
+  await screen.findByLabelText("서버 URL");
+};
 const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
 
@@ -328,7 +338,7 @@ describe("워크스페이스 MCP 서버", () => {
         json(201, oauthServer({ connection: UNCONNECTED })),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain(
       "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다.",
@@ -377,7 +387,7 @@ describe("워크스페이스 MCP 서버", () => {
       [`POST ${LIST}`]: () => json(201, bearerServer()),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -424,7 +434,7 @@ describe("워크스페이스 MCP 서버", () => {
       [`POST ${LIST}`]: () => json(201, bearerServer()),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -468,7 +478,7 @@ describe("워크스페이스 MCP 서버", () => {
       [`POST ${LIST}`]: () => json(201, noneServer()),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -502,7 +512,7 @@ describe("워크스페이스 MCP 서버", () => {
   test("the register dialog states the address rule, not an operator list", async () => {
     renderAt(PAGE, routes([]));
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByText(/IP 주소가 아닌 호스트 이름이어야 하고/),
@@ -525,7 +535,7 @@ describe("워크스페이스 MCP 서버", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -549,7 +559,7 @@ describe("워크스페이스 MCP 서버", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -571,7 +581,7 @@ describe("워크스페이스 MCP 서버", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
@@ -785,8 +795,8 @@ describe("워크스페이스 MCP 서버", () => {
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
     expect(await cells("wiki")).toEqual([
-      // The end of the first cell is the phone's line.
-      "wikimcp.example.comOAuth · 도구 2 · 배포, 문의 외 1개 · 연결 단위 워크스페이스 · 개인",
+      // Two letters stand in for an icon; the end of the cell is the phone's line.
+      "WIwikimcp.example.comOAuth · 도구 2 · 배포 외 2개",
       "연결됨세션에서 빠짐",
       "OAuth",
       "2",
@@ -798,31 +808,42 @@ describe("워크스페이스 MCP 서버", () => {
     expect((await cells("deepwiki")).slice(4)).toEqual(["", "—"]);
   });
 
-  test("delete names the agents that lose the server, and disconnect those it affects, for some call on an account of their own", async () => {
-    renderAt(
-      PAGE,
-      routes([
+  test("delete names the agents that lose the server, and disconnect counts what stood on the account", async () => {
+    renderAt(PAGE, {
+      ...routes([
         oauthServer({ agents: using("배포", "문의") }),
         { ...bearerServer(), agents: [] },
       ]),
-    );
+      [`GET ${LIST}/${WIKI}/impact`]: () =>
+        json(200, { agents: 2, channels: 5, routines: 3 }),
+      [`GET ${LIST}/${TRACKER}/impact`]: () =>
+        apiError(503, "UNAVAILABLE", "later", true),
+    });
     const user = await setupUser();
-    for (const [name, who] of [
-      ["wiki", " 에이전트: 배포, 문의"],
-      ["tracker", " 에이전트가 없습니다."],
+    for (const [name, disconnected, deleted] of [
+      [
+        "wiki",
+        "영향받는 곳: 에이전트 2개, 채널 5개, 루틴 3개",
+        "쓸 수 없게 되는 에이전트: 배포, 문의",
+      ],
+      // A count that fails is not a count of none.
+      [
+        "tracker",
+        "영향받는 곳을 세지 못했습니다.",
+        "쓸 수 없게 되는 에이전트가 없습니다.",
+      ],
     ] as const) {
-      for (const [action, what] of [
-        ["연결 끊기", "영향을 받는"],
-        ["삭제", "쓸 수 없게 되는"],
+      for (const [action, said] of [
+        ["연결 끊기", disconnected],
+        ["삭제", deleted],
       ] as const) {
-        const said = `${what}${who}`;
         await user.click(
           within(await pageOf(name)).getByRole("button", {
             name: `${name} ${action}`,
           }),
         );
         const dialog = await screen.findByRole("dialog");
-        expect(dialog.textContent).toContain(said);
+        await waitFor(() => expect(dialog.textContent).toContain(said));
         await user.click(within(dialog).getByRole("button", { name: "취소" }));
         await waitFor(() =>
           expect(screen.queryByRole("dialog") === null).toBe(true),
@@ -900,7 +921,7 @@ describe("서버가 받는 인증 방식", () => {
     waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   /** Opens the register dialog and discovers the URL. */
   const discover = async (user: Awaited<ReturnType<typeof setupUser>>) => {
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("서버 URL"), MCP_URL);
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
@@ -1363,7 +1384,7 @@ describe("사설 주소의 서버 등록", () => {
     user: Awaited<ReturnType<typeof setupUser>>,
     url: string,
   ) => {
-    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    await byAddress(user);
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("서버 URL"), url);
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));

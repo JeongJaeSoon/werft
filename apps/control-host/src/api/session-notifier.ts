@@ -1,4 +1,5 @@
 import { type Database, tellChannel } from "@werft-ai/db";
+import { API_LISTENER } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   ProvenListener,
@@ -54,7 +55,7 @@ export class PostgresSessionNotifier
       ...timings,
       channel: SESSION_EVENTS_CHANNEL,
       proofChannel: SESSION_EVENTS_PROOF_CHANNEL,
-      applicationName: "werft:api-listen",
+      applicationName: API_LISTENER,
       name: "Session event listener",
       unprovedMessage:
         "Session event notices do not arrive on the listening connection; event streams and waiting workers read at their own intervals instead",
