@@ -108,7 +108,8 @@ const API_ROWS = {
   // Its narrower reasons have rows of their own: this one is left for a
   // refusal whose reason is not the agent's to know.
   FORBIDDEN: withAgent(row("forbidden", 403), {
-    message: "Werft did not allow this. The reason cannot be told here.",
+    message:
+      "Werft itself refused this, not another service. The reason cannot be told here.",
     next: ["stop"],
     actor: "werft",
     reason: "withheld",

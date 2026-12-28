@@ -339,7 +339,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   PUSH_WITHOUT_BUDGET: told("forbidden", {
     message:
-      "Nothing was pushed: this agent's budget for the month is 0 or used up.",
+      "Werft pushed nothing: this agent's budget for the month is 0 or used up. GitHub was not asked.",
     next: ["ask_person"],
     who: "workspace_admin",
     where: "agent_budget",
