@@ -514,7 +514,7 @@ async function audienceOf(
   if (row?.members !== true) return unknown;
   switch (channel.surfaceKind) {
     case "public_channel":
-      return { kind: "workspace" };
+      return { kind: "workspace", ...at };
     case "private_channel":
       return { kind: "channel", ...at };
     default:
