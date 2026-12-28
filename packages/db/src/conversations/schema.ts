@@ -52,6 +52,7 @@ import {
   type EngagementKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
@@ -878,6 +879,11 @@ export const conversationInputs = pgTable(
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
     // Why a web input's latest turn start refused it; null: none was kept.
     notStartedReason: text("not_started_reason"),
+    /**
+     * The sign-in a web input was written in; null on one from before this was
+     * kept. No foreign key: the input outlives the sign-in's row.
+     */
+    webSessionId: uuid("web_session_id").$type<WebSessionId>(),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

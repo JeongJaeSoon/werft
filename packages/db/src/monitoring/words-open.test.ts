@@ -997,6 +997,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "control_intents.target_turn_id",
         "conversation_calls.conversation_turn_id",
         "conversation_engagements.conversation_turn_id",
+        // A sign-in, no work session.
+        "conversation_inputs.web_session_id",
         "conversation_judgments.work_session_id",
         "handoff_lines.giver_session_id",
         "handoff_lines.giver_turn_id",
