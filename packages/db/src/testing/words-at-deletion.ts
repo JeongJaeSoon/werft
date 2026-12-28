@@ -79,6 +79,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
+  slack_post_removals: "channel_id ts",
   slack_request_marks: "team_id channel_id ts ask_ts shown placed",
   slack_thread_bot_turns:
     "team_id channel_id thread_ts counted_turns human_ts stop_turn",
