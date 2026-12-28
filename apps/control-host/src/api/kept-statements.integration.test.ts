@@ -79,7 +79,11 @@ integration("session requests on kept statements", () => {
     }
     const catalog = testCatalog({
       repositories: {
-        "sample-app": { url: "https://git.invalid/app.git", branch: "main" },
+        "sample-app": {
+          url: "https://git.invalid/app.git",
+          branch: "main",
+          auth: { kind: "github_app", registered: true },
+        },
       },
     });
     const limits = {
@@ -136,7 +140,7 @@ integration("session requests on kept statements", () => {
   const write = () =>
     service.appendMessage(caller(reader), session, {
       idempotencyKey: randomUUID(),
-      body: { message: "again" },
+      body: { message: "again", mode: "enqueue" },
     });
   const refused = (work: Promise<unknown>) =>
     work.then(
