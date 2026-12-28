@@ -454,8 +454,9 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
               kind: "user",
               id: "u-1",
               name: "Mina",
-              avatar_url: null,
-              by_agent,
+              auth_method: null,
+              carried: false,
+              ...(by_agent ? { by_agent } : {}),
             },
           },
           {
