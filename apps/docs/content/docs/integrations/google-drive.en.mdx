@@ -1,0 +1,99 @@
+---
+title: "Google Drive"
+description: Connect Drive, Docs and Sheets through Google's own MCP servers. Setup steps, accounts, confirmations, and how to take back an always allow
+---
+
+This page explains how to let agents find, read and upload files in Google Drive, and edit documents and spreadsheets. Werft uses the three MCP servers Google runs (Drive, Docs and Sheets), and the console shows them as one row, **Google Drive**. Tool permissions and the choice of account work as they do for every other [workspace MCP server](/agents/permissions#workspace-mcp-servers).
+
+## Register it
+
+A workspace admin opens **Settings › Connections & tools › MCP servers**, clicks **Register server** and picks **Google Drive**. Every agent can use it from then on, and **What is allowed** starts at **Everything**. Change it to **Read only** if agents should only read.
+
+There are two ways to connect.
+
+| | Sign in with Google | Service account |
+| --- | --- | --- |
+| What it sees | The folders and files the signed-in account can see | The folders and files shared with it |
+| First-time setup | [Set up Google sign-in](#sign-in) once | None |
+| Where it can be connected | Workspace, agent, personal | Workspace, agent |
+| New files | Yes | Only in shared drives |
+
+## Set up Google sign-in [#sign-in]
+
+You do this once. It takes someone who can change a Google Cloud project, and you can skip it if you only use service accounts. On the Google Drive screen, click **Set up** under **Google sign-in** to see the same steps with the values to copy.
+
+1. Pick a project in Google Cloud, or make a new one.
+2. Click **Turn on APIs** to turn on the 6 APIs on one page: the APIs of Drive, Docs and Sheets, and the MCP API of each.
+3. Set the audience of the OAuth consent screen to **Internal**, so only people in your company can sign in. A project of a company that uses Google Workspace offers this.
+4. Add the scope copied from the screen (`https://www.googleapis.com/auth/drive`). Editing a file shared with the account needs this scope.
+5. Create an OAuth client ID of the type **Web application** and turn on **Use this client for an AI-powered agent**. Google refuses the connection without it. Put the address copied from the screen in **Authorized redirect URIs**.
+6. Paste the client ID and secret into the setup screen and save. The secret is never shown again.
+
+The redirect address comes from the server's `CONSOLE_ORIGIN`. Changing to another client disconnects every account connected with Google sign-in, and each must sign in again.
+
+## Service accounts [#service-account]
+
+Use one when agents should see chosen folders only, with nobody signing in.
+
+1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask your Google Cloud admin or sign in with Google instead.
+2. Upload the key file in the connect window. A stored key is never shown again.
+3. In Google Drive, add the service account's email shown on the screen to each folder agents may see. Add it as a **Viewer** to read only, or as an **Editor** to make changes (**Content manager** in a shared drive).
+4. Check **Folders it sees**. A folder you just shared can take about a minute to show up. An empty list does not mean the connection failed: click **Check again** a little later.
+
+A service account has no storage of its own, so in My Drive folders it can only read and edit. To let it create files, add it to a shared drive. If the email cannot be added, check your company's external sharing settings. Werft does not use domain-wide delegation, so the service account never acts for another person.
+
+## Connect and disconnect accounts
+
+| Account | Who connects it | Where |
+| --- | --- | --- |
+| Workspace | Workspace admin | **Settings › Connections & tools › MCP servers › Google Drive** |
+| Agent | Agent admin, workspace admin | The agent's **Connections** tab |
+| Personal | That person | **Connect account** under **My account › Linked accounts** |
+
+- Every agent shares the workspace account. Let it see only folders that any member may see.
+- An account shows as connected only after a tool has been called with it and succeeded.
+- An account whose sign-in ended or whose key was blocked shows **Connect again**. Werft does not switch to another account, and the agent says who has to connect it again.
+- The window that disconnects a workspace or agent account shows how many agents, channels and routines it affects.
+- Disconnecting deletes the stored sign-in or key. For a Google sign-in, Werft also asks Google to revoke it. If the same Google account is connected elsewhere with the same client, that connection may end too.
+
+## Send and receive files
+
+An agent uploads files from the session's workspace to Drive, and downloads files from Drive into the workspace. A file outside the workspace is never sent, and a link that points outside is refused.
+
+## Confirmations from Google [#confirmations]
+
+Google asks a person first when a file is moved to the trash, and when a file shared with others is edited. The question appears as an approval card on the web and in Slack, with the choices exactly as Google gives them.
+
+- Whoever can approve the request can **allow it once** or **deny** it. The answer is used only for the one call shown on the card.
+- Google stores an **always allow** and ends it after 90 days. That period is Google's rule. Werft keeps no permission of its own for each file.
+- Only whoever manages the account can give an **always allow**, because it applies everywhere that account is used.
+
+| Account the call uses | Who can always allow |
+| --- | --- |
+| Workspace | Workspace admin |
+| Agent | Agent admin, workspace admin |
+| Personal | That person |
+
+A routine has nobody to ask. It leaves the file that needs a confirmation unchanged, finishes the rest, and says so in one line at the end of the result. When nobody answers a card in time, only that call is skipped and the work goes on.
+
+## Take back an always allow [#revoke-always-allow]
+
+Disconnecting an account in Werft does not delete the always allows stored at Google.
+
+- **An account signed in with Google**: open the [Workspace Studio settings](https://studio.workspace.google.com/settings) with that account, go to the **Non-Google** tab under **Permissions**, and click **Remove**. If your company has turned Workspace Studio off, the page does not open, and the permission ends after 90 days.
+- **A service account**: Google documents no way to take it back. In Google Drive, change the folder's sharing to **Viewer** or stop sharing it. If you share it again later, the earlier permission may still be there.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| **Google sign-in** is **Not set up** | An admin finishes [the Google sign-in setup](#sign-in). |
+| Google refuses after you sign in | Check that **Use this client for an AI-powered agent** and all 6 APIs are on. |
+| A service account key was uploaded but does not connect | Check that the key was not deleted or blocked, and that the server's clock is right. Google refuses a key when the clock is off. |
+| **Folders it sees** is empty | Check that the service account's email was added to the folder, and check again after about a minute. |
+| New files cannot be created | For a service account, add it to a shared drive. |
+
+## Read next
+
+- [Permissions](/agents/permissions#workspace-mcp-servers): tool permissions, and which account is used where
+- [Use Slack](/integrations/slack-use): answer approval cards

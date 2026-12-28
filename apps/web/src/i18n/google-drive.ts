@@ -161,7 +161,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.agent":
     "Connect one apart when a folder is for that agent alone to see.",
   "drive.agent.pick":
-    "An agent's account is connected on its Connect tab. Pick an agent.",
+    "An agent's account is connected on its Connections tab. Pick an agent.",
   "drive.person.ready":
     "Members connect theirs under Linked accounts in My account.",
   "drive.person.notReady":
