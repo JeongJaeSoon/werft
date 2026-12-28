@@ -372,7 +372,7 @@ function Seen({
   );
 }
 
-/** The sessions forked from it, each hidden with it unless unticked. */
+/** The sessions forked from it or carrying it on, each hidden with it unless unticked. */
 function Copies({
   conversation,
   names,
@@ -416,7 +416,7 @@ function Copies({
             <FieldLabel htmlFor={`${id}-${copy.id}`} className="font-normal">
               <SessionLine id={copy.id} title={copy.title}>
                 <span className="text-muted-foreground">
-                  {`${t("hiddenConversations.fork")} · ${names.person(copy.requested_by_user_id)}`}
+                  {names.person(copy.requested_by_user_id)}
                 </span>
               </SessionLine>
             </FieldLabel>

@@ -13,11 +13,13 @@ const NAMING = {
   "access-control/session-shares.ts": "holds readScope and the share's writes",
   "access-control/session-team.ts":
     "asks when a share last changed, or was last opened to the team: never after handed work was made",
+  "access-control/start-share.ts": "writes a new session's",
   "migration-safety.ts": "names the table",
   "sessions/cleanup-purge.ts": "deletes the row",
   "sessions/cleanup-tables.ts": "names the table",
   "sessions/private-channel-scope.ts":
     "moves the stored scope with its channel's kind",
+  "sessions/session-state.ts": "names the table",
 };
 
 test("a session's share scope is read through readScope", () => {

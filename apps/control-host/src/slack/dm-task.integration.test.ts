@@ -848,7 +848,6 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       workspaceId: fixture.workspaceId,
       agentId: fixture.agentId,
       repositories: ["notes-repo"],
-      pushApproval: false,
       features: GITHUB_FEATURES_NONE,
       actionsAllow: [],
     });

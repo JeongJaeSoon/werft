@@ -22,6 +22,7 @@ import {
   sessionCleanedUp,
   sessionCleanupHid,
   sessionNarrowed,
+  wordsFrom,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnsShownIn } from "./turns-shown.ts";
@@ -262,8 +263,8 @@ function turnReads(db: Database) {
 }
 
 /**
- * What sessions read, each with what it goes on from: the one it was forked
- * from, the turns that gave it work, and both ways, work handed on.
+ * What sessions read, each with what it goes on from: the one whose words it
+ * holds, the turns that gave it work, and both ways, work handed on.
  */
 async function sessionReads(
   db: Database,
@@ -280,10 +281,9 @@ async function sessionReads(
   );
   const from = rowsOf<WordsPlace & { of: string }>(
     await db.execute(sql`
-      SELECT s.id::text AS of, 'session' AS kind,
-        s.forked_from_session_id::text AS id
-      FROM sessions s
-      WHERE s.id = ANY(${ids}) AND s.forked_from_session_id IS NOT NULL
+      SELECT w.session_id::text AS of, 'session' AS kind,
+        w.source_id::text AS id
+      FROM ${wordsFrom} w WHERE w.session_id = ANY(${ids})
       UNION ALL
       SELECT p.routed_session_id::text, 'turn', p.id::text
       FROM sessions s JOIN conversation_turns p

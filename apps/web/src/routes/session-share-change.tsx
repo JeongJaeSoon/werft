@@ -1,16 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
-  AgentDetail,
   SessionDetail,
   SessionShareView,
   SetSessionShareResponse,
 } from "@werft-ai/contracts";
-import { agentQuery, myTeamsQuery, sessionShareQuery } from "@werft-ai/core";
+import { sessionShareQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
-  Checkbox,
   Dialog,
   DialogClose,
   DialogContent,
@@ -20,24 +18,29 @@ import {
   DialogTitle,
   DialogTrigger,
   Field,
+  FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
   RadioGroup,
   RadioGroupItem,
-  Text,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, Fragment, useId, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { CarryToTeam, useAgentHere } from "./session-carry.tsx";
 import {
-  NewSessionButton,
-  useNewSessionStart,
-} from "./agent-detail/new-session.tsx";
+  type ManagingTeam,
+  PeoplePicks,
+  type Person,
+  ShareNotes,
+  TeamPicks,
+  useShareAccess,
+} from "./session-share-pick.tsx";
 
 type Choice = "workspace" | "team" | "people" | "private";
 type ShareBody = {
@@ -49,9 +52,9 @@ type ShareBody = {
 
 /**
  * After who sees a session, for the person who started it: a team's session
- * changes who on the team sees it, or narrows to them alone; a private one is
- * not widened, and goes on with the team in a new session instead. A key's
- * session is left to its admins, who change it over the API.
+ * changes who sees it, or narrows to them alone; a private one is not widened,
+ * and goes on with the team in a new session instead. A key's session is left
+ * to its admins, who change it over the API.
  */
 export function SessionShareAction({
   session,
@@ -70,47 +73,29 @@ export function SessionShareAction({
   ) {
     return null;
   }
-  if (share.scope === "private") {
-    return session.agent ? <ContinueInTeam agentId={session.agent.id} /> : null;
-  }
+  if (share.scope === "private") return <CarryToTeam session={session} />;
   const { scope } = share;
   if (scope === "workspace" || scope === "team" || scope === "people") {
     return (
       <ShareChange
-        sessionId={session.id}
+        session={session}
+        starterId={me}
         share={share}
         scope={scope}
-        inSlack={session.channel === "slack"}
       />
     );
   }
   return null;
 }
 
-function ContinueInTeam({ agentId }: { readonly agentId: string }) {
-  const { client } = useWerft();
-  // The session's screen reads it; drawn once the share is known, this would
-  // ask a second time. An agent the viewer cannot read leaves no way to start
-  // one from here.
-  const agent = useQuery({ ...agentQuery(client, agentId), enabled: false });
-  return agent.data ? <ContinueFrom detail={agent.data} /> : null;
-}
-
-function ContinueFrom({ detail }: { readonly detail: AgentDetail }) {
-  return (
-    <NewSessionButton
-      start={useNewSessionStart(detail)}
-      audienceLimited={detail.agent.audience_limited}
-      continuing
-    />
-  );
-}
+const CHOICES = ["workspace", "team", "people", "private"] as const;
 
 const LABELS = {
   workspace: "session.shareChange.workspace",
   team: "session.shareChange.team",
+  people: "session.shareChange.people",
   private: "session.shareChange.private",
-} as const satisfies Record<Exclude<Choice, "people">, string>;
+} as const satisfies Record<Choice, string>;
 
 const HINTS = {
   workspace: "session.shareChange.workspaceHint",
@@ -120,31 +105,45 @@ const HINTS = {
 } as const satisfies Record<Choice, string>;
 
 function ShareChange({
-  sessionId,
+  session,
+  starterId,
   share,
   scope,
-  inSlack,
 }: {
-  readonly sessionId: string;
+  readonly session: SessionDetail;
+  readonly starterId: string;
   readonly share: SessionShareView;
   /** `share.scope`, one a team's session has. */
   readonly scope: "workspace" | "team" | "people";
-  /** Started in a Slack thread, which only a `workspace` session keeps. */
-  readonly inSlack: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
+  const notify = useNotify();
+  const sessionId = session.id;
+  const agent = useAgentHere(session)?.agent;
+  const managing: ManagingTeam | undefined = agent && {
+    id: agent.managing_team_id,
+    name: agent.managing_team_name,
+  };
   const legendId = useId();
-  const hintId = useId();
   const slackId = useId();
   const itemId = useId();
-  const teamsId = useId();
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>(scope);
+  // Each kept while another choice is looked at.
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
-  const [noTeam, setNoTeam] = useState(false);
-  const mine = useQuery({ ...myTeamsQuery(client), enabled: open });
+  const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
+  const [added, setAdded] = useState<readonly Person[]>([]);
+  const [missing, setMissing] = useState(false);
+  const { access, failed } = useShareAccess(
+    sessionId,
+    {
+      teamIds: choice === "team" ? teamIds : [],
+      userIds: choice === "people" ? userIds : [],
+    },
+    open,
+  );
   const shareKey = sessionShareQuery(client, sessionId).queryKey;
   const save = useMutation<SetSessionShareResponse, ApiError, ShareBody>({
     mutationFn: (body) =>
@@ -157,52 +156,60 @@ function ShareChange({
     onSuccess: (saved) => {
       queryClient.setQueryData(shareKey, saved.share);
       setOpen(false);
+      notify(t("session.shareChange.saved"));
     },
-    // A refusal may mean the share moved meanwhile: read it again.
-    onError: () =>
-      void queryClient.invalidateQueries({ queryKey: shareKey, exact: true }),
+    // A refusal may mean the share, or someone chosen, moved meanwhile: read
+    // both again.
+    onError: () => void queryClient.invalidateQueries({ queryKey: shareKey }),
   });
-  const myTeamIds = new Set((mine.data?.items ?? []).map((team) => team.id));
-  // Teams named over the API that the person is not in are kept as named.
-  const otherTeams = teamIds.filter((id) => !myTeamIds.has(id));
-  const choices: readonly Choice[] =
-    scope === "people"
-      ? ["workspace", "team", "people", "private"]
-      : ["workspace", "team", "private"];
   // A public channel's session goes back to following its channel.
   const channel = share.audience === "agent_users";
-  const hint =
-    choice !== "workspace"
-      ? HINTS[choice]
-      : channel
-        ? "session.shareChange.channelHint"
-        : share.audience_limited
-          ? "session.shareChange.workspaceLimitedHint"
-          : HINTS[choice];
+  const labelOf = (value: Choice) =>
+    t(
+      value === "workspace" && channel
+        ? "session.shareChange.channel"
+        : LABELS[value],
+    );
+  const hintOf = (value: Choice) =>
+    t(
+      value !== "workspace"
+        ? HINTS[value]
+        : channel
+          ? "session.shareChange.channelHint"
+          : share.audience_limited
+            ? "session.shareChange.workspaceLimitedHint"
+            : HINTS[value],
+    );
+  // Only a `workspace` session keeps the Slack thread it was started in.
   const leavesSlack =
-    inSlack && scope === "workspace" && choice !== "workspace";
+    session.channel === "slack" &&
+    scope === "workspace" &&
+    choice !== "workspace";
   const failure = save.error
     ? reasonCode(save.error) === "private_session"
       ? t("session.shareChange.privateRefused")
       : save.error.code === "REVISION_CONFLICT"
         ? t("session.shareChange.conflict")
-        : t(errorKey(save.error.code))
+        : save.error.status === 400
+          ? t("session.shareChange.peopleInvalid")
+          : t(errorKey(save.error.code))
     : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
-    const expected = { expected_revision: share.revision };
-    if (choice === "team" && teamIds.length === 0) {
-      setNoTeam(true);
+    if (
+      (choice === "team" && teamIds.length === 0) ||
+      (choice === "people" && userIds.length === 0)
+    ) {
+      setMissing(true);
       return;
     }
-    save.mutate(
-      choice === "team"
-        ? { scope: "team", team_ids: [...teamIds], ...expected }
-        : choice === "people"
-          ? { scope: "people", user_ids: [...share.user_ids], ...expected }
-          : { scope: choice, ...expected },
-    );
+    save.mutate({
+      scope: choice,
+      ...(choice === "team" ? { team_ids: [...teamIds] } : {}),
+      ...(choice === "people" ? { user_ids: [...userIds] } : {}),
+      expected_revision: share.revision,
+    });
   };
   return (
     <Dialog
@@ -214,7 +221,8 @@ function ShareChange({
         if (next) {
           setChoice(scope);
           setTeamIds(share.team_ids);
-          setNoTeam(false);
+          setUserIds(share.user_ids);
+          setMissing(false);
           save.reset();
         }
       }}
@@ -247,34 +255,56 @@ function ShareChange({
               value={choice}
               onValueChange={(next) => {
                 setChoice(next as Choice);
-                setNoTeam(false);
+                setMissing(false);
               }}
               disabled={save.isPending}
               aria-labelledby={legendId}
-              aria-describedby={leavesSlack ? `${hintId} ${slackId}` : hintId}
-              className="grid gap-2"
+              aria-describedby={leavesSlack ? slackId : undefined}
+              className="grid gap-3"
             >
-              {choices.map((value) => (
-                <Field key={value} orientation="horizontal" className="w-auto">
-                  <RadioGroupItem id={`${itemId}-${value}`} value={value} />
-                  <FieldLabel htmlFor={`${itemId}-${value}`}>
-                    {value === "people"
-                      ? t(
-                          share.user_ids.length === 1
-                            ? "session.shareChange.people.one"
-                            : "session.shareChange.people",
-                          { count: share.user_ids.length },
-                        )
-                      : t(
-                          value === "workspace" && channel
-                            ? "session.shareChange.channel"
-                            : LABELS[value],
-                        )}
-                  </FieldLabel>
-                </Field>
+              {CHOICES.map((value) => (
+                <Fragment key={value}>
+                  <Field orientation="horizontal" className="max-md:py-1.5">
+                    <RadioGroupItem id={`${itemId}-${value}`} value={value} />
+                    <FieldContent>
+                      <FieldLabel htmlFor={`${itemId}-${value}`}>
+                        {labelOf(value)}
+                      </FieldLabel>
+                      <FieldDescription>{hintOf(value)}</FieldDescription>
+                    </FieldContent>
+                  </Field>
+                  {value === "team" && choice === "team" ? (
+                    <TeamPicks
+                      managing={managing}
+                      chosen={teamIds}
+                      onChange={(next) => {
+                        setTeamIds(next);
+                        setMissing(false);
+                      }}
+                      access={access}
+                      missing={missing}
+                      disabled={save.isPending}
+                    />
+                  ) : null}
+                  {value === "people" && choice === "people" ? (
+                    <PeoplePicks
+                      starterId={starterId}
+                      named={share.user_ids}
+                      added={added}
+                      onAdd={(person) => setAdded((now) => [...now, person])}
+                      chosen={userIds}
+                      onChange={(next) => {
+                        setUserIds(next);
+                        setMissing(false);
+                      }}
+                      access={access}
+                      missing={missing}
+                      disabled={save.isPending}
+                    />
+                  ) : null}
+                </Fragment>
               ))}
             </RadioGroup>
-            <FieldDescription id={hintId}>{t(hint)}</FieldDescription>
             {leavesSlack ? (
               <FieldDescription id={slackId}>
                 {/* One narrowed to its person alone is never widened again. */}
@@ -286,58 +316,13 @@ function ShareChange({
               </FieldDescription>
             ) : null}
           </FieldSet>
-          {choice === "team" ? (
-            <FieldSet aria-describedby={noTeam ? teamsId : undefined}>
-              <FieldLegend variant="label">
-                {t("session.shareChange.teams")}
-              </FieldLegend>
-              {mine.isPending ? (
-                <Text variant="meta">
-                  {t("session.shareChange.teamsLoading")}
-                </Text>
-              ) : mine.error ? (
-                <Text variant="meta" role="alert">
-                  {t("session.shareChange.teamsFailed")}
-                </Text>
-              ) : (mine.data?.items.length ?? 0) === 0 ? (
-                <Text variant="meta">{t("session.shareChange.teamsNone")}</Text>
-              ) : (
-                (mine.data?.items ?? []).map((team) => (
-                  <Field key={team.id} orientation="horizontal">
-                    <Checkbox
-                      id={`${teamsId}-${team.id}`}
-                      checked={teamIds.includes(team.id)}
-                      disabled={save.isPending}
-                      onCheckedChange={(checked) => {
-                        setNoTeam(false);
-                        setTeamIds((now) =>
-                          checked === true
-                            ? [...now, team.id]
-                            : now.filter((id) => id !== team.id),
-                        );
-                      }}
-                    />
-                    <FieldLabel htmlFor={`${teamsId}-${team.id}`}>
-                      {team.name}
-                    </FieldLabel>
-                  </Field>
-                ))
-              )}
-              {mine.data && otherTeams.length > 0 ? (
-                <FieldDescription>
-                  {t(
-                    otherTeams.length === 1
-                      ? "session.shareChange.teamsOther.one"
-                      : "session.shareChange.teamsOther",
-                    { count: otherTeams.length },
-                  )}
-                </FieldDescription>
-              ) : null}
-              <FieldError id={teamsId}>
-                {noTeam ? t("session.shareChange.teamsRequired") : null}
-              </FieldError>
-            </FieldSet>
-          ) : null}
+          <ShareNotes
+            choice={choice === "team" || choice === "people" ? choice : null}
+            managing={managing}
+            teamIds={teamIds}
+            access={access}
+            failed={failed}
+          />
           {failure ? <FormError>{failure}</FormError> : null}
           <DialogFooter>
             <DialogClose asChild>

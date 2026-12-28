@@ -4,6 +4,7 @@ import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { folderOfFile } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -14,6 +15,10 @@ export const sha256 = (text: string) =>
  */
 export const refusalKey = (folderId: string, bodySha256: string) =>
   sha256(`${folderId}:${bodySha256}`);
+
+/** What is kept of a line a person deleted from a file (`memoryLineTexts`). */
+export const removedLineKey = (documentId: string, text: string) =>
+  sha256(`${documentId}:${text}`);
 
 /** `refusalKey` of the columns of a query. */
 export const refusalKeySql = (folderId: SQL, bodySha256: SQL) =>
@@ -27,6 +32,34 @@ export async function lockFolder(tx: Database, agentId: string): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('memory_folder'), hashtext(${agentId}))`,
   );
+}
+
+/**
+ * `lockFolder` for a write that names files anew: false when the agent is
+ * deleted, whose deletion took all of them under the same lock.
+ */
+export async function lockFolderOfLive(
+  tx: Database,
+  agentId: string,
+): Promise<boolean> {
+  await lockFolder(tx, agentId);
+  const live = await tx.execute(
+    sql`SELECT 1 FROM agents WHERE id = ${agentId}::uuid AND deleted_at IS NULL`,
+  );
+  return rowsOf(live).length > 0;
+}
+
+/** `lockFolderOfLive` of a session's agent. Before the session is locked. */
+export async function lockFolderOfSession(
+  tx: Database,
+  sessionId: SQL | string,
+): Promise<boolean> {
+  const [of] = rowsOf<{ agent_id: string }>(
+    await tx.execute(sql`SELECT r.agent_id FROM sessions s
+      JOIN agent_releases r ON r.id = s.agent_release_id
+      WHERE s.id = ${sessionId}`),
+  );
+  return of !== undefined && (await lockFolderOfLive(tx, of.agent_id));
 }
 
 export const folderOfDocument = () => folderOfFile(sql`${memoryDocuments}`);
@@ -115,6 +148,35 @@ export async function folderForWriting(
     eq(memoryDocuments.folderId, folderId),
   );
 }
+
+/**
+ * Whether another of the folder's files has the name. One that is held or was
+ * deleted by a session is shown to nobody there, so it keeps no name.
+ */
+export const nameTaken = (
+  folder: readonly FolderRow[],
+  file: Pick<FolderRow, "id" | "path">,
+): boolean =>
+  folder.some(
+    ({ id, path, state }) =>
+      state === "active" && path === file.path && id !== file.id,
+  );
+
+const SHOWN_LAST = ["absent", "deleted", "quarantined", "active"] as const;
+
+/** One folder's files by name: the one shown there before any that is not. */
+export const filesByPath = (
+  folder: readonly FolderRow[],
+): Map<string, FolderRow> =>
+  new Map(
+    [...folder]
+      .sort(
+        (a, b) =>
+          SHOWN_LAST.indexOf(a.state) - SHOWN_LAST.indexOf(b.state) ||
+          (a.id < b.id ? -1 : 1),
+      )
+      .map((file) => [file.path, file]),
+  );
 
 /**
  * What keeps a file in its folder when a release that knows folders gives it

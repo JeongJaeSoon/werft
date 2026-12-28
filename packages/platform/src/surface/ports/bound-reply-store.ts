@@ -41,6 +41,8 @@ export type TaskReply = ChannelConversationKey & {
   topicId: ConversationTopicId;
   ts: string;
   body: string;
+  /** The edit `body` is the text of (ISO), one marked before it was taken. */
+  editedAt?: string;
   slackUserId: string;
   /** What the current path's rule says, kept beside M1's judgment. */
   rule: ThreadReplyRule;

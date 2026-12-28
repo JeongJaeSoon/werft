@@ -71,6 +71,8 @@ export type HandedSessionParticipation = {
   ): Promise<HandedWords | null>;
   /** What came back that woke a conversation's turn, which starts this input. */
   woke(tx: Database, turnId: string): Promise<HandedInput>;
+  /** Everyone whose words the session was given, those who asked included. */
+  heardIn(tx: Database, sessionId: string): Promise<TextAuthor[]>;
 };
 
 /** The part handed work has in a stop of the session that handed it on. */
@@ -132,4 +134,5 @@ export const withoutHandedWork: HandedSessionParticipation = {
   answered: needsPart,
   returned: needsPart,
   woke: needsPart,
+  heardIn: needsPart,
 };

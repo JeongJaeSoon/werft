@@ -12,7 +12,10 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
-import { createPostgresMemoryStore } from "../index.ts";
+import {
+  createPostgresAgentStore,
+  createPostgresMemoryStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -329,6 +332,94 @@ integration("a memory harvest on PostgreSQL", () => {
       const applied = await Promise.all([start(), start()]);
       expect(applied.sort()).toEqual([0, 1]);
       expect(await stateOf(agent.agentId, "gone.md")).toBe("deleted");
+    }, 30_000);
+
+    const removing = (agentId: string) => {
+      const userId = randomUUID();
+      const principal: Principal = {
+        ownerId: workspaceId,
+        actor: {
+          principal: { kind: "user", id: userId },
+          userId,
+          workspaceId,
+          apiKeyId: null,
+        },
+      };
+      return pool
+        .query(
+          "WITH u AS (INSERT INTO users (id, email, display_name) VALUES ($1, $3, 'admin') RETURNING id) INSERT INTO memberships (workspace_id, user_id, role) SELECT $2, id, 'admin' FROM u",
+          [userId, workspaceId, `${userId}@example.invalid`],
+        )
+        .then(() =>
+          createPostgresAgentStore(besideDb).archive({
+            principal,
+            workspaceId,
+            agentId,
+            deletedBy: userId,
+          }),
+        );
+    };
+    /** The rows that name a file of the agent's. */
+    const namesLeft = async (agentId: string, sessionId: string) =>
+      (
+        await pool.query(
+          `SELECT path FROM memory_documents WHERE agent_id = $1
+          UNION ALL SELECT path FROM memory_harvest_refusals WHERE agent_id = $1
+          UNION ALL SELECT path FROM memory_dropped_paths WHERE session_id = $2
+          UNION ALL SELECT m.path FROM memory_mounts m JOIN attempts a ON a.id = m.attempt_id WHERE a.session_id = $2`,
+          [agentId, sessionId],
+        )
+      ).rows;
+
+    test("a hand-in, a mount and dropped paths that wait on the agent's deletion leave no name behind", async () => {
+      const agent = await newAgent();
+      const session = await agent.session();
+      await memory.harvest(await session.turn(), [put("a.md", "- one\n")]);
+      const turn = await session.turn();
+      const holder = await beside.connect();
+      let late: Promise<unknown>[] = [];
+      let removal: ReturnType<typeof removing> | undefined;
+      try {
+        // The deletion holds the memory, and waits here on the agent's row.
+        await holder.query("BEGIN");
+        await holder.query("SELECT 1 FROM agents WHERE id = $1 FOR SHARE", [
+          agent.agentId,
+        ]);
+        removal = removing(agent.agentId);
+        removal.catch(() => {});
+        await untilWaiting("transactionid");
+        const store = createPostgresMemoryStore(besideDb, "disabled");
+        late = [
+          teamMemory(besideDb, store).harvest(turn, [put("b.md", "- two\n")]),
+          memory.recordDropped(session.sessionId, { paths: ["c.md"], more: 0 }),
+          store.recordMount(turn.attemptId, [], [
+            { documentId: randomUUID(), revision: 1, path: "d.md" },
+          ] as never),
+        ];
+        for (const one of late) one.catch(() => {});
+        await untilWaiting("advisory");
+      } finally {
+        await holder.query("COMMIT");
+        holder.release();
+      }
+      expect((await removal)?.outcome).toBe("archived");
+      const [handIn] = await Promise.all(late);
+      expect(handIn).toHaveProperty("refused");
+      expect(await namesLeft(agent.agentId, session.sessionId)).toEqual([]);
+    }, 30_000);
+
+    test("the agent's deletion waits for a hand-in under way, and takes what it wrote", async () => {
+      const { agent, answer, deletion } = await deleting();
+      const removal = removing(agent.agentId);
+      removal.catch(() => {});
+      try {
+        await untilWaiting("advisory");
+      } finally {
+        answer.resolve();
+      }
+      expect(await deletion).toBe("deleted");
+      expect((await removal).outcome).toBe("archived");
+      expect(await stateOf(agent.agentId, "gone.md")).toBeUndefined();
     }, 30_000);
 
     test("while the record is being written, another session's hand-in for the agent waits; a session's start and its folder do not", async () => {

@@ -12,15 +12,15 @@ import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgentToChange } from "./agents.ts";
 
-/** An agent's own memory setting, for an agent id column or value; null when no agent has it. */
+/** A live agent's own memory setting, for an agent id column or value; null when no such agent has it. */
 export const agentMemoryAccessOf = (agentId: SQL | unknown) =>
   sql<
     string | null
-  >`(SELECT a.memory_access FROM ${agents} a WHERE a.id = ${agentId})`;
+  >`(SELECT a.memory_access FROM ${agents} a WHERE a.id = ${agentId} AND a.deleted_at IS NULL)`;
 
 /**
  * What every memory access judgment starts from, as two select columns:
- * `agent_access` (null when no agent has the id) and `ceiling`.
+ * `agent_access` (null when no live agent has the id) and `ceiling`.
  */
 export const memoryLevelsOf = (
   agentId: SQL | unknown,

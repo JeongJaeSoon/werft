@@ -212,7 +212,12 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "type.name",
     "type_name",
   ],
-  "a file": ["files.name", "getMemoryUnplacedFile.name", "unread_files.name"],
+  "a file": [
+    "files.name",
+    "getMemoryFile.name",
+    "getMemoryUnplacedFile.name",
+    "unread_files.name",
+  ],
   "the product name of an engine": ["engines.name"],
   "a model, a figure or a choice": [
     "details.name",

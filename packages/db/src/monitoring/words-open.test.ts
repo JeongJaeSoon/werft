@@ -684,8 +684,15 @@ describe("[보안] the words of what read only what every admin may open leave W
     const source = await hidingThread(db, world, thread());
     const copy = await copyOf(db, world, source.sessionId, world.member);
     expect(await session(copy)).toBe(true);
+    const carried = await openedSession(db, world, world.member, null);
+    await db.execute(sql`
+      INSERT INTO session_carried_turns (session_id, position, from_session_id,
+        asked, answered, said_at)
+      VALUES (${carried}::uuid, 0, ${source.sessionId}::uuid, 'a', 'b', now())`);
+    expect(await session(carried)).toBe(true);
     await share(source.sessionId, "private");
     expect(await session(copy)).toBe(false);
+    expect(await session(carried)).toBe(false);
   });
 
   test("of a session that handed work on, while the work is open", async () => {
