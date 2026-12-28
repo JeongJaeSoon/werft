@@ -126,10 +126,10 @@ async function running(by: Caller) {
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
-  ends.set(sessionId, (reason) =>
+  ends.set(sessionId, (reason, turn = 1) =>
     gateway.finalize(worker.principal, {
       ...worker.scope,
-      turn_id: "1",
+      turn_id: String(turn),
       finalize_key: randomUUID(),
       final_source_sequence: 0,
       terminal: {
@@ -138,7 +138,7 @@ async function running(by: Caller) {
         result: null,
         usage: null,
       },
-      checkpoint: checkpointOf(sessionId, 0),
+      checkpoint: checkpointOf(sessionId, turn - 1),
     }),
   );
   polls.set(sessionId, () => gateway.nextInput(worker.principal, worker.scope));
@@ -146,7 +146,10 @@ async function running(by: Caller) {
 }
 
 /** How the worker of a running session ends its turn: null, on its own. */
-const ends = new Map<string, (reason: string | null) => Promise<unknown>>();
+const ends = new Map<
+  string,
+  (reason: string | null, turn?: number) => Promise<unknown>
+>();
 /** And asks for the next one. */
 const polls = new Map<string, () => Promise<NextInputResponse>>();
 
@@ -272,8 +275,17 @@ describe("a worker whose asker may not ask any more", () => {
     ],
   ];
 
+  /** Time passes in which a worker that heard nothing would have ended. */
+  const passes = (sessionId: string, seconds: number) =>
+    db
+      .update(schema.attempts)
+      .set({
+        stopAskedAt: sql`${schema.attempts.stopAskedAt} - ${seconds}::int * interval '1 second'`,
+      })
+      .where(eq(schema.attempts.sessionId, sessionId));
+
   test.each(losses)(
-    "is told once to end what is left running and go when they lose %s",
+    "is told to end what is left running and go when they lose %s, again while the answer may not have reached it",
     async (_what, start) => {
       const [sessionId, lose] = await start();
       await ends.get(sessionId)?.(null);
@@ -282,23 +294,47 @@ describe("a worker whose asker may not ask any more", () => {
       await lose();
 
       expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      // The worker's request timeout and its budget for asking again.
+      await passes(sessionId, 90);
+      expect(await poll(sessionId)).toMatchObject(STOP);
       // One that could not save its workspace stays, and is not asked again.
+      await passes(sessionId, 30);
       expect((await poll(sessionId)).stop_background).toBeUndefined();
     },
   );
 
-  test("goes before the next person's turn, which waits for a new worker", async () => {
+  test("goes before the next person's turn, which waits for a new worker however often the answer is lost", async () => {
     const sessionId = await running(member);
     await ends.get(sessionId)?.(null);
     await use("private");
     await followUp(sessionId, admin);
 
-    expect(await poll(sessionId)).toMatchObject(STOP);
+    for (let lost = 0; lost < 3; lost += 1) {
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    }
     const [next] = await db
       .select({ status: turns.status, attemptId: turns.attemptId })
       .from(turns)
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
     expect(next).toEqual({ status: "queued", attemptId: null });
+
+    // One that could not save is handed the turn, and told anew after it.
+    await passes(sessionId, 120);
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
+    await ends.get(sessionId)?.(null, 2);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test("is not told again once they may ask again", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    await use("workspace");
+    expect((await poll(sessionId)).stop_background).toBeUndefined();
+    await followUp(sessionId, admin);
+    expect((await poll(sessionId)).input?.turn_id).toBe("2");
   });
 
   test("keeps going for as long as everyone who asked it may", async () => {
