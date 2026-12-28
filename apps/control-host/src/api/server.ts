@@ -188,6 +188,7 @@ import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
+import { skillRepositoryLog } from "../wiring/skill-repository-log.ts";
 import {
   slackActiveReleaseWarning,
   slackEventsStores,
@@ -1637,22 +1638,7 @@ const skillRepositories =
         installation: (app, installationId) =>
           githubAppDirectory.installation(app, installationId),
         bundles: checkBeyondRequest(skillBundles),
-        // No error message: a store's can quote what a check found in a file.
-        failed: (error, fields) =>
-          logger.warn("A skill repository check failed", {
-            ...fields,
-            error_name: error instanceof Error ? error.name : typeof error,
-          }),
-        skipped: (fields) =>
-          logger.info(
-            "A skill repository check skipped skills whose tree already passed",
-            fields,
-          ),
-        unguarded: (fields) =>
-          logger.info(
-            "A skill repository write came without If-Match, so no generation was checked",
-            fields,
-          ),
+        ...skillRepositoryLog(logger),
       });
 startDailySkillCheck(skillRepositories, logger);
 const maskingRules = wireMaskingRules({
@@ -2054,19 +2040,10 @@ const app = createApiApp({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
         gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: async ({
-          deliveryId,
-          connectionIds,
-          workspaceIds,
-          repository,
-          ...push
-        }) => {
-          maskingRules.pushed({ workspaceIds, repository, ref: push.ref });
+        pushed: async ({ deliveryId, ...push }) => {
+          maskingRules.pushed(push);
           if (skillRepositories === undefined) return;
-          const woken = await skillRepositories.pushed({
-            ...push,
-            connectionIds,
-          });
+          const woken = await skillRepositories.pushed(push);
           logger.info("A GitHub push woke skill repository checks", {
             delivery_id: deliveryId,
             installation_id: push.installationId,
