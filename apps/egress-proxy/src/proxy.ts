@@ -74,6 +74,7 @@ import {
   clearHeadTimer,
   clearHelloTimer,
   clearStallTimer,
+  laneOfRequests,
   owed,
   requestDelivered,
   resendable,
@@ -82,6 +83,7 @@ import { describe, loggedHost, plainReply, reportable } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
+import { type Asker, tellThen } from "./told-report.ts";
 import { unawaited } from "./unawaited.ts";
 import {
   createUnlisted,
@@ -160,17 +162,7 @@ export async function startEgressProxy(
     port: options.gateway.port,
   };
   const markListed = createListedMark({ ...options, logger, gateway });
-  // The control line when the proxy would dial the gateway for the request:
-  // the host and port it hands the policy and then connects to, so nothing
-  // but a call to the control API can stand there.
-  const laneOf = (request: ProxyRequest): Lane =>
-    gateway !== undefined &&
-    request.kind === "forward" &&
-    request.inspected !== true &&
-    request.host === gateway.host &&
-    request.port === gateway.port
-      ? "control"
-      : "work";
+  const laneOf = laneOfRequests(gateway);
   // One worker must not be able to spend the global budget on its own, and
   // no work at all may stand between a worker and the control API. Neither
   // line sets a wait: a connection stands until a slot frees or it hangs up.
@@ -250,6 +242,7 @@ export async function startEgressProxy(
       leaves: options.leaves,
       handshakeTimeoutMs,
       report: options.reportDenial,
+      tell: options.tellAgent,
       room: (left) => lines.work.more(INSPECTED_EXTRA_BYTES, left),
       drop,
       heard,
@@ -669,7 +662,7 @@ export async function startEgressProxy(
       closed,
     )(() => serveOnce(socket, request, tried++ > 0));
     if (last !== null && !closed()) {
-      told(socket, last);
+      told(socket, last, request);
     }
   }
 
@@ -825,7 +818,7 @@ export async function startEgressProxy(
         const taken = ownRefusal(request, [address]);
         if (taken !== null) {
           state.exchange?.end("upstream_failed");
-          told(socket, taken);
+          told(socket, taken, request);
           return null;
         }
         let attempt: UpstreamAttempt;
@@ -1071,7 +1064,7 @@ export async function startEgressProxy(
    */
   function connectUpstream(
     client: Socket<ClientState>,
-    asked: { host: string; port: number; path?: string },
+    asked: Asker & { port: number; path?: string },
     address: string,
     timeoutMs: number,
     answer: ResponseRewriter | null,
@@ -1119,8 +1112,8 @@ export async function startEgressProxy(
     };
     /** A forwarded answer the client must not see a torn piece of. */
     const refuseAnswer = (reason: string): void => {
-      // The upstream's close after our own 502 comes back through here.
       if (client.data.phase === "closed") return;
+      phase = "finished";
       logger.warn("Dropping a forwarded response that failed its framing", {
         reason,
       });
@@ -1129,11 +1122,12 @@ export async function startEgressProxy(
       client.data.exchange?.end(
         reason === ECHOED_KEY ? "echo_cut" : "upstream_failed",
       );
+      const cut = cutReply(asked, reason === ECHOED_KEY);
       if (answer?.started) {
-        drop(client);
-        return;
-      }
-      told(client, cutReply(asked, reason === ECHOED_KEY));
+        tellThen(options.tellAgent, client.data, asked, cut, () =>
+          drop(client),
+        );
+      } else told(client, cut, asked);
     };
     /** false once the client's queue is past its cap. */
     const deliver = (chunk: Uint8Array): boolean => {
@@ -1453,8 +1447,14 @@ export async function startEgressProxy(
     socket.end(plainReply(status, message, head));
   }
 
-  function told(socket: Socket<ClientState>, answer: UnlistedReply): void {
-    reply(socket, answer.status, answer.message, answer.head);
+  function told(
+    socket: Socket<ClientState>,
+    answer: UnlistedReply,
+    asked?: Asker,
+  ): void {
+    tellThen(options.tellAgent, socket.data, asked, answer, () =>
+      reply(socket, answer.status, answer.message, answer.head),
+    );
   }
 
   logger.info("Egress proxy listening", {

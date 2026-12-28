@@ -103,7 +103,13 @@ import {
   repositoryQuestion,
   routeOf,
 } from "./credential-route.ts";
-import { saidOf, unservedSaid, unusableSaid } from "./credential-told.ts";
+import {
+  saidOf,
+  tells,
+  toldIn,
+  unservedSaid,
+  unusableSaid,
+} from "./credential-told.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLedger } from "./exchange-ledger.ts";
 import { createExchangeLine } from "./exchange-line.ts";
@@ -177,6 +183,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
+import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
@@ -344,6 +351,8 @@ export type CredentialProxyOptions = {
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  /** Where what a route told an agent is kept; nowhere when absent. */
+  tellAgent?: TellAgent;
   /** Where a model call refused for its web search tool is reported; nowhere when absent. */
   reportDenial?: (denial: EgressDenial) => void;
   port?: number;
@@ -643,6 +652,9 @@ export function startCredentialProxy(
         options.reportPackageHold?.({ ...hold, token, attemptId }),
       onInstalled: (install) =>
         options.reportPackageInstall?.({ ...install, token, attemptId }),
+      onWithheld: async (told) => {
+        await options.tellAgent?.(token, told);
+      },
       defaultBranch: async () =>
         (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
       async registryAt(registry, path) {
@@ -1165,7 +1177,7 @@ export function startCredentialProxy(
     idleTimeout: idleSeconds,
     // A push may be of any size; the other routes hold to their own below.
     maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-    async fetch(request, server) {
+    fetch: telling(options.tellAgent, tokenOf, async (request, server) => {
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/healthz") {
         return reply(200, "ok");
@@ -1755,10 +1767,12 @@ export function startCredentialProxy(
             route.purpose,
           );
         }
-        return new Response(body, {
+        const passed = new Response(body, {
           status: response.status,
           headers: toldSession(response.headers, going, request),
         });
+        const told = toldIn(response);
+        return told === undefined ? passed : tells(passed, told);
       } catch (error) {
         release();
         const refused = bodyRefused(error, route);
@@ -1790,7 +1804,7 @@ export function startCredentialProxy(
           );
         }
       }
-    },
+    }),
   });
 
   logger.info("Credential routes listening", {

@@ -28,6 +28,7 @@ import type { ClientState, Inspected, UpstreamDialer } from "./proxy-state.ts";
 import { clearHelloTimer } from "./proxy-state.ts";
 import type { ProxyRequest } from "./request.ts";
 import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
+import { type TellAgent, tellCertificateRefused } from "./told-report.ts";
 import type {
   UnlistedOpen,
   UnlistedReply,
@@ -280,6 +281,7 @@ type Upgradable = {
 export const INSPECTED_EXTRA_BYTES = INSPECTED_BYTES - TUNNEL_BYTES;
 
 export type InterceptDeps = ReadDeps & {
+  tell?: TellAgent | undefined;
   leaves: LeafCerts;
   handshakeTimeoutMs: number;
   /**
@@ -360,6 +362,7 @@ export function createInterceptor(deps: InterceptDeps) {
       reason: why,
     });
     reportRead(deps, inspect, { reason: "tls_handshake_failed" });
+    tellCertificateRefused(deps.tell, inspect);
   }
 
   /**

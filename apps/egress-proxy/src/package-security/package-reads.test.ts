@@ -708,6 +708,7 @@ describe("a young version", () => {
         session: {
           onRefused: () => {},
           onInstalled: () => {},
+          onWithheld: async () => {},
           defaultBranch: async () => null,
           registryAt: async () => ({ ...own, at: { ...own.at, ...late } }),
         },

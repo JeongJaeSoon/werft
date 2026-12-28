@@ -118,7 +118,10 @@ describe("the packages route's wait on new releases", () => {
     get: (path: string, headers?: Record<string, string>) => Promise<Response>;
     logged: string[];
     held: PackageHold[];
+    /** What the agent was told: by whose token, the code and what it names. */
+    kept: string[][];
   } {
+    const kept: string[][] = [];
     const logged: string[] = [];
     const held: PackageHold[] = [];
     const server = startCredentialProxy({
@@ -135,9 +138,15 @@ describe("the packages route's wait on new releases", () => {
       port: 0,
       resolve: async (host) => (host === "registry.test" ? ["127.0.0.1"] : []),
       reportPackageHold: (hold) => held.push(hold),
+      tellAgent: async (token, told) => {
+        for (const { error, names } of told) {
+          kept.push([token, error.code, ...names]);
+        }
+      },
     });
     servers.push(server);
     return {
+      kept,
       get: (path, headers = {}) =>
         fetch(`http://127.0.0.1:${server.port}/packages/npm${path}`, {
           headers: { authorization: `Bearer ${SESSION_KEY}`, ...headers },
@@ -189,9 +198,13 @@ describe("the packages route's wait on new releases", () => {
 
   test("a package document asked with a trailing slash leaves out a young release too", async () => {
     const npm = registry();
-    const { get } = proxy(npm.port);
+    const { get, kept } = proxy(npm.port);
     const response = await get("/left-pad/");
     expect(response.status).toBe(200);
+    // The client only says there is no such version.
+    expect(kept).toEqual([
+      [SESSION_KEY, "release_too_new", "left-pad", "2.0.0"],
+    ]);
     const doc = (await response.json()) as Record<string, unknown>;
     expect(Object.keys(doc.versions as object)).toEqual(["1.0.0"]);
     expect(doc["dist-tags"]).toEqual({ latest: "1.0.0" });
@@ -199,12 +212,14 @@ describe("the packages route's wait on new releases", () => {
 
   test("a version document of a young release, asked by version or by tag, is refused with its reason; an old one passes", async () => {
     const npm = registry();
-    const { get, held } = proxy(npm.port);
+    const { get, held, kept } = proxy(npm.port);
     for (const path of ["/left-pad/2.0.0", "/left-pad/latest"]) {
+      kept.length = 0;
       const response = await get(path);
       expect(response.status).toBe(403);
       const { error } = (await response.json()) as { error: string };
       expect(error).toContain("left-pad 2.0.0 out: it was published on ");
+      expect(kept).toEqual([[SESSION_KEY, "release_too_new", "left-pad"]]);
     }
     expect(held.map((hold) => hold.version)).toEqual(["2.0.0", "2.0.0"]);
     const old = await get("/left-pad/1.0.0");

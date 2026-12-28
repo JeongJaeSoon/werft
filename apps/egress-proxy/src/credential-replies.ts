@@ -13,7 +13,7 @@ import {
 } from "./credential-constants.ts";
 import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
-import { type Said, saidOf } from "./credential-told.ts";
+import { type Said, saidOf, tells } from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { packageRefusal } from "./package-security/package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
@@ -43,10 +43,13 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       purpose === "repository"
         ? words
         : agentErrorJson(said);
-    return new Response(`${whole}\n`, {
+    const response = new Response(`${whole}\n`, {
       status,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
+    return typeof said === "string" || purpose === "provider"
+      ? response
+      : tells(response, said);
   }
 
   // Retryable, and said so: the client's own retry sends the same request.

@@ -2,14 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   askWholeDocument,
   etagOf,
-  heldReply,
-  maliciousReply,
+  maliciousError,
   npmListing,
   npmReadOf,
   packagePathOf,
+  packageRefusal,
   ReleaseTimes,
   routeTarballs,
   tarballsFor,
+  tooNewError,
 } from "./package-age.ts";
 
 const DAY = 86_400_000;
@@ -229,9 +230,11 @@ describe("the rest of the wait", () => {
   });
 
   test("a malicious version's refusal names it, its advisory and what to do next", async () => {
-    const some = maliciousReply(
-      { registry: "npm", name: "p", version: "1.0.1" },
-      { id: "MAL-2026-1", everyVersion: false },
+    const some = packageRefusal(
+      maliciousError(
+        { name: "p", version: "1.0.1" },
+        { id: "MAL-2026-1", everyVersion: false },
+      ),
     );
     expect(some.status).toBe(403);
     const { error } = (await some.json()) as { error: string };
@@ -245,22 +248,18 @@ describe("the rest of the wait", () => {
     });
     const every = { id: "MAL-2026-2", everyVersion: true };
     expect(
-      await maliciousReply(
-        { registry: "go", name: "example.com/m", version: "v1.0.0" },
-        every,
-      ).text(),
+      maliciousError({ name: "example.com/m", version: "v1.0.0" }, every)
+        .message,
     ).toContain(
       "example.com/m@v1.0.0: it is known to be malicious (MAL-2026-2). Every version of it is.",
     );
-    expect(
-      await maliciousReply({ registry: "crates", name: "p" }, every).text(),
-    ).toContain(
+    expect(maliciousError({ name: "p" }, every).message).toContain(
       "p: it is known to be malicious (MAL-2026-2). Every version of it is.",
     );
   });
 
   test("the refusal names the release, its date and when it is taken", async () => {
-    const reply = heldReply("p", "2.0.0", NOW - 2 * DAY, 7);
+    const reply = packageRefusal(tooNewError("p", "2.0.0", NOW - 2 * DAY, 7));
     expect(reply.status).toBe(403);
     const from = new Date(NOW + 5 * DAY).toISOString();
     const told = (name: string) =>
@@ -274,7 +273,10 @@ describe("the rest of the wait", () => {
         retry_after: from,
       },
     });
-    const go = heldReply("example.com/m", "v1.2.0", NOW - 2 * DAY, 7, "go");
+    const go = packageRefusal(
+      tooNewError("example.com/m", "v1.2.0", NOW - 2 * DAY, 7),
+      "go",
+    );
     expect(go.status).toBe(403);
     expect(go.headers.get("content-type")).toStartWith("text/plain");
     expect(await go.text()).toContain(told("example.com/m v1.2.0"));

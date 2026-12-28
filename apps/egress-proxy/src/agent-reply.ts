@@ -45,6 +45,7 @@ export function agentReply(
         ? JSON.stringify({ message: error.message, error })
         : agentErrorJson(error),
     head: `${head}content-type: application/json; charset=utf-8\r\n`,
+    error,
     ...rest,
   };
 }

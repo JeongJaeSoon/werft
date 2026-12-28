@@ -8,6 +8,18 @@ import type { EgressPurpose } from "./purposes.ts";
 
 export type Said = string | AgentError;
 
+const TOLD = new WeakMap<Response, AgentError>();
+
+/** `response`, known as the one that tells an agent `error`. */
+export function tells(response: Response, error: AgentError): Response {
+  TOLD.set(response, error);
+  return response;
+}
+
+/** What the answer tells an agent; undefined for any other. */
+export const toldIn = (response: Response): AgentError | undefined =>
+  TOLD.get(response);
+
 const SERVER: Partial<Record<EgressPurpose, string>> = {
   mcp: "this MCP server",
   packages: "the package registry",

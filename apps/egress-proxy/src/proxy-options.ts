@@ -14,6 +14,7 @@ import type {
 } from "./policy.ts";
 import type { UpstreamDialer } from "./proxy-state.ts";
 import type { RequestEnds } from "./request-ends.ts";
+import type { TellAgent } from "./told-report.ts";
 
 export type EgressProxyOptions = {
   connectTimeoutMs?: number;
@@ -75,6 +76,8 @@ export type EgressProxyOptions = {
    * must not throw or wait.
    */
   reportDenial?: (denial: EgressDenial) => void;
+  /** Where what a refusal told an agent is kept; nowhere when absent. */
+  tellAgent?: TellAgent;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
   /**

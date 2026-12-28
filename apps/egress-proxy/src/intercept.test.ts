@@ -131,6 +131,8 @@ const dialled: string[] = [];
 /** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
 const dialledTls: unknown[] = [];
 const reported: EgressDenial[] = [];
+/** What the agent was told: by whose token, the code and what it names. */
+const kept: string[][] = [];
 /** Each exchange the proxy counted, with the bytes counted for it. */
 const counted: Array<{ key: AccessKey; sent: number; received: number }> = [];
 const access: AccessCounts = {
@@ -175,6 +177,10 @@ const startProxy = (
       });
     },
     reportDenial: (denial) => reported.push(denial),
+    tellAgent: async (of, told) => {
+      for (const { error, names } of told)
+        kept.push([of, error.code, ...names]);
+    },
     access,
     leaves: createLeafCerts({
       authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
@@ -349,6 +355,7 @@ beforeEach(() => {
   dialled.length = 0;
   dialledTls.length = 0;
   reported.length = 0;
+  kept.length = 0;
   counted.length = 0;
   received.length = 0;
   receivedHosts.length = 0;
@@ -1079,6 +1086,9 @@ describe("a tunnel to an API connection's address", () => {
       expect(answer).not.toContain("content-encoding");
     }
     expect(lines.join("\n")).not.toContain(realKey);
+    // The client may see no more than a closed connection.
+    expect(kept[0]).toEqual([token, "answer_held_secret", "api.example.com"]);
+    expect(JSON.stringify(kept)).not.toContain(realKey.slice(0, 20));
   });
 
   test("an answer the upstream's close ends arrives whole, though its tail could begin the key", async () => {
@@ -1382,6 +1392,9 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
         port: 443,
         reason: "tls_handshake_failed",
       },
+    ]);
+    expect(kept).toEqual([
+      [token, "local_certificate_refused", "api.example.com"],
     ]);
   });
 

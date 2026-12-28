@@ -44,6 +44,8 @@ export type UnlistedReply = {
   message: string;
   /** Header lines to add, each ending in CRLF. */
   head?: string;
+  /** What `message` tells the agent. */
+  error?: AgentError;
   /** No verdict, as the authorizer gave no answer: worth asking again. */
   unanswered?: true;
 };

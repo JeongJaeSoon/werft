@@ -1,0 +1,165 @@
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
+import { agentTellingOf, isAgentErrorCode } from "@werft-ai/contracts/errors";
+import { routeOf } from "./credential-route.ts";
+import { toldIn } from "./credential-told.ts";
+import { egressTraceIdOf } from "./denial-report.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { agedReadOf } from "./package-security/package-age-registries.ts";
+import type { ClientState } from "./proxy-state.ts";
+import { reportable } from "./proxy-words.ts";
+import type { EgressPurpose } from "./purposes.ts";
+import type { ProxyAuthorization } from "./request.ts";
+import type { UnlistedReply } from "./unlisted.ts";
+
+/**
+ * What this proxy told an agent, kept by the API: many a client shows no more
+ * of a refusal than its status, so the worker reads it back and puts it under
+ * the command's output.
+ */
+
+/** `names` are what a command or its output calls what was stopped. */
+export type Told = { error: AgentError; names: readonly string[] };
+
+/**
+ * Settles once the API has it, or gave no answer in time: the agent's client
+ * is answered after, so the command that asked does not end first. Undefined
+ * when there is nothing to keep.
+ */
+export type TellAgent = (
+  token: string,
+  told: readonly Told[],
+) => Promise<void> | undefined;
+
+export const TOLD_ERRORS_PATH = "/told-errors";
+/** As many as one report carries. */
+export const TOLD_AT_ONCE = 50;
+const DEFAULT_WAIT_MS = 250;
+const DEFAULT_TIMEOUT_MS = 5_000;
+/** Reports past this many in flight are dropped, not queued. */
+const DEFAULT_MAX_IN_FLIGHT = 32;
+
+/** A site that is down is not of Werft's doing, and its client says so. */
+const stoppedByWerft = ({ error }: Told): boolean => {
+  const code = error.code.toUpperCase();
+  return !isAgentErrorCode(code) || agentTellingOf(code).actor === "werft";
+};
+
+export function createToldReporter(options: {
+  authorizerUrl: string;
+  token: string;
+  logger: ProxyLogger;
+  waitMs?: number;
+  timeoutMs?: number;
+  maxInFlight?: number;
+}): TellAgent {
+  const url = new URL(TOLD_ERRORS_PATH, options.authorizerUrl);
+  const maxInFlight = options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT;
+  // A client that asks for the same thing many times over at once.
+  const inFlight = new Map<string, Promise<void>>();
+  const post = async (body: string): Promise<void> => {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.token}`,
+          "content-type": "application/json",
+        },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      });
+      await response.body?.cancel();
+      if (!response.ok) {
+        options.logger.warn("Told error report refused", {
+          status: response.status,
+        });
+      }
+    } catch (error) {
+      options.logger.warn("Told error report failed", { error });
+    }
+  };
+  return (token, all) => {
+    const told = all.filter(stoppedByWerft).slice(0, TOLD_AT_ONCE);
+    if (told.length === 0) return undefined;
+    const body = JSON.stringify({ token, told });
+    let sent = inFlight.get(body);
+    if (sent === undefined) {
+      if (inFlight.size >= maxInFlight) {
+        options.logger.warn("Told error report dropped", {
+          reason: "too many in flight",
+        });
+        return undefined;
+      }
+      sent = post(body).finally(() => inFlight.delete(body));
+      inFlight.set(body, sent);
+    }
+    return Promise.race([sent, Bun.sleep(options.waitMs ?? DEFAULT_WAIT_MS)]);
+  };
+}
+
+/** What the forward proxy was asked for, and by whom. */
+export type Asker = { host: string; proxyAuthorization: ProxyAuthorization };
+
+/** The forward proxy's answer to `asked`, written once it is kept. */
+export function tellThen(
+  tell: TellAgent | undefined,
+  state: ClientState,
+  asked: Asker | undefined,
+  { error }: UnlistedReply,
+  write: () => void,
+): void {
+  const token =
+    asked !== undefined && reportable(asked.host)
+      ? (state.inspect?.token ?? egressTraceIdOf(asked.proxyAuthorization()))
+      : undefined;
+  const kept =
+    asked === undefined || error === undefined || token === undefined
+      ? undefined
+      : tell?.(token, [{ error, names: [asked.host] }]);
+  if (kept === undefined) write();
+  else {
+    void kept.then(() => {
+      if (state.phase !== "closed") write();
+    });
+  }
+}
+
+/** A client that did not take this proxy's certificate shows only that. */
+export function tellCertificateRefused(
+  tell: TellAgent | undefined,
+  { host, token }: { host: string; token: string | undefined },
+): void {
+  if (token === undefined) return;
+  const error = agentError("LOCAL_CERTIFICATE_REFUSED", { fill: { host } });
+  void tell?.(token, [{ error, names: [host] }]);
+}
+
+/** What a client's output calls what a credential route was asked for. */
+function namesOf(url: URL, method: string): string[] {
+  const route = routeOf(method, url.pathname, url.search);
+  if (route?.repository !== undefined)
+    return [`repository/${route.repository}`];
+  if (route?.registry === undefined) return [];
+  const read = agedReadOf(route.registry, route.path);
+  return read !== null && "name" in read ? [read.name] : [];
+}
+
+/** The credential routes' `handle`, each answer given once it is kept. */
+export function telling<Server>(
+  tell: TellAgent | undefined,
+  tokenOf: (headers: Headers, purpose: EgressPurpose) => string | null,
+  handle: (request: Request, server: Server) => Promise<Response>,
+): (request: Request, server: Server) => Promise<Response> {
+  if (tell === undefined) return handle;
+  return async (request, server) => {
+    const { method, headers } = request;
+    const response = await handle(request, server);
+    const error = toldIn(response);
+    if (error === undefined) return response;
+    const url = new URL(request.url);
+    const route = routeOf(method, url.pathname, url.search);
+    const token = route && (route.pathToken ?? tokenOf(headers, route.purpose));
+    if (token) await tell(token, [{ error, names: namesOf(url, method) }]);
+    return response;
+  };
+}

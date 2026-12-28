@@ -479,7 +479,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Nothing was sent to {host}: the program that asked did not take the certificate Werft reads this address's requests with.",
     next: ["fix_call"],
-    actor: "service",
+    actor: "werft",
   }),
   PACKAGE_HOST_DIRECT: fixable(
     "Werft did not let this session connect to {host} directly: packages of this registry come only through the session's package settings, which the package manager has already. A registry or proxy setting that points past them has to go.{uv}",

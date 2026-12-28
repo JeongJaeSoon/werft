@@ -54,6 +54,22 @@ export type UpstreamDialer = (options: {
 /** The line a request stands in: the control API's, or all other work's. */
 export type Lane = "work" | "control";
 
+/**
+ * The control line when the proxy would dial the gateway for the request: the
+ * host and port it hands the policy and then connects to, so nothing but a
+ * call to the control API can stand there.
+ */
+export const laneOfRequests =
+  (gateway: { host: string; port: number } | undefined) =>
+  (request: ProxyRequest): Lane =>
+    gateway !== undefined &&
+    request.kind === "forward" &&
+    request.inspected !== true &&
+    request.host === gateway.host &&
+    request.port === gateway.port
+      ? "control"
+      : "work";
+
 export type EgressProxyServer = {
   readonly port: number;
   /** Bytes queued for slow peers on open connections; high when waits grow. */
