@@ -13,6 +13,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -41,6 +42,11 @@ export const conversationMessageThreads = pgTable(
       .notNull()
       .defaultNow(),
     movedAt: timestamp("moved_at", { withTimezone: true }),
+    /**
+     * The turn of the thread's work the message became. What that turn says is
+     * an answer to the talk, and is told there too.
+     */
+    sessionTurn: integer("session_turn"),
   },
   (table) => [
     primaryKey({

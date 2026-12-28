@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS "conversation_message_threads" (
 	"placed_by" text NOT NULL,
 	"placed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"moved_at" timestamp with time zone,
+	"session_turn" integer,
 	CONSTRAINT "conversation_message_threads_pkey" PRIMARY KEY("message_id","topic_id"),
 	CONSTRAINT "conversation_message_threads_floor_fk" FOREIGN KEY ("floor_topic_id") REFERENCES "public"."conversation_topics"("id") ON DELETE cascade ON UPDATE no action,
 	CONSTRAINT "conversation_message_threads_topic_fk" FOREIGN KEY ("topic_id") REFERENCES "public"."conversation_topics"("id") ON DELETE cascade ON UPDATE no action,
