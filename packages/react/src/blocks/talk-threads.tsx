@@ -241,10 +241,13 @@ export function ThreadsHead({
 }: {
   readonly thread?:
     | {
-        readonly title: string;
+        /** Absent until it is read, or when there is no such thread. */
+        readonly title?: string;
         /** Whose it is, where it began, the way to it in Slack. */
         readonly line?: ReactNode;
         readonly actions?: ReactNode;
+        /** Opened from the list, so the way back is there at any width. */
+        readonly fromList: boolean;
       }
     | undefined;
   /** To the list from a thread, or to the conversation. */
@@ -253,7 +256,11 @@ export function ThreadsHead({
   const { t } = useBlockText();
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const back = renderBack({
-    "aria-label": t(thread && beside ? "talk.back.threads" : "talk.back.talk"),
+    "aria-label": t(
+      thread && (beside || thread.fromList)
+        ? "talk.back.threads"
+        : "talk.back.talk",
+    ),
     children: <ArrowLeft aria-hidden="true" />,
   });
   return (

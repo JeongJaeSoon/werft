@@ -55,15 +55,19 @@ function world(over: Routes = {}, places: readonly object[] = []): Routes {
     "GET /v1/auth/me": () => json(200, memberMe()),
     "GET /v1/agents": () => json(200, { items: [AGENT], next_cursor: null }),
     "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-    [`GET /v1/agents/${AGENT.id}/dm/messages`]: () =>
+    [`GET /v1/agents/${AGENT.id}/dm/talk`]: () =>
       json(200, {
-        messages: [],
+        items: [],
         next_cursor: null,
+        topic_id: null,
+        in_slack: null,
+        hidden_topics: [],
         open: false,
         dm_enabled: true,
+        rollout_on: true,
       }),
-    [`GET /v1/agents/${AGENT.id}/dm/topics`]: () =>
-      json(200, { items: [], next_cursor: null, dm_enabled: true }),
+    [`GET /v1/agents/${AGENT.id}/dm/threads`]: () =>
+      json(200, { items: [], next_cursor: null }),
     [`GET ${MEMORY}/files`]: () =>
       json(200, {
         folders: [folder("everyone", [EVERYONES]), folder("person", [OWNED])],
@@ -85,8 +89,16 @@ function world(over: Routes = {}, places: readonly object[] = []): Routes {
   };
 }
 
-async function memoryTab() {
+async function openPanel() {
   const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "세션과 기억" }));
+  const first = await screen.findByRole("tab", { name: /^세션/ });
+  expect(first.getAttribute("aria-selected")).toBe("true");
+  return user;
+}
+
+async function memoryTab() {
+  const user = await openPanel();
   const tab = await screen.findByRole("tab", { name: /^기억/ });
   await user.click(tab);
   const panel = await screen.findByRole("tabpanel", { name: /^기억/ });
@@ -121,7 +133,7 @@ describe("one's own memory beside the conversation", () => {
     const box = await panel.findByRole("textbox");
     fireEvent.change(box, { target: { value: "- 결제\n" } });
     // Another tab of the panel would lose the words.
-    await user.click(screen.getByRole("tab", { name: /^주제/ }));
+    await user.click(screen.getByRole("tab", { name: /^세션/ }));
     const ask = await screen.findByRole("dialog", { name: DROP });
     await user.click(within(ask).getByRole("button", { name: "취소" }));
     expect(await panel.findByRole("textbox")).toHaveProperty(
@@ -235,7 +247,7 @@ describe("one's own memory beside the conversation", () => {
         [`GET ${MEMORY}/files`]: () => apiError(404, "NOT_FOUND", "gone"),
       }),
     );
-    await screen.findByRole("tab", { name: /^주제/ });
+    await openPanel();
     await waitFor(() =>
       expect(screen.queryByRole("tab", { name: /^기억/ }) === null).toBe(true),
     );
@@ -244,20 +256,13 @@ describe("one's own memory beside the conversation", () => {
   test("on a phone, closing the panel asks before words are lost", async () => {
     setViewport({ width: 390, height: 844 });
     const { history } = renderAt(AT, world());
-    const user = await setupUser();
-    const [open] = await screen.findAllByRole("button", {
-      name: "세션, 주제, 기억 열기",
-    });
-    if (open) await user.click(open);
-    const { panel } = await memoryTab();
+    const { user, panel } = await memoryTab();
     await user.click(await panel.findByRole("button", { name: /맡은 서비스/ }));
     await user.click(await panel.findByRole("button", { name: "고치기" }));
     fireEvent.change(await panel.findByRole("textbox"), {
       target: { value: "다른 글" },
     });
-    await user.click(
-      screen.getByRole("button", { name: "세션, 주제, 기억 닫기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "세션과 기억 닫기" }));
     const ask = await screen.findByRole("dialog", { name: DROP });
     // A phone's window with a red button hears no press as it opens.
     await Bun.sleep(350);

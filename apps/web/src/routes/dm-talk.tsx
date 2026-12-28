@@ -116,7 +116,7 @@ export function DmThreadList({
           <RouterLink
             to="/dm/$agentId"
             params={{ agentId }}
-            search={{ topic }}
+            search={{ topic, threads: true }}
             {...link}
           />
         )}

@@ -62,7 +62,12 @@ export function DmTalkScreen({
               </div>
             </>
           ) : (
-            <OpenThread key={openThread} agent={agent} topicId={openThread} />
+            <OpenThread
+              key={openThread}
+              agent={agent}
+              topicId={openThread}
+              fromList={listOpen}
+            />
           )
         }
       >
@@ -270,9 +275,11 @@ function Talk({
 function OpenThread({
   agent,
   topicId,
+  fromList,
 }: {
   readonly agent: AgentListItem;
   readonly topicId: string;
+  readonly fromList: boolean;
 }) {
   const { t } = useI18n();
   const agentId = agent.id;
@@ -281,11 +288,11 @@ function OpenThread({
     .find(({ id }) => id === topicId);
   const alone = useDmThread(agentId, listed ? null : { topicId });
   const thread = listed ?? alone.data;
-  const toThreads: RenderTalkLink = (link) => (
+  const back: RenderTalkLink = (link) => (
     <RouterLink
       to="/dm/$agentId"
       params={{ agentId }}
-      search={{ threads: true }}
+      search={fromList ? { threads: true } : {}}
       {...link}
     />
   );
@@ -306,15 +313,16 @@ function OpenThread({
                 </RouterLink>
               </Button>
             ) : null,
+            fromList,
           }}
-          renderBack={toThreads}
+          renderBack={back}
         />
         <DmConversation agent={agent} topicId={topicId} fresh={false} />
       </>
     );
   return (
     <>
-      <ThreadsHead renderBack={toThreads} />
+      <ThreadsHead thread={{ fromList }} renderBack={back} />
       <div className="py-4">
         {thread === null ? (
           <MissingTopic

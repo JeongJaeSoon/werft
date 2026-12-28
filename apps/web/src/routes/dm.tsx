@@ -34,19 +34,24 @@ import { aboutOf } from "./roster.tsx";
 export interface DmSearch {
   /** The thread open beside the talk. */
   readonly topic?: string;
-  /** The threads' list is open, where it has no room beside the talk. */
+  /**
+   * The threads' list is open, where it has no room beside the talk. With a
+   * thread: it was opened from the list, so that is where it goes back to.
+   */
   readonly threads?: true;
   /** No address has it any more: the composer still asks. */
   readonly new?: true;
 }
 
 export function dmSearch(search: Record<string, unknown>): DmSearch {
-  if (typeof search.topic === "string" && search.topic !== "") {
-    return { topic: search.topic };
-  }
-  return search.threads === true || search.threads === "true"
-    ? { threads: true }
-    : {};
+  return {
+    ...(typeof search.topic === "string" && search.topic !== ""
+      ? { topic: search.topic }
+      : {}),
+    ...(search.threads === true || search.threads === "true"
+      ? { threads: true }
+      : {}),
+  };
 }
 
 /** The person's own talk with one agent, its threads beside it. */
