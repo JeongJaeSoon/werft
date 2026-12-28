@@ -141,11 +141,10 @@ export function fakeSecrets(): FakeSecret[] {
       value: fineGrained,
       nearMisses: [fineGrained.slice(0, 30)],
     },
-    // One prefix the rule reads by its form, and the two it reads by name.
+    // One prefix the rule reads by its form, and the one it reads by name.
     ...[
       ["platform_token", "wct_"],
       ["platform_token_long_prefix", "werft_"],
-      ["platform_token_trace", "egress-trace-"],
     ].map(([shape = "", prefix = ""]) => {
       const value = fakeWerftToken(prefix);
       return {

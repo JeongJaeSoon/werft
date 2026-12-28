@@ -10,6 +10,8 @@ import {
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
   sessionIdParamsSchema,
+  sessionShareAccessQuerySchema,
+  sessionShareAccessSchema,
   sessionShareSchema,
   setSessionShareRequestSchema,
   setSessionShareResponseSchema,
@@ -41,6 +43,17 @@ export function registerSessionShareRoutes(
     const params = requireParams(context, sessionIdParamsSchema);
     const share = await shares.getShare(context.get("caller"), params.id);
     return jsonWithSchema(context, sessionShareSchema, share);
+  });
+
+  apiRoute(router, "getSessionShareAccess", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const query = requireQuery(context, sessionShareAccessQuerySchema);
+    const access = await shares.getShareAccess(
+      context.get("caller"),
+      params.id,
+      query,
+    );
+    return jsonWithSchema(context, sessionShareAccessSchema, access);
   });
 
   apiRoute(router, "setSessionShare", async (context) => {

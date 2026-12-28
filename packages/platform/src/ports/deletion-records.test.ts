@@ -38,6 +38,17 @@ describe("a deletion record", () => {
 
   test.each<[string, Deletion, string[], RegExp]>([
     [
+      "a deleted agent's memory",
+      {
+        workspace_id: workspace,
+        kind: "agent_memory_purged",
+        at: deletion.at,
+        agent_id: document,
+      },
+      ["agent_id", "at", "id", "kind", "v", "workspace_id"],
+      /^deletions\/memory\/20261223T032405678Z-[0-9a-f]{32}\.json$/,
+    ],
+    [
       "a session's purge",
       { kind: "session_purged", session_id: document },
       ["id", "kind", "session_id", "v"],

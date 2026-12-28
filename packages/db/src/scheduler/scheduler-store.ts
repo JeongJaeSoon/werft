@@ -93,7 +93,7 @@ import {
   workerRuntimeOf,
 } from "./execution-row.ts";
 import { hasOpenLaunchPlan, launchPlanStore } from "./launch-plans.ts";
-import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
+import { LAUNCH_FAILED_CAUSE, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 import { RESERVE_FACTS, reservationStore } from "./reservations.ts";
 
@@ -117,7 +117,7 @@ export type PostgresSchedulerStoreOptions = {
 const DESIRED_RUNNING = "running";
 
 /**
- * What `last_launch_error` and the failed input's receipt keep of the
+ * What `last_launch_error`, which only the operator reads, keeps of the
  * provider's message. Enough to name the image or the daemon's refusal;
  * the scheduler's log has the rest.
  */
@@ -552,12 +552,7 @@ export function createPostgresSchedulerStore(
           .returning({ sessionId: workerLaunches.sessionId });
         if (!row) return "stale";
         if (!input.quarantine) return "backing_off";
-        await quarantineLaunch(
-          tx,
-          ref,
-          row.sessionId,
-          launchFailedCause(error),
-        );
+        await quarantineLaunch(tx, ref, row.sessionId, LAUNCH_FAILED_CAUSE);
         return "quarantined";
       });
     },

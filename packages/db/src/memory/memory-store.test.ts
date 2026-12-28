@@ -155,6 +155,12 @@ describe("an agent's memory folder in the database", () => {
         handedOut = false,
       ) => {
         sequence += 1;
+        if (handed) {
+          await client.query(
+            "INSERT INTO memory_mounts (attempt_id, document_id, revision, path) SELECT $1, id, current_revision, path FROM memory_documents WHERE agent_id = $2 AND current_revision IS NOT NULL ON CONFLICT DO NOTHING",
+            [attemptId, agentId],
+          );
+        }
         const { rows: written } = await client.query<{ id: string }>(
           "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at, requester_kind, requester_id, memory_folder_ids, memory_write_folder_id) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END, 'user', $7, $8, $9) RETURNING id::text AS id",
           [

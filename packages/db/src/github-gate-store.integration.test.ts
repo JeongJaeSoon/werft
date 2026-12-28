@@ -147,6 +147,9 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     expect(await store.context(sessionId)).toEqual({
       pushStopped: false,
       sourceDeleted: false,
+      writesStopped: false,
+      emergencyStopped: false,
+      adminEnded: false,
       ownerId: workspaceId,
       sessionId,
       repositoryId: "sample-app",

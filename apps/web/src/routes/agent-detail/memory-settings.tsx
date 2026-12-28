@@ -17,14 +17,12 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
-  RowList,
   SegmentedControl,
   SegmentedControlItem,
-  SettingRow,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -60,6 +58,18 @@ function accessQuery(client: ApiClient, agentId: string, enabled: boolean) {
   });
 }
 
+/** What the agent works by now: its own setting, no more than the ceiling. */
+export function useMemoryAccess(
+  agentId: string,
+  enabled: boolean,
+): MemoryAccess | undefined {
+  const { client } = useWerft();
+  const read = useQuery(accessQuery(client, agentId, enabled)).data;
+  if (read === undefined) return undefined;
+  const { memory_access: stored, workspace_ceiling: ceiling } = read;
+  return aboveCeiling(stored, ceiling) ? ceiling : stored;
+}
+
 /**
  * The agent's own memory setting under the workspace's ceiling, saved as it
  * is picked. A setting above the ceiling cannot be picked; one saved before
@@ -69,9 +79,12 @@ function accessQuery(client: ApiClient, agentId: string, enabled: boolean) {
 export function MemorySettings({
   agentId,
   enabled,
+  children,
 }: {
   readonly agentId: string;
   readonly enabled: boolean;
+  /** What stands on the setting's line, before it. */
+  readonly children?: ReactNode;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -94,13 +107,20 @@ export function MemorySettings({
     onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
   });
 
-  if (read.isPending) {
-    return <Skeleton lines={2} label={t("memoryAccess.loading")} />;
-  }
   if (read.data === undefined) {
-    // An api from before this setting has no path for it.
-    return isApiError(read.error) && read.error.status === 404 ? null : (
-      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    return (
+      // Shaped as below, so that `children` are not mounted, and read, twice.
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          {children}
+        </div>
+        {read.isPending ? (
+          <Skeleton lines={1} label={t("memoryAccess.loading")} />
+        ) : // An api from before this setting has no path for it.
+        isApiError(read.error) && read.error.status === 404 ? null : (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        )}
+      </div>
     );
   }
   const { memory_access: stored, workspace_ceiling: ceiling } = read.data;
@@ -110,44 +130,13 @@ export function MemorySettings({
   );
   const title = t("memoryAccess.agent.title");
   return (
-    <RowList variant="joined" aria-label={title}>
-      <SettingRow
-        stackOnPhone
-        title={title}
-        description={`${t(`memoryAccess.help.${value}`)} ${t("memoryAccess.agent.hint")}`}
-        meta={
-          <>
-            {value === "off" ? (
-              <Text as="span" variant="sub">
-                {t("memoryAccess.agent.offIsNotErase")}
-              </Text>
-            ) : null}
-            {stored !== "off" &&
-            ceiling !== "read_write" &&
-            aboveCeiling(stored, ceiling) ? (
-              <Text as="span" variant="sub">
-                <output data-status="memory-capped">
-                  {t(CAPPED[ceiling])} {t(RESTORE[stored])}
-                </output>
-              </Text>
-            ) : null}
-            {withheld ? (
-              <Text as="span" variant="sub" id={whyId}>
-                {t("memoryAccess.agent.aboveCeiling", {
-                  ceiling: memoryAccessLabel(t, ceiling),
-                })}
-              </Text>
-            ) : null}
-            {save.error ? (
-              <FieldError>
-                {save.error.code === "MEMORY_ACCESS_ABOVE_CEILING"
-                  ? t("memoryAccess.agent.ceilingMoved")
-                  : refusalText(t, save.error, "agent.manage", role)}
-              </FieldError>
-            ) : null}
-          </>
-        }
-        actions={
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        {children}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:w-full max-md:justify-between md:ml-auto">
+          <Text as="span" weight="medium">
+            {title}
+          </Text>
           <SegmentedControl
             aria-label={title}
             aria-busy={save.isPending || undefined}
@@ -179,8 +168,34 @@ export function MemorySettings({
               );
             })}
           </SegmentedControl>
-        }
-      />
-    </RowList>
+        </div>
+      </div>
+      {value === "off" ? (
+        <Text variant="sub">{t("memoryAccess.agent.offIsNotErase")}</Text>
+      ) : null}
+      {stored !== "off" &&
+      ceiling !== "read_write" &&
+      aboveCeiling(stored, ceiling) ? (
+        <Text variant="sub">
+          <output data-status="memory-capped">
+            {t(CAPPED[ceiling])} {t(RESTORE[stored])}
+          </output>
+        </Text>
+      ) : null}
+      {withheld ? (
+        <Text variant="sub" id={whyId}>
+          {t("memoryAccess.agent.aboveCeiling", {
+            ceiling: memoryAccessLabel(t, ceiling),
+          })}
+        </Text>
+      ) : null}
+      {save.error ? (
+        <FieldError>
+          {save.error.code === "MEMORY_ACCESS_ABOVE_CEILING"
+            ? t("memoryAccess.agent.ceilingMoved")
+            : refusalText(t, save.error, "agent.manage", role)}
+        </FieldError>
+      ) : null}
+    </div>
   );
 }

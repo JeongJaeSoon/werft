@@ -1,7 +1,10 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 
-export { agentApiConnectionFields } from "./api-connections/agent-fields.ts";
+export {
+  agentApiConnectionFields,
+  apiConnectionAddresses,
+} from "./api-connections/agent-fields.ts";
 export {
   dropAgentApiConnections,
   envNameUnusable,

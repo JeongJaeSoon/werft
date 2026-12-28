@@ -10,6 +10,7 @@ import {
   readableChatText,
   withoutChannelLabels,
 } from "../titles/index.ts";
+import { withOwnAccounts } from "./own-accounts-read.ts";
 import type {
   SearchedStartChannels,
   SessionStartChannels,
@@ -209,7 +210,10 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
-  /** The turns as shown: the channel and the bot of each named. */
+  /**
+   * The turns as shown: the channel and the bot of each named, and why it
+   * left the asker's own accounts unused told to them alone.
+   */
   async function shownTurnsOf<T extends TurnRecord>(
     actor: Caller,
     turns: readonly T[],
@@ -222,22 +226,23 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
       botNamesOf(actor, turns),
       wordsOf(actor, turns),
     ]);
-    return turns.map(
-      (
-        { agentId: _agent, slackPlace: _place, slackBot: _bot, ...turn },
-        index,
-      ) => {
-        const name = bots[index];
-        return {
-          ...turn,
-          ...words[index],
-          slack_channel: channels[index] ?? null,
-          ...(turn.requester && name
-            ? { requester: { ...turn.requester, name } }
-            : {}),
-        };
-      },
-    );
+    return turns.map((record, index) => {
+      const {
+        agentId: _agent,
+        slackPlace: _place,
+        slackBot: _bot,
+        ...turn
+      } = withOwnAccounts(record, actor);
+      const name = bots[index];
+      return {
+        ...turn,
+        ...words[index],
+        slack_channel: channels[index] ?? null,
+        ...(turn.requester && name
+          ? { requester: { ...turn.requester, name } }
+          : {}),
+      };
+    });
   }
 
   return {

@@ -18,7 +18,11 @@ import {
   type MemberNoticeStore,
 } from "@werft-ai/platform";
 import { and, eq, lt, type SQL, sql } from "drizzle-orm";
-import { agentUsable, namedLoginMethod } from "../access-control/index.ts";
+import {
+  agentUsable,
+  namedLoginMethod,
+  newAdminTold,
+} from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
@@ -271,6 +275,9 @@ const owedByReceipt = sql`
            r.actor ->> 'actor_user_id',
            jsonb_build_object('method', ${namedLoginMethod(sql`r.result`)})
     WHERE r.operation IN ('link_login_method', 'unlink_login_method')
+    UNION ALL
+    SELECT 'admin_added', told.user_id::text, told.facts
+    FROM (${newAdminTold()}) told
   ) owed`;
 
 /** The notices of the workspaces' own Slack apps, and their one-time sends. */
@@ -385,6 +392,7 @@ export function createPostgresMemberNoticeStore(
                   };
               locale: UserLocale | null;
               connected: boolean;
+              admin: boolean;
             }
           >(
             await tx.execute(sql`
@@ -400,6 +408,10 @@ export function createPostgresMemberNoticeStore(
                          ELSE n.facts END) AS notice,
                      (a.state = 'created' AND i.status = 'verified'
                        AND i.connected_at <= n.created_at) IS TRUE AS connected,
+                     EXISTS (
+                       SELECT 1 FROM memberships m
+                       WHERE m.workspace_id = n.workspace_id
+                         AND m.user_id = n.user_id AND m.role = 'admin') AS admin,
                      ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
@@ -424,6 +436,10 @@ export function createPostgresMemberNoticeStore(
           }
           const skip =
             unreachable(row) ??
+            // For who is an admin as it is sent, not as it was queued.
+            (row.notice.kind === "admin_added" && !row.admin
+              ? "not_an_admin"
+              : null) ??
             (row.linked_id === row.slack_user_id ? null : "account_changed");
           if (skip !== null) {
             await close(row.id, "skipped", skip);

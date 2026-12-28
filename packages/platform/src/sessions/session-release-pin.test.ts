@@ -311,6 +311,7 @@ function setup(
         viewers.push(viewer);
         return options.session ?? null;
       },
+      carriedTurns: async () => [],
       listTurns: async () => ({
         items: options.turns ?? [],
         next_cursor: null,
@@ -319,6 +320,7 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      memoryFileShown: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,
@@ -1556,7 +1558,6 @@ describe("a session pinned to an agent release", () => {
 describe("which policy a new session runs on", () => {
   const ROW: AgentGitHubSettingsRow = {
     repositories: ["app"],
-    pushApproval: true,
     features: { ...GITHUB_FEATURES_NONE },
     actionsAllow: [],
     startRepositoryId: "app",

@@ -155,7 +155,6 @@ describe("[보안] the App's name on a session's own requests", () => {
       agentId: world.agentId,
       workspaceId: world.workspaceId,
       repositories: [],
-      pushApproval: false,
       features,
       actionsAllow: [],
     });
@@ -165,7 +164,7 @@ describe("[보안] the App's name on a session's own requests", () => {
         githubPolicyStart: {
           enabled,
           revision: 1,
-          settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
+          settings: GITHUB_POLICY_CLOSED,
         },
       });
     await startedWith(true);
@@ -371,7 +370,6 @@ describe("[보안] the App's name on a session's own requests", () => {
       agentId: world.agentId,
       workspaceId: world.workspaceId,
       repositories: [],
-      pushApproval: false,
       features: GITHUB_POLICY_CLOSED.features,
       actionsAllow: [],
     });
@@ -381,7 +379,7 @@ describe("[보안] the App's name on a session's own requests", () => {
         githubPolicyStart: {
           enabled,
           revision: 1,
-          settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
+          settings: GITHUB_POLICY_CLOSED,
         },
       });
     await startedWith(true);

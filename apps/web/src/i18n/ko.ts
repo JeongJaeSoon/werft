@@ -41,7 +41,6 @@ import { githubDeliveriesKo } from "./github-deliveries.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
-import { homeTimelineKo } from "./home-timeline.ts";
 import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
@@ -60,6 +59,7 @@ import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
+import { sessionCarryKo } from "./session-carry.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -488,7 +488,6 @@ export const ko = {
   ...shellKo,
   ...authKo,
   ...homeKo,
-  ...homeTimelineKo,
   ...inboxKo,
   ...managingTeamChangeKo,
   ...membersKo,
@@ -512,6 +511,7 @@ export const ko = {
   ...settingsKo,
   ...secretsKo,
   ...sessionsKo,
+  ...sessionCarryKo,
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,

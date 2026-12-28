@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   MAX_RESTORE_CONFIGS,
@@ -51,6 +52,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
+import { markSession, SESSION_COLUMNS } from "../testing/session-marks.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import {
@@ -65,6 +67,7 @@ import {
   recordStartupFailure,
 } from "./restore-failures.ts";
 import { createPostgresSessionForks } from "./session-forks.ts";
+import { FORKED_COLUMNS } from "./session-state.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-0000000000f1");
 /** A caller of `owner`'s partition with the person `userId` behind it. */
@@ -624,6 +627,38 @@ describe("opening a fork's session", () => {
       toldChannelIds: ["C0READ"],
       foundBySearch,
     });
+  });
+
+  test("has of its source's row what the definition says a fork copies, and nothing else", async () => {
+    const fork = await copiedFork();
+    // Whom the source is of and by is judged before it is opened, and the
+    // configs it ran under are gathered from what it holds.
+    const read = ["id", "ownerId", "workspaceId", "agentReleaseId"];
+    await markSession(
+      db,
+      source,
+      SESSION_COLUMNS.filter(
+        (name) => ![...read, "legacyRuntimeConfigs"].includes(name),
+      ),
+    );
+    await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+      await openInput(fork.id),
+    );
+    const rowOf = async (id: string) =>
+      (await db.select().from(sessions).where(eq(sessions.id, id)))[0] as
+        | Record<string, unknown>
+        | undefined;
+    const [from, opened] = [await rowOf(source), await rowOf(fork.id)];
+    if (from === undefined || opened === undefined) throw new Error("no row");
+    const taken = SESSION_COLUMNS.filter(
+      (name) =>
+        !read.includes(name) &&
+        from[name] !== null &&
+        isDeepStrictEqual(opened[name], from[name]),
+    );
+    expect(taken.sort()).toEqual([...FORKED_COLUMNS].sort());
+    for (const name of FORKED_COLUMNS) delete opened[name];
+    expect(JSON.stringify(opened)).not.toMatch(/marked-|7a7a7a7a-/);
   });
 
   test("opened twice is one session", async () => {

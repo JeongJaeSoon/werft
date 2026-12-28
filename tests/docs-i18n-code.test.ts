@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { readDocsPage } from "./docs-page.ts";
-import destinations from "./fixtures/self-hosting-language-status.json";
-import approvedPages from "./fixtures/self-hosting-pages.json";
+import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 
 const docsRoot = join(import.meta.dir, "..", "apps/docs/content/docs");
-
-const SELF_HOSTING = [
-  ...new Set(
-    Object.values(destinations)
-      .filter((entry) => !("integrated" in entry))
-      .flatMap((entry) => entry.paths),
-  ),
-];
 
 // CI runs only the Korean guides, so a translation whose commands drift
 // from it would document a flow nobody runs. Translating prose is free; the
@@ -40,32 +29,16 @@ function fencedBlocks(text: string): string[] {
 
 function pageBlocks(name: string, locale?: string): string[] {
   const file = locale ? `${name}.${locale}.mdx` : `${name}.mdx`;
-  const fallback = Object.values(destinations).some(
-    (entry) =>
-      entry.paths.includes(name) &&
-      locale !== undefined &&
-      entry.locales[locale as "en" | "ja"] === "fallback",
-  );
-  const source = fallback ? `${name}.mdx` : file;
-  return fencedBlocks(readDocsPage(join(docsRoot, source)));
+  return fencedBlocks(readDocsPage(join(docsRoot, file)));
 }
 
 describe("translated pages keep the Korean code blocks", () => {
   for (const page of [
     "reference/api-guide",
     "getting-started/quickstart",
-    ...SELF_HOSTING,
+    ...selfHostingPages.map((path) => `run-server/self-hosting/${path}`),
   ]) {
     const source = pageBlocks(page);
-
-    test(`${page}: the Korean source keeps its expected code presence`, () => {
-      const expected =
-        approvedPages.find(
-          (entry) => `run-server/self-hosting/${entry.path}` === page,
-        )?.codeBlocks ?? "some";
-      if (expected === "none") expect(source).toEqual([]);
-      else expect(source.length).toBeGreaterThan(0);
-    });
 
     for (const locale of ["en", "ja"]) {
       test(`${page}.${locale} matches ${page}`, () => {
@@ -73,37 +46,6 @@ describe("translated pages keep the Korean code blocks", () => {
       });
     }
   }
-
-  test("P01–P33 and the held pages have explicit language states", () => {
-    // P31 and P33 were the contributing page and P32 the SDK page; both left.
-    const retired = new Set(["P31", "P32", "P33"]);
-    for (const id of [
-      ...Array.from(
-        { length: 33 },
-        (_, i) => `P${String(i + 1).padStart(2, "0")}`,
-      ).filter((id) => !retired.has(id)),
-      "H01",
-      "H02",
-    ]) {
-      expect(Object.hasOwn(destinations, id)).toBe(true);
-    }
-    for (const entry of Object.values(destinations)) {
-      for (const path of entry.paths) {
-        expect(existsSync(join(docsRoot, `${path}.mdx`))).toBe(true);
-        for (const locale of ["en", "ja"] as const) {
-          const translated = existsSync(
-            join(docsRoot, `${path}.${locale}.mdx`),
-          );
-          if (entry.locales[locale] === "fallback")
-            expect(translated).toBe(false);
-          if (entry.locales[locale] === "unchanged")
-            expect(translated).toBe(true);
-          if (entry.locales[locale] === "implemented")
-            expect(translated).toBe(true);
-        }
-      }
-    }
-  });
 
   test("the extractor rejects fences it cannot compare", () => {
     expect(() => fencedBlocks("~~~sh\necho a\n~~~\n")).toThrow();

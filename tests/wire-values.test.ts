@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -63,15 +62,11 @@ describe("values already handed out", () => {
     expect(mint("conversationRelayKey")).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test("the proxy reads back each shape of a trace id the worker writes", () => {
-    const { prefix, reads } = WIRE_VALUES.egressTraceId;
-    const lost = [prefix, ...reads].filter((start) => {
-      const trace = `${start}${randomBytes(32).toString("base64url")}`;
-      const { username, password } = egressTraceCredentialsOf(trace);
-      const field = `Basic ${btoa(`${username}:${password}`)}`;
-      return egressTraceIdOf(field) !== trace;
-    });
-    expect(lost).toEqual([]);
+  test("the proxy reads back a trace id the worker writes", () => {
+    const trace = mint("egressTraceId");
+    const { username, password } = egressTraceCredentialsOf(trace);
+    const field = `Basic ${btoa(`${username}:${password}`)}`;
+    expect(egressTraceIdOf(field)).toBe(trace);
   });
 });
 
@@ -116,6 +111,7 @@ describe("the one definition", () => {
     approvalRequestId: "<uuid>",
     eventCursor: "<36진수>",
     conversationRelayKey: "<64자 16진수>",
+    telemetryRelayKey: "<64자 16진수>",
     builtinMcpGrant: "<내용>.<서명>",
   };
 
@@ -160,10 +156,10 @@ describe("the one definition", () => {
     "packages/db/src/conversations/conversation-call-store.ts": [
       "a hash no token has, for a call that is given none",
     ],
+    "packages/db/src/sessions/archive-objects.ts": ["an object's name"],
     "packages/db/src/sessions/audit-export-key.ts": [
       "the key the audit export's marks are proved with",
     ],
-    "packages/db/src/sessions/session-event-archives.ts": ["an object's name"],
     "packages/db/src/sessions/workspace-stamp.ts": [
       "a mark that tells one kept workspace from another",
     ],

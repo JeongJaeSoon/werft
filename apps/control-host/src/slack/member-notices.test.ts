@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
+import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { staleAgentApp } from "../testing/stale-agent-app.ts";
@@ -80,6 +81,32 @@ test("a way to sign in connected to an account reaches its person alone", async 
     expect.stringContaining("새 로그인 수단(Keycloak)이 연결되었습니다"),
   ]);
   expect(w.told(w.from)).toEqual([]);
+});
+
+test("a new admin is told to the admins, but not to the one who made them", async () => {
+  const w = await world(db);
+  expect((await w.makeAdmin(memberManageAllow)).outcome).toBe("changed");
+  await step(db);
+  await step(db);
+  expect(w.told(w.to).map((message) => message.text)).toEqual([
+    expect.stringContaining(
+      "어드민이 되었습니다\n박하린 님이 회원님을 어드민으로 바꿨습니다",
+    ),
+  ]);
+  expect(w.told(w.from)).toEqual([]);
+});
+
+test("a role changes while Slack refuses every message", async () => {
+  const w = await world(db);
+  slack.failures.set("chat.postMessage", "invalid_auth");
+  try {
+    await w.makeAdmin(memberManageAllow);
+    await step(db);
+  } finally {
+    slack.failures.delete("chat.postMessage");
+  }
+  expect(await w.statuses()).toEqual(["failed"]);
+  expect((await w.makeAdmin(memberManageAllow)).outcome).toBe("changed");
 });
 
 test("a transfer finishes while Slack keeps a send waiting", async () => {

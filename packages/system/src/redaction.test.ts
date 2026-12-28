@@ -21,7 +21,7 @@ import {
 import { INLINE_LIMIT_MS, SecretFilterError } from "./secret-filter.ts";
 import { maskForReader, maskOrWithhold } from "./secret-mask.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
-import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
+import { mint, WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
 const secretShapes = () =>
   fakeSecrets().filter((fake) => fake.shape !== "private_key");
@@ -143,12 +143,16 @@ describe("masking", () => {
       .filter((start) => start !== WIRE_VALUES.builtinMcpGrant.prefix);
     expect(starts).toContain("csp_");
     expect(starts).toContain("werft_");
-    expect(starts).toContain("egress-trace-");
     const leaked = starts.filter(
       (start) =>
         sanitizeText(`got ${start}${random()} now`) !== `got ${REDACTED} now`,
     );
     expect(leaked).toEqual([]);
+  });
+
+  test("a trace id, which lets its holder do nothing, stays", () => {
+    const said = `got ${mint("egressTraceId")} now`;
+    expect(sanitizeText(said)).toBe(said);
   });
 
   test("the werft_ names that hold no secret stay, however long", () => {

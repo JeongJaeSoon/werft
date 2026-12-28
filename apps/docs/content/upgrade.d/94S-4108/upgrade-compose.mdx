@@ -1,0 +1,18 @@
+#### 삭제한 에이전트의 기억을 지우는 릴리스
+
+전에 에이전트를 삭제한 설치만 올리기 전에 남겨 둘 기억이 있는지 본다. 다른 설치는 할 일이 없다. 이 릴리스부터 에이전트를 삭제하면 그 에이전트의 기억도 바로 완전히 삭제된다. 규칙은 [에이전트 삭제](/agents/create#에이전트-보관)에서 확인한다. 지금 있는 에이전트의 기억은 달라지지 않는다.
+
+**전에 삭제한 에이전트의 남은 기억은 올릴 때 한 번 지워지고 되돌릴 수 없다.** 앞 판에서는 에이전트를 삭제해도 기억이 DB에 남아 있었고, 콘솔과 API로는 읽을 수 없었다.
+
+- **올리기 전에 볼 것.** 아래 SQL이 지워질 파일 수를 에이전트마다 보인다. 읽기만 한다. 줄이 없으면 할 일이 없다.
+- **남겨 둘 것이 있으면 먼저 [백업](/run-server/self-hosting/backup-and-restore)한다.** 백업을 되돌려도 올린 뒤에는 다시 지워지므로, 읽으려면 백업을 만든 판으로 따로 복원한다.
+- **지우는 때.** 올린 API가 시작한 뒤 뒤에서 지우므로 시작을 막지 않는다. 다 지우면 api 로그에 `Deleted what was left of deleted agents' memory` 줄이 에이전트 수(`agents`)와 함께 남는다. 도중에 끊기면 다음에 시작할 때 이어서 지운다.
+- 지난 세션, 비용, 감사 기록은 지우지 않는다.
+- `vPREVIOUS`로 되돌려도 지워진 기억은 돌아오지 않는다.
+
+```sql
+SELECT a.id AS agent_id, a.name, count(*) AS files
+FROM memory_documents d JOIN agents a ON a.id = d.agent_id
+WHERE a.deleted_at IS NOT NULL
+GROUP BY a.id, a.name;
+```

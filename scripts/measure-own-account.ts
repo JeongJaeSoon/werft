@@ -411,7 +411,7 @@ function githubServer(seen: Seen) {
 }
 
 // The machine's own git settings, hooks and GitHub login stay out of a scene.
-const sceneEnv = (root: string) => ({
+export const sceneEnv = (root: string) => ({
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -421,7 +421,7 @@ const sceneEnv = (root: string) => ({
 });
 
 /** A repository with one commit pushed to the folder that is its remote. */
-async function sceneRepository(root: string): Promise<string> {
+export async function sceneRepository(root: string): Promise<string> {
   const cwd = join(root, "work");
   const remote = join(root, "remote.git");
   await mkdir(join(cwd, "src"), { recursive: true });

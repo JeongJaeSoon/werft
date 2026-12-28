@@ -49,6 +49,18 @@ export type ExportSettingsResponse = z.infer<
   typeof exportSettingsResponseSchema
 >;
 
+const held = z.number().int().nonnegative().optional();
+/** How much each part of an export holds; a part it would leave out is absent. */
+export const settingsExportCountsSchema = z.strictObject({
+  connections: held,
+  repositories: held,
+  mcp_servers: held,
+  api_connections: held,
+  egress: held,
+  settings: held,
+});
+export type SettingsExportCounts = z.infer<typeof settingsExportCountsSchema>;
+
 export const importSettingsQuerySchema = z
   .object({
     dry_run: z.enum(["true", "false"]).optional(),

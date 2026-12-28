@@ -32,7 +32,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 When a new feature needs more Slack permissions after a Werft upgrade, approve each agent's Slack app once more in Slack. Until then only that feature is off. The agent keeps reading and answering as before.
 
-1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > To do**, the **Inbox**, and the agent's **Slack** tab say so too.
+1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > Needs attention**, the **Inbox**, and the agent's **Slack** tab say so too.
 2. Click **Approve in Slack** on the app and allow it in Slack. You come back to the same screen.
 3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and anyone else who can approve the rest can continue.
 
@@ -45,7 +45,7 @@ Click a feature's name to see what happens until it is approved and which Slack 
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
+- **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > Needs attention** lists them, one row for each kind of action.
 - **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace admin deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own admins can't. The [Werft app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention, which also says so when the bot token may still work. A workspace admin deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
 
@@ -83,7 +83,6 @@ Only a signed-in admin can install it, disconnect it or send a test, never an AP
 | Slack scope | Used for |
 | --- | --- |
 | `chat:write` | Sends a notice to the person by DM |
-| `chat:write.customize` | Not used now. Notices come under the app's own name, `Werft (<workspace-slug>)` |
 | `openid`, `profile` | Confirms a member's Slack ID and name when they link their account. Each person who links agrees to it; installing the app does not ask for it |
 
 This app does not read the channel list, channel messages, DMs, email addresses or the member list. It asks for no permission to read and receives no Slack events, and there is no box to write in when you open it in Slack. To see whether the connection works, it checks only its own bot account's ID and the Slack workspace's name.
@@ -96,6 +95,7 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | Became the primary owner | The person who received it | The bar at the top (14 days) |
 | Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | The bar at the top (14 days), or the **Audit log** when the operator changed it |
 | A sign-in method was connected to an account or disconnected from it | The account's owner, even when they did it themselves | The bar at the top (14 days), **My account › Sign-in methods** |
+| There is a new admin (a role change, joining by an admin invite, or an admin recovery by the server's operator) | The primary owner and every active admin. For a role change, not the person who changed it; for an invite, the admin who sent it gets one and the person who joined does not | The bar at the top (14 days) |
 | Another admin disconnected this app's notices or deleted the app | The primary owner | The bar at the top (14 days) |
 | An admin [hid a conversation](/integrations/slack-data#대화를-숨기거나-삭제하면) | The primary owner, unless they hid it themselves | **Sessions > Hidden conversations** |
 | An admin hid a conversation you spoke in | Who spoke in it | The screen at the conversation's address |
@@ -109,6 +109,7 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 - A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an admin gets of a request has only who asked and the reason they chose. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
 - They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
 - A notice of a key or a sign-in method names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
+- A notice of a new admin has only the names of the new admin and of whoever changed the role or sent the invite. An invite is told when the person joins, not when it is sent. Enabling a suspended admin again sends none.
 - The notice of apps to approve goes out when a new version asks for Slack permissions it did not ask for before: one message per person, however many apps there are. It has only how many apps are theirs to approve and the link to the approvals screen. An approval needed because a feature was turned on later or an app was added shows in the console only.
 - A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.
 
@@ -182,7 +183,7 @@ When a session started from a Slack thread waits on tool permission or a questio
 
 | Request type | Actions on the card |
 | --- | --- |
-| Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for this session** |
+| Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for session** |
 | Question | Choice buttons for up to 5 options, or an **Answer** modal (over 10 questions or 100 choices link to the web console). Answering in words in the thread works too |
 
 Pushes are governed by policy, so no push approval cards are posted. Only linked Slack users who are authorized to answer that session on the web can use card buttons.

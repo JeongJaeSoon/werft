@@ -182,7 +182,7 @@ export function AgentsScreen() {
         isApiError(counts.error, "FORBIDDEN") ? (
           <>
             <Text variant="sub">{t("agents.listWithheld")}</Text>
-            <AdministeredAgents showEmpty />
+            <AdministeredAgents />
           </>
         ) : (
           <LoadFailure

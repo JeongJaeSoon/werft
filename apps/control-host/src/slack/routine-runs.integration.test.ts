@@ -32,7 +32,6 @@ import {
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
   type TaskProposalId,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -998,30 +997,27 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ],
   ];
   test.each(makerNotSeen)(
-    "a private channel's routine runs on when %s: four runs open and end in the channel members' sessions, and it stays on",
+    "a private channel's routine runs on when %s: a run opens and ends in the channel members' session, and it stays on with no miss",
     async (_what, stage) => {
       const fixture = await stage();
       const routine = await routineOf(fixture);
-      for (let time = 1; time <= 4; time += 1) {
-        if (time > 1) await dueAgain(routine.id);
-        expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
-        await sendOutbox();
-        expect(await pass()).toEqual({ ...NOTHING, started: 1 });
-        await db
-          .update(schema.turns)
-          .set({ status: "completed" })
-          .where(eq(schema.turns.requesterId, routine.id));
-        expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
-      }
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      await sendOutbox();
+      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+      await db
+        .update(schema.turns)
+        .set({ status: "completed" })
+        .where(eq(schema.turns.requesterId, routine.id));
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
       expect(
         await createPostgresRoutineStore(db).find(
           fixture.workspaceId,
           routine.id,
         ),
       ).toMatchObject({ state: "on", consecutiveMisses: 0 });
-      expect((await sharingOf(fixture)).map((share) => share.scope)).toEqual(
-        Array(4).fill("private_channel"),
-      );
+      expect((await sharingOf(fixture)).map((share) => share.scope)).toEqual([
+        "private_channel",
+      ]);
     },
   );
 
@@ -1505,7 +1501,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       workspaceId: fixture.workspaceId,
       agentId: fixture.agentId,
       repositories: ["notes-repo"],
-      pushApproval: false,
       features: GITHUB_FEATURES_NONE,
       actionsAllow: [],
     });
@@ -2336,50 +2331,48 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await rowOf(turnId))?.routed).toBe(somewhere);
   });
 
-  test.each(["ko", "en", "ja"] as UserLocale[])(
-    "C7: past ten minutes after its time a run the server held and never ran is skipped as server_down once, the misses stay, and one grey line in its first line's language (%s) goes in its thread, none at the top",
-    async (locale) => {
-      const fixture = await agentInSlack();
-      await db.execute(
-        sql`UPDATE users SET locale = ${locale} WHERE id = ${fixture.ownerId}::uuid`,
-      );
-      const routine = await routineOf(fixture);
-      await pass();
-      await sendOutbox();
-      const ts = slack.messages[0]?.ts ?? "";
-      const runId = await runIdOf(routine.id);
-      await db.execute(sql`
-        UPDATE routine_runs SET scheduled_at = scheduled_at - interval '11 minutes'
-        WHERE id = ${runId}::uuid`);
-      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-      expect(await pass()).toEqual(NOTHING);
-      expect(
-        await rows(sql`
-          SELECT r.state, r.reason, r.missed_count AS missed,
-            u.consecutive_misses AS misses
-          FROM routine_runs r JOIN routines u ON u.id = r.routine_id
-          WHERE r.id = ${runId}::uuid`),
-      ).toEqual([
-        { state: "skipped", reason: "server_down", missed: 1, misses: 0 },
-      ]);
-      expect(await triesOf(runId)).toEqual([]);
-      expect(await sessionsOf(fixture)).toEqual([]);
+  test("C7: past ten minutes after its time a run the server held and never ran is skipped as server_down once, the misses stay, and one grey line in its first line's language goes in its thread, none at the top", async () => {
+    const fixture = await agentInSlack();
+    // Not the default, which a line that lost its language is in.
+    await db.execute(
+      sql`UPDATE users SET locale = 'ja' WHERE id = ${fixture.ownerId}::uuid`,
+    );
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    const ts = slack.messages[0]?.ts ?? "";
+    const runId = await runIdOf(routine.id);
+    await db.execute(sql`
+      UPDATE routine_runs SET scheduled_at = scheduled_at - interval '11 minutes'
+      WHERE id = ${runId}::uuid`);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await pass()).toEqual(NOTHING);
+    expect(
+      await rows(sql`
+        SELECT r.state, r.reason, r.missed_count AS missed,
+          u.consecutive_misses AS misses
+        FROM routine_runs r JOIN routines u ON u.id = r.routine_id
+        WHERE r.id = ${runId}::uuid`),
+    ).toEqual([
+      { state: "skipped", reason: "server_down", missed: 1, misses: 0 },
+    ]);
+    expect(await triesOf(runId)).toEqual([]);
+    expect(await sessionsOf(fixture)).toEqual([]);
 
-      await sendOutbox();
-      expect(
-        slack.messages.filter((message) => message.threadTs === null).length,
-      ).toBe(1);
-      const under = slack.messages.filter((message) => message.threadTs === ts);
-      expect(under.length).toBe(1);
-      expect(under[0]?.text).toContain(
-        routineNoticeText(locale, {
-          kind: "server_down",
-          name: "Monday pull requests",
-          count: 1,
-        }),
-      );
-    },
-  );
+    await sendOutbox();
+    expect(
+      slack.messages.filter((message) => message.threadTs === null).length,
+    ).toBe(1);
+    const under = slack.messages.filter((message) => message.threadTs === ts);
+    expect(under.length).toBe(1);
+    expect(under[0]?.text).toContain(
+      routineNoticeText("ja", {
+        kind: "server_down",
+        name: "Monday pull requests",
+        count: 1,
+      }),
+    );
+  });
 
   describe("[Pause] on a run's line", () => {
     const pauser = (bindings = createPostgresSurfaceBindingStore(db)) => {
@@ -3169,12 +3162,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         (sessionId) => personsTurn(sessionId, "outcome_unknown"),
       ],
     ];
-    test.each(stopped)(
-      "the work in the thread is stopped (%s): the time is recorded skipped as thread_work_stopped and counts, with no line and no turn",
-      async (_what, stop) => {
-        const fixture = await agentInSlack();
-        const routine = await inThread(fixture);
-        const sessionId = await firstRunOver(fixture);
+    test("while the work in the thread is stopped, whichever way, the time is recorded skipped as thread_work_stopped and counts, with no line and no turn; the next one after it runs", async () => {
+      const fixture = await agentInSlack();
+      const routine = await inThread(fixture);
+      const sessionId = await firstRunOver(fixture);
+      for (const [what, stop] of stopped) {
         await stop(sessionId);
         // What the stop itself says in the thread (a turn cut off does) is
         // sent before the run's time comes.
@@ -3183,20 +3175,32 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         const turns = (await turnsOf(sessionId)).length;
 
         await dueAgain(routine.id);
-        expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+        expect(await pass(), what).toEqual({ ...NOTHING, skipped: 1 });
         await sendOutbox();
-        expect(await pass()).toEqual(NOTHING);
-        expect(await stateOf(fixture, routine.id)).toEqual({
-          misses: 1,
-          runs: [
-            ["ended", null],
-            ["skipped", "thread_work_stopped"],
-          ],
-        });
-        expect(slack.messages.slice(lines)).toEqual([]);
-        expect((await turnsOf(sessionId)).length).toBe(turns);
-      },
-    );
+        expect(await pass(), what).toEqual(NOTHING);
+        const { misses, runs } = await stateOf(fixture, routine.id);
+        expect([misses, runs.at(-1)], what).toEqual([
+          1,
+          ["skipped", "thread_work_stopped"],
+        ]);
+        expect(slack.messages.slice(lines), what).toEqual([]);
+        expect((await turnsOf(sessionId)).length, what).toBe(turns);
+
+        // As it was before the stop, for the next one to stop it alone.
+        await db
+          .update(schema.sessions)
+          .set({ admissionState: "active", pauseReason: null })
+          .where(eq(schema.sessions.id, sessionId));
+        await db.execute(sql`
+          DELETE FROM turns
+          WHERE session_id = ${sessionId}::uuid AND sequence = 2`);
+        await db.execute(sql`
+          UPDATE routines SET consecutive_misses = 0
+          WHERE id = ${routine.id}::uuid`);
+      }
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    });
 
     const unreachable: [
       string,

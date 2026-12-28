@@ -26,6 +26,7 @@ export function postgresAttemptAuthenticator(
         executionId: row.executionId,
         executionGeneration: row.executionGeneration,
         workspaceId: row.workspaceId ?? undefined,
+        agentId: row.agentId ?? undefined,
         fence: row.held
           ? { state: "held" }
           : { state: "lost", lostAt: new Date(clock.now() - row.lostForMs) },
@@ -74,6 +75,7 @@ export class LoggedDropCounter implements DropCounter {
     return {
       foreign_trace: this.totals.get("foreign_trace") ?? 0,
       unread_line: this.totals.get("unread_line") ?? 0,
+      unread_metric: this.totals.get("unread_metric") ?? 0,
       rate_limited: this.totals.get("rate_limited") ?? 0,
       queue_full: this.totals.get("queue_full") ?? 0,
       send_failed: this.totals.get("send_failed") ?? 0,

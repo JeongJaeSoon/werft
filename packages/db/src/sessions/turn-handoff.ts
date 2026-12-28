@@ -30,13 +30,14 @@ import {
 } from "./memory-turns.ts";
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { carriedInput } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionSourceParticipation, "alsoInheriting"> &
+  Pick<SessionSourceParticipation, "alsoInheriting" | "directSourceDeletedAt"> &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -188,6 +189,10 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
+  const carried = await carriedInput(tx, sources, session, turn, attempt.id);
+  if (carried !== null) {
+    delivered.message = `${carried}\n\n${delivered.message}`;
+  }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
   await nameTakenAlong(tx, turn, sources);

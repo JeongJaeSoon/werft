@@ -76,7 +76,7 @@ GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만
 | 키는 누가 붙이나 | egress proxy가 연결의 키를 붙입니다. | egress proxy가 연결의 키를 붙입니다. | 붙이지 않습니다. | egress proxy가 연결의 키를 붙입니다. |
 | 무엇이 기록되나(어디서 보나) | 세션 사용량(`GET /v1/sessions/{id}/usage`), egress proxy 로그 | 모델 연결 호출에 함께 잡힙니다. | 접속 기록과 `Egress allowed`·`Egress denied` 줄 | 성과의 `judgment_count`와 `judge_cost_usd` |
 | 기본 켜짐·꺼짐 | 꺼짐. 연결을 등록해야 합니다. | Claude 모델이면 켜짐 | 설정은 켜짐. 주소를 허용해야 실제로 나갑니다. | 꺼짐. 판정 연결을 만들고 골라야 합니다. |
-| 어드민이 끄는 법 | 연결을 끄거나 지웁니다([모델 연결 구성](/run-server/self-hosting/model-connections)). | 끄는 설정은 없습니다. 모드는 연결과 모델로 정해집니다([권한 모드](/agents/permissions)). | 기본은 꺼짐입니다. 켰다면 **설정 > 조직 설정 > 일반**의 "WebFetch 전에 Anthropic에 도메인 확인하기"를 끕니다. | 판정 연결을 고르지 않거나 끕니다. |
+| 어드민이 끄는 법 | 연결을 끄거나 지웁니다([모델 연결 구성](/run-server/self-hosting/model-connections)). | 끄는 설정은 없습니다. 모드는 연결과 모델로 정해집니다([권한 모드](/agents/permissions)). | 기본은 꺼짐입니다. 켰다면 **설정 > 시스템 설정 > 외부 사이트 접속**의 **웹 검색·웹 읽기** 탭에서 "WebFetch 전에 Anthropic에 도메인 확인하기"를 끕니다. | 판정 연결을 고르지 않거나 끕니다. |
 
 엔진은 부수 통신(telemetry 등)을 끈 채 뜹니다. 모델 요청과 자동 모드 판정 요청에는 대화와 작업 내용이 실립니다. 성과 판정 설정 `transcript`가 `recent`이면 판정 요청에도 최근 대화가 실릴 수 있습니다.
 
@@ -130,7 +130,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | api | `hooks.slack.com` | `443` | 이모지로 부탁할 에이전트를 고른 뒤 그 물음을 지울 때 |
 | 나감 | api | 모델 연결의 모델 목록(`GET /v1/models`) | 연결 주소의 포트 | 콘솔에서 목록을 조회할 때 |
 | 나감 | api | 워크스페이스 MCP 서버(연결 확인과 로그인) | 서버 URL의 포트 | MCP 서버를 등록했을 때 |
-| 나감 | api | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
+| 나감 | api | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(Werft 서버와 Claude Code의 로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
 | 나감 | egress proxy | 위 네 갈래의 대상과 DNS | 대상의 포트 | 에이전트가 쓰는 만큼 |
 | 들어옴 | GitHub | api의 webhook 주소 | 입구의 포트 | GitHub App을 등록했을 때 |
 | 들어옴 | Slack | api의 events·interactions 주소(Socket Mode를 쓰지 않습니다) | 입구의 포트 | Slack 앱을 설치했을 때 |

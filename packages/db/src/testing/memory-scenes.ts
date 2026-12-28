@@ -155,6 +155,11 @@ export async function agentOf(h: MemorySceneHarness) {
     let sequence = 0;
     const turn = async (): Promise<MemoryTurnRef> => {
       sequence += 1;
+      // Handed the folder as it stands: what it changes is a copy of that.
+      await h.query(
+        "INSERT INTO memory_mounts (attempt_id, document_id, revision, path) SELECT $1, id, current_revision, path FROM memory_documents WHERE agent_id = $2 AND current_revision IS NOT NULL ON CONFLICT DO NOTHING",
+        [attemptId, agentId],
+      );
       await h.query(
         "INSERT INTO turns (session_id, sequence, message, status, memory_access, memory_folder_ids, memory_write_folder_id, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $5, $6, $3, 'user', $4)",
         [sessionId, sequence, attemptId, asker, folders.read, folders.write],

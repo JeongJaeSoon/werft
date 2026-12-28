@@ -65,6 +65,7 @@ import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import { WindowSteps } from "../components/window-steps.tsx";
 import {
+  CARRY_PATH,
   isAccountPath,
   isWorkPath,
   SESSION_PATH,
@@ -249,7 +250,7 @@ function AuthedShell() {
   useQuery(agentsQuery(client));
   const tabs =
     phone &&
-    ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
+    ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
       path.test(pathname),
     );
 
@@ -327,7 +328,12 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
+  readonly back?:
+    | NavItem["to"]
+    | "/more"
+    | "/more/settings"
+    | "/my-sessions"
+    | { readonly session: string };
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -371,6 +377,14 @@ function usePhoneHead(
       title: title ?? t("shell.mySessions"),
       own: false,
       back: "/my-sessions",
+    };
+  }
+  const carriedId = CARRY_PATH.exec(pathname)?.[1];
+  if (carriedId !== undefined) {
+    return {
+      title: t("sessionCarry.title"),
+      own: true,
+      back: { session: carriedId },
     };
   }
   if (/^\/more\/?$/.test(pathname)) {
@@ -459,7 +473,12 @@ function ShellPhoneHeader({
             title={t("shell.back")}
           >
             {/* The list above is not the page shown. */}
-            <Link to={head.back} activeOptions={{ exact: true }}>
+            <Link
+              {...(typeof head.back === "object"
+                ? { to: "/sessions/$id", params: { id: head.back.session } }
+                : { to: head.back })}
+              activeOptions={{ exact: true }}
+            >
               <ChevronLeft aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
@@ -676,7 +695,9 @@ function ShellMain({
   // frame their own body; every other screen sits in the shared frame.
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
-  const flush = SESSION_PATH.test(pathname) || DM_AGENT_PATH.test(pathname);
+  const flush = [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
+    path.test(pathname),
+  );
   return (
     <Main
       className={cn(

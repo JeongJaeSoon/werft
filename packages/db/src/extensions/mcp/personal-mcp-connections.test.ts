@@ -385,6 +385,76 @@ describe("a person's own MCP connections", () => {
     ).toEqual([]);
   });
 
+  test("one connected before its personal layer was off is still listed, only to disconnect", async () => {
+    const { admin, member } = await world();
+    const context = setup();
+    const { service } = context;
+    const server = await service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+      accepted_auth_kinds: ["oauth", "bearer"],
+    });
+    await signIn(context, member, server.id);
+    // Turning the layer off through the service disconnects it.
+    await db
+      .update(schema.workspaceMcpServers)
+      .set({ connectionLayers: ["workspace", "agent"] })
+      .where(eq(schema.workspaceMcpServers.id, server.id));
+
+    expect((await service.listPersonal(member)).items).toMatchObject([
+      {
+        server_id: server.id,
+        unusable: "layer_off",
+        connection: { state: "active" },
+      },
+    ]);
+    expect((await service.listPersonal(admin)).items).toEqual([]);
+    for (const run of [
+      service.putPersonalBearerToken(member, server.id, { token: fresh() }),
+      service.startPersonalOAuth(member, server.id),
+    ]) {
+      expect(await refusal(run)).toEqual({
+        code: "BAD_REQUEST",
+        reason: "layer_off",
+      });
+    }
+    const cut = await service.disconnectPersonal(member, server.id);
+    expect(cut.connection.connection.state).toBe("none");
+    expect((await service.listPersonal(member)).items).toEqual([]);
+  });
+
+  test("a token the server refuses is in no answer, error or receipt", async () => {
+    const { ws, admin, member } = await world();
+    const { service } = setup();
+    const server = await service.create(admin, {
+      name: `tracker-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: fresh(),
+    });
+    const own = fresh();
+    const saved = await service.putPersonalBearerToken(member, server.id, {
+      token: own,
+    });
+    expect(saved.tool_count).toBeNull();
+    const error = await service
+      .refreshPersonalTools(member, server.id)
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(SessionServiceError);
+    const { message, details, stack, cause } = error as SessionServiceError;
+    const written = await db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.ownerId, ws));
+    expect(written.length).toBeGreaterThan(0);
+    expect(
+      [saved, { message, details, stack, cause: String(cause) }, written]
+        .map((said) => JSON.stringify(said))
+        .join("\n"),
+    ).not.toContain(own);
+  });
+
   test("a server no agent the person may use has on is no server to them, an admin among them; one they connected before is theirs only to disconnect", async () => {
     const { ws, admin, member, agentId } = await world();
     const context = setup();

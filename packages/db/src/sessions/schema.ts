@@ -474,6 +474,12 @@ export const sessions = pgTable(
     index("sessions_takeover_idx")
       .on(table.workspaceId, table.takeoverRequiredAt)
       .where(sql`${table.takeoverRequiredAt} IS NOT NULL`),
+    // An agent's session that worked last: the overview walks back from it to
+    // the first its reader may see.
+    index("sessions_release_last_active_idx").on(
+      table.agentReleaseId,
+      sql`(coalesce(${table.lastTurnAt}, ${table.createdAt}))`,
+    ),
     // Usage summaries and series pick an installation's sessions by period.
     index("sessions_created_at_idx").on(table.createdAt),
     // A workspace's in-flight sessions, newest first: the running list and

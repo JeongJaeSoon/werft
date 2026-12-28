@@ -17,6 +17,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentWorkspaceMcpServerTools,
   attempts,
   linkedAccounts,
   mcpAccountAsks,
@@ -25,6 +26,7 @@ import {
   permissionGrants,
   queueMessages,
   receipts,
+  sessionCarriedTurns,
   sessionLinks,
   sessionShares,
   sessions,
@@ -248,6 +250,17 @@ async function state() {
 const whose = async (): Promise<string | null> =>
   (await state()).personConnection?.userId ?? null;
 
+/** The person a stored turn is read as asked by, or null. */
+async function askedBy(sequence: number): Promise<string | null> {
+  const { ownerId } = await state();
+  const read = await createPostgresSessionReader(db).getTurn(
+    ownerId,
+    sessionId,
+    String(sequence),
+  );
+  return read?.askedByUserId ?? null;
+}
+
 /** The next turn, asked by `by`, and the tools it would be listed. */
 async function nextListed(
   by: Partial<typeof turns.$inferInsert>,
@@ -327,6 +340,52 @@ describe("the account of whoever holds a session only they see", () => {
     await setConnection("workspace", { state: "none" });
     expect(await whose()).toBe(owner);
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__mine"]);
+  });
+
+  test("goes by the admin's rules for the server and the agent's blocks", async () => {
+    const listOf = (readOnly: boolean) =>
+      setConnection(`user:${owner}`, {
+        toolList: {
+          tools: [
+            { name: TOOLS.owner, description: null, readOnly },
+            { name: "look", description: null, readOnly: true },
+          ],
+          skipped: 0,
+          unlistable: null,
+          incomplete: null,
+          generation: 3,
+          readAt: new Date().toISOString(),
+        },
+      });
+    const rule = (set: Partial<typeof workspaceMcpServers.$inferInsert>) =>
+      db
+        .update(workspaceMcpServers)
+        .set(set)
+        .where(eq(workspaceMcpServers.id, serverId));
+    const listed = async (tools: string[]) => {
+      const names = tools.map((tool) => `mcp__tracker__${tool}`);
+      expect(await nextListed(asked(owner))).toEqual(names);
+      await turn(1, { status: "running", ...asked(owner) });
+      const callable = (await state()).personConnection?.tools ?? [];
+      // What this session started with holds no `look`.
+      expect(callable).toEqual(names.filter((name) => !name.endsWith("look")));
+    };
+    await listOf(false);
+    await listed([TOOLS.owner, "look"]);
+    await rule({ toolDefault: "read_only" });
+    await listed(["look"]);
+    await listOf(true);
+    await listed([TOOLS.owner, "look"]);
+    await rule({ toolChoices: { [TOOLS.owner]: "block" } });
+    await listed(["look"]);
+    await rule({ toolChoices: {} });
+    await db.insert(agentWorkspaceMcpServerTools).values({
+      agentId: slackWorld.agentId,
+      workspaceId: slackWorld.workspaceId,
+      serverId,
+      blocked: [TOOLS.owner],
+    });
+    await listed(["look"]);
   });
 
   test("in a direct message, in Slack or on the web, too", async () => {
@@ -480,9 +539,40 @@ describe("the account of whoever holds a session only they see", () => {
     }
   });
 
+  test("not whoever took the session over, though only they asked since", async () => {
+    const taker = await member();
+    await connect(`user:${taker}`, TOOLS.other);
+    await turn(1, asked(owner));
+    await db
+      .update(sessions)
+      .set({ createdByUserId: taker })
+      .where(eq(sessions.id, sessionId));
+    attempt = await newAttempt();
+    await turn(2, { status: "running", ...asked(taker) });
+    expect(await whose()).toBeNull();
+    // Asked by the same person in a session they started, it is used.
+    await turn(1, asked(taker));
+    expect(await whose()).toBe(taker);
+  });
+
   test("not without the engine's classifier or the person to ask", async () => {
     const spec = (pin: Partial<typeof sessions.$inferInsert>) =>
       db.update(sessions).set(pin).where(eq(sessions.id, sessionId));
+    const pinned = sessionPinColumns();
+    for (const [mode, theirs] of [
+      ["auto", true],
+      ["default", true],
+      ["plan", false],
+      ["bypassPermissions", false],
+      ["acceptEdits", false],
+      ["dontAsk", false],
+    ] as const) {
+      await spec({
+        ...pinned,
+        specSource: { ...pinned.specSource, permission_mode: mode as "auto" },
+      });
+      expect([mode, await whose()]).toEqual([mode, theirs ? owner : null]);
+    }
     // Another model's session asks the person before each call.
     await spec(
       sessionPinColumns("gpt-5", {
@@ -631,7 +721,14 @@ describe("whose words the turns act on", () => {
     for (const [name, by, theirs] of cases) {
       await turn(1, { status: "running", actorId: owner, ...by });
       expect([name, await whose()]).toEqual([name, theirs ? owner : null]);
+      // Whom a receipt names as the account's is whom the turn is read as
+      // asked by.
+      if (theirs) expect([name, await askedBy(1)]).toEqual([name, owner]);
     }
+    await turn(1, asked(other));
+    expect(await askedBy(1)).toBe(other);
+    await turn(1, { requesterKind: "api_key", requesterId: owner });
+    expect(await askedBy(1)).toBeNull();
   });
 
   test("whatever else a turn was given has to be written by them, or by the agent", async () => {
@@ -710,6 +807,7 @@ describe("whose words the turns act on", () => {
     attempt = await newAttempt();
     await turn(2, { status: "running", ...agentsOwn() });
     expect(await whose()).toBe(owner);
+    expect(await askedBy(2)).toBe(owner);
   });
 });
 
@@ -1107,7 +1205,7 @@ test("a turn is not told of a later one's calls, unless that one ran first", asy
   expect(await read()).toEqual({ tools: [], beforeOrIn: true });
 });
 
-test("an audit read is told of a call by an unrecorded connection alone, and of one in a session the workspace was copied from", async () => {
+test("an audit read is told of a call by an unrecorded connection alone, and of one in a session whose words this one holds", async () => {
   const { ownerId } = await state();
   const accounts = (of: string) =>
     auditReads(db).auditMcpAccounts(ownerId, of, "1");
@@ -1128,14 +1226,27 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   expect(await accounts(sessionId)).toEqual({ tools: [], beforeOrIn: false });
   await call(sessionId);
   expect(await accounts(sessionId)).toMatchObject({ beforeOrIn: true });
+  await call(sessionId, "user");
 
   // Copied from it before, and copied again: the calls each came after.
-  const forkOf = async (source: string, at: number) => {
+  const forkOf = async (source: string, at: number, carried = false) => {
     const id = await privateSession(owner);
     await db
       .update(sessions)
-      .set({ forkedFromSessionId: source, createdAt: minutes(at) })
+      .set({
+        ...(carried ? {} : { forkedFromSessionId: source }),
+        createdAt: minutes(at),
+      })
       .where(eq(sessions.id, id));
+    if (carried) {
+      // As a purge leaves it: which session, and none of its words.
+      await db.insert(sessionCarriedTurns).values({
+        sessionId: id,
+        position: 0,
+        fromSessionId: source,
+        saidAt: minutes(at),
+      });
+    }
     await db
       .insert(turns)
       .values({ sessionId: id, sequence: 1, message: "go", status: "running" })
@@ -1144,10 +1255,15 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   };
   const before = await forkOf(sessionId, -1);
   expect(await accounts(before)).toEqual({ tools: [], beforeOrIn: false });
+  expect(await ownAccountsUsedIn(db, before)).toEqual([]);
   const copied = await forkOf(sessionId, 1);
   const again = await forkOf(copied, 2);
-  for (const id of [copied, again]) {
+  const carried = await forkOf(sessionId, 1, true);
+  const carriedAgain = await forkOf(carried, 2, true);
+  const copyOfCarried = await forkOf(carried, 2);
+  for (const id of [copied, again, carried, carriedAgain, copyOfCarried]) {
     // Its own turn of the same number called none of them.
     expect(await accounts(id)).toEqual({ tools: [], beforeOrIn: true });
+    expect(await ownAccountsUsedIn(db, id)).toEqual([""]);
   }
 });

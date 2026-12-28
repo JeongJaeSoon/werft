@@ -76,7 +76,7 @@ When a workspace admin registers an [API connection](/agents/network-access#api-
 | Who attaches the key | The egress proxy attaches the connection's key. | The egress proxy attaches the connection's key. | None is attached. | The egress proxy attaches the connection's key. |
 | What is recorded (where to see it) | Session usage (`GET /v1/sessions/{id}/usage`), egress proxy log | Counted together with model connection calls. | Access record and `Egress allowed`, `Egress denied` lines | `judgment_count` and `judge_cost_usd` of achievements |
 | On or off by default | Off. A connection must be registered. | On for Claude models | The setting is on. It goes out only when the address is allowed. | Off. Create a judge connection and choose it. |
-| How an administrator turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" under **Settings > Organization > General**. | Choose no judge connection, or disable it. |
+| How an administrator turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Settings > System > Website access**. | Choose no judge connection, or disable it. |
 
 The engine starts with its side traffic (telemetry and so on) turned off. Model requests and auto mode decision requests carry the conversation and work contents. When the achievement judge setting `transcript` is `recent`, judgment requests can also carry the recent conversation.
 
@@ -130,7 +130,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |
 | Out | api | Model list of a model connection (`GET /v1/models`) | Port of the connection address | When the list is read in the console |
 | Out | api | Workspace MCP server (connection check and sign-in) | Port of the server URL | When an MCP server is registered |
-| Out | api | The destination connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) (logs, metrics, traces) | Port of the address | When a monitoring tool is connected |
+| Out | api | The destination connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) (logs, metrics and traces of the Werft server and Claude Code) | Port of the address | When a monitoring tool is connected |
 | Out | egress proxy | The targets of the four categories above, and DNS | Ports of the targets | As much as agents use |
 | In | GitHub | The api webhook address | Port of the entry point | When a GitHub App is registered |
 | In | Slack | The api events and interactions addresses (Socket Mode is not used) | Port of the entry point | When the Slack app is installed |

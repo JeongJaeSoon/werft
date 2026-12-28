@@ -114,7 +114,7 @@ A response server is the program that writes an agent's answers in Slack channel
 - **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
 - **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.
 
-When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Overview** and **Usage** pages and this screen name those agents and count the minutes. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
+When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Usage** page and this screen name those agents and count the minutes, and **Overview** names them in a row under **Needs attention**. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
 
 ## See what runs now and what was used
 
@@ -178,7 +178,7 @@ For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
 
 ### Model calls [#model-calls]
 
-**Usage > Model calls** shows each time an agent called a model, one call a row. Use it to find when failures piled up, which connection is slow, and why one call failed. Pick a period of 1, 6 or 24 hours, or 7 or 30 days; every time is in UTC. Calls from before recording began are not shown, and when the period reaches back that far the screen says when recording began. This record does not hold the text of questions and answers; read that in the session or conversation.
+**Usage > Model calls** shows each time an agent called a model, one call a row. Use it to find when failures piled up, which connection is slow, and why one call failed. Pick a period of 1, 6 or 24 hours, or 7 or 30 days; every time is in UTC. For calls older than 30 days, pick a day in the date field next to the period. Calls from before recording began are not shown, and when the period reaches back that far the screen says when recording began. This record does not hold the text of questions and answers; read that in the session or conversation.
 
 #### How calls are counted
 

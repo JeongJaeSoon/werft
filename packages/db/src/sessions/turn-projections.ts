@@ -18,6 +18,7 @@ import {
   WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { sessionStarter } from "../access-control/index.ts";
 import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -363,6 +364,15 @@ export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
 )`;
 
 /**
+ * Whose own accounts the turn's calls could use. The agent goes on by itself
+ * for whoever started the session: on nobody else's words does it leave an own
+ * account unused.
+ */
+export const askedByOfTurn = sql<string | null>`CASE ${turns.requesterKind}
+    WHEN 'user' THEN ${turns.requesterId}
+    WHEN 'agent' THEN (${sessionStarter})::text END`;
+
+/**
  * The servers of those refusals the person has connected an account of their
  * own to since: nothing asks them to any more. Null when there is none.
  */
@@ -371,7 +381,7 @@ export const mcpConnectedSinceTurn = sql<string[] | null>`(
   FROM receipts mr
   JOIN ${workspaceMcpConnections} mc
     ON mc.server_id::text = mr.result->>'workspace_server_id'
-    AND mc.subject = 'user:' || ${turns.requesterId}
+    AND mc.subject = 'user:' || ${askedByOfTurn}
     AND mc.state = 'active' AND mc.connected_at > mr.created_at
   WHERE ${toldInTurn}
 )`;
@@ -584,11 +594,18 @@ export const turnsNamingSource = (
                       'channel_id', ${place.channelId}::text, 'ts', ${sql.raw(ts)})))`;
 
 /**
+ * Every turn's sources by session, those of the turns a session carries on
+ * from another included: in a FROM, under the caller's own name.
+ */
+const allTurnSources = sql`(SELECT t.session_id, t.sources FROM turns t
+      UNION ALL SELECT c.session_id, c.sources FROM session_carried_turns c)`;
+
+/**
  * The turns of the session `session` names that list sources, as `st`: a
  * query the caller tests further.
  */
 export const sourcedTurnsOf = (session: "s.id") =>
-  sql`SELECT 1 FROM turns st
+  sql`SELECT 1 FROM ${allTurnSources} st
     WHERE st.session_id = ${sql.raw(session)} AND st.sources IS NOT NULL`;
 
 /**
@@ -606,7 +623,7 @@ export const firstTurnSources = (session: "sessions") =>
 
 /**
  * The source lists of `sessionId`'s turns, those through turn `throughTurn`
- * (every turn when null).
+ * (every turn when null), with those of the turns it carries on from another.
  */
 export async function sourcesThroughTurn(
   tx: Database,
@@ -618,7 +635,10 @@ export async function sourcesThroughTurn(
         SELECT sources FROM turns
         WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
           AND (${throughTurn}::int IS NULL
-            OR sequence <= ${throughTurn}::int)`),
+            OR sequence <= ${throughTurn}::int)
+        UNION ALL
+        SELECT sources FROM session_carried_turns
+        WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL`),
   );
 }
 

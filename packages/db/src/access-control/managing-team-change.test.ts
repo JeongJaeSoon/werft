@@ -269,7 +269,6 @@ async function connected(w: World) {
     agentId,
     workspaceId: w.workspaceId,
     repositories: [...repositories],
-    pushApproval: false,
     features: { ...FEATURES, issues: true },
     actionsAllow: [
       { repository_id: repositories[0], workflow: "ci.yml" },

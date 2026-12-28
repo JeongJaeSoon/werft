@@ -43,7 +43,7 @@
 
 콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
 
-워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write`와 `chat:write.customize`만 묻고, 이 둘은 `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
+워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write` 하나만 묻고, `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. `chat:write.customize`까지 허락받은 설치는 그대로 쓰고 다시 승인받지 않습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
 
 ## 상태
 
@@ -86,4 +86,4 @@ Slack 앱을 만드는 토큰을 쓸 수 없으면 앱 설정을 보내지 못�
 1. `SLACK_FEATURES`에 `held: true`로 더하고, 이름을 `SLACK_FEATURE_ID_VALUES`에도 더합니다. 둘이 다르면 타입 검사가 실패합니다. 이 문서의 표와 콘솔의 글(`apps/web/src/i18n/slack-approvals.ts`)에도 더합니다. 콘솔의 글은 한국어, 영어, 일본어 가운데 하나라도 빠지면 타입 검사가 실패합니다.
 2. 기능의 코드는 `slackAppCan`이나 `slackAppCanSql`로만 켜고 끕니다. 권한 이름을 다시 적지 않습니다.
 3. 여러 기능의 권한을 묻게 되면 `held`를 PR 하나에서 함께 풉니다. 그러면 사람이 앱마다 한 번만 승인합니다.
-4. 그 PR에는 변경 기록의 "운영자가 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.
+4. 그 PR에는 변경 기록의 "운영자가 꼭 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.

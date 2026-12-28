@@ -46,11 +46,12 @@ describe("settings files", () => {
     expect(TRUSTED_PLATFORM_AUTO_MODE.soft_deny).toEqual(
       PLATFORM_AUTO_MODE.soft_deny,
     );
-    const merge = (rules: string[]) =>
-      rules.filter((rule) => rule.startsWith("Werft Pull Request Merge:"));
-    expect(merge(TRUSTED_PLATFORM_AUTO_MODE.allow)).toHaveLength(1);
-    expect(merge(TRUSTED_PLATFORM_AUTO_MODE.allow)).toEqual(
-      merge(PLATFORM_AUTO_MODE.allow),
+    // Merging one's own and closing somebody else's: judged in both.
+    const ending = (rules: string[]) =>
+      rules.filter((rule) => /^Werft Pull Request (Merge|Close):/.test(rule));
+    expect(ending(TRUSTED_PLATFORM_AUTO_MODE.allow)).toHaveLength(2);
+    expect(ending(TRUSTED_PLATFORM_AUTO_MODE.allow)).toEqual(
+      ending(PLATFORM_AUTO_MODE.allow),
     );
     for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
       for (const section of Object.values(rules)) {

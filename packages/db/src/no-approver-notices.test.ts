@@ -124,11 +124,12 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
    * store over the same database, as a restarted control plane is.
    */
   async function asking(refuse: boolean) {
-    const judged = { refuse };
+    const judged = { refuse, switchedOff: null as string | null };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
         pending: createPostgresWorkerPendingStore(db),
         noApprover: async () => (judged.refuse ? { place: "scheduled" } : null),
+        switchedOff: async () => judged.switchedOff,
       });
     const gateway = gatewayOf();
     const { sessionId, principal, scope } = await claimedSession(
@@ -215,6 +216,30 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     expect(await register(gateway, "toolu_waits")).toMatchObject({
       request_id: "toolu_waits",
     });
+    expect(await noApproverEvents(sessionId)).toEqual([]);
+    expect(await noticeRows(sessionId)).toEqual([]);
+  });
+
+  test("one whose tool's switch is off is refused with why, nobody is asked or told, and one already waiting stands", async () => {
+    const { sessionId, gateway, register, judged } = await asking(false);
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    judged.switchedOff = "It is off";
+    expect(await register(gateway, "toolu_off")).toMatchObject({
+      status: 409,
+      code: "GITHUB_REFUSED",
+      message: "It is off",
+    });
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    expect(
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([{ requestId: "toolu_waits" }]);
     expect(await noApproverEvents(sessionId)).toEqual([]);
     expect(await noticeRows(sessionId)).toEqual([]);
   });

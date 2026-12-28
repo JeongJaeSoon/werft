@@ -618,13 +618,6 @@ describe("SessionOverviewRow", () => {
     },
   );
 
-  test("에이전트 이름은 흐리지 않는다", () => {
-    const { getByText } = overviewRow({ ...SESSION, agent: AGENT });
-    expect(getByText("Release helper").className).not.toContain(
-      "text-subtle-foreground",
-    );
-  });
-
   test("채널은 Slack 로고·웹·API 아이콘이고 이름은 스크린 리더와 툴팁으로 읽는다", () => {
     for (const channel of ["slack", "web", "api"] as const) {
       const { getByRole, unmount } = overviewRow({ ...SESSION, channel });

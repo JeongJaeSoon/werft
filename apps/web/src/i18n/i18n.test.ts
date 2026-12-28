@@ -139,11 +139,6 @@ import {
 } from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
-  homeTimelineEn,
-  homeTimelineJa,
-  homeTimelineKo,
-} from "./home-timeline.ts";
-import {
   errorKey,
   initialLocale,
   LOCALE_NAMES,
@@ -199,6 +194,11 @@ import {
   runtimePackagesKo,
 } from "./runtime-packages.ts";
 import { secretsEn, secretsJa, secretsKo } from "./secrets.ts";
+import {
+  sessionCarryEn,
+  sessionCarryJa,
+  sessionCarryKo,
+} from "./session-carry.ts";
 import {
   sessionCleanupsEn,
   sessionCleanupsJa,
@@ -275,7 +275,8 @@ import {
 } from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
-const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+const variables = (text: string): string[] =>
+  (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
   test("session states have the same names on every console surface", () => {
@@ -510,6 +511,8 @@ describe("i18n", () => {
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
+    "home.todo.keyRefused",
+    "home.todo.modelsRefused",
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
@@ -807,13 +810,28 @@ describe("i18n", () => {
   });
 
   test("every message is written and keeps the Korean variables", () => {
+    // English names the person again, where "them" could be either of two.
+    const again: Record<string, string[]> = {
+      "en shell.adminsAdded.role_change": ["{by}"],
+      "en shell.adminsAdded.you_by_role_change": ["{by}"],
+    };
     for (const locale of LOCALES) {
       for (const [key, text] of Object.entries(ko)) {
         const translated = catalogs[locale][key as keyof typeof ko];
         expect(translated.trim()).not.toBe("");
-        expect(variables(translated)).toEqual(variables(text));
+        expect(variables(translated)).toEqual(
+          [...variables(text), ...(again[`${locale} ${key}`] ?? [])].sort(),
+        );
       }
     }
+    expect(
+      translate("en", "shell.adminsAdded.you_by_role_change", {
+        by: "Park",
+        when: "Dec 27",
+      }),
+    ).toBe(
+      "Park made you an admin on Dec 27. If you didn't expect this, ask Park or another admin.",
+    );
   });
 
   test("English sentences are set apart by a space", () => {
@@ -874,7 +892,6 @@ describe("i18n", () => {
         shellKo,
         authKo,
         homeKo,
-        homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -898,6 +915,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionCarryKo,
         sessionListKo,
         flowKo,
         linkedKo,
@@ -963,7 +981,6 @@ describe("i18n", () => {
         shellJa,
         authJa,
         homeJa,
-        homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -987,6 +1004,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionCarryJa,
         sessionListJa,
         flowJa,
         linkedJa,
@@ -1052,7 +1070,6 @@ describe("i18n", () => {
         shellEn,
         authEn,
         homeEn,
-        homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,
@@ -1076,6 +1093,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionCarryEn,
         sessionListEn,
         flowEn,
         linkedEn,

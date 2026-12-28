@@ -1252,6 +1252,7 @@ export function createConversationRuntimeTurns(deps: {
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
+      left_out_tools: leftOutTools,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1283,6 +1284,10 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesTasksReadFiles && tasksReadFiles !== undefined
         ? { tasks_read_files: tasksReadFiles }
+        : {}),
+      // An older runtime keeps the tools, and reads nothing with them.
+      ...(takes("left_out_tools") && leftOutTools !== undefined
+        ? { left_out_tools: leftOutTools }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

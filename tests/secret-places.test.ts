@@ -159,6 +159,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     0,
     "a queued turn's text, for whoever may see it",
   ),
+  "packages/db/src/surface/edited-texts.ts": at(
+    3,
+    "the text of a Slack message edited before it was taken, sealed until it is taken or its time is up",
+  ),
   "packages/platform/src/secrets/search-pass.ts": at(
     3,
     "the pass a channel search is made with",

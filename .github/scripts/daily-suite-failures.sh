@@ -50,7 +50,7 @@ while read -r id attempt conclusion url; do
     *) failed=1; continue ;;
   esac
   # The suite of each failed job line, `- [<job>](<url>)`: one a line.
-  suites=$(sed -nE 's/^- \[(conformance|k8s-smoke|e2e|quickstart|workspace-quota|compose-scenes|otel-ingest|web-e2e|web-snapshots)(-levels)?[] (].*/\1/p' "$scratch/run" | sort -u)
+  suites=$(sed -nE 's/^- \[(conformance|k8s-smoke|e2e|quickstart|workspace-quota|compose-scenes|otel-ingest|web-e2e|web-snapshots|test-ops)(-levels)?[] (].*/\1/p' "$scratch/run" | sort -u)
   {
     echo "<!-- ${label} -->"
     echo "A daily suite run on main's head (daily-suites.yml) did not pass."

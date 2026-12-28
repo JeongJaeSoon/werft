@@ -1,4 +1,3 @@
-import type { ConversationInputId } from "@werft-ai/contracts";
 import type { DeletionRecords } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
@@ -13,7 +12,7 @@ import { slackInstallations, slackOutbox, surfaceBindings } from "../schema.ts";
 import { endThreadWaitsOfAgent } from "../waits/index.ts";
 import { dropSlackCardToken } from "./slack-card-token.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
-import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { receiptsOfRow, settleUnsent } from "./slack-input-holds.ts";
 import { forgetInstallationPeople } from "./slack-people-kinds.ts";
 import { released } from "./slack-shared.ts";
 import { bookSlackUninstallPurge } from "./slack-uninstall-bookings.ts";
@@ -149,17 +148,9 @@ export async function closeSlackApp(
         eq(slackOutbox.status, "pending"),
       ),
     )
-    .returning({ inputId: slackOutbox.inputId });
+    .returning({ inputId: slackOutbox.inputId, receiptIds: receiptsOfRow });
   closed.outbox = cancelled.length;
-  // A mirror closed here never reached Slack: what it held closes too. In id
-  // order, as every path that takes several inputs does.
-  for (const inputId of [
-    ...new Set(
-      cancelled.flatMap((row) => (row.inputId === null ? [] : [row.inputId])),
-    ),
-  ].sort()) {
-    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-  }
+  await settleUnsent(tx, cancelled);
   if (app.agentId !== null) {
     closed.buffered = await dropUnlistenedBuffer(tx, { agentId: app.agentId });
   }

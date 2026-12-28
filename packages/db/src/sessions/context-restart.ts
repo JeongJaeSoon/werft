@@ -15,7 +15,11 @@ import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import type { RestartColumn } from "./session-state.ts";
 import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
+
+/** Nothing of what SESSION_STATE says a restart leaves. */
+type RestartWrites = Partial<Record<RestartColumn, unknown>>;
 
 /**
  * What giving a session's context up writes on its row, whoever decides it
@@ -74,7 +78,7 @@ export async function retireContext(
     checkpointRestoreAttemptId: null,
     // The failing restore was of a checkpoint that is retired now.
     ...RESTORE_FAILURES_CLEARED,
-  } as const;
+  } as const satisfies RestartWrites;
 }
 
 /** Nothing of a restart is left: none asked, no workspace to bring back. */
@@ -298,7 +302,7 @@ export async function requestContextRestart(
       revision: sql`${sessions.revision} + 1`,
       contextRestartRequestedAt: now,
       updatedAt: now,
-    })
+    } satisfies RestartWrites)
     .where(eq(sessions.id, session.id));
 }
 
@@ -353,7 +357,7 @@ export async function applyContextRestart(
         ? await pointerWorkspace(tx, session)
         : session.checkpointRevision,
       updatedAt: now,
-    })
+    } satisfies RestartWrites)
     .where(eq(sessions.id, session.id))
     .returning();
   if (!row) throw new Error(`Session ${session.id} vanished under its lock`);

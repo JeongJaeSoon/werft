@@ -128,11 +128,12 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
-| `model_call_added_days` | `limits` | Kiel. 모델 호출을 하루(UTC) 단위로 모은 날의 표시. 표시가 없는 날은 `model_calls`에서 바로 센다. `model_calls`의 줄을 지우는 코드가 생기면 같은 트랜잭션에서 그날의 표시와 아래 세 표의 줄도 지운다 |
+| `model_call_added_days` | `limits` | Kiel. 모델 호출을 하루(UTC) 단위로 모은 날의 표시. 표시가 없는 날은 `model_calls`에서 바로 센다. 호출을 파일 저장소로 옮긴 날의 표시와 아래 세 표의 줄은 그대로 둔다. 그날은 어느 기간의 합계에도 들지 않고, 하루를 고르면 파일에서 센다 |
+| `model_call_archives` | `limits` | Kiel. 파일 저장소로 옮긴 모델 호출의 색인. 워크스페이스와 날(UTC)마다 파일 하나에 한 줄로, 어느 세션, 대화, 에이전트의 호출이 있는지(`named_ids`)도 적는다. `model_calls`의 줄을 지우는 트랜잭션이 함께 쓴다. 볼 권한이 아니다 |
 | `model_call_day_hours` | `limits` | Kiel. 모은 날의 시간마다 연결과 모델의 호출 수 |
 | `model_call_day_places` | `limits` | Kiel. 모은 날에 호출이 있던 세션과 대화. `open`은 모을 때 워크스페이스의 대부분이 볼 수 있던 자리라는 표시로, 위아래 두 표도 이 값으로 나눠 모은다. 볼 권한이 아니다. 볼 권한은 읽을 때마다 자리에 묻고, 어긋난 자리는 호출을 읽어 바로잡는다 |
 | `model_call_day_sums` | `limits` | Kiel. 모은 날의 결과, 에이전트, 연결, 모델마다의 호출 수와 토큰 |
-| `model_calls` | `limits` | Kiel. 모델 호출 시도마다 한 줄로 결과와 걸린 시간을 적는다. 돈의 셈은 이 표를 읽지 않는다. 물음과 답, 오류 글은 없고, 지우지 않는다 |
+| `model_calls` | `limits` | Kiel. 모델 호출 시도마다 한 줄로 결과와 걸린 시간을 적는다. 돈의 셈은 이 표를 읽지 않는다. 물음과 답, 오류 글은 없다. `limits/model-call-archives.ts`가 파일로 옮긴 줄만 지운다 |
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
@@ -140,19 +141,20 @@
 | `provider_throttles` | `limits` | Kiel |
 | `applied_deletion_records` | `memory` | Logbuch. 객체 저장소에 적은 삭제 기록 가운데 이 DB가 이미 따른 것의 id. 옛 백업에서 복원한 DB에는 그 뒤의 id가 없어, API가 시작할 때 그 삭제를 다시 한다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
 | `deletion_replay` | `memory` | Logbuch. API가 삭제 기록을 모두 다시 적용한 때와 그때의 DB를 적은 한 줄. 지금 답하는 DB와 다르면 slack, scheduler, reconciler가 일을 시작하지 않는다. 복원한 백업에 든 줄은 맞지 않는다 |
-| `pending_deletion_records` | `memory` | Logbuch. 객체 저장소를 기다리지 않고 지운 것(Slack에서 지운 글, 삭제한 Slack 앱)의 삭제 기록. 저장소에 쓴 것이 확인되면 줄을 지운다. 여러 폴더가 쓰므로 `packages/db/src/deletion-records.ts`가 쓴다 |
+| `pending_deletion_records` | `memory` | Logbuch. 객체 저장소를 기다리지 않고 지운 것(Slack에서 지운 글, 삭제한 Slack 앱, 삭제한 에이전트의 기억)의 삭제 기록. 저장소에 쓴 것이 확인되면 줄을 지운다. 여러 폴더가 쓰므로 `packages/db/src/deletion-records.ts`가 쓴다 |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 옮기고 삭제하는 것은 `memory/unplaced-files.ts`다 |
+| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 고치고 일부를 삭제하는 것은 `memory/memory-files.ts`, 옮기고 통째로 삭제하는 것은 `memory/memory-moves.ts`다. 에이전트를 삭제하면 `memory/agent-purge.ts`가 그 에이전트의 줄을 `memory_folders`만 남기고 기억 표마다 지운다 |
 | `memory_dropped_paths` | `memory` | Logbuch. 세션의 read-write turn이 바꾸고 넘기지 못해 아직 어느 turn에도 알리지 못한 파일의 경로. 세션마다 1,000개까지 두고, 넘친 수는 경로 `''` 행 하나에 센다. release가 더하고, 다음 attempt의 mount가 가져가며, 그 attempt의 turn이 finalize되면 지운다. 세션이 닫히면 지운다(`memory/dropped-paths.ts`) |
-| `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`) |
+| `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`). 에이전트를 삭제해도 남는다. 지난 세션을 누가 볼 수 있는지 그 세션이 읽은 폴더로 정하고, 글은 담지 않는다 |
 | `memory_harvest_answers` | `memory` | Logbuch. 거두기 요청 하나에 준 답을 (세션, turn, 요청 hash)마다 한 줄로 남긴다. 같은 요청이 다시 오면 그 답을 돌려주고 아무것도 쓰지 않는다. 경로·본문·줄은 남기지 않는다. 세션의 뒤 turn이 답을 쓰면 앞 turn의 줄을 지운다 |
 | `memory_harvest_refusals` | `memory` | Logbuch. 거둘 때 거절한 파일을 (에이전트, 경로, 본문 hash)마다 한 줄로 남긴다. 본문은 남기지 않는다. 통째로 거절한 turn도 경로 `(turn)`으로 한 줄 남긴다 |
 | `memory_index_lines` | `memory` | Logbuch. 색인 파일의 줄과 그 줄을 쓴 turn의 출처. `memory/memory-store.ts`가 쓴다 |
 | `memory_mounts` | `memory` | Logbuch. attempt가 받은 파일별 revision. `memory/memory-store.ts`가 쓴다 |
+| `memory_moves` | `memory` | Logbuch. 사람이 파일을 폴더로 옮기거나 되돌린 일마다 한 줄. id는 그 일의 receipt와 같다. 파일을 삭제하면 함께 지워진다(`memory/memory-moves.ts`) |
 | `memory_promotions` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
+| `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓰고, 사람이 고치거나 일부를 삭제한 것은 `memory/memory-files.ts`가 쓴다. 삭제한 글은 줄마다의 해시만 `removed`에 남는다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
@@ -218,6 +220,7 @@
 | `retired_catalog_mcp_notices` | `sessions` | Kiel |
 | `scheduler_pass_totals` | `sessions` | Kiel. 한 행. scheduler pass가 끝날 때 자기 길이·단계별 시간·처리 수를 더하고, metrics 역할이 scrape 때 읽는다(`sessions/scheduler-pass-totals.ts`) |
 | `session_achievements` | `sessions` | Kiel |
+| `session_carried_turns` | `sessions` | Kiel. 다른 세션에서 이어 온 말. 턴마다 한 행. 새 세션의 내용과 함께 지워지고, 어느 세션을 이었는지만 비운 첫 행에 남는다 |
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |
@@ -275,6 +278,7 @@
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
 | `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
+| `slack_member_check_failures` | `surface` | Wache. 앱이 어느 채널의 멤버도 읽지 못하는 까닭과 다시 확인할 때. 설치마다 하나이고, Slack이 답하면 지운다 |
 | `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
@@ -294,7 +298,7 @@
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `inbound_events` | `inbound` | Wache. 바깥에서 에이전트로 온 일(GitHub를 읽어 본 것, 기다리기에 닿은 Slack 스레드 답장)과 그 결말 한 줄. 글은 담지 않는다. 지우지 않고, 결말 칸만 한 번 고친다. 세션 정리에서 남긴다 |
-| `monitoring_connections` | `monitoring` | 걸침. 서버의 로그·메트릭·트레이스를 보낼 곳. 줄은 하나이고 지우지 않는다. 연결을 해제하면 대상만 비워, 환경 변수의 수집기를 다시 옮겨 오지 않는다. 자격 증명은 `secret_values`에 둔다 |
+| `monitoring_connections` | `monitoring` | 걸침. 서버와 실행 엔진의 로그·메트릭·트레이스를 보낼 곳. 보내는 것마다 한 줄이고 지우지 않는다. 연결을 해제하면 대상만 비워, 환경 변수의 수집기를 다시 옮겨 오지 않는다. 자격 증명은 `secret_values`에 둔다 |
 | `monitoring_metric_turns` | `monitoring` | 걸침. 메트릭을 보낼 차례와 마지막으로 보낸 누적값. 다른 api가 이어받아도 두 번 세지 않게 한다 |
 | `monitoring_signal_states` | `monitoring` | 걸침. 항목마다 마지막으로 보낸 때와 실패의 까닭. 받는 쪽이 준 글은 두지 않는다 |
 | `telemetry_sender_tokens` | `monitoring` | 걸침. slack·scheduler·reconciler가 api의 수신 포트에만 쓰는 짧은 토큰의 해시 |

@@ -26,6 +26,7 @@ import { sanitizeText } from "@werft-ai/system";
 import { imageVersion, withheldParams } from "../index.ts";
 import type { SpanExporterLike } from "./bounded-exporter.ts";
 import type { TracingSettings } from "./config.ts";
+import { countQueries } from "./db-query.ts";
 import type { IngestSpan } from "./ingest-span.ts";
 import {
   currentSpanContext,
@@ -276,7 +277,9 @@ export function createOtelTracer(config: OtelTracerConfig): OtelTracer {
       const span = startSpan(name, options);
       const context = span.context;
       try {
-        return await runWithSpanContext(context, () => fn(span));
+        return await runWithSpanContext(context, () =>
+          countQueries(span, () => fn(span)),
+        );
       } catch (error) {
         span.setError(
           sanitizeText(

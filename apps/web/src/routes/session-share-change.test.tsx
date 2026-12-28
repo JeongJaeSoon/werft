@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { AuthMeResponse, SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer, TEAM_ID } from "../test-support/fake-agents.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  TEAM,
+  TEAM_ID,
+} from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
   me,
+  memberPage,
   type Recorded,
   USER_ID,
 } from "../test-support/fake-api.ts";
@@ -17,7 +23,7 @@ const AT = "2026-12-17T05:00:00.000Z";
 const SESSION_ID = crypto.randomUUID();
 const SHARE_PATH = `/v1/sessions/${SESSION_ID}/share`;
 const CHANGE = "누가 보나 변경";
-const CONTINUE = "팀 세션으로 이어가기";
+const CONTINUE = "팀 세션에서 이어 하기";
 const WARNING =
   "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.";
 
@@ -48,6 +54,7 @@ const detail = {
     settings_label: null,
     settings_is_active: true,
   },
+  carry_on: { private_refused: null, team_refused: null },
   durability: {
     last_transcript_persisted_at: AT,
     checkpoint_committed_at: AT,
@@ -99,16 +106,39 @@ async function routes({
   share = shareOf(),
   who = me(),
   answer,
+  views = [],
+  memoryOf = [],
 }: {
   session?: SessionDetail;
   share?: Record<string, unknown>;
   who?: AuthMeResponse;
   answer?: () => Response;
-} = {}) {
+  /** The people and teams who could only view it. */
+  views?: readonly string[];
+  /** The teams whose memory it has read. */
+  memoryOf?: readonly string[];
+} = {}): Promise<Routes> {
   let current = share;
   const server = await published();
   return {
-    ...server.routes,
+    ...(server.routes as Routes),
+    [`GET ${SHARE_PATH}/access`]: (request: Request) => {
+      const { searchParams } = new URL(request.url);
+      const ids = (name: string) =>
+        (searchParams.get(name) ?? "").split(",").filter(Boolean);
+      const access = (id: string) => (views.includes(id) ? "view" : "continue");
+      return json(200, {
+        users: ids("user_ids").map((id) => ({
+          user_id: id,
+          access: access(id),
+        })),
+        teams: ids("team_ids").map((id) => ({
+          team_id: id,
+          access: access(id),
+        })),
+        memory_team_ids: memoryOf,
+      });
+    },
     "GET /v1/auth/me": () => json(200, who),
     [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, session),
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -163,11 +193,16 @@ const radios = (dialog: HTMLElement) =>
       item.getAttribute("value"),
       item.getAttribute("aria-checked"),
     ]);
-const hintOf = (dialog: HTMLElement) => {
-  const group = within(dialog).getByRole("radiogroup", { name: "누가 보나" });
-  return document.getElementById(group.getAttribute("aria-describedby") ?? "")
-    ?.textContent;
-};
+/** What the chosen choice says of itself. */
+const hintOf = (dialog: HTMLElement) =>
+  within(dialog)
+    .getByRole("radio", { checked: true })
+    .closest("[data-slot=field]")
+    ?.querySelector("[data-slot=field-description]")?.textContent;
+const notesOf = (dialog: HTMLElement) =>
+  [...dialog.querySelectorAll("[data-slot=share-notes] li")].map(
+    (note) => note.textContent,
+  );
 
 describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   test("주인에게 바꾸기를 두고, 나만 보기를 고르면 다시 넓힐 수 없다고 말한 뒤 좁히고 이어가기로 바뀐다", async () => {
@@ -184,10 +219,10 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ),
     );
     const { user, dialog } = await openChange();
-    // No one was named, so there is no "as they are" people choice.
     expect(radios(dialog)).toEqual([
       ["workspace", "true"],
       ["team", "false"],
+      ["people", "false"],
       ["private", "false"],
     ]);
     expect(hintOf(dialog)).toBe("워크스페이스 모두가 봅니다.");
@@ -205,8 +240,9 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       { scope: "private", expected_revision: 2 },
     ]);
     expect(await shareLine("나만 보기")).not.toHaveLength(0);
-    expect(await screen.findByRole("button", { name: CONTINUE })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: CONTINUE })).toBeTruthy();
     expect(screen.queryByRole("button", { name: CHANGE })).toBeNull();
+    expect(await screen.findByText("누가 보는지 바꿨습니다")).toBeTruthy();
   });
 
   test("고른 팀은 하나 이상 골라야 보내고, 고른 팀과 revision으로 보낸다", async () => {
@@ -230,10 +266,75 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         { scope: "team", team_ids: [TEAM_ID], expected_revision: 2 },
       ]),
     );
-    expect(await shareLine("지정한 팀 1개")).not.toHaveLength(0);
+    expect(await shareLine("고른 팀 1개")).not.toHaveLength(0);
   });
 
-  test("내가 속하지 않은 팀은 그대로 두고 함께 보낸다", async () => {
+  test("내가 속하지 않은 팀도 고를 수 있고, 보기만 하게 될 팀과 바뀌는 것을 저장하기 전에 말한다", async () => {
+    const elsewhere = { ...TEAM, id: crypto.randomUUID(), name: "가맹" };
+    const served = await routes({
+      views: [elsewhere.id],
+      memoryOf: [TEAM_ID],
+    });
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...served,
+      "GET /v1/teams": () =>
+        json(200, { items: [elsewhere, TEAM], next_cursor: null }),
+    });
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(
+      await within(dialog).findByRole("checkbox", { name: "재무" }),
+    );
+    await waitFor(() => expect(dialog.textContent).toContain("이어서 대화"));
+    expect(dialog.textContent).not.toContain("보기만");
+    await user.click(within(dialog).getByRole("checkbox", { name: "가맹" }));
+    await waitFor(() => expect(dialog.textContent).toContain("보기만"));
+    expect(notesOf(dialog)).toEqual([
+      "재무의 기억을 읽은 세션이라, 다른 팀 사람은 읽기만 하고 이어서 부탁하려면 새 세션을 엽니다.",
+      "새 세션으로 이어받은 대화는 공유를 거둔 뒤에도 그 사람에게 남습니다.",
+      "공유하는 동안 이 세션에서는 ‘모두’ 폴더의 기억만 읽고, 새로 기억하지 않습니다.",
+    ]);
+    // Looked at another choice and back: what was chosen stays.
+    await user.click(radio(dialog, "나만 보기"));
+    expect(notesOf(dialog)).toEqual([]);
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        {
+          scope: "team",
+          team_ids: [TEAM_ID, elsewhere.id],
+          expected_revision: 2,
+        },
+      ]),
+    );
+  });
+
+  test("누가 이어 갈 수 있는지 읽지 못했으면, 담당 팀 밖의 팀을 고를 때 읽기만 한다고 말한다", async () => {
+    const elsewhere = { ...TEAM, id: crypto.randomUUID(), name: "가맹" };
+    const served = await routes();
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...served,
+      [`GET ${SHARE_PATH}/access`]: () => apiError(403, "FORBIDDEN", "no"),
+      [`GET /v1/agents/${AGENT_ID}`]: () => apiError(403, "FORBIDDEN", "no"),
+      "GET /v1/teams": () =>
+        json(200, { items: [elsewhere, TEAM], next_cursor: null }),
+    });
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(
+      await within(dialog).findByRole("checkbox", { name: "가맹" }),
+    );
+    await waitFor(() =>
+      expect(notesOf(dialog)).toEqual([
+        "이어서 대화할 수 없는 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+        "새 세션으로 이어받은 대화는 공유를 거둔 뒤에도 그 사람에게 남습니다.",
+        "공유하는 동안 이 세션에서는 ‘모두’ 폴더의 기억만 읽고, 새로 기억하지 않습니다.",
+      ]),
+    );
+  });
+
+  test("목록에 없는 팀은 그대로 두고 함께 보낸다", async () => {
     const elsewhere = crypto.randomUUID();
     const { api } = renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
@@ -243,9 +344,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
     const { user, dialog } = await openChange();
     expect(
-      await within(dialog).findByText(
-        "내가 속하지 않은 팀 1개는 그대로 둡니다.",
-      ),
+      await within(dialog).findByText("목록에 없는 팀 1개는 그대로 둡니다."),
     ).toBeTruthy();
     const team = within(dialog).getByRole("checkbox", { name: "재무" });
     expect(team.getAttribute("aria-checked")).toBe("true");
@@ -258,27 +357,186 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
   });
 
-  test("지정한 사람에게 보이는 세션은 그 사람을 그대로 두는 칸을 고른 채 연다", async () => {
-    const named = [crypto.randomUUID(), crypto.randomUUID()];
-    const { api } = renderAt(
-      `/sessions/${SESSION_ID}?tab=info`,
-      await routes({ share: shareOf({ scope: "people", user_ids: named }) }),
-    );
+  const HANA = crypto.randomUUID();
+  const JUN = crypto.randomUUID();
+  const GONE = crypto.randomUUID();
+  const memberOf = (user_id: string, display_name: string) => ({
+    user_id,
+    email: `${user_id}@example.com`,
+    display_name,
+    role: "member" as const,
+    disabled_at: null,
+    created_at: AT,
+    teams: [{ id: TEAM_ID, name: "재무" }],
+  });
+  const MEMBERS = [
+    memberOf(USER_ID, "김오너"),
+    memberOf(HANA, "김하나"),
+    memberOf(JUN, "김준"),
+    {
+      ...memberOf(crypto.randomUUID(), "김떠남"),
+      disabled_at: AT,
+    },
+  ];
+  const listsMembers = {
+    "GET /v1/members": (request: Request) => {
+      const { searchParams } = new URL(request.url);
+      const q = searchParams.get("q");
+      const ids = searchParams.get("user_ids")?.split(",");
+      return json(
+        200,
+        memberPage({
+          items: MEMBERS.filter(
+            (one) =>
+              (q === null || one.display_name.includes(q)) &&
+              (ids === undefined || ids.includes(one.user_id)),
+          ),
+          next_cursor: null,
+        }),
+      );
+    },
+  };
+  const chosenNames = (dialog: HTMLElement) =>
+    within(within(dialog).getByRole("list", { name: "고른 사람" }))
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector("button")?.getAttribute("aria-label"));
+
+  test("고른 사람에게 보이는 세션은 그 사람들을 이름으로 보이고, 찾아 더하고 빼서 보낸다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({ scope: "people", user_ids: [HANA, GONE] }),
+        views: [JUN],
+      })),
+      ...listsMembers,
+    });
     const { user, dialog } = await openChange();
-    expect(radios(dialog)).toEqual([
-      ["workspace", "false"],
-      ["team", "false"],
-      ["people", "true"],
-      ["private", "false"],
-    ]);
-    expect(radio(dialog, "지정한 사람 2명(그대로)")).toBeTruthy();
-    await user.click(radio(dialog, "담당 팀이 보기"));
+    expect(radio(dialog, "고른 사람").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await waitFor(() =>
+      expect(chosenNames(dialog)).toEqual([
+        "김하나 빼기",
+        "이름을 알 수 없는 사람 빼기",
+      ]),
+    );
+    // Sharing with people narrows its memory, whoever they are.
+    await waitFor(() =>
+      expect(notesOf(dialog)).toEqual([
+        "공유하는 동안 이 세션에서는 ‘모두’ 폴더의 기억만 읽고, 새로 기억하지 않습니다.",
+      ]),
+    );
+    const find = within(dialog).getByRole("searchbox", {
+      name: "이름으로 찾아 더하기",
+    });
+    await user.type(find, "김");
+    // Neither whoever started it, nor one already chosen, nor one switched off.
+    expect(await within(dialog).findByText("맞는 사람 1명")).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole("button", { name: "김준 더하기" }),
+    );
+    expect(document.activeElement).toBe(find);
+    expect((find as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(notesOf(dialog)).toHaveLength(3));
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "이름을 알 수 없는 사람 빼기",
+      }),
+    );
+    expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
+    // Another choice looked at leaves those chosen as they were, by name.
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "고른 사람"));
+    expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(sharePosts(api)).toEqual([
-        { scope: "workspace", expected_revision: 2 },
+        { scope: "people", user_ids: [HANA, JUN], expected_revision: 2 },
       ]),
     );
+  });
+
+  test("누가 이어 갈 수 있는지 읽지 못했으면, 고른 사람이 읽기만 한다고 말한다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({ scope: "people", user_ids: [HANA] }),
+      })),
+      ...listsMembers,
+      [`GET ${SHARE_PATH}/access`]: () => apiError(403, "FORBIDDEN", "no"),
+    });
+    const { dialog } = await openChange();
+    await waitFor(() =>
+      expect(notesOf(dialog)[0]).toBe(
+        "이어서 대화할 수 없는 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+      ),
+    );
+  });
+
+  test("한 명도 고르지 않으면 보내지 않고 고르라고 한다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes()),
+      ...listsMembers,
+    });
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "고른 사람"));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(
+      await within(dialog).findByText("사람을 한 명 이상 고르세요."),
+    ).toBeTruthy();
+    expect(sharePosts(api)).toEqual([]);
+  });
+
+  test("구성원 목록을 볼 수 없는 사람은 팀에 속한 사람에서 찾고, 구성원 목록을 부르지 않는다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({ who: me(undefined, "member") })),
+      [`GET /v1/teams/${TEAM_ID}`]: () =>
+        json(200, {
+          ...TEAM,
+          members: [
+            { user_id: HANA, display_name: "김하나", role: "member" },
+            { user_id: JUN, display_name: "이준", role: "lead" },
+          ],
+        }),
+    });
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "고른 사람"));
+    await user.type(
+      within(dialog).getByRole("searchbox", { name: "이름으로 찾아 더하기" }),
+      "하나",
+    );
+    await user.click(
+      await within(dialog).findByRole("button", { name: "김하나 더하기" }),
+    );
+    expect(chosenNames(dialog)).toEqual(["김하나 빼기"]);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        { scope: "people", user_ids: [HANA], expected_revision: 2 },
+      ]),
+    );
+    expect(api.calls.some((call) => call.path === "/v1/members")).toBe(false);
+  });
+
+  test("고를 수 없는 사람이 있어 400이면 고른 것을 둔 채 까닭을 말하고 공유를 다시 읽는다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({ scope: "people", user_ids: [HANA] }),
+        answer: () => apiError(400, "BAD_REQUEST", "x"),
+      })),
+      ...listsMembers,
+    });
+    const { user, dialog } = await openChange();
+    await waitFor(() => expect(chosenNames(dialog)).toEqual(["김하나 빼기"]));
+    const reads = () =>
+      api.calls.filter(
+        (call) => call.method === "GET" && call.path === SHARE_PATH,
+      ).length;
+    const before = reads();
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다.",
+    );
+    expect(chosenNames(dialog)).toEqual(["김하나 빼기"]);
+    await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
   test("공개 채널 세션은 담당 팀이 보기 자리에 채널을 따름을 두고, 누가 보는지 말한다", async () => {
@@ -304,17 +562,12 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
   });
 
-  test.each([
-    ["people", { scope: "people", user_ids: [USER_ID] }, "1 named person"],
-    [
-      "team",
-      { scope: "team", team_ids: [crypto.randomUUID()] },
-      "1 team you are not in stays as it is.",
-    ],
-  ] as const)("en은 하나일 때 단수형으로 읽는다(%s)", async (_, over, text) => {
+  test("en은 하나일 때 단수형으로 읽는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      await routes({ share: shareOf(over) }),
+      await routes({
+        share: shareOf({ scope: "team", team_ids: [crypto.randomUUID()] }),
+      }),
       "en",
     );
     const user = await setupUser();
@@ -322,15 +575,9 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       await screen.findByRole("button", { name: "Change who can see it" }),
     );
     const dialog = await screen.findByRole("dialog");
-    if (over.scope === "team") {
-      expect(await within(dialog).findByText(text)).toBeTruthy();
-    } else {
-      expect(
-        within(dialog).getByRole("radio", {
-          name: `${text} (as they are)`,
-        }),
-      ).toBeTruthy();
-    }
+    expect(
+      await within(dialog).findByText("1 team not in the list stays as it is."),
+    ).toBeTruthy();
   });
 
   const LEAVES_SLACK = {
@@ -371,14 +618,12 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       const user = await setupUser();
       await user.click(await screen.findByRole("button", { name: change }));
       const dialog = await screen.findByRole("dialog");
-      const [workspace, ...narrower] = within(dialog).getAllByRole("radio");
+      const [workspace, team, , onlyMe] = within(dialog).getAllByRole("radio");
       const said = () =>
         [LEAVES_SLACK[locale], LEAVES_SLACK_PRIVATE[locale]].filter(
           (text) => within(dialog).queryByText(text) !== null,
         );
       expect(said()).toEqual([]);
-      expect(narrower).toHaveLength(2);
-      const [team, onlyMe] = narrower;
       if (team) await user.click(team);
       expect(said()).toEqual([LEAVES_SLACK[locale]]);
       expect(dialog.textContent).toContain(WIDER_LATER[locale]);
@@ -483,94 +728,14 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
     ).toEqual({ request_id: "req_1", kind: "permission", action: "allow" });
   });
 
-  test("넓히는 칸 없이 이어가기만 두고, 기억한 값이 나만 보기여도 팀이 보기를 고른 채 새 세션을 연다", async () => {
-    const remembersPrivate = {
-      ...me(),
-      session_defaults: { share_scope: "private" },
-    } as AuthMeResponse;
-    const { api } = renderAt(
+  test("넓히는 칸 없이 팀 세션에서 이어 하기만 둔다", async () => {
+    renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      await routes({
-        share: shareOf({ scope: "private", revision: 1 }),
-        who: remembersPrivate,
-      }),
+      await routes({ share: shareOf({ scope: "private", revision: 1 }) }),
     );
     await shareLine("나만 보기");
+    expect(await screen.findByRole("link", { name: CONTINUE })).toBeTruthy();
     expect(screen.queryByRole("button", { name: CHANGE })).toBeNull();
-    const user = await setupUser();
-    const start = await screen.findByRole("button", { name: CONTINUE });
-    await waitFor(() => expect(start.getAttribute("aria-disabled")).toBeNull());
-    await user.click(start);
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText(
-        "새 세션을 지금 설정으로 엽니다. 지난 대화는 넘어가지 않으니 필요한 내용은 첫 메시지에 적습니다. 원래 세션은 나만 보기로 남습니다.",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(dialog)
-        .getByRole("radio", { name: "담당 팀이 보기" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(within(dialog).getByLabelText("첫 메시지")).toBeTruthy();
-    expect(
-      (within(dialog).getByLabelText("첫 메시지") as HTMLTextAreaElement).value,
-    ).toBe("");
-    expect(sharePosts(api)).toEqual([]);
-  });
-
-  test("이어가기는 기억값을 바꾸지 않음: 다음에도 이렇게 시작한다는 안내 없이, 고른 값을 기억하지 말라고 보낸다", async () => {
-    const newId = crypto.randomUUID();
-    const { api, history } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
-      ...(await routes({ share: shareOf({ scope: "private", revision: 1 }) })),
-      "POST /v1/sessions": () =>
-        json(201, {
-          session_id: newId,
-          turn_id: "1",
-          receipt_id: crypto.randomUUID(),
-          receipt_status: "accepted",
-          status: "queued",
-        }),
-    });
-    const user = await setupUser();
-    const start = await screen.findByRole("button", { name: CONTINUE });
-    await waitFor(() => expect(start.getAttribute("aria-disabled")).toBeNull());
-    await user.click(start);
-    const dialog = await screen.findByRole("dialog");
-    const group = within(dialog).getByRole("radiogroup", { name: "누가 보나" });
-    const hint = () =>
-      document.getElementById(group.getAttribute("aria-describedby") ?? "")
-        ?.textContent;
-    expect(hint()).toBe(
-      "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
-    );
-    await user.click(within(dialog).getByRole("radio", { name: "나만 보기" }));
-    expect(hint()).toBe(
-      "나만 봅니다. 내가 연결한 MCP 서버는 내 계정으로 부릅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
-    );
-    expect(within(dialog).queryByText(/다음 새 세션도/)).toBeNull();
-    await user.click(
-      within(dialog).getByRole("radio", { name: "담당 팀이 보기" }),
-    );
-    await user.type(within(dialog).getByLabelText("첫 메시지"), "이어서 해 줘");
-    await user.click(within(dialog).getByRole("button", { name: "세션 시작" }));
-    await waitFor(() =>
-      expect(history.location.pathname).toBe(`/sessions/${newId}`),
-    );
-    expect(
-      api.calls
-        .filter(
-          (call) => call.method === "POST" && call.path === "/v1/sessions",
-        )
-        .map((call) => call.body),
-    ).toEqual([
-      {
-        agent_id: AGENT_ID,
-        message: "이어서 해 줘",
-        share_scope: "workspace",
-        remember_share_scope: false,
-      },
-    ]);
   });
 });
 
@@ -597,6 +762,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
       await shareLine();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByRole("button", { name: CHANGE })).toBeNull();
+      expect(screen.queryByRole("link", { name: CONTINUE })).toBeNull();
       expect(screen.queryByRole("button", { name: CONTINUE })).toBeNull();
     },
   );

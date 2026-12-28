@@ -434,7 +434,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
 
   test("another workspace's agent is 404 to an admin, read or set", async () => {
     await pool.query(
-      "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd, tokens) VALUES ($1, 'agent', $2, 9, NULL)",
+      "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd) VALUES ($1, 'agent', $2, 9)",
       [ws.b, agentOf.b],
     );
     expect((await read(people.admin, agentOf.b)).status).toBe(404);

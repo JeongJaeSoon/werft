@@ -57,6 +57,24 @@ export const setSessionShareRequestSchema = z
     }
   });
 
+const targetIds = (id: typeof userIdSchema | typeof teamIdSchema) =>
+  z
+    .string()
+    .min(1)
+    .max(SESSION_SHARE_TARGET_LIMIT * 37)
+    .transform((value) => value.split(","))
+    .pipe(z.array(id).max(SESSION_SHARE_TARGET_LIMIT))
+    .optional();
+
+/** GET /v1/sessions/{id}/share/access: comma-separated ids. */
+export const sessionShareAccessQuerySchema = z.strictObject({
+  user_ids: targetIds(userIdSchema),
+  team_ids: targetIds(teamIdSchema),
+});
+export type SessionShareAccessQuery = z.infer<
+  typeof sessionShareAccessQuerySchema
+>;
+
 // Kept in a text column and an event: Postgres refuses a NUL and changes a
 // lone surrogate, so either is a bad request, not a failed write.
 export const justificationSchema = z
@@ -139,7 +157,13 @@ export const adminTerminateSessionRequestSchema = z
   .strict();
 
 export const adminClosePullRequestsRequestSchema = z
-  .object({ justification: justificationSchema })
+  .object({
+    justification: justificationSchema,
+    urls: z.array(z.url()).min(1).optional().meta({
+      description:
+        "Closes only these: the `url` of pull requests an earlier answer left open. When one is not an address on record for the session, nothing is closed. Every open one when omitted.",
+    }),
+  })
   .strict();
 
 /** The reason is kept on the session and its audit event. */

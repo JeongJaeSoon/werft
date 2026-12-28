@@ -45,7 +45,7 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 ### Use as the current settings [#activate]
 
-Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the detail settings. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
+Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the **Settings** tab. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
 
 Using the settings that are already current again returns `200` and leaves `activation_revision` as it is. This holds when the request's `expected_revision` is the current value or the one just before it, and the settings can still run.
 
@@ -69,7 +69,7 @@ Treat any unrecognized `activation` value as not switched on.
 
 ## Test before you publish [#try-it-before-you-publish]
 
-An agent with no current settings is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
+An agent with no current settings is **not published** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
 2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
@@ -124,7 +124,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
 
 This agent's admins and workspace admins can press it. An API key cannot.
 
@@ -150,6 +150,8 @@ This action is console-only and is not for API keys or scripts.
 - Turning on an agent that is not stopped changes nothing.
 - While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
 
+<a id="에이전트-보관" />
+
 ## Delete an agent [#archive-an-agent]
 
 Delete an agent when it is no longer needed to stop new sessions and disconnect integrations.
@@ -157,6 +159,8 @@ Delete an agent when it is no longer needed to stop new sessions and disconnect 
 Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
 Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
+
+**All of the agent's [memory](/agents/memory) is deleted with it.** That covers every folder, and memory the person deleting the agent cannot see, and none of it can be brought back. If you may use the agent again, pause it instead of deleting it. Past sessions, costs and the audit log stay.
 
 When the agent has a Slack app Werft made, the dialog offers **Delete its Slack app too**. It is off by default.
 

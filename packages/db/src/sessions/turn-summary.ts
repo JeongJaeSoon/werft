@@ -18,6 +18,7 @@ import { type turns, users, workerLaunches } from "../schema.ts";
 import { cutRequestTrace } from "./cut-turn-trace.ts";
 import { standingFactsOfTurn } from "./standing-facts.ts";
 import {
+  askedByOfTurn,
   mcpConnectedSinceTurn,
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
@@ -40,6 +41,7 @@ export type TurnRead = {
   mcpConnectedSince: readonly string[] | null;
   /** What holds now of the notices about it. */
   facts: readonly StandingFact[];
+  askedByUserId: string | null;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -51,6 +53,7 @@ export const turnBeside = () => ({
   mcpRefusals: mcpRefusalsOfTurn,
   mcpConnectedSince: mcpConnectedSinceTurn,
   facts: standingFactsOfTurn,
+  askedByUserId: askedByOfTurn,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -103,6 +106,7 @@ export async function summarizeTurn(
     mcpRefusals,
     mcpConnectedSince,
     facts,
+    askedByUserId,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -131,6 +135,7 @@ export async function summarizeTurn(
   );
   return {
     agentId,
+    askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
       agentId && row.requesterKind === "slack_bot" && row.requesterId

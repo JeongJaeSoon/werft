@@ -33,6 +33,7 @@ describe("which side an address is on", () => {
     ["/dm/abc", true],
     ["/sessions/abc", true],
     ["/sessions/abc/", true],
+    ["/sessions/abc/carry", true],
     ["/sessions", false],
     ["/sessions/", false],
     ["/", false],

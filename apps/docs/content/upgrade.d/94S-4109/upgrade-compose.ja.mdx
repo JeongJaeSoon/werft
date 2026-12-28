@@ -1,6 +1,6 @@
 #### api が起動し直す間もターンが途切れないリリース [#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스]
 
-このリリースから、api が起動し直す間に外へ出ようとしたモデル呼び出し、ツール、git、パッケージの取得を egress proxy が留めておき、api が再び答えたら認可を確認してから送ります。動作は[upgrade と影響セッション](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)にあります。
+自分で変更した compose ファイルを使うインストールだけが、上げる前に直します。このリリースから、api が起動し直す間に外へ出ようとしたモデル呼び出し、ツール、git、パッケージの取得を egress proxy が留めておき、api が再び答えたら認可を確認してから送ります。動作は[upgrade と影響セッション](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)にあります。
 
 - **バンドルの compose ファイルをそのまま使っていれば、することはありません。**
 - **自分で変更した compose ファイルを使っている場合は、`scheduler`、`reconciler`、`slack` の `depends_on` にある `api` の `condition` を `service_healthy` から `service_started` に変えます。** 新しい api は、この三つがアドレスを報告した後に ready になります。三つが api の healthy を待つと、api は 20 秒をすべて待ってから ready になり、その後も短い間、外部へのリクエストに 503 で答えることがあります。三つは、記録された削除を api が適用するまで自分で待つので、先に起動してもかまいません。

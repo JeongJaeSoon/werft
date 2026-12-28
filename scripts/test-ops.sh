@@ -820,10 +820,10 @@ start_runtimes() {
       log "replacing conversation runtime container $id"
       docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
         || die "could not remove conversation runtime container $id; run the same command again"
-      runtimes_up
+      runtimes_up "$@"
     done
   fi
-  runtimes_up
+  runtimes_up "$@"
 }
 
 # Those an installation that now runs none still has. Found by their labels:
@@ -842,8 +842,11 @@ remove_runtimes() {
 }
 
 # Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
+# Given the flags of start_apps: its --no-deps has to hold here too, since the
+# runtime reaches migrate through the api it depends on.
 runtimes_up() {
-  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate conversation-runtime \
+  [ "${1:-}" != --no-recreate ] || shift
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate "$@" conversation-runtime \
     || start_failed conversation-runtime
 }
 
@@ -1601,8 +1604,11 @@ init_config() {
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  # Registered before the file is there: a signal while mktemp runs is taken
+  # as soon as the name is set.
+  INIT_TMP=""
+  CLEANUPS+=('[ -z "$INIT_TMP" ] || rm -f "$INIT_TMP"')
   INIT_TMP="$(mktemp "${dir}/.test-ops-init.XXXXXX")" || die "init-config: cannot create a file in $dir"
-  CLEANUPS+=('rm -f "$INIT_TMP"')
   # Each value replaces the first line, set or commented out, of its name;
   # one the example lacks goes at the end.
   INIT_VALUES="$(printf '%s\n' "${values[@]}")" awk '

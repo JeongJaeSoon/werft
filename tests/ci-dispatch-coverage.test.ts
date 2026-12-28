@@ -43,8 +43,11 @@ test("only the secret scan and the ticket check run on a pull request into anoth
     if (!("pull_request" in on)) continue;
     const pr = on.pull_request as { branches?: string[]; types?: string[] };
     bases[file] = pr?.branches ?? "any";
-    // `edited` would rerun everything for a changed title.
-    if (!ANY_BASE.includes(file)) expect(pr?.types).toBeUndefined();
+    // `edited` would rerun everything for a changed title. Only the release
+    // pull request's text is a setting (release-pr.yml).
+    if (![...ANY_BASE, "release-pr.yml"].includes(file)) {
+      expect(pr?.types ?? []).not.toContain("edited");
+    }
   }
   expect(bases).toEqual(
     Object.fromEntries(
@@ -57,6 +60,70 @@ test("only the secret scan and the ticket check run on a pull request into anoth
   expect(Object.keys(bases)).toEqual(
     expect.arrayContaining(["ci.yml", "images.yml", ...ANY_BASE]),
   );
+});
+
+// The release pull request is pushed with a GITHUB_TOKEN, which starts no
+// check: a person's "Enable auto-merge" does. A workflow left out of it would
+// leave its required check waiting for good.
+test("turning on auto-merge starts every workflow with a required check", () => {
+  for (const file of ["ci.yml", "images.yml", ...ANY_BASE]) {
+    const pr = triggers(parse(file)).pull_request as { types?: string[] };
+    expect([file, pr.types]).toEqual([
+      file,
+      expect.arrayContaining([
+        "opened",
+        "synchronize",
+        "reopened",
+        "auto_merge_enabled",
+      ]),
+    ]);
+  }
+});
+
+describe("release-pr.yml", () => {
+  const { jobs = {} } = parse("release-pr.yml") as {
+    jobs?: Record<
+      string,
+      {
+        if?: string;
+        permissions?: Record<string, string>;
+        steps: {
+          uses?: string;
+          run?: string;
+          with?: Record<string, unknown>;
+        }[];
+      }
+    >;
+  };
+
+  test("only the job that installs nothing may write", () => {
+    expect(jobs.sizes?.permissions).toEqual({ contents: "read" });
+    expect(jobs.refresh?.permissions).toEqual({
+      actions: "read",
+      contents: "write",
+      "pull-requests": "write",
+    });
+    expect(jobs.refresh?.steps.flatMap((step) => step.run ?? [])).toEqual([
+      'bun .github/scripts/release-pr.ts refresh "$RUNNER_TEMP/sizes"',
+    ]);
+  });
+
+  test("it runs main's code alone, and for no pull request but this repository's own release/next", () => {
+    for (const { steps } of Object.values(jobs)) {
+      const checkouts = steps.filter((step) =>
+        step.uses?.startsWith("actions/checkout@"),
+      );
+      expect(checkouts.map((step) => step.with?.ref)).toEqual(["main"]);
+    }
+    const condition = (jobs.sizes?.if ?? "").replace(/\s+/g, " ");
+    expect(condition).toContain(
+      "|| github.event_name == 'pull_request' && github.head_ref == 'release/next' && github.event.pull_request.head.repo.full_name == github.repository ||",
+    );
+    // Skipped with the job before it.
+    expect(jobs.refresh?.if).toBe(
+      "!cancelled() && needs.sizes.result != 'skipped'",
+    );
+  });
 });
 
 describe("ci.yml `only` choices", () => {
