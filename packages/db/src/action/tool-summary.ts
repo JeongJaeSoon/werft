@@ -19,6 +19,7 @@ const ON_A_REPOSITORY: ReadonlySet<string> = new Set<GitHubMcpTool>([
   "open_pull_request",
   "update_pull_request",
   "comment_pull_request",
+  "close_other_pull_request",
   "merge_pull_request",
 ]);
 

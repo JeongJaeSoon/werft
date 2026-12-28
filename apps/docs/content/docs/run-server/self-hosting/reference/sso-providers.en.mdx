@@ -221,7 +221,7 @@ The screen shows the refusals below as sentences. When calling the API directly,
 | `409 REVISION_CONFLICT` | `not_eligible` | The person chosen as emergency admin is not an enabled admin or has no password |
 | `409 REVISION_CONFLICT` | `emergency_admin` | Tried to disable the emergency admin, make them a non-admin, or remove their password |
 | `409 REVISION_CONFLICT` | `last_login_method` | Tried to remove the last usable sign-in method |
-| `409 REVISION_CONFLICT` | `password_login_closed` | Tried to issue a reset link for someone other than the emergency admin while password sign-in is closed |
+| `409 REVISION_CONFLICT` | `password_login_closed` | Tried to issue a reset link, whoever it is for, while password sign-in is closed |
 | `403` | `password_login_closed` | Tried to accept an invite with a password while password sign-in is closed |
 | `403` | `session_too_old` | Tried to link or remove a sign-in method with a session more than 10 minutes after sign-in |
 | `403` | `login_time_missing` | The IdP sent no `auth_time` when the person signed in again to prove who they are ([Signing in again to confirm it is you](#reauth)) |

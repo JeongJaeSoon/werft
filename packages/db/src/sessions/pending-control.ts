@@ -359,6 +359,7 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
+        if (input.switchedOff === true) return { outcome: "switched_off" };
         // A call the auto mode blocked, told to a person or not. Only a
         // registration that is new gets here, so a retry counts none.
         const blocked =

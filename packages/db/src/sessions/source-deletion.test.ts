@@ -26,9 +26,17 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
-import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import { claimLaunch } from "../testing/sessions.ts";
+import {
+  fixtureRelease,
+  TEST_MODEL,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
+import { WITHHELD_ERROR_MESSAGE } from "./withheld-events.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const LIMITS = { storageLimitBytes: 1e15 };
@@ -321,6 +329,144 @@ describe("a deleted source stops the session", () => {
     });
     expect(closed.outcome).toBe("accepted");
     expect((await row(sessionId)).admissionState).toBe("closed");
+  });
+
+  /** A session whose worker runs its first turn, with `waiting` more. */
+  async function running(waiting = 0) {
+    const sessionId = await create(slackMessage(A));
+    for (let sent = 0; sent < waiting; sent += 1) {
+      expect((await append(sessionId, null)).outcome).toBe("accepted");
+    }
+    const workspaceId = await workspaceOf(sessionId);
+    const gateway = testWorkerGateway(
+      db,
+      testSessionCatalog({
+        models: [TEST_MODEL],
+        repositories: {
+          app: {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+      }),
+    );
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    const { input } = await gateway.nextInput(worker.principal, worker.scope);
+    expect(input?.turn_id).toBe("1");
+    return { sessionId, workspaceId, gateway, worker };
+  }
+
+  const terminated = async (executionId: string) => {
+    const [execution] = await db
+      .select({ desired: schema.executions.desiredState })
+      .from(schema.executions)
+      .where(eq(schema.executions.id, executionId));
+    return execution?.desired === "terminated";
+  };
+
+  test.each([
+    ["a live worker is left to save the turn it runs", "running", false],
+    ["a worker that ended with its turn open goes", "lost", true],
+  ] as const)("%s", async (_which, state, goes) => {
+    const { sessionId, workspaceId, worker } = await running();
+    await db
+      .update(schema.attempts)
+      .set({ state })
+      .where(eq(schema.attempts.sessionId, sessionId));
+    await createPostgresSlackSourceMarkStore(db).markDeleted(
+      mark(workspaceId, A),
+    );
+    expect((await row(sessionId)).admissionState).toBe("pausing");
+    expect(await terminated(worker.executionId)).toBe(goes);
+  });
+
+  test.each([
+    ["a worker between turns", "active"],
+    ["one with a message still waiting", "queued"],
+    ["one a pause waits for", "pausing"],
+  ] as const)(
+    "%s goes with all it left running, and its slot comes back",
+    async (_which, state) => {
+      const { sessionId, workspaceId, gateway, worker } = await running(
+        state === "queued" ? 1 : 0,
+      );
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: "1",
+        finalize_key: crypto.randomUUID(),
+        final_source_sequence: 0,
+        terminal: {
+          status: "completed",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        checkpoint: checkpointOf(sessionId, 0),
+      });
+      if (state === "pausing") {
+        const paused = await createPostgresSessionControl(db).pauseAtomic({
+          ...control(),
+          sessionId,
+          expectedRevision: (await row(sessionId)).revision,
+          reason: null,
+        });
+        expect(paused.outcome).toBe("accepted");
+      }
+
+      await createPostgresSlackSourceMarkStore(db).markDeleted(
+        mark(workspaceId, A),
+      );
+
+      expect((await row(sessionId)).admissionState).toBe("pausing");
+      expect(await terminated(worker.executionId)).toBe(true);
+      await expect(
+        gateway.nextInput(worker.principal, worker.scope),
+      ).rejects.toThrow();
+      await confirmExecutionGone(db, worker.executionId);
+      expect((await row(sessionId)).admissionState).toBe("paused");
+      const launches = await db
+        .select({ released: schema.workerLaunches.slotReleasedAt })
+        .from(schema.workerLaunches)
+        .where(eq(schema.workerLaunches.executionId, worker.executionId));
+      expect(launches.map(({ released }) => released !== null)).toEqual([true]);
+    },
+  );
+
+  test("[보안] the events of the turn it asked for are read without their words, and any other's with them", async () => {
+    const sessionId = await create(slackMessage(A));
+    const workspaceId = await workspaceOf(sessionId);
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    if (turn === undefined) throw new Error("no turn");
+    const said = { sessionId, type: "error" };
+    await db.insert(events).values([
+      { ...said, turnId: turn.id, payload: { message: "of the turn" } },
+      { ...said, payload: { message: "of no turn" } },
+    ]);
+    const read = async () =>
+      (
+        await createPostgresSessionReader(db).readEvents(
+          OWNER.ownerId,
+          sessionId,
+          { limit: 100, maxBytes: 1024 * 1024 },
+        )
+      )?.items.flatMap((item) =>
+        item.event === "error" ? [item.data.data] : [],
+      );
+    expect(await read()).toEqual([
+      { message: "of the turn" },
+      { message: "of no turn" },
+    ]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted(
+      mark(workspaceId, A),
+    );
+    expect(await read()).toEqual([
+      { message: WITHHELD_ERROR_MESSAGE },
+      { message: "of no turn" },
+    ]);
   });
 
   test("a failed turn says its error code until its message is deleted", async () => {

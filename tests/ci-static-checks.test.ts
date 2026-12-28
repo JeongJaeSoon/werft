@@ -736,6 +736,7 @@ const heavyConsumers = [
   "otel-ingest",
   "web-e2e",
   "web-snapshots",
+  "test-ops",
 ] as const;
 
 function productNeeds() {
@@ -958,6 +959,7 @@ test("required integration never treats an unplanned skip as success", () => {
     "otel-ingest",
     "web-e2e",
     "web-snapshots",
+    "test-ops",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -1011,6 +1013,7 @@ const planKey = {
   "otel-ingest": "otel",
   "web-e2e": "web_e2e",
   "web-snapshots": "web_e2e",
+  "test-ops": "test_ops",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1041,6 +1044,7 @@ test.each([
           compose_scenes: "false",
           otel: "false",
           web_e2e: "false",
+          test_ops: "false",
           [flag]: plan,
         },
       },
@@ -1050,6 +1054,7 @@ test.each([
       "otel-ingest": { result: "skipped" },
       "web-e2e": { result: "skipped" },
       "web-snapshots": { result: "skipped" },
+      "test-ops": { result: "skipped" },
       // web-e2e and web-snapshots share one plan flag: the other job ends
       // as this one does.
       ...Object.fromEntries(
@@ -1967,6 +1972,7 @@ esac
     "otel-ingest",
     "web-e2e",
     "web-snapshots",
+    "test-ops",
   ];
   const started = (only: string) =>
     `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
@@ -2005,6 +2011,12 @@ esac
     ],
     "web-e2e": [passed("web-e2e", "Scenes in the browser")],
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
+    "test-ops": [
+      passed(
+        "test-ops",
+        "Installation scripts against PostgreSQL and LocalStack",
+      ),
+    ],
   };
   const all = suites.flatMap((s) => rows[s] ?? []);
 
@@ -2044,7 +2056,7 @@ esac
     ).toContain(started("k8s-smoke"));
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started("web-snapshots"));
+    ).toContain(started("test-ops"));
     const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
     for (const only of suites) expect(lookup.calls).toContain(started(only));
   });

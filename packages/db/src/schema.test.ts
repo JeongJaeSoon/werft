@@ -364,6 +364,7 @@ describe("database schema", () => {
       "slack_inbound_events",
       "slack_install_states",
       "slack_installations",
+      "slack_member_check_failures",
       "slack_member_notices",
       "slack_outbox",
       "slack_outbox_rate_blocks",

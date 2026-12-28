@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import { registeredInputHash } from "./approval-input.ts";
+import { keptRequestOf } from "./kept-request.ts";
 
 const SENT = randomBytes(32).toString("hex");
 const DISPATCH = "mcp__github__dispatch_workflow";
@@ -39,6 +40,72 @@ test("an input with no digest is refused", () => {
   expect(() => registered("Bash", { timeout: -0 })).toThrow(
     expect.objectContaining({ code: "BAD_REQUEST" }),
   );
+});
+
+describe("a masked value in a field that decides what a GitHub call does", () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ["close_other_pull_request", { number: 7, title: `Fix ${REDACTED}` }],
+    ["merge_pull_request", { number: 7, title: `Fix ${REDACTED}` }],
+    ["submit_review", { number: 7, commit_id: REDACTED, event: "COMMENT" }],
+  ];
+  const asked = (name: string, input: object, sent: string) =>
+    registeredInputHash({
+      input_hash: sent,
+      request: { kind: "permission", tool: `mcp__github__${name}`, input },
+    });
+
+  test.each(cases)(
+    "%s is asked about when the call's own input is the one shown",
+    (name, input) => {
+      const own = approvalInputHash(`mcp__github__${name}`, input);
+      expect(asked(name, input, own)).toBe(own);
+    },
+  );
+
+  test.each(cases)(
+    "%s is refused when the call's own input is another, or has no digest",
+    (name, input) => {
+      const own = approvalInputHash(`mcp__github__${name}`, {
+        ...input,
+        number: 8,
+      });
+      for (const [shown, sent] of [
+        [input, own],
+        [{ ...input, number: -0 }, own],
+      ] as const) {
+        expect(() => asked(name, shown, sent)).toThrow(
+          expect.objectContaining({ code: "GITHUB_REFUSED" }),
+        );
+      }
+    },
+  );
+});
+
+test("a merge, and closing another's pull request, are kept with no offer for the session", () => {
+  const input = { number: 7 };
+  const kept = (name: string) => {
+    const tool = `mcp__github__${name}`;
+    return keptRequestOf({
+      session_id: "s",
+      attempt_id: "a",
+      lease_epoch: 1,
+      execution_generation: 1,
+      auth_revision: 1,
+      turn_id: "1",
+      request_id: "r",
+      input_hash: SENT,
+      request: {
+        kind: "permission",
+        tool,
+        input,
+        remember_offer: [{ tool_name: tool }],
+      },
+    }).request;
+  };
+  for (const name of ["merge_pull_request", "close_other_pull_request"]) {
+    expect(kept(name)).not.toHaveProperty("remember_offer");
+  }
+  expect(kept("submit_review")).toHaveProperty("remember_offer");
 });
 
 describe("a card that cannot show what a GitHub call does", () => {

@@ -297,16 +297,21 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(history.location.search).toBe("?state=all&from=11");
     // A new search starts over on its first page.
     await user.type(screen.getByRole("searchbox"), "봇 7");
-    await screen.findByRole("link", { name: "봇 7" });
-    await waitFor(() => expect(count("link", "봇 1")).toBe(0));
-    expect(history.location.search).toBe("?state=all");
     // While the address still says 11, the word may be asked of page 2 as well.
-    expect(
-      api.calls.some(({ search }) => {
-        const asked = new URLSearchParams(search);
-        return asked.get("q") === "봇 7" && asked.get("page") === "1";
-      }),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        api.calls.some(({ search }) => {
+          const asked = new URLSearchParams(search);
+          return asked.get("q") === "봇 7" && asked.get("page") === "1";
+        }),
+      ).toBe(true),
+    );
+    // 봇 7 alone is the answer: the whole list's first page has both, and the
+    // screen has neither while it reads.
+    await waitFor(() =>
+      expect([count("link", "봇 7"), count("link", "봇 1")]).toEqual([1, 0]),
+    );
+    expect(history.location.search).toBe("?state=all");
   });
 
   test("a first row past the end moves to the last page, and a feature no app waits for narrows nothing", async () => {

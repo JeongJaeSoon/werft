@@ -3,6 +3,7 @@ import {
   CHANNEL_REPORT_DECISIONS,
   CONVERSATION_READ_LIST_LIMIT,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+  CONVERSATION_TASK_READ_TOOL_VALUES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
   CONVERSATION_TURN_DECISION_VALUES,
   type ConversationChannelRead,
@@ -11,6 +12,7 @@ import {
   type ConversationReadTool,
   type ConversationReadToolRefusal,
   type ConversationRuntimeId,
+  type ConversationTaskReadTool,
   type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
@@ -231,6 +233,33 @@ function personOf(turn: ConversationToolTurn): PlacePerson | null {
     : null;
 }
 
+/** Whom a task told in a turn is seen by: its person or none, and each asker. */
+type TaskReach = {
+  viewer: SessionViewer | null;
+  askers: readonly SessionViewer[];
+};
+
+/** What of its tasks a turn is told. */
+export type TurnProgress = {
+  /** No more than its thread shows: everyone it answers sees that. */
+  threadOnly: boolean;
+  /** The read tools it is given without. */
+  leftOut: readonly ConversationTaskReadTool[];
+  /**
+   * The tasks around it that someone it answers may not see, as
+   * `ConversationReadToolStore.unseenTasks` has them; `all`, no task is known
+   * to be seen by each of them.
+   */
+  unseen: "all" | readonly { sessionId: string; createdAt: Date }[];
+};
+
+/** For a turn that answers someone who may see no task, or not known to. */
+export const THREAD_ALONE: TurnProgress = {
+  threadOnly: true,
+  leftOut: CONVERSATION_TASK_READ_TOOL_VALUES,
+  unseen: "all",
+};
+
 /** A read whose turn ended before its sources were kept. */
 class ReadAfterTurnEnded extends Error {}
 
@@ -435,8 +464,12 @@ export function createConversationReadTools(deps: {
 
   async function readTurns(
     turn: ConversationToolTurn,
+    member: "member" | null,
   ): Promise<ConversationReadToolOutcome> {
-    const internal = await isInternal(turn);
+    // Told what the thread shows alone, as a channel others share is.
+    const internal =
+      (await isInternal(turn)) &&
+      !(await progressOf(turn, await taskReach(turn, member))).threadOnly;
     const records = await deps.store.endedTurns({
       turn,
       topicOnly: !internal,
@@ -485,22 +518,71 @@ export function createConversationReadTools(deps: {
       : null;
   }
 
+  // Who the tasks told in a turn are for: its person, or none, and everyone
+  // else whose words it answers. Null when one of them may see no task, or
+  // that cannot be told now.
+  async function taskReach(
+    turn: ConversationToolTurn,
+    member: "member" | null,
+  ): Promise<TaskReach | null> {
+    const viewer = viewerOf(turn, member);
+    const { workspaceId, agentId, place } = turn;
+    try {
+      const asked = await deps.store.askersOf(turn);
+      if (asked.kind === "others") return null;
+      const askers: SessionViewer[] = [];
+      for (const id of asked.kind === "none" ? [] : asked.userIds) {
+        const there = await personInPlace(deps.door, {
+          workspaceId,
+          agentId,
+          place,
+          person: { kind: "user", id },
+        });
+        if (there !== "open" && there !== "member") return null;
+        askers.push({
+          userId: id,
+          apiKeyId: null,
+          agentIds: [agentId],
+          privateChannels: there === "member" ? [turn.conversationId] : [],
+        });
+      }
+      return { viewer, askers };
+    } catch {
+      return null;
+    }
+  }
+
+  // What of its tasks a turn is told: everything its tools read, or no more
+  // than its thread shows, when someone it answers may not see the task there.
+  async function progressOf(
+    turn: ConversationToolTurn,
+    reach: TaskReach | null,
+  ): Promise<Omit<TurnProgress, "unseen">> {
+    if (reach === null) return THREAD_ALONE;
+    const forSomeone = reach.viewer !== null || reach.askers.length > 0;
+    return forSomeone &&
+      (await deps.store.threadHoldsTask(turn)) &&
+      (await threadTask(turn, reach)) === null
+      ? { threadOnly: true, leftOut: ["read_task_progress"] }
+      : { threadOnly: false, leftOut: [] };
+  }
+
   // The tasks list_open_tasks lists, and the only ones route_to_task names:
   // outside an internal channel, the turn's own thread's alone. In one, a task
   // a guest does not see is left out unless nobody there is one, or everybody
   // there is in its thread already.
   async function openTasks(
     turn: ConversationToolTurn,
-    member: "member" | null,
+    reach: TaskReach,
     internal: boolean,
   ): Promise<(ConversationOpenTask | ConversationListedTask)[]> {
     if (!internal) {
-      const task = await threadTask(turn, member);
+      const task = await threadTask(turn, reach);
       return task === null || task.ended ? [] : [task];
     }
     const tasks = await deps.store.openTasks({
       turn,
-      viewer: viewerOf(turn, member),
+      ...reach,
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
     const { place, thread, installationId } = turn;
@@ -537,10 +619,10 @@ export function createConversationReadTools(deps: {
       : slackMessageUrl(channelId, threadTs);
   }
 
-  const threadTask = (turn: ConversationToolTurn, member: "member" | null) =>
+  const threadTask = (turn: ConversationToolTurn, reach: TaskReach) =>
     deps.store.threadTask({
       turn,
-      viewer: viewerOf(turn, member),
+      ...reach,
       events: TASK_PROGRESS_EVENT_COUNT,
     });
 
@@ -578,7 +660,8 @@ export function createConversationReadTools(deps: {
     member: "member" | null,
   ): Promise<ConversationReadToolOutcome> {
     const internal = await isInternal(turn);
-    const task = await threadTask(turn, member);
+    const reach = await taskReach(turn, member);
+    const task = reach === null ? null : await threadTask(turn, reach);
     // None, and one the turn may not see, read the same.
     if (task === null) {
       return {
@@ -646,7 +729,8 @@ export function createConversationReadTools(deps: {
     member: "member" | null,
   ): Promise<ConversationReadToolOutcome> {
     const internal = await isInternal(turn);
-    const tasks = await openTasks(turn, member, internal);
+    const reach = await taskReach(turn, member);
+    const tasks = reach === null ? [] : await openTasks(turn, reach, internal);
     const text = fittedReadResult(
       { read: "open_tasks" },
       "tasks",
@@ -693,6 +777,45 @@ export function createConversationReadTools(deps: {
   }
 
   return {
+    /**
+     * What of its tasks the turn is told, as it is handed out. Each call of
+     * its tools judges it again. `since` is when the first turn began whose
+     * reads the turn's engine session may hold.
+     */
+    async progress(
+      turnId: ConversationTurnId,
+      since: Date,
+    ): Promise<TurnProgress> {
+      const turn = await deps.store.toolTurn(turnId);
+      if (turn === null) return THREAD_ALONE;
+      const member = await door(turn);
+      if (member === "shut") return THREAD_ALONE;
+      const reach = await taskReach(turn, member);
+      if (reach === null) return THREAD_ALONE;
+      const { viewer, askers } = reach;
+      // A DM answers its person, whatever woke the turn.
+      const alone: SessionViewer[] =
+        turn.place.kind === "dm"
+          ? [
+              {
+                userId: turn.place.personUserId,
+                apiKeyId: null,
+                agentIds: [turn.agentId],
+                privateChannels: [],
+              },
+            ]
+          : [];
+      const people = viewer === null ? askers : [viewer, ...askers];
+      return {
+        ...(await progressOf(turn, reach)),
+        unseen: await deps.store.unseenTasks({
+          turn,
+          people: people.length === 0 ? alone : people,
+          since,
+        }),
+      };
+    },
+
     /**
      * A decision tool call: counted as a tool call, refused when the turn's
      * requester's kind is not given the tool (by the server's value), and for
@@ -791,7 +914,13 @@ export function createConversationReadTools(deps: {
         if (member === "shut") {
           return { outcome: "refused", reason: "not_channel_member" };
         }
-        const tasks = await openTasks(turn, member, await isInternal(turn));
+        // Handing work on is its person's alone to ask for, whoever else the
+        // turn answers.
+        const tasks = await openTasks(
+          turn,
+          { viewer: viewerOf(turn, member), askers: [] },
+          await isInternal(turn),
+        );
         if (!tasks.some((task) => task.sessionId === taskId)) {
           return { outcome: "refused", reason: "unknown_task" };
         }
@@ -939,7 +1068,7 @@ export function createConversationReadTools(deps: {
           case "read_channel_summary":
             return await withTooMuchSaid(turn, await readSummary(turn));
           case "read_turns":
-            return await withTooMuchSaid(turn, await readTurns(turn));
+            return await withTooMuchSaid(turn, await readTurns(turn, member));
           case "list_open_tasks":
             return await withTooMuchSaid(turn, await listTasks(turn, member));
           case "read_task_progress":

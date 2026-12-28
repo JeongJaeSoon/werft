@@ -101,6 +101,7 @@ function harness(
     }),
     keysRevokedByAdmin: async () => [],
     primaryOwnerGivenBy: async () => null,
+    newAdminsToldTo: async () => [],
   } as unknown as IdentityStore;
   const provider: LoginProvider = {
     id: PROVIDER_ID,

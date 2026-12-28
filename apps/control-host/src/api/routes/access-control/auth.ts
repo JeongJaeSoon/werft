@@ -25,6 +25,7 @@ import {
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   type ReauthAction,
+  type SlackMemberCheckCause,
   scopesForRole,
   setupLinkCheckRequestSchema,
   startMyLoginMethodLinkRequestSchema,
@@ -136,6 +137,14 @@ export interface AuthRouteDeps {
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** Absent: no provider test can finish. */
   authorization?: AuthorizationPolicy;
+  /** Absent: nobody is told that a Slack app cannot read its channels. */
+  slackMembers?: {
+    appFailure(asked: { workspaceId: string; userId: string }): Promise<{
+      cause: SlackMemberCheckCause;
+      againAt: Date;
+      linked: boolean;
+    } | null>;
+  };
   /** Absent: nobody renames themselves, and nobody has a photo. */
   profiles?: ProfileStore;
   /** Started after a Google sign-in, which does not wait for it. */
@@ -1338,7 +1347,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       case "password_closed":
         throw new SessionServiceError(
           "REVISION_CONFLICT",
-          "Password sign-in is closed to this member",
+          "While password sign-in is closed, only the operator's reset-password command resets a password",
           undefined,
           { reason_code: "password_login_closed" },
         );
@@ -1408,6 +1417,14 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           });
           return null;
         });
+      const members = await deps.slackMembers
+        ?.appFailure({ workspaceId: workspace.id, userId: session.userId })
+        .catch((error: unknown) => {
+          deps.logger?.warn("Slack member check failure not read", {
+            error,
+          });
+          return null;
+        });
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1443,6 +1460,16 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           share_scope: session.newSessionShareScope ?? "workspace",
         },
         ...(slackAccount && { slack_account: slackAccount }),
+        ...(members && {
+          slack_channel_members: members.linked
+            ? {
+                cause: members.cause,
+                ...(members.cause === "rate_limited" && {
+                  check_again_at: members.againAt.toISOString(),
+                }),
+              }
+            : { cause: "not_linked" as const },
+        }),
       });
     }
     const workspaceId =

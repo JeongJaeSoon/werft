@@ -581,7 +581,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       workspace_id: workspaceId,
     });
     expect(receipt?.actor).toMatchObject({ actor_user_id: ownerId });
-    expect(receipt?.result).toEqual({ from: "member", to: "admin" });
+    expect(receipt?.result).toEqual({
+      from: "member",
+      to: "admin",
+      new_admin: { user_id: memberId, by_user_id: ownerId },
+    });
 
     // Handed over: the new admin demotes the old one. The old one
     // set the installation up, so they are its emergency admin, and that has

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentGitHubSchema } from "../agents/agents.ts";
 import {
+  agentGitHubFeaturesSchema,
   GITHUB_CEILING_DEFAULT,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_DEFAULT,
@@ -11,6 +12,7 @@ import {
   githubPermissionsFor,
   githubRefusalStatus,
   pullRequestTemplateNameSchema,
+  storedAgentGitHubFeaturesSchema,
 } from "./github-settings.ts";
 
 describe("the two workflow switches (94S-2406)", () => {
@@ -87,6 +89,25 @@ describe("the two workflow switches (94S-2406)", () => {
   test("a direct run refused while its switch is off is a policy refusal (403)", () => {
     expect(githubRefusalStatus("actions_off")).toBe(403);
   });
+});
+
+describe("review, workflow runs and merging, as they were saved", () => {
+  const both = [true, false];
+  test.each(
+    both.flatMap((review) =>
+      both.flatMap((actions) =>
+        both.map((merge) => ({ review, actions, merge })),
+      ),
+    ),
+  )(
+    "%o reads back the same, for the workspace and for an agent",
+    (switches) => {
+      const saved = { ...GITHUB_FEATURES_NONE, ...switches };
+      expect(githubCeilingSchema.parse(saved)).toEqual(saved);
+      expect(storedAgentGitHubFeaturesSchema.parse(saved)).toEqual(saved);
+      expect(agentGitHubFeaturesSchema.parse(saved)).toEqual(saved);
+    },
+  );
 });
 
 describe("the workspace ceiling's merge key", () => {

@@ -5355,6 +5355,7 @@ describe.each(ENGINES)(
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
       const handed = await createTopicSessionChecks({
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -9466,6 +9467,11 @@ describe.each(ENGINES)(
           queue: queue(),
           earlierReads: readStore.earlierReads,
           topicSessions: createTopicSessionChecks({
+            progress: async () => ({
+              threadOnly: false,
+              leftOut: [],
+              unseen: [],
+            }),
             contexts,
             turns: readStore,
             instructions: () => Promise.resolve(""),
@@ -13350,6 +13356,7 @@ describe.each(ENGINES)(
       // The runtime takes it: the DM is the instruction and the current post.
       expect(taken.input.text).toBe("what changed this week");
       const handed = await createTopicSessionChecks({
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -16936,6 +16943,21 @@ describe.each(ENGINES)(
         expect(outcomes).toEqual(["issued"]);
         return thread;
       };
+
+      for (const mentioned of [true, false]) {
+        test(`By The Way: work open, a ${mentioned ? "mention" : "reply"} that only asks makes a turn told of the work as its writer may see it`, async () => {
+          await btwTurnMade(mentioned);
+          const [made] = await unaskedTurns();
+          if (made === undefined) throw new Error("no unasked turn was made");
+          const store = createPostgresConversationReadToolStore(db);
+          const turn = await store.toolTurn(made.id);
+          if (turn === null) throw new Error("no turn");
+          expect(await store.threadHoldsTask(turn)).toBe(true);
+          expect((await store.askersOf(turn)).kind).toBe("members");
+          await db.delete(schema.linkedAccounts);
+          expect(await store.askersOf(turn)).toEqual({ kind: "others" });
+        });
+      }
 
       test("By The Way: work open, a reply that only asks whose turn a runtime took and then failed: it waits the turn out past the wait, then the work takes it", async () => {
         const { handle, sessionId } = await btwTurnMade(false);

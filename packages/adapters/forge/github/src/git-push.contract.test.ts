@@ -70,6 +70,7 @@ async function subject(): Promise<PushableSubject> {
       defaultBranch: "main",
       remoteUrl: `${server.origin}/${remote}.git`,
       headers: [["authorization", `Basic ${credential}`]] as const,
+      heldBack: null,
       stillAllowed: async () => true,
     };
   };

@@ -33,6 +33,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
+  createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -1254,9 +1255,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     };
     await slackRequestMarksStep(marking);
     await slackFinishTellsStep({ ...marking, outbox });
-    // An approval wait's direct message the reconciler could not place in a
-    // private channel, and a follow-up set there, ask Slack here, where Slack
-    // may be asked.
+    // Here Slack may be asked: for an approval wait's direct message the
+    // reconciler could not place in a private channel, and a follow-up there.
     const reads = {
       db,
       ...calling,
@@ -1267,6 +1267,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const members = wireSlackChannelMembers({
       ...reads,
       store: createPostgresChannelMemberStore(db),
+      checks: createPostgresMemberCheckStore(db),
     });
     const drainOutbox = (
       by: Pick<

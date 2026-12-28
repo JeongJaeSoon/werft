@@ -55,7 +55,7 @@ import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
-import { withOwnRefusals } from "./own-refusals.ts";
+import { withOwnAccountReason } from "./own-accounts-read.ts";
 import type {
   EventPage,
   ReadBy,
@@ -401,10 +401,7 @@ export function sessionReads(
     );
     return {
       ...page,
-      items: await shownTurnsOf(
-        actor,
-        items.map((item) => withOwnRefusals(item, actor)),
-      ),
+      items: await shownTurnsOf(actor, items),
     };
   }
   /**
@@ -744,10 +741,7 @@ export function sessionReads(
         throw NOT_FOUND();
       }
       const [shown] = await shownTurnsOf(actor, [
-        withOwnRefusals(
-          await withRoutine(turn, routineAgentReader(authorization, actor)),
-          actor,
-        ),
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
       ]);
       if (!shown) throw NOT_FOUND();
       return shown;
@@ -858,7 +852,11 @@ export function sessionReads(
         if (refusalReasonOf(error) === null) throw error;
         return notThere();
       }
-      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const masked = await withOwnAccountReason(
+        hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+        actor,
+        (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
+      );
       // As GET /v1/workspace/api-connections: who manages them lists them.
       const shown =
         namesWorkspaceConnection(receipt) &&

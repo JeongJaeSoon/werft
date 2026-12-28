@@ -2,7 +2,6 @@ import type { Octokit } from "@octokit/core";
 import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,
-  type GitHubCallError,
   type GitHubTextEdits,
   type GitHubTimelineEntry,
 } from "@werft-ai/platform";
@@ -125,7 +124,7 @@ function lastPageOf(link: string | undefined, page: number): number {
 export function itemReadsOf(deps: {
   /** One request each, never retried or held back. */
   once: Octokit;
-  failed: (what: string, error: unknown) => GitHubCallError;
+  failed: (what: string, error: unknown) => Error;
   apiBase: string;
   target: { owner: string; repo: string };
   headers: { authorization: string };

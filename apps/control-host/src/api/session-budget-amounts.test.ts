@@ -221,14 +221,18 @@ const read = async (who: string, path: string) => {
 const errorOf = async (response: Response) =>
   response.status === 200 ? "" : response.clone().text();
 
-/** The stream's text up to its second error, which is the last event. */
-async function streamed(who: string): Promise<string> {
+/** The stream's text up to the event `last` is in; its second error unless told. */
+async function streamed(
+  who: string,
+  last = "event: error",
+  parts = 3,
+): Promise<string> {
   const response = await read(who, `/v1/sessions/${sessionId}/events`);
   const reader = response.body?.getReader();
   if (reader === undefined) throw new Error("no stream");
   const decoder = new TextDecoder();
   let text = "";
-  while (text.split("event: error").length < 3 || !text.endsWith("\n\n")) {
+  while (text.split(last).length < parts || !text.endsWith("\n\n")) {
     const { done, value } = await reader.read();
     if (done) break;
     text += decoder.decode(value, { stream: true });
@@ -302,6 +306,87 @@ describe.each(Object.entries(RECEIPTS))(
   },
 );
 
+describe("[보안] work that could not start", () => {
+  // Words of a backend or a worker, as an earlier build stored them.
+  const SAID = "volume left-behind on host.example.invalid:5000";
+  const RECEIPT_KINDS = [
+    ["create_session", "LAUNCH_FAILED"],
+    ["append_message", "CATALOG_MISMATCH"],
+    ["resume", "LAUNCH_FAILED"],
+    ["resume", "CATALOG_MISMATCH"],
+    ["resume", "CHECKPOINT_UNAVAILABLE"],
+    ["resume", "RECOVERY_REQUIRED"],
+  ] as const;
+  const ids: string[] = [];
+
+  beforeAll(async () => {
+    for (const [operation, code] of RECEIPT_KINDS) {
+      const id = randomUUID();
+      ids.push(id);
+      await client.query(
+        `INSERT INTO receipts (id, owner_id, operation, target_ref, status, error)
+         VALUES ($1, $2, $3, $4::jsonb, 'failed', $5::jsonb)`,
+        [
+          id,
+          workspaceId,
+          operation,
+          JSON.stringify({ session_id: sessionId, turn_id: null }),
+          JSON.stringify({ code, message: SAID }),
+        ],
+      );
+    }
+    for (const [type, payload] of [
+      ["status", { phase: "failed", code: "LAUNCH_FAILED", message: SAID }],
+      ["status", { phase: "failed", code: "CATALOG_MISMATCH", message: SAID }],
+      [
+        "status",
+        {
+          phase: "failed",
+          resume_failed: { code: "RECOVERY_REQUIRED", message: SAID },
+        },
+      ],
+      [
+        "system",
+        { type: "system", subtype: "checkpoint_restore_failed", detail: SAID },
+      ],
+      // Last: what the stream is read up to.
+      ["system", { type: "system", subtype: "startup_failed", reason: SAID }],
+    ] as const) {
+      await client.query(
+        "INSERT INTO events (session_id, type, payload) VALUES ($1, $2, $3::jsonb)",
+        [sessionId, type, JSON.stringify(payload)],
+      );
+    }
+  });
+
+  const told = async (who: string) => {
+    const errors = [];
+    for (const id of ids) {
+      errors.push((await (await read(who, `/v1/receipts/${id}`)).json()).error);
+    }
+    return {
+      errors,
+      events: (await streamed(who, "startup_failed", 2))
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .slice(-5),
+    };
+  };
+
+  test.each(readers.map(([who]) => who))(
+    "is told %s as the kind and its fixed sentence, as anyone is",
+    async (who) => {
+      const { errors, events } = await told(who);
+      expect(errors.map(({ code }) => code)).toEqual(
+        RECEIPT_KINDS.map(([, code]) => code),
+      );
+      expect(events).toHaveLength(5);
+      expect(JSON.stringify([errors, events])).not.toContain(SAID);
+      expect({ errors, events }).toEqual(await told("admin"));
+    },
+  );
+});
+
 test.each(readers)(
   "%s lists sessions, turns and tool calls: no amount in any",
   async (who) => {
@@ -314,3 +399,113 @@ test.each(readers)(
     }
   },
 );
+
+describe("the state of a person's own account", () => {
+  const ASKER = "member";
+  const unused = randomUUID();
+  const refused = randomUUID();
+  const TOLD = { server: "mail", reason: "reconnect", account: "own" };
+
+  beforeAll(async () => {
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id)
+       SELECT id, 1, 'hello', 'completed', 'user', created_by_user_id::text
+       FROM sessions WHERE id = $1`,
+      [sessionId],
+    );
+    for (const [id, status, result, error] of [
+      [
+        unused,
+        "accepted",
+        {
+          server_id: "docs",
+          connection_owner: "agent",
+          own_account_unused: "sign_in_again",
+        },
+        null,
+      ],
+      [
+        refused,
+        "failed",
+        {
+          server_id: "mail",
+          connection_owner: "user",
+          reason: "oauth_needs_reauth",
+          told: TOLD,
+        },
+        { code: "CREDENTIAL_UNBOUND", message: "It must be signed in to" },
+      ],
+    ] as const) {
+      await client.query(
+        `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, error)
+         VALUES ($1, $2, 'call_mcp', $3::jsonb, $4, $5::jsonb, $6::jsonb)`,
+        [
+          id,
+          workspaceId,
+          JSON.stringify({
+            session_id: sessionId,
+            turn_id: "1",
+            request_id: null,
+          }),
+          status,
+          JSON.stringify(result),
+          error && JSON.stringify(error),
+        ],
+      );
+    }
+  });
+
+  const readBy = async (who: string) => {
+    const json = async (path: string) => (await read(who, path)).json();
+    return {
+      turns: [
+        await json(`/v1/sessions/${sessionId}/turns/1`),
+        (await json(`/v1/sessions/${sessionId}/turns`)).items[0],
+      ],
+      unused: await json(`/v1/receipts/${unused}`),
+      refused: await json(`/v1/receipts/${refused}`),
+    };
+  };
+
+  test("is told to the person who asked, signed in", async () => {
+    const shown = await readBy(ASKER);
+    for (const turn of shown.turns) {
+      expect(turn).toMatchObject({
+        turn_id: "1",
+        own_accounts_unused: [
+          { server: "docs", reason: "sign_in_again", used: "agent" },
+        ],
+        mcp_refusals: [TOLD],
+      });
+    }
+    expect(shown.unused.result.own_account_unused).toBe("sign_in_again");
+    expect(shown.refused.result).toMatchObject({
+      reason: "oauth_needs_reauth",
+      told: TOLD,
+    });
+  });
+
+  test.each(readers.map(([who]) => who).filter((who) => who !== ASKER))(
+    "is not told to %s",
+    async (who) => {
+      const shown = await readBy(who);
+      for (const turn of shown.turns) {
+        expect(turn.turn_id).toBe("1");
+        expect(turn).not.toHaveProperty("own_accounts_unused");
+        expect(turn).not.toHaveProperty("mcp_refusals");
+      }
+      expect(shown.unused.result).toEqual({
+        server_id: "docs",
+        connection_owner: "agent",
+      });
+      expect(shown.refused.result).toEqual({
+        server_id: "mail",
+        connection_owner: "user",
+      });
+      expect(shown.refused.error).toEqual({
+        code: "CREDENTIAL_UNBOUND",
+        message: "The MCP call was refused",
+      });
+    },
+  );
+});

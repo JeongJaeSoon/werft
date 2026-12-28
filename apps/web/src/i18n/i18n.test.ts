@@ -270,7 +270,8 @@ import {
 } from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
-const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+const variables = (text: string): string[] =>
+  (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
   test("session states have the same names on every console surface", () => {
@@ -849,13 +850,28 @@ describe("i18n", () => {
   });
 
   test("every message is written and keeps the Korean variables", () => {
+    // English names the person again, where "them" could be either of two.
+    const again: Record<string, string[]> = {
+      "en shell.adminsAdded.role_change": ["{by}"],
+      "en shell.adminsAdded.you_by_role_change": ["{by}"],
+    };
     for (const locale of LOCALES) {
       for (const [key, text] of Object.entries(ko)) {
         const translated = catalogs[locale][key as keyof typeof ko];
         expect(translated.trim()).not.toBe("");
-        expect(variables(translated)).toEqual(variables(text));
+        expect(variables(translated)).toEqual(
+          [...variables(text), ...(again[`${locale} ${key}`] ?? [])].sort(),
+        );
       }
     }
+    expect(
+      translate("en", "shell.adminsAdded.you_by_role_change", {
+        by: "Park",
+        when: "Dec 27",
+      }),
+    ).toBe(
+      "Park made you an admin on Dec 27. If you didn't expect this, ask Park or another admin.",
+    );
   });
 
   test("English sentences are set apart by a space", () => {
