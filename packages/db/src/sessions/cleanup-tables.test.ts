@@ -64,6 +64,7 @@ const NO_RECORDS = [
   "look_around_channels",
   "provider_call_line",
   "routine_proposals",
+  "web_task_drafts",
 ] as const;
 
 /** A column that names a session, a turn, an attempt, a model call or a conversation. */

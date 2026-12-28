@@ -86,6 +86,7 @@ const READERS: Record<string, GoesTo> = {
   // and what its start may tell its thread.
   "packages/db/src/conversations/turn-words.ts#offeredByTurn": "work",
   "packages/db/src/conversations/turn-words.ts#startedProposals": "the console",
+  "packages/db/src/conversations/web-tasks.ts#pending": "work",
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationFolders": "nobody",
   // A routine's card shows the whole draft it starts from.

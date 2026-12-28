@@ -411,6 +411,7 @@ describe("the memory files that no folder could be chosen for", () => {
       db,
       s.readers,
       "disabled",
+      async () => {},
     ).revertFile({ ...inside, documentId: sorted as never, revision: 1 });
     expect(reverted.outcome).toBe("done");
     expect(await told()).toEqual([theirs, all]);

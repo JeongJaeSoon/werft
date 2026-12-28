@@ -248,6 +248,8 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 - `status`가 `completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown` 중 하나면 턴이 끝났다.
 - `completed`는 엔진이 정상으로 끝났다는 뜻일 뿐이다. 일을 다 했는지는 [5절](#5-sse로-진행-보기와-last-event-id-재연결)의 이벤트로 본다.
 
+"오늘"처럼 날짜가 걸린 말을 보내면 `x-time-zone` 헤더에 그 사람의 시간대 이름(예: `Asia/Seoul`)을 넣는다. 세션을 만들 때와 메시지를 보낼 때 받는다. 없거나 모르는 이름이면 메시지는 그대로 받고, Slack 프로필의 시간대나 UTC로 읽는다.
+
 흔한 오류:
 
 - `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. 월 예산이 $0일 때도 그렇다(`details.reason_code: agent_budget_zero`). 메시지는 대기열에 남지 않으므로 예산을 정한 뒤 다시 보낸다.
@@ -538,3 +540,5 @@ scripts/local.sh down
 - 받은 파일의 `sha256`이 목록과 같은지 비교하면 온전히 받았는지 알 수 있다.
 - 받다가 끊기면 처음부터 다시 받는다.
 - `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없다.
+
+에이전트가 답과 함께 건넨 파일만 받으려면 [턴](/reference/http-api/messages-and-turns/getSessionTurn)의 `sent_files`를 본다. `state`가 `ready`인 항목의 `id`로 [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile)를 부른다. 사람이 메시지에 붙인 파일은 같은 턴의 `files`에 있고 같은 방법으로 받는다. 파일을 올리는 것은 [메시지 보내기](/messages/send#attachments)를 본다.

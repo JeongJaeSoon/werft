@@ -245,7 +245,8 @@ export async function giveUpDecisions(
         SELECT w.id FROM conversation_turns w
         WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL
           AND w.slack_installation_id IS NULL AND w.requester_kind = 'user'
-          AND w.decision IN ('reply', 'propose_task', 'propose_routine')
+          AND (w.decision IN ('reply', 'propose_task', 'propose_routine')
+            OR (w.decision = 'spawn_task' AND w.task_effect IS NULL))
         UNION ALL
         SELECT ci.turn_id FROM channel_introductions ci
         WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)
