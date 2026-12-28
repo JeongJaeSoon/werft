@@ -167,6 +167,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
 | `werft_api_db_connection_wait_seconds` | histogram | None | How long the api's requests stood in line for a database connection of the request pool. It is 0 when a connection was free, and one that gave up waiting is counted too. The worker heartbeat pool is not counted. When it grows, requests are waiting for a connection, not for the database. The pool's size is under [Database connections](/run-server/self-hosting/reference/database#api-풀의-크기) |
 | `werft_malicious_packages_blocked_total` | counter | None | Versions of [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) that sessions asked for and were refused. One attempt of a session counts the same version once. The failed `fetch_package` receipt names the package |
+| `werft_conversation_topic_sessions_moved_total` | counter | None | Next turns of a thread that started a new engine because another response server held the one of the turn before. A response server that restarted counts too. The answer is the same; starting the engine takes extra time |
 
 <a id="otlp-이름" />
 ## OTLP names
@@ -236,6 +237,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
 | `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
+| `werft_conversation_topic_sessions_moved_total` | `werft.conversation.topic_sessions.moved` | `{turn}` |
 
 <a id="라벨-규칙" />
 ## Label rules
