@@ -1,27 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
-import type {
-  DisconnectPersonalMcpConnectionResponse,
-  PersonalMcpConnection,
-} from "@werft-ai/contracts";
+import type { PersonalMcpConnection } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import {
-  Badge,
-  ConfirmDialog,
-  Heading,
-  RowAction,
-  RowLines,
-  RowList,
-  RowListItem,
-  Text,
-} from "@werft-ai/ui";
+import { formatTimestamp, KeyValueList, RowAction, Text } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { LoadFailure } from "../components/load-failure.tsx";
+import { ChoiceWindow } from "../components/choice-window.tsx";
+import {
+  isGoogleDrive,
+  mcpServerTitle,
+} from "../components/mcp-server-mark.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { StatusScreen } from "../components/status-screen.tsx";
 import {
   errorKey,
   isMessageKey,
@@ -31,7 +26,7 @@ import {
 import { useLeave } from "../services.tsx";
 import { markMcpSignIn } from "./mcp-sign-in-mark.ts";
 import { FormDialog } from "./settings-entries.tsx";
-import { MCP_STATE_BADGE, TokenInput } from "./workspace-mcp-servers.tsx";
+import { TokenInput } from "./workspace-mcp-servers.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -47,18 +42,20 @@ const CONSENT = [
   "personalMcp.consent.leave",
 ] as const;
 
-const STATE_LABEL = {
-  none: "personalMcp.state.none",
-  active: "personalMcp.state.active",
-  needs_reauth: "personalMcp.state.needs_reauth",
-} as const;
-
 const UNUSABLE_NOTE = {
   layer_off: "personalMcp.unusable.layer_off",
   no_agent: "personalMcp.unusable.no_agent",
 } as const;
 
-const personalMcpKey = (client: ApiClient) => scopedKey(client, "personal-mcp");
+export const personalMcpKey = (client: ApiClient) =>
+  scopedKey(client, "personal-mcp");
+
+/** The person's own account on each workspace MCP server they can connect one to. */
+export const personalMcpQuery = (client: ApiClient) =>
+  queryOptions({
+    queryKey: personalMcpKey(client),
+    queryFn: () => unwrap(client.GET("/v1/linked-accounts/mcp-servers")),
+  });
 
 /** The server's reason first, its own words here before the workspace's. */
 export function personalMcpRefusal(t: Translate, error: ApiError): string {
@@ -72,28 +69,12 @@ export function personalMcpRefusal(t: Translate, error: ApiError): string {
   return t(errorKey(error.code));
 }
 
-/**
- * The person's own account on each workspace MCP server they can connect one
- * to. `rowClass` and `itemClass` are the section's own row and inset.
- */
-export function LinkedMcpServers({
-  rowClass,
-  itemClass,
-  detailClass,
-  onOutcome,
-}: {
-  readonly rowClass: string;
-  readonly itemClass: string;
-  readonly detailClass: string;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-}) {
+/** Tells once of the connection the OAuth callback page just made. */
+export function usePersonalMcpConnected(
+  onOutcome: (outcome: Outcome | null) => void,
+) {
   const { t } = useI18n();
-  const { client } = useWerft();
   const navigate = useNavigate();
-  const servers = useQuery({
-    queryKey: personalMcpKey(client),
-    queryFn: () => unwrap(client.GET("/v1/linked-accounts/mcp-servers")),
-  });
   // Read from the history entry, as the workspace's list does: on its way in
   // from the callback the tab may mount twice.
   const connected = useLocation({
@@ -114,313 +95,306 @@ export function LinkedMcpServers({
       state: ({ personalMcpConnected: _, ...rest }) => rest,
     });
   }, [connected, navigate, onOutcome, t]);
+}
 
-  const items = servers.data?.items ?? [];
-  return (
-    <li>
-      <div className={rowClass}>
-        <RowLines>
-          <Heading level={3}>{t("personalMcp.title")}</Heading>
-          <Text as="span" variant="meta" className="block wrap-anywhere">
-            {t(
-              servers.isSuccess && items.length === 0
-                ? "personalMcp.empty"
-                : "personalMcp.use",
-            )}
-          </Text>
-        </RowLines>
-      </div>
-      {servers.isPending ? (
-        <div className={detailClass}>
-          <StatusScreen kind="loading" />
-        </div>
-      ) : servers.isError ? (
-        <div className={detailClass}>
-          <LoadFailure
-            error={servers.error}
-            onRetry={() => void servers.refetch()}
-          />
-        </div>
-      ) : items.length > 0 ? (
-        <RowList
-          variant="joined"
-          framed={false}
-          className="border-t"
-          aria-label={t("personalMcp.title")}
-        >
-          {items.map((server) => (
-            <ServerRow
-              key={server.server_id}
-              server={server}
-              className={itemClass}
-              onOutcome={onOutcome}
-            />
-          ))}
-        </RowList>
-      ) : null}
-    </li>
+type Way = "signIn" | "paste";
+
+/** The ways in the person can take now: none while an admin's part is missing. */
+export function waysInto({
+  accepted_auth_kinds: accepted,
+  sign_in_ready,
+}: PersonalMcpConnection): readonly Way[] {
+  return [
+    ...(accepted.includes("oauth") && sign_in_ready !== false
+      ? (["signIn"] as const)
+      : []),
+    ...(accepted.includes("bearer") ? (["paste"] as const) : []),
+  ];
+}
+
+/** What connecting takes, under a server's name in the list of those left. */
+export function connectingText(
+  t: Translate,
+  server: PersonalMcpConnection,
+): string {
+  const ways = waysInto(server);
+  if (ways.length === 0) return t("linked.mcp.blocked");
+  if (isGoogleDrive(server)) return t("drive.kinds");
+  return t(
+    ways.length === 2
+      ? "linked.mcp.either"
+      : ways[0] === "paste"
+        ? "linked.mcp.paste"
+        : "linked.mcp.signIn",
   );
 }
 
-function ServerRow({
+/** How the person is connected: the account when the service told it. */
+export function connectedText(
+  t: Translate,
+  { connection: { account, auth_kind }, ...server }: PersonalMcpConnection,
+): string {
+  if (account) return account.email;
+  return [
+    auth_kind === "oauth"
+      ? t("personalMcp.by.oauth")
+      : auth_kind === "bearer"
+        ? t("personalMcp.by.bearer")
+        : null,
+    server.tool_count == null
+      ? null
+      : t("workspaceMcp.tools", { count: String(server.tool_count) }),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+/** Whether the person has to sign in or paste again before it works. */
+export const connectsAgain = ({
+  connection,
+  unusable,
+}: PersonalMcpConnection): boolean =>
+  connection.state === "needs_reauth" && unusable === undefined;
+
+/**
+ * The window that connects the person's own account: what it will be used
+ * for, which they agree to by going on.
+ */
+export function ConnectMcpAccount({
   server,
-  className,
+  onClose,
   onOutcome,
+  opener,
 }: {
-  readonly server: PersonalMcpConnection;
-  readonly className: string;
-  readonly onOutcome: (outcome: Outcome | null) => void;
+  /** Null while closed. */
+  readonly server: PersonalMcpConnection | null;
+  readonly onClose: () => void;
+  readonly onOutcome: (outcome: Outcome) => void;
+  readonly opener: HTMLElement | null;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const [held, leaveFor] = useLeave();
-  const [dialog, setDialog] = useState<
-    "none" | "signIn" | "paste" | "disconnect"
-  >("none");
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const { name, connection, unusable } = server;
-  const path = { params: { path: { id: server.server_id } } };
-  const open = (next: typeof dialog, from: HTMLElement) => {
-    onOutcome(null);
-    setFormError(null);
-    setOpener(from);
-    setDialog(next);
+  const [picked, setPicked] = useState<Way | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ways = server === null ? [] : waysInto(server);
+  const way = picked ?? ways[0] ?? "signIn";
+  const other = ways.find((one) => one !== way);
+  const name = server === null ? "" : mcpServerTitle(server);
+  const close = () => {
+    setPicked(null);
+    setError(null);
+    onClose();
   };
-  const close = () => setDialog("none");
-  const reread = () =>
-    queryClient.invalidateQueries({ queryKey: personalMcpKey(client) });
-  const done = async (text: string) => {
-    onOutcome({ kind: "notice", text });
-    await reread();
-    close();
-  };
-  // The list on screen may be old when a write is refused.
-  const refused = (error: ApiError) => {
-    close();
-    onOutcome({ kind: "error", text: personalMcpRefusal(t, error) });
-    void reread();
-  };
+  const refused = (refusal: ApiError) =>
+    setError(personalMcpRefusal(t, refusal));
 
-  const start = useMutation<void, ApiError>({
-    mutationFn: () =>
+  const start = useMutation<void, ApiError, string>({
+    mutationFn: (id) =>
       leaveFor(async () => {
         const answer = await unwrap(
-          client.POST("/v1/linked-accounts/mcp-servers/{id}/oauth/start", path),
+          client.POST("/v1/linked-accounts/mcp-servers/{id}/oauth/start", {
+            params: { path: { id } },
+          }),
         );
-        markMcpSignIn(server.server_id, { kind: "person" });
+        markMcpSignIn(id, { kind: "person" });
         return answer.authorization_url;
       }),
-    onError: (error) => setFormError(personalMcpRefusal(t, error)),
+    onError: refused,
   });
-  const save = useMutation<unknown, ApiError, string>({
+  const save = useMutation<unknown, ApiError, { id: string; token: string }>({
     // The variables hold the token; keep them nowhere once the write ends.
     gcTime: 0,
-    mutationFn: (token) =>
+    mutationFn: ({ id, token }) =>
       unwrap(
         client.PUT("/v1/linked-accounts/mcp-servers/{id}/token", {
-          ...path,
+          params: { path: { id } },
           body: { token },
         }),
       ),
-    onSuccess: () => done(t("personalMcp.connected", { name })),
-    onError: (error) => setFormError(personalMcpRefusal(t, error)),
-  });
-  const refresh = useMutation<unknown, ApiError>({
-    mutationFn: () =>
-      unwrap(
-        client.POST("/v1/linked-accounts/mcp-servers/{id}/tools/refresh", path),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: () => done(t("personalMcp.refreshed", { name })),
-    onError: refused,
-  });
-  const disconnect = useMutation<
-    DisconnectPersonalMcpConnectionResponse,
-    ApiError
-  >({
-    mutationFn: () =>
-      unwrap(
-        client.POST("/v1/linked-accounts/mcp-servers/{id}/disconnect", path),
-      ),
-    onSuccess: (answer) =>
-      done(
-        t(
-          answer.revoked === false
-            ? "personalMcp.disconnectedNotRevoked"
-            : "personalMcp.disconnected",
-          { name },
-        ),
-      ),
+    onSuccess: async () => {
+      onOutcome({ kind: "notice", text: t("personalMcp.connected", { name }) });
+      await queryClient.invalidateQueries({ queryKey: personalMcpKey(client) });
+      close();
+    },
     onError: refused,
   });
   // `held`: another start is on its way out; a second would replace its flow.
-  const busy =
-    held ||
-    start.isPending ||
-    save.isPending ||
-    refresh.isPending ||
-    disconnect.isPending;
+  const pending = held || start.isPending || save.isPending;
 
-  const { state, auth_kind: kind } = connection;
-  const linked = state !== "none";
-  // Linked rows offer no other way in, as Slack's: connecting again starts
-  // from a disconnect, or from a sign-in that no longer works.
-  const connects = unusable === undefined && state !== "active";
-  const again = state === "needs_reauth";
-  const details = [
-    kind === "oauth"
-      ? t("personalMcp.by.oauth")
-      : kind === "bearer"
-        ? t("personalMcp.by.bearer")
-        : null,
-    server.bearer_last4 === null
-      ? null
-      : t("personalMcp.lastFour", { last4: server.bearer_last4 }),
-    server.tool_count == null
-      ? null
-      : t("workspaceMcp.tools", { count: String(server.tool_count) }),
-  ].filter((line) => line !== null);
+  return (
+    <FormDialog
+      open={server !== null}
+      onOpenChange={(next) => (next ? null : close())}
+      pending={pending}
+      opener={opener}
+      title={t("personalMcp.connectTitle", { name })}
+      description={t("personalMcp.connectIntro")}
+      error={error}
+      submitLabel={t(
+        way === "paste" ? "personalMcp.agreePaste" : "personalMcp.agreeSignIn",
+      )}
+      pendingLabel={t(
+        way === "paste" ? "settings.saving" : "personalMcp.leaving",
+      )}
+      lead={
+        other === undefined ? null : (
+          <RowAction
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              setPicked(other);
+            }}
+          >
+            {t(other === "paste" ? "personalMcp.paste" : "personalMcp.signIn")}
+          </RowAction>
+        )
+      }
+      onSubmit={(form) => {
+        if (server === null) return;
+        setError(null);
+        if (way !== "paste") {
+          start.mutate(server.server_id);
+          return;
+        }
+        save.mutate(
+          { id: server.server_id, token: String(form.get("token")) },
+          // Detach the observer so the settled write and its token go now.
+          { onSettled: () => save.reset() },
+        );
+      }}
+    >
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+        {CONSENT.map((line) => (
+          <li key={line}>{t(line)}</li>
+        ))}
+      </ul>
+      {way === "paste" ? (
+        <TokenInput
+          label={t("personalMcp.pasteLabel")}
+          name="token"
+          hint={t("personalMcp.pasteHint")}
+        />
+      ) : null}
+    </FormDialog>
+  );
+}
+
+/** What a connected server's row opens. */
+export function McpAccountWindow({
+  server,
+  onClose,
+  onConnect,
+  onDisconnect,
+  onOutcome,
+  opener,
+}: {
+  readonly server: PersonalMcpConnection;
+  readonly onClose: () => void;
+  readonly onConnect: () => void;
+  readonly onDisconnect: () => void;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+  readonly opener: HTMLElement | null;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useMutation<unknown, ApiError, PersonalMcpConnection>({
+    mutationFn: ({ server_id: id }) =>
+      unwrap(
+        client.POST("/v1/linked-accounts/mcp-servers/{id}/tools/refresh", {
+          params: { path: { id } },
+        }),
+      ),
+    onMutate: () => {
+      setError(null);
+      onOutcome(null);
+    },
+    onSuccess: async (_, read) => {
+      onOutcome({
+        kind: "notice",
+        text: t("personalMcp.refreshed", { name: mcpServerTitle(read) }),
+      });
+      onClose();
+    },
+    onError: (refusal) => setError(personalMcpRefusal(t, refusal)),
+    // The list on screen may be old when a write is refused, too.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: personalMcpKey(client) }),
+  });
+  const waiting = refresh.isPending;
+  const { connection, unusable, bearer_last4, tool_count } = server;
+  const { state, auth_kind, account, connected_at } = connection;
+  const again = connectsAgain(server);
   const note =
     unusable !== undefined
       ? t(UNUSABLE_NOTE[unusable])
       : again
         ? t("personalMcp.reauth")
-        : state === "active" && server.tool_count === null
+        : state === "active" && tool_count === null
           ? t("personalMcp.toolsUnread")
           : null;
-  const consent = (
-    <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
-      {CONSENT.map((line) => (
-        <li key={line}>{t(line)}</li>
-      ))}
-    </ul>
+  const kind = `personalMcp.by.${String(auth_kind)}`;
+  const items = [
+    account ? [t("drive.details.email"), account.email] : null,
+    isMessageKey(kind) ? [t("drive.details.kind"), t(kind)] : null,
+    bearer_last4 === null ? null : [t("workspaceMcp.lastFour"), bearer_last4],
+    tool_count == null
+      ? null
+      : [t("workspaceMcp.column.tools"), String(tool_count)],
+    connected_at === null
+      ? null
+      : [t("workspaceMcp.connectedAt"), formatTimestamp(connected_at, locale)],
+  ].flatMap((item) =>
+    item === null
+      ? []
+      : [
+          {
+            label: item[0],
+            value: <span className="wrap-anywhere">{item[1]}</span>,
+          },
+        ],
   );
-
   return (
-    <RowListItem className={className}>
-      <RowLines>
-        <span className="flex flex-wrap items-center gap-2">
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            {name}
-          </Text>
-          <Badge
-            variant={unusable === undefined ? MCP_STATE_BADGE[state] : "gray"}
-          >
-            {t(
-              unusable === undefined
-                ? STATE_LABEL[state]
-                : "personalMcp.state.unusable",
-            )}
-          </Badge>
-        </span>
-        {details.length > 0 ? (
-          <Text as="span" variant="meta" className="block wrap-anywhere">
-            {details.join(" · ")}
-          </Text>
-        ) : null}
-        {note === null ? null : (
-          <Text as="span" variant="meta" className="block">
-            {note}
-          </Text>
-        )}
-      </RowLines>
-      <div className="flex flex-wrap gap-1">
-        {connects && server.accepted_auth_kinds.includes("oauth") ? (
-          <RowAction
-            disabled={busy}
-            aria-label={t(
-              again ? "personalMcp.signInAgainFor" : "personalMcp.signInFor",
-              { name },
-            )}
-            onClick={(event) => open("signIn", event.currentTarget)}
-          >
-            {t(again ? "personalMcp.signInAgain" : "personalMcp.signIn")}
-          </RowAction>
-        ) : null}
-        {connects && server.accepted_auth_kinds.includes("bearer") ? (
-          <RowAction
-            disabled={busy}
-            aria-label={t("personalMcp.pasteFor", { name })}
-            onClick={(event) => open("paste", event.currentTarget)}
-          >
-            {t("personalMcp.paste")}
-          </RowAction>
-        ) : null}
-        {state === "active" && unusable === undefined ? (
-          <RowAction
-            disabled={busy}
-            aria-label={t("personalMcp.refreshFor", { name })}
-            onClick={() => refresh.mutate()}
-          >
-            {t("personalMcp.refresh")}
-          </RowAction>
-        ) : null}
-        {linked ? (
-          <RowAction
-            variant="danger"
-            disabled={busy}
-            aria-label={t("personalMcp.disconnectFor", { name })}
-            onClick={(event) => open("disconnect", event.currentTarget)}
-          >
+    <ChoiceWindow
+      open
+      onClose={onClose}
+      opener={opener}
+      title={mcpServerTitle(server)}
+      error={error}
+      busy={refresh.isPending}
+      actions={
+        <>
+          {again && waysInto(server).length > 0 ? (
+            <RowAction disabled={waiting} onClick={onConnect}>
+              {t(
+                waysInto(server)[0] === "paste"
+                  ? "personalMcp.paste"
+                  : "personalMcp.signInAgain",
+              )}
+            </RowAction>
+          ) : null}
+          {state === "active" && unusable === undefined ? (
+            <RowAction
+              disabled={waiting}
+              onClick={() => refresh.mutate(server)}
+            >
+              {t("personalMcp.refresh")}
+            </RowAction>
+          ) : null}
+          <RowAction variant="danger" disabled={waiting} onClick={onDisconnect}>
             {t("personalMcp.disconnect")}
           </RowAction>
-        ) : null}
-      </div>
-      <FormDialog
-        open={dialog === "signIn" || dialog === "paste"}
-        onOpenChange={(next) => (next ? null : close())}
-        pending={dialog === "paste" ? save.isPending : start.isPending || held}
-        opener={opener}
-        title={t("personalMcp.connectTitle", { name })}
-        description={t("personalMcp.connectIntro")}
-        error={formError}
-        submitLabel={t(
-          dialog === "paste"
-            ? "personalMcp.agreePaste"
-            : "personalMcp.agreeSignIn",
-        )}
-        pendingLabel={t(
-          dialog === "paste" ? "settings.saving" : "personalMcp.leaving",
-        )}
-        onSubmit={(form) => {
-          setFormError(null);
-          if (dialog !== "paste") {
-            start.mutate();
-            return;
-          }
-          save.mutate(
-            String(form.get("token")),
-            // Detach the observer so the settled write and its token go now.
-            { onSettled: () => save.reset() },
-          );
-        }}
-      >
-        {consent}
-        {dialog === "paste" ? (
-          <TokenInput
-            label={t("personalMcp.pasteLabel")}
-            name="token"
-            hint={t("personalMcp.pasteHint")}
-          />
-        ) : null}
-      </FormDialog>
-      <ConfirmDialog
-        open={dialog === "disconnect"}
-        onOpenChange={(next) => (next ? null : close())}
-        title={t("personalMcp.disconnectTitle", { name })}
-        consequence={t(
-          kind === "bearer"
-            ? "personalMcp.disconnectPasted"
-            : "personalMcp.disconnectSignIn",
-        )}
-        tone="danger"
-        busy={disconnect.isPending}
-        confirmLabel={t("personalMcp.disconnect")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => disconnect.mutate()}
-      />
-    </RowListItem>
+        </>
+      }
+    >
+      {note === null ? null : <Text as="p">{note}</Text>}
+      {again && waysInto(server).length === 0 ? (
+        <Text as="p">{connectingText(t, server)}</Text>
+      ) : null}
+      <KeyValueList variant="grid" stack="sm" items={items} />
+    </ChoiceWindow>
   );
 }

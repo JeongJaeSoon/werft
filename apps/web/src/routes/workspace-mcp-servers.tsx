@@ -6,11 +6,13 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import type {
-  DiscoverWorkspaceMcpServerResponse,
-  WorkspaceMcpLeftOutReason,
-  WorkspaceMcpServer,
-  WorkspaceMcpServerList,
+import {
+  type DiscoverWorkspaceMcpServerResponse,
+  GOOGLE_DRIVE_MCP,
+  isGoogleDriveMcp,
+  type WorkspaceMcpLeftOutReason,
+  type WorkspaceMcpServer,
+  type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -20,6 +22,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  ChoiceList,
   EmptyState,
   Field,
   FieldDescription,
@@ -27,7 +30,9 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  OpenRow,
   Section,
+  ServiceMark,
   Skeleton,
   type StatusDotStatus,
   StatusText,
@@ -47,7 +52,12 @@ import { useEffect, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
+import { ChoiceWindow } from "../components/choice-window.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  McpServerMark,
+  mcpServerTitle,
+} from "../components/mcp-server-mark.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -134,7 +144,9 @@ export function WorkspaceMcpServers() {
   const { client } = useWerft();
   const servers = useQuery(workspaceMcpServersQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [registering, setRegistering] = useState(false);
+  const [registering, setRegistering] = useState<"pick" | "address" | null>(
+    null,
+  );
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
   // Read from the history entry, not a mark taken once: on its way in from
@@ -183,7 +195,7 @@ export function WorkspaceMcpServers() {
           onClick={(event) => {
             report(null);
             setOpener(event.currentTarget);
-            setRegistering(true);
+            setRegistering("pick");
           }}
         >
           <Plus aria-hidden="true" />
@@ -206,9 +218,16 @@ export function WorkspaceMcpServers() {
           <ServersTable servers={servers.data.items} onOutcome={report} />
         )}
       </div>
+      <PickServer
+        open={registering === "pick"}
+        servers={servers.data?.items ?? []}
+        onClose={() => setRegistering(null)}
+        onAddress={() => setRegistering("address")}
+        opener={opener}
+      />
       <RegisterServer
-        open={registering}
-        onOpenChange={setRegistering}
+        open={registering === "address"}
+        onOpenChange={(open) => (open ? null : setRegistering(null))}
         onOutcome={report}
         opener={opener}
       />
@@ -309,8 +328,10 @@ function ServerRow({
   readonly connect: ((outcome: Outcome | null) => void) | null;
 }) {
   const { t } = useI18n();
-  const { state } = server.connection;
-  const auth = authName(t, server.auth_kind);
+  const { state, account } = server.connection;
+  const auth = account?.service_account
+    ? t("drive.key")
+    : authName(t, server.auth_kind);
   const tools = server.unchecked
     ? t("workspaceMcp.unchecked.toolsUnread")
     : server.tools.length;
@@ -330,29 +351,36 @@ function ServerRow({
                 ? tools
                 : `${t("workspaceMcp.column.tools")} ${tools}`,
               server.agents?.length ? (
-                <AgentNames key="agents" agents={server.agents} />
+                <AgentNames key="agents" agents={server.agents} short />
               ) : null,
-              layers === null ? null : `${t("workspaceMcp.layers")} ${layers}`,
             ]}
           />
         }
       >
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <TextLink
-            asChild
-            variant="table"
-            className="wrap-anywhere text-foreground"
-          >
-            <Link
-              to="/settings/workspace/mcp-servers/$serverId"
-              params={{ serverId: server.id }}
+        <span className="flex min-w-0 items-center gap-2">
+          <McpServerMark id={server.id} server={server} size="cell" />
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 max-md:flex-nowrap">
+            <TextLink
+              asChild
+              variant="table"
+              className="wrap-anywhere text-foreground max-md:truncate"
             >
-              {server.name}
-            </Link>
-          </TextLink>
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            {new URL(server.url).host}
-          </Text>
+              <Link
+                to="/settings/workspace/mcp-servers/$serverId"
+                params={{ serverId: server.id }}
+              >
+                {mcpServerTitle(server)}
+              </Link>
+            </TextLink>
+            {/* On a phone the server's page says it: a row there is two lines. */}
+            <Text
+              as="span"
+              variant="meta"
+              className="wrap-anywhere max-md:hidden"
+            >
+              {new URL(server.url).host}
+            </Text>
+          </span>
         </span>
       </TableCell>
       <TableCell keepOnPhone className="whitespace-normal">
@@ -550,6 +578,44 @@ export function TakenBoxes<T extends string>({
         </Alert>
       )}
     </FormDialog>
+  );
+}
+
+/** Whose connections the server takes; an API from before the choice shows none. */
+export function LayerBoxes({
+  server,
+  ...window
+}: {
+  readonly server: WorkspaceMcpServer;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onOutcome: (outcome: Outcome) => void;
+  readonly opener: HTMLElement | null;
+}) {
+  const { t } = useI18n();
+  const { connection_layers: layers } = server;
+  if (!layers) return null;
+  return (
+    <TakenBoxes
+      of="layers"
+      name={mcpServerTitle(server)}
+      values={CONNECTION_LAYERS}
+      taken={layers}
+      label={(layer) => t(LAYER_NAMES[layer])}
+      put={(client, chosen, read, acknowledge) =>
+        unwrap(
+          client.PUT("/v1/workspace/mcp-servers/{id}/connection-layers", {
+            params: { path: { id: server.id } },
+            body: {
+              connection_layers: chosen,
+              expected_connection_layers: read,
+              ...acknowledge,
+            },
+          }),
+        )
+      }
+      {...window}
+    />
   );
 }
 
@@ -759,6 +825,102 @@ type RegisterBody = { name: string; url: string } & (
     }
   | { auth_kind: "none" }
 );
+
+/** The first step of registering: a service ready to use, or an address to enter. */
+function PickServer({
+  open,
+  servers,
+  onClose,
+  onAddress,
+  opener,
+}: {
+  readonly open: boolean;
+  readonly servers: readonly ListedMcpServer[];
+  readonly onClose: () => void;
+  readonly onAddress: () => void;
+  readonly opener: HTMLElement | null;
+}) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const taken = servers.some(({ url }) => isGoogleDriveMcp(url));
+  const add = useServerWrite(
+    async (client, { name, url, scope }: typeof GOOGLE_DRIVE_MCP) => {
+      const server = await unwrap(
+        client.POST("/v1/workspace/mcp-servers", {
+          body: { name, url, scope, auth_kind: "oauth" },
+        }),
+      );
+      // Google's servers ask a person themselves before a file is trashed or a
+      // shared one changed. Refused, it stays at reading, as its page shows.
+      await client
+        .PUT("/v1/workspace/mcp-servers/{id}/tools", {
+          params: { path: { id: server.id } },
+          body: {
+            tool_default: "allow_all",
+            tool_choices: {},
+            expected_tool_default: server.tool_default,
+            expected_tool_choices: {},
+          },
+        })
+        .catch(() => undefined);
+      return server;
+    },
+    {
+      onDone: (server) => {
+        onClose();
+        void navigate({
+          to: "/settings/workspace/mcp-servers/$serverId",
+          params: { serverId: server.id },
+        });
+      },
+      onRefused: setError,
+    },
+  );
+  return (
+    <ChoiceWindow
+      open={open}
+      onClose={() => {
+        setError(null);
+        onClose();
+      }}
+      opener={opener}
+      title={t("mcpRegister.title")}
+      description={t("mcpRegister.description")}
+      error={error}
+      busy={add.isPending}
+      closeLabel={t("common.cancel")}
+    >
+      <ChoiceList aria-label={t("mcpRegister.title")}>
+        <OpenRow
+          mark={<ServiceMark name="Google Drive" brand="google_drive" />}
+          title="Google Drive"
+          description={t(
+            add.isPending
+              ? "mcpRegister.adding"
+              : taken
+                ? "mcpRegister.taken"
+                : "drive.kinds",
+          )}
+          disabled={taken || add.isPending}
+          onOpen={() => {
+            setError(null);
+            add.mutate(GOOGLE_DRIVE_MCP);
+          }}
+        />
+        <OpenRow
+          title={t("mcpRegister.address")}
+          description={t("mcpRegister.addressBody")}
+          disabled={add.isPending}
+          onOpen={() => {
+            setError(null);
+            onAddress();
+          }}
+        />
+      </ChoiceList>
+    </ChoiceWindow>
+  );
+}
 
 const unacknowledged = (refusal: ApiError) =>
   reasonCode(refusal) === "private_address_unacknowledged";

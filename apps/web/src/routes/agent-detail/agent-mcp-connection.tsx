@@ -9,12 +9,18 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Badge, ConfirmDialog, RowAction, Text } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
+import { McpImpactLine } from "../../components/mcp-impact.tsx";
+import {
+  isGoogleDrive,
+  mcpServerTitle,
+} from "../../components/mcp-server-mark.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { isMessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { useLeave } from "../../services.tsx";
+import { DriveConnect, type DriveStep } from "../google-drive-connect.tsx";
 import { markMcpSignIn } from "../mcp-sign-in-mark.ts";
 import { FormDialog } from "../settings-entries.tsx";
 import { MCP_STATE_BADGE, TokenInput } from "../workspace-mcp-servers.tsx";
@@ -100,7 +106,9 @@ export function AgentConnection({
   >("none");
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const { name } = server;
+  const [step, setStep] = useState<DriveStep | null>(null);
+  const name = mcpServerTitle(server);
+  const drive = isGoogleDrive(server);
   const params = { path: { id: agentId, server_id: server.server_id } };
   const close = () => {
     setDialog("none");
@@ -199,34 +207,98 @@ export function AgentConnection({
       : t("workspaceMcp.tools", { count: String(connection.tool_count) }),
   ].filter((line) => line !== null);
 
+  const notReady = connection.sign_in_ready === false;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Text as="span" variant="meta">
-          {t("agentMcpConnection.title")}
-        </Text>
-        <Badge variant={MCP_STATE_BADGE[state]}>
-          {t(`workspaceMcp.state.${state}`)}
-        </Badge>
-        {details.length > 0 ? (
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            {details.join(" · ")}
+      {drive ? (
+        <DriveAccount
+          server={server}
+          connection={connection}
+          actions={
+            manages && connection.allowed ? (
+              <>
+                <RowAction
+                  {...(state === "active"
+                    ? {}
+                    : { variant: "default" as const })}
+                  disabled={busy}
+                  onClick={(event) => {
+                    onOutcome(null);
+                    setOpener(event.currentTarget);
+                    setStep("how");
+                  }}
+                >
+                  {t(
+                    start.isPending || held
+                      ? "workspaceMcp.connecting"
+                      : fresh
+                        ? "drive.connect.agent"
+                        : state === "active"
+                          ? "drive.details.again"
+                          : "workspaceMcp.reconnect",
+                  )}
+                </RowAction>
+                {connection.account?.service_account && state === "active" ? (
+                  <RowAction
+                    disabled={busy}
+                    onClick={(event) => {
+                      onOutcome(null);
+                      setOpener(event.currentTarget);
+                      setStep("share");
+                    }}
+                  >
+                    {t("drive.details.folders")}
+                  </RowAction>
+                ) : null}
+                {fresh ? null : (
+                  <RowAction
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => setDialog("disconnect")}
+                  >
+                    {t("personalMcp.disconnect")}
+                  </RowAction>
+                )}
+              </>
+            ) : null
+          }
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Text as="span" variant="meta">
+              {t("agentMcpConnection.title")}
+            </Text>
+            <Badge variant={MCP_STATE_BADGE[state]}>
+              {t(`workspaceMcp.state.${state}`)}
+            </Badge>
+            {details.length > 0 ? (
+              <Text as="span" variant="meta" className="wrap-anywhere">
+                {details.join(" · ")}
+              </Text>
+            ) : null}
+          </div>
+          <Text as="span" variant="meta">
+            {t(
+              connection.allowed
+                ? "agentMcpConnection.use"
+                : "agentMcpConnection.notTaken",
+            )}
           </Text>
-        ) : null}
-      </div>
-      <Text as="span" variant="meta">
-        {t(
-          connection.allowed
-            ? "agentMcpConnection.use"
-            : "agentMcpConnection.notTaken",
-        )}
-      </Text>
-      {connection.reauth_reason === null ? null : (
-        <Text as="span" variant="meta">
-          {t(`workspaceMcp.reauth.${connection.reauth_reason}`)}
-        </Text>
+          {connection.reauth_reason === null ? null : (
+            <Text as="span" variant="meta">
+              {t(`workspaceMcp.reauth.${connection.reauth_reason}`)}{" "}
+              {t("agentMcpConnection.again")}
+            </Text>
+          )}
+          {notReady && accepted.includes("oauth") && connection.allowed ? (
+            <Text as="span" variant="meta">
+              {t("workspaceMcp.signInNotReady")}
+            </Text>
+          ) : null}
+        </>
       )}
-      {manages && connection.allowed ? (
+      {!drive && manages && connection.allowed ? (
         <div className="flex flex-wrap gap-1">
           {accepted.includes("bearer") ? (
             <RowAction
@@ -242,7 +314,7 @@ export function AgentConnection({
           ) : null}
           {accepted.includes("oauth") ? (
             <RowAction
-              disabled={busy}
+              disabled={busy || notReady}
               aria-label={t("agentMcpConnection.signInFor", { name })}
               onClick={() => setDialog("signIn")}
             >
@@ -280,11 +352,20 @@ export function AgentConnection({
         open={dialog === "disconnect"}
         onOpenChange={(open) => (open ? null : close())}
         title={t("agentMcpConnection.disconnectTitle", { name })}
-        consequence={t(
-          connection.auth_kind === "bearer"
-            ? "agentMcpConnection.disconnectTokenConsequence"
-            : "agentMcpConnection.disconnectConsequence",
-        )}
+        consequence={
+          <>
+            {t(
+              drive
+                ? "drive.agentAccount.disconnect"
+                : connection.auth_kind === "bearer"
+                  ? "agentMcpConnection.disconnectTokenConsequence"
+                  : "agentMcpConnection.disconnectConsequence",
+            )}
+            {dialog === "disconnect" ? (
+              <McpImpactLine serverId={server.server_id} agentId={agentId} />
+            ) : null}
+          </>
+        }
         tone="danger"
         busy={disconnect.isPending}
         confirmLabel={t("agentMcpConnection.disconnect")}
@@ -320,6 +401,90 @@ export function AgentConnection({
           hint={t("workspaceMcp.register.tokenHint")}
         />
       </FormDialog>
+      {drive ? (
+        <DriveConnect
+          step={step}
+          onStep={setStep}
+          serverId={server.server_id}
+          subject={{ kind: "agent", agentId }}
+          email={connection.account?.email}
+          googleBody={t(
+            notReady ? "drive.google.blocked" : "drive.google.agent",
+          )}
+          googleDisabled={notReady}
+          onGoogle={() => {
+            setStep(null);
+            setDialog("signIn");
+          }}
+          onConnected={(connected) => {
+            if (connected.kind !== "agent") return;
+            onServers(connected.servers);
+            onOutcome({
+              kind: "notice",
+              text: t("agentMcpConnection.connected", { name }),
+            });
+          }}
+          opener={opener}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Which Google account the agent works in, and what that lets it see. */
+function DriveAccount({
+  server,
+  connection: { state, account, allowed, connected_by },
+  actions,
+}: {
+  readonly server: AgentWorkspaceMcpServer;
+  readonly connection: AgentMcpConnection;
+  readonly actions: ReactNode;
+}) {
+  const { t } = useI18n();
+  const title = t(
+    state === "active"
+      ? "drive.details.noEmail"
+      : state === "needs_reauth"
+        ? "drive.agentAccount.again"
+        : server.state === "active"
+          ? "drive.agentAccount.workspace"
+          : "drive.agentAccount.none",
+  );
+  const body = !allowed
+    ? "agentMcpConnection.notTaken"
+    : state === "needs_reauth"
+      ? "drive.agentAccount.againBody"
+      : state === "active"
+        ? account?.service_account
+          ? "drive.agentAccount.key"
+          : "drive.agentAccount.google"
+        : server.state === "active"
+          ? "drive.agentAccount.workspaceBody"
+          : "drive.agentAccount.noneBody";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
+        <Text as="span" weight="medium" className="wrap-anywhere">
+          {account?.email ?? title}
+        </Text>
+        {account && state === "needs_reauth" ? (
+          <Text as="span" variant="meta">
+            {title}
+          </Text>
+        ) : null}
+        <Text as="span" variant="meta">
+          {t(body)}
+        </Text>
+        {connected_by === null ? null : (
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {t("agentMcpConnection.connectedBy", {
+              name: connected_by.display_name,
+            })}
+          </Text>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1">{actions}</div>
     </div>
   );
 }

@@ -40,6 +40,7 @@ import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
+import { GoogleDriveSignInScreen } from "./routes/google-drive-sign-in.tsx";
 import {
   DeleteConversationScreen,
   HiddenConversationScreen,
@@ -60,7 +61,7 @@ import {
   SlackLinkCallbackScreen,
   type SlackLinkSearch,
   slackLinkSearch,
-} from "./routes/linked-accounts.tsx";
+} from "./routes/link-callback.tsx";
 import {
   LoginScreen,
   type LoginSearch,
@@ -478,6 +479,12 @@ const mcpServer = createRoute({
   component: McpServerScreen,
 });
 
+const googleDriveSignIn = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/mcp-servers/$serverId/sign-in",
+  component: GoogleDriveSignInScreen,
+});
+
 const networkAccess = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/network-access",
@@ -835,6 +842,7 @@ const routeTree = root.addChildren([
     connections,
     mcpServers,
     mcpServer,
+    googleDriveSignIn,
     networkAccess,
     secrets,
     settingsTransfer,

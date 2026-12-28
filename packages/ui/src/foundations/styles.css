@@ -713,7 +713,8 @@
         z-index: 1;
         inset: 0;
         height: auto;
-        transform: none;
+        /* TOUCH_CLASS's, which centers a layer of its own height. */
+        translate: none;
       }
     }
 
