@@ -222,6 +222,22 @@ test("nor one on a host, or with a value behind its ?, that went into a tool of 
   expect(await next.met(withValue)).toBe(true);
 });
 
+test("nor one that went into a tool, or was said, inside another", async () => {
+  const one = await session();
+  const inside = (address: string) =>
+    `https://go.example/?to=${encodeURIComponent(address)}`;
+  await one.given({ note: inside(A) });
+  await engineWrote(one.sessionId, {
+    type: "text",
+    text: inside("https://said.example/x"),
+  });
+  const next = await session();
+  await next.answered(`${A} https://said.example/x https://other.example/`);
+  expect(await next.met(A)).toBe(false);
+  expect(await next.met("https://said.example/x")).toBe(false);
+  expect(await next.met("https://other.example/")).toBe(true);
+});
+
 test("common words of a query close no address found by them", async () => {
   const one = await session();
   await one.given({ query: "docs" });

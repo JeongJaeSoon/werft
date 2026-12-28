@@ -5,6 +5,7 @@ import {
   webAddressDigests,
   webAddressesIn,
   webAddressOf,
+  writtenAddressesIn,
 } from "./web-addresses.ts";
 
 describe("a web address", () => {
@@ -56,6 +57,35 @@ describe("the addresses in a text", () => {
     webAddressesIn(`${"a-".repeat(200_000)} ${"a.".repeat(100_000)}`, {
       bare: true,
     });
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("the addresses the assistant wrote", () => {
+  const inner = "https://b.example/x?q=a%20b";
+  test.each([
+    `https://a.example/?to=${inner}`,
+    `https://a.example/?to=${encodeURIComponent(inner)}&n=1`,
+    `https://a.example/?to=${encodeURIComponent(encodeURIComponent(inner))}`,
+    `https://a.example/r/${inner}`,
+    encodeURIComponent(inner),
+    `go to ${encodeURIComponent(inner)}`,
+    `https://a.example/?to=${encodeURIComponent("b.example/x?q=a%20b")}`,
+  ])("one inside %s is one of them", (text) => {
+    expect([...writtenAddressesIn([text])]).toContain(inner);
+  });
+
+  test("one's own escapes make no other of it", () => {
+    const own = `https://a.example/${encodeURIComponent("결제")}/b%20c?q=d%20e`;
+    expect([...writtenAddressesIn([own])]).toEqual([own]);
+  });
+
+  test("many of them are read in no time", () => {
+    const started = performance.now();
+    writtenAddressesIn([
+      "https://a.example/?b=".repeat(20_000),
+      "a.example%2F".repeat(20_000),
+    ]);
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

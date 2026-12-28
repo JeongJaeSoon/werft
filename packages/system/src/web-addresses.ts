@@ -111,10 +111,10 @@ export function textsIn(value: unknown): { values: string[]; names: string[] } {
   return { values, names };
 }
 
-/** Escapes read back, however often a text was escaped, and in one case. */
-function plain(text: string): string {
-  let read = text.replaceAll("+", " ");
-  for (let round = 0; round < 5; round++) {
+/** The text, and it with its escapes read back once, twice, and so on. */
+function readBack(text: string): string[] {
+  const reads = [text];
+  for (let read = text; reads.length <= 5; reads.push(read)) {
     const next = read.replace(/(?:%[0-9a-f]{2})+/gi, (escaped) => {
       try {
         return decodeURIComponent(escaped);
@@ -125,6 +125,12 @@ function plain(text: string): string {
     if (next === read) break;
     read = next;
   }
+  return reads;
+}
+
+/** Escapes read back, however often a text was escaped, and in one case. */
+function plain(text: string): string {
+  const read = readBack(text.replaceAll("+", " ")).at(-1) ?? "";
   return read.normalize("NFC").trim().toLowerCase();
 }
 
@@ -167,14 +173,50 @@ export type GivenDigests = {
   values: readonly string[];
 };
 
+const STARTS = /^https?:\/\//i;
+/** A bare name whose path is escaped, as one stands behind another's `?`. */
+const ESCAPED_BARE =
+  /(?<![\p{L}\p{N}_@/.:%-])(?:[a-z0-9-]+\.)+[a-z]{2,}%[^\s<>"'`|\\^{}&=]*/giu;
+
+/**
+ * Every address the assistant wrote in these texts, one inside another's path
+ * or query too, escaped or not: a server may hand back that one alone.
+ */
+export function writtenAddressesIn(texts: readonly string[]): Set<string> {
+  const written = new Set<string>();
+  const add = (text: string) => {
+    for (const one of webAddressesIn(text, { bare: true })) written.add(one);
+  };
+  const left = [...texts];
+  for (const text of texts) add(text);
+  for (let text = left.pop(); text !== undefined; text = left.pop()) {
+    // An escaped one ends where the value it stands in does.
+    const pieces = text.split(/[?&]/);
+    if (pieces.length > 1) for (const piece of pieces) left.push(piece);
+    // Read back no further than where one shows: its own escapes are its own.
+    for (const read of pieces.length > 1 ? [text] : readBack(text)) {
+      const parts = read.split(/(?=https?:\/\/)/i);
+      const inner = STARTS.test(text) ? parts.slice(1) : parts;
+      if (inner.length === 0 || (parts.length === 1 && !STARTS.test(read))) {
+        continue;
+      }
+      for (const part of inner) {
+        if (STARTS.test(part)) add(part);
+        if (part !== text) left.push(part);
+      }
+      break;
+    }
+    for (const [raw] of text.matchAll(ESCAPED_BARE)) {
+      add(readBack(raw).find((read) => !/^[a-z0-9.-]+%/i.test(read)) ?? raw);
+    }
+  }
+  return written;
+}
+
 export function givenDigests(input: unknown): GivenDigests {
   const { values, names } = textsIn(input);
-  const addresses = new Set<string>();
-  for (const text of [...values, ...names]) {
-    for (const one of webAddressesIn(text, { bare: true })) addresses.add(one);
-  }
   return {
-    addresses: [...addresses].map((address) => {
+    addresses: [...writtenAddressesIn([...values, ...names])].map((address) => {
       const { exact, loose, host } = webAddressDigests(address);
       return { exact, loose, host };
     }),

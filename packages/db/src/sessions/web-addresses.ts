@@ -11,6 +11,7 @@ import {
   type WebAddressDigests,
   webAddressDigests,
   webAddressesIn,
+  writtenAddressesIn,
 } from "@werft-ai/system/web-addresses";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -242,7 +243,7 @@ export async function keepWrittenAddresses(
     if (call === null) return eventText(data) ?? [];
     return call.name.startsWith("mcp__") ? [] : textsIn(call.input).values;
   });
-  if (!hasAddress(texts)) return;
+  if (writtenAddressesIn(texts).size === 0) return;
   const personId = await assistantsPerson(tx, sessionId);
   if (personId === null) return;
   await keepSaidAddresses(tx, { personId, sessionId }, texts);
@@ -315,9 +316,7 @@ export async function keepSaidAddresses(
   place: Place,
   texts: readonly string[],
 ): Promise<void> {
-  const addresses = new Set(
-    texts.flatMap((text) => [...webAddressesIn(text, { bare: true })]),
-  );
+  const addresses = writtenAddressesIn(texts);
   if (addresses.size === 0) return;
   const said = [...addresses].map(webAddressDigests);
   const met = await metAmong(
