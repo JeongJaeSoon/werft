@@ -154,6 +154,16 @@ test.each(["deleted", "edited"] as const)(
   },
 );
 
+test("whoever wrote the first message is counted for the third, and its writer alone for what follows", async () => {
+  const second = await secondWithFirst();
+  await sendInput(db, owner, second.sessionId, THIRD);
+  const third = await cutOff(second);
+  expect(await writersOf(third)).toContain(idOf(other));
+  await ends(third);
+  await sendInput(db, owner, second.sessionId, "a later message");
+  expect(await writersOf(await takesTurn(third))).toEqual([idOf(owner)]);
+});
+
 test("whoever wrote either message is counted in every run", async () => {
   const both = [idOf(other), idOf(owner)].sort();
   const second = await secondWithFirst();

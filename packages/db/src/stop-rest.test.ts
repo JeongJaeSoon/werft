@@ -27,6 +27,7 @@ import {
   agents,
   apiKeys,
   installationConfig,
+  sessionStops,
   sessions,
   turns,
 } from "./schema.ts";
@@ -307,6 +308,21 @@ test("a stop sent once more changes nothing after a person's words", async () =>
   await ends(words);
   expect((await handed(worker))?.message).toEndWith("checks finished");
 });
+
+test.each(["with no word", "having lost its lease"] as const)(
+  "a turn stopped by one who may stop only that turn does not run again when its worker goes %s",
+  async (how) => {
+    const worker = await running();
+    await stops["the web"](worker);
+    // Theirs leaves the session at work: it is no hold.
+    await db
+      .delete(sessionStops)
+      .where(eq(sessionStops.sessionId, worker.sessionId));
+    await goes[how](worker);
+    expect(await queued(worker.sessionId)).toEqual([]);
+    expect(await setAside(worker.sessionId)).toEqual([]);
+  },
+);
 
 test("a run of a routine that was stopped does not go on, and its next run starts", async () => {
   const run = await running();
