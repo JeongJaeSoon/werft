@@ -1341,8 +1341,8 @@ case "$*" in
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
   *" ps -aq postgres") echo pg1 ;;
-  "ps -a --filter status="*"label=werft.installation="*) cat "${world}/workers-up" ;;
-  "ps -a --filter status="*) [ ! -e "${world}/ps-fails" ] || exit 1; cat "${world}/up" ;;
+  "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=werft.installation=t "*) cat "${world}/workers-up" ;;
+  "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=com.docker.compose.project=werft-test-ops "*) [ ! -e "${world}/ps-fails" ] || exit 1; cat "${world}/up" ;;
   *" exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -U postgres -d sessions")
     cat > "${world}/forgotten"
     [ ! -e "${world}/forget-fails" ] || { echo "the database has another connection" >&2; exit 3; } ;;

@@ -1017,7 +1017,7 @@ describe("backup → restore re-pin", () => {
       const { lines, reads } = await check();
       expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
       expect(reads).toEqual(first.keys);
-      return { check, commit, first, objects, replaced, store };
+      return { check, commit, first, objects, replaced, rows, store };
     }
 
     test("reads a checkpoint committed since, and none it read before", async () => {
@@ -1053,6 +1053,47 @@ describe("backup → restore re-pin", () => {
         await store.purge(part);
         expect((await check()).lines).toEqual([
           expect.stringContaining(`object missing ${part.key}`),
+        ]);
+      });
+    });
+
+    test("asks again of an object stated otherwise or not held, and of a row no longer held", async () => {
+      await withDir(async (dir) => {
+        const {
+          check,
+          first: { part },
+          objects,
+          rows,
+        } = await checked(join(dir, "read"));
+        const { read } = await check();
+        const { key, version } = part;
+        expect(await planProblems(objects, [part], read)).toEqual([]);
+        for (const other of [
+          { ...part, sha256: "0".repeat(64) },
+          { ...part, bytes: part.bytes + 1 },
+        ]) {
+          expect(await planProblems(objects, [other], read)).toEqual([
+            `${key} version ${version} does not read back`,
+          ]);
+        }
+
+        const empty = join(dir, "empty");
+        await writeFile(empty, "");
+        const listing = new Map([[JSON.stringify([key, version]), "listed"]]);
+        const fresh = await ReadObjects.open(empty, async () => listing);
+        const released = {
+          ...objects,
+          head: async () => ({ bytes: part.bytes, held: false }),
+        };
+        for (const _ of ["first", "second"]) {
+          expect(await planProblems(released, [part], fresh)).toEqual([
+            `${key} version ${version} is not held`,
+          ]);
+        }
+
+        rows[0] = rows[0]?.replace("|t|1", "|f|1") as string;
+        expect((await check()).lines).toEqual([
+          expect.stringContaining("versions_held is false"),
         ]);
       });
     });

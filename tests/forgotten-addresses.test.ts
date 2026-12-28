@@ -158,7 +158,7 @@ describe("an installation whose earlier addresses were cleared", () => {
 describe("while something else is connected to the database", () => {
   // PGlite has one connection: the view is stood in for, ahead of the real one.
   const others = async (rows: string) => {
-    await client.exec(`CREATE TABLE public.pg_stat_activity AS ${rows};
+    await client.exec(`CREATE VIEW public.pg_stat_activity AS ${rows};
       SET search_path = public, pg_catalog`);
   };
   const row = (database: string, pid: string, type: string) =>
@@ -176,6 +176,14 @@ describe("while something else is connected to the database", () => {
       ].join(" UNION ALL "),
       false,
     ],
+    [
+      "an app that comes while the tables are not locked yet",
+      `${row("current_database()", "1", "'client backend'")} WHERE (
+        SELECT count(*) FROM pg_locks WHERE mode = 'AccessExclusiveLock' AND granted
+          AND relation IN ('public.installation_component_addresses'::regclass,
+            'public.installation_host_addresses'::regclass)) < 2`,
+      false,
+    ],
   ])("%s", async (_, rows, kept) => {
     await others(rows);
     try {
@@ -188,7 +196,7 @@ describe("while something else is connected to the database", () => {
       expect(await left()).toHaveLength(kept ? 2 : 0);
     } finally {
       await client.exec(
-        "ROLLBACK; DROP TABLE public.pg_stat_activity; SET search_path = public",
+        "ROLLBACK; DROP VIEW public.pg_stat_activity; SET search_path = public",
       );
     }
   });

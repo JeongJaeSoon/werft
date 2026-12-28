@@ -803,7 +803,6 @@ start_apps() {
 forget_stopped_addresses() {
   local installation up=(--filter status=running --filter status=restarting --filter status=paused) found service
   installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
-  [ -n "$installation" ] || return 0
   found="$(docker ps -a "${up[@]}" --filter "label=com.docker.compose.project=${PROJECT}" \
     --format '{{.Label "com.docker.compose.service"}}' \
     && docker ps -a "${up[@]}" --filter "label=werft.installation=${installation}" --format worker)" || return 0
