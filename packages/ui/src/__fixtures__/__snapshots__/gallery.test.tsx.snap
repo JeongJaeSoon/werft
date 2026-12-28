@@ -424,7 +424,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
   <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col p-0 [&amp;>li:empty]:hidden [&amp;>li]:mt-6 [&amp;>li]:min-w-0 [&amp;>li[data-gap=run]]:mt-2 [&amp;>li:first-child]:mt-0">
     <li>
       <article data-slot="chat-message" data-side="other" class="group/message relative flex min-w-0 flex-col items-start pl-11">
-        <header class="sr-only">
+        <header class="sr-only left-0">
           <span class="sr-only">deploy</span>
           <span class="flex-none tabular-nums">14:02</span>
         </header>
@@ -438,7 +438,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </li>
     <li>
       <article data-slot="chat-message" data-side="self" class="group/message relative flex min-w-0 flex-col items-end">
-        <header class="sr-only">
+        <header class="sr-only left-0">
           <span class="sr-only">나</span>
           <span class="flex-none tabular-nums">14:03</span>
         </header>

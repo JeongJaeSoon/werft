@@ -5,9 +5,7 @@ import {
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
 import {
-  FILE_IDS_DESCRIPTION,
   HANDED_FILE_STATE_VALUES,
-  messageFileIdsSchema,
   messageFileSchema,
 } from "../domain/message-files.ts";
 import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
@@ -27,27 +25,13 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import {
-  MESSAGE_BLANK,
-  messageTextSchema,
-  messageWithFilesInputSchema,
-  saysSomething,
-} from "../shared/message-text.ts";
+import { messageTextSchema } from "../shared/message-text.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })
   .strict();
-export const postSessionMessageRequestSchema = sessionMessageSchema
-  .extend({
-    message: messageWithFilesInputSchema,
-    file_ids: messageFileIdsSchema
-      .optional()
-      .meta({ description: FILE_IDS_DESCRIPTION }),
-    mode: z.literal("enqueue").default("enqueue"),
-  })
-  .refine(saysSomething, MESSAGE_BLANK);
 export const postSessionMessageResponseSchema = z.object({
   turn_id: turnIdSchema,
   receipt_id: receiptIdSchema,
@@ -356,9 +340,6 @@ export const listTurnsQuerySchema = paginationQuerySchema;
 export const listTurnsResponseSchema = pageSchema(turnSummarySchema);
 export const getTurnResponseSchema = turnDetailSchema;
 
-export type PostSessionMessageRequest = z.infer<
-  typeof postSessionMessageRequestSchema
->;
 export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;

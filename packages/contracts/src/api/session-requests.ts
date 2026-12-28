@@ -1,18 +1,16 @@
 import { z } from "zod";
 import {
   FILE_IDS_DESCRIPTION,
+  MESSAGE_BLANK,
   messageFileIdsSchema,
-} from "../domain/message-files.ts";
+  messageWithFilesInputSchema,
+  saysSomething,
+} from "../domain/message-files-input.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
   paginationQuerySchema,
 } from "../shared/index.ts";
-import {
-  MESSAGE_BLANK,
-  messageWithFilesInputSchema,
-  saysSomething,
-} from "../shared/message-text.ts";
 import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
@@ -25,10 +23,8 @@ import {
   sessionRelationSchema,
   sessionTitleSchema,
 } from "./session.ts";
-import { windowEdgeSchema } from "./timeline.ts";
-
-/** How long an answer is waited for before the overview tells of it. */
-export const LONG_WAIT_MINUTES = 30;
+import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
+import { sessionMessageSchema } from "./turn.ts";
 
 // What a client sends about sessions. Apart from session.ts so a browser that
 // only reads answers does not download these.
@@ -153,6 +149,15 @@ export const createSessionRequestSchema = createSessionFieldsSchema
 export const updateSessionRequestSchema = z
   .object({ title: sessionTitleSchema })
   .strict();
+export const postSessionMessageRequestSchema = sessionMessageSchema
+  .extend({
+    message: messageWithFilesInputSchema,
+    file_ids: messageFileIdsSchema
+      .optional()
+      .meta({ description: FILE_IDS_DESCRIPTION }),
+    mode: z.literal("enqueue").default("enqueue"),
+  })
+  .refine(saysSomething, MESSAGE_BLANK);
 export const SESSION_SEARCH_MAX_CHARS = 200;
 function commaSeparatedValues(values: readonly string[]) {
   const value = `(?:${values.join("|")})`;
@@ -218,5 +223,8 @@ export const countSessionsQuerySchema = sessionFilterQuerySchema.extend({
 export type PermissionWaitRequest = z.infer<typeof permissionWaitRequestSchema>;
 export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 export type UpdateSessionRequest = z.infer<typeof updateSessionRequestSchema>;
+export type PostSessionMessageRequest = z.infer<
+  typeof postSessionMessageRequestSchema
+>;
 export type ListSessionsQuery = z.infer<typeof listSessionsQuerySchema>;
 export type CountSessionsQuery = z.infer<typeof countSessionsQuerySchema>;

@@ -504,7 +504,11 @@ export function createPostgresSessionUnitOfWork(
           githubPolicyStart,
           workspaceMcpStart,
           // One of files alone is called by them.
-          title: input.title ?? deriveSessionTitle(sent.message),
+          title:
+            input.title ??
+            (sent.message === input.message
+              ? null
+              : deriveSessionTitle(sent.message)),
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,

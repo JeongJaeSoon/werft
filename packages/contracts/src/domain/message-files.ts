@@ -1,18 +1,8 @@
 import { z } from "zod";
-import { MESSAGE_FILES_MAX, turnFileIdSchema } from "./turn-file-unread.ts";
+import { turnFileIdSchema } from "./turn-file-unread.ts";
 
 // Files a person attaches to a message. Each is uploaded on its own and named
 // by its id in the message that takes it.
-
-/** The uploads a message takes, in the order they are shown. */
-export const messageFileIdsSchema = z
-  .array(turnFileIdSchema)
-  .max(MESSAGE_FILES_MAX)
-  .refine((ids) => new Set(ids).size === ids.length, {
-    message: "Duplicate file",
-  });
-
-export const FILE_IDS_DESCRIPTION = `Up to ${MESSAGE_FILES_MAX} files by \`id\` from \`POST /v1/files\`, in the order shown. Each must be the sender's own upload in this workspace that no message took yet; otherwise 409 with \`details.reason_code\` \`file_unavailable\`. Their names become the message's last line.`;
 
 /** A file's name as its owner gave it: a label, never a path. */
 const messageFileNameSchema = z.string().min(1).max(255);
