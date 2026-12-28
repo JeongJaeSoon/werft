@@ -352,10 +352,11 @@ const SEEN: [string, (turn: HeldTurn) => Promise<unknown>][] = [
          )
          INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
            seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
-           requester_id)
+           requester_id, body, buffer_expires_at)
          SELECT gen_random_uuid(), workspace_id, agent_id, id, 1, 'T0TEAM',
-           'D0PERSON', $2, 'user', $3 FROM topic`,
-        [turnId, w.nextTs(), me],
+           'D0PERSON', $2, 'slack_user', 'U0POSTER', '가나상사',
+           now() + interval '10 minutes' FROM topic`,
+        [turnId, w.nextTs()],
       ),
   ],
 ];
