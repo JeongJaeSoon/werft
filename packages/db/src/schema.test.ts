@@ -134,6 +134,7 @@ describe("database schema", () => {
       "agent_pull_request_settings",
       "agent_pushed_branches",
       "agent_releases",
+      "agent_routine_digests",
       "agent_team_changes",
       "agent_team_periods",
       "agent_usage",
