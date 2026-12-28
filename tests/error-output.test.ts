@@ -34,6 +34,7 @@ const WRITES_STDERR: Readonly<Record<string, string>> = {
     "the audit record, masked, when the container's log cannot be written",
   "apps/egress-proxy/src/healthcheck.ts": "its verdict, through shownText",
   "apps/egress-proxy/src/logger.ts": "the proxy's log line",
+  "apps/worker/src/conversation/main.ts": "the conversation runtime's log line",
   "apps/worker/src/main.ts": "the worker's log line",
   "packages/adapters/execution/kubernetes/src/docker-pod-shape.ts":
     "a fixed usage sentence",
@@ -230,6 +231,9 @@ describe("what nothing caught ends the process with code 1, after one masked lin
     "a worker that has a session": `const { startProcess } = await import("@werft-ai/observability");
       const { uncaughtLog } = await import("./apps/worker/src/main.ts");
       const { SecretScrubber } = await import("./apps/worker/src/secret-scrubber.ts");
+      const { loggedAs } = await import("./apps/worker/src/message-of.ts");
+      // A sentence of the worker's own is the one its last line has.
+      globalThis.said = (error) => loggedAs(error, error.message);
       const secrets = new SecretScrubber([process.env.HELD]);
       startProcess({ service: "werft-worker" }, uncaughtLog(process.env, () => ({ secrets })));`,
   };
@@ -251,6 +255,7 @@ describe("what nothing caught ends the process with code 1, after one masked lin
         "-e",
         `${STARTED[who]}
          const failure = new Error("refused " + (process.env.HELD ?? "Bearer abc123"));
+         globalThis.said?.(failure);
          ${FAILS[event]}
          await Bun.sleep(2_000);
          console.log("went on");`,
