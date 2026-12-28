@@ -421,7 +421,7 @@ export async function tellNotSaved(
   input: FailingSaves & {
     sessionId: string;
     tooLarge: boolean;
-    repository: boolean;
+    pushable: boolean;
   },
 ): Promise<void> {
   const { sessionId } = input;
@@ -449,7 +449,7 @@ export async function tellNotSaved(
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => notSavedNoticeText(locale, input.repository),
+    text: (locale) => notSavedNoticeText(locale, input.pushable),
     dedupeKey,
   });
 }
@@ -462,7 +462,7 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string; repository: boolean },
+  input: FailingSaves & { sessionId: string; pushable: boolean },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -478,7 +478,7 @@ export async function tellSavesFailing(
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
       tells: "save.failing",
-      text: (locale) => savesFailingNoticeText(locale, input.repository),
+      text: (locale) => savesFailingNoticeText(locale, input.pushable),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;
@@ -493,18 +493,18 @@ export async function tellSavesFailing(
 /** The thread hears that a worker went without what it could not save. */
 export function enqueueUnsavedWorkNotice(
   tx: Database,
-  input: {
-    sessionId: string;
-    turnSequence: number;
-    savedAt: Date | null;
-    repository: boolean;
-  },
+  input: Parameters<SessionThreadNotices["enqueueUnsavedWorkNotice"]>[1],
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.dropped",
     text: (locale) =>
-      unsavedWorkNoticeText(locale, input.savedAt, input.repository),
+      unsavedWorkNoticeText(
+        locale,
+        input.savedAt,
+        input.leftFor,
+        input.repository,
+      ),
     dedupeKey: (workspaceId, linkId) =>
       unsavedWorkDedupeKey(
         workspaceId,

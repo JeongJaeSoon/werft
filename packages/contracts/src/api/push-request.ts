@@ -261,6 +261,8 @@ export const pushReceiptResultSchema = z.object({
   reason_code: pushReasonCodeSchema.nullable().optional(),
   // A session's own `git push` only: in whose name it went.
   identity: z.literal("github_app").optional(),
+  // Its actor pushed nothing: they looked at GitHub and said how it ended.
+  said_by_person: z.literal(true).optional(),
   // `attribution_mismatch` only: the commits that fail the check.
   mismatches: z
     .array(attributionMismatchSchema)

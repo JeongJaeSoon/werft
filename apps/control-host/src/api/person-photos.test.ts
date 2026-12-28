@@ -149,6 +149,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "refreshPersonalMcpTools.name",
     "refreshWorkspaceMcpTools.name",
     "server.name",
+    "session_allow.tool_name",
     "tools.name",
   ],
   "a skill or what holds one": [

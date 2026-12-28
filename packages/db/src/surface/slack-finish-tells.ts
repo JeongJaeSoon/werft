@@ -1,6 +1,7 @@
 import type { SlackStatusEmoji } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { ownTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { marksAsTheyStand } from "./slack-request-marks.ts";
 
@@ -55,6 +56,7 @@ export async function forgetEndedFinishTells(
       AND (w.session_id IS NULL OR w.state LIKE 'closed:%'
         OR CASE WHEN w.newer THEN w.asked_turn = 'completed'
           ELSE (SELECT t.status FROM turns t WHERE t.session_id = w.session_id
+                AND ${ownTurn(sql.raw("t"))}
               ORDER BY t.sequence DESC LIMIT 1) = 'completed'
             AND NOT EXISTS (SELECT 1 FROM agent_waits aw
               WHERE aw.session_id = w.session_id AND aw.state <> 'ended')
@@ -135,7 +137,8 @@ export function createPostgresSlackFinishTells(db: Database) {
           LEFT JOIN LATERAL (
             SELECT t.sequence, t.ended_at FROM turns t
             WHERE t.session_id = w.session_id
-              AND (NOT w.newer OR t.sequence = w.asked_sequence)
+              AND CASE WHEN w.newer THEN t.sequence = w.asked_sequence
+                ELSE ${ownTurn(sql.raw("t"))} END
             ORDER BY t.sequence DESC LIMIT 1) last ON true
           LEFT JOIN LATERAL (
             SELECT o.slack_ts, o.thread_ts, o.sources_turn FROM slack_outbox o

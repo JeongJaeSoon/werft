@@ -618,14 +618,20 @@ async function called(
 const GITHUB = { name: "github", id: null };
 
 /** A receipt the service writes under a call's request. */
-const wrote = (s: Working, operation: ReceiptOperation, requestId: string) =>
+const wrote = (
+  s: Working,
+  operation: ReceiptOperation,
+  requestId: string,
+  failed?: Record<string, unknown>,
+) =>
   db.insert(receipts).values({
     id: randomUUID(),
     ownerId: s.workspaceId,
     operation,
     targetRef: { session_id: s.sessionId, request_id: requestId },
     requestId,
-    status: "succeeded",
+    status: failed === undefined ? "succeeded" : "failed",
+    result: failed ?? null,
   });
 
 /** What the stream's projection leaves of a call that came back, or did not. */
@@ -1024,6 +1030,28 @@ describe("what is left unconfirmed", () => {
         await pass();
         expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
       });
+
+      test.each([
+        ["refused it", { status: 422 }, []],
+        [
+          "did not answer it",
+          { status: null, unanswered: true },
+          [{ kind: "tool", server: "GitHub", tool }],
+        ],
+      ])(
+        "is told once GitHub %s only where it may have been done",
+        async (_, failed, left) => {
+          const s = await working(await world());
+          const requestId = randomUUID();
+          await called(s, GITHUB, tool, requestId);
+          await wrote(s, ends, requestId, failed);
+          await end(s, "terminate");
+          await pass();
+          expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual(
+            left as never,
+          );
+        },
+      );
 
       test.each([
         ["the token it was made with", ["mint_github_token"]],
@@ -1860,8 +1888,14 @@ describe("a turn its worker ended on a request that expired", () => {
           as: "requester",
           session: { title: "Fix the build" },
           workKinds: [],
+          pushable: true,
         },
       ]);
+      await db
+        .update(sessions)
+        .set({ checkpointPendingReason: "workspace_too_large" })
+        .where(eq(sessions.id, s.sessionId));
+      expect(await inbox(w, w.requester)).toMatchObject([{ pushable: false }]);
       // It says nothing was cut off, so the session lists no such work.
       expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
       await db.update(sessions).set(ends).where(eq(sessions.id, s.sessionId));

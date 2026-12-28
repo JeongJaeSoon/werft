@@ -18,6 +18,8 @@ import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 export function ConnectTab({ agent }: { readonly agent: Agent }) {
   const { t } = useI18n();
   const manages = useManagesAgent();
+  // An older server has no such setting.
+  const accountChannels = agent.agent_account_public_channels !== undefined;
   return (
     <SectionNavLayout
       label={t("integrations.sectionNav")}
@@ -25,6 +27,9 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
         {
           items: [
             { id: "con-mcp", label: t("agentWorkspaceMcp.title") },
+            ...(accountChannels
+              ? [{ id: "con-account", label: t("agentAccountChannels.title") }]
+              : []),
             ...(manages
               ? [{ id: "con-addr", label: t("agentEgress.allowed.title") }]
               : []),
@@ -36,8 +41,12 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
     >
       <TabSection anchor="con-mcp">
         <AgentWorkspaceMcp agentId={agent.id} />
-        <AgentAccountChannels agent={agent} manages={manages} />
       </TabSection>
+      {accountChannels ? (
+        <TabSection anchor="con-account">
+          <AgentAccountChannels agent={agent} manages={manages} />
+        </TabSection>
+      ) : null}
       {/* Its admins and the workspace's; the server refuses anyone else. */}
       {manages ? (
         <TabSection anchor="con-addr">

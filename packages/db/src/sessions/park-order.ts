@@ -22,6 +22,7 @@ import {
 } from "../schema.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 import { HEAVY_TOKEN_USE } from "./token-pause.ts";
+import { ownTurn } from "./turn-projections.ts";
 
 // A turn already carried on, or whose requests a close cancelled, is no
 // group any more.
@@ -39,7 +40,11 @@ export function uncontinued(sessionId: string) {
   );
 }
 
-/** The turns still to run, in order, and the last sequence that left the queue. */
+/**
+ * The turns still to run, in order, and the last sequence that left the queue.
+ * One a rest set aside only takes its place among them: turns that run may
+ * come before it.
+ */
 async function stillToRun(
   tx: Database,
   sessionId: string,
@@ -47,7 +52,13 @@ async function stillToRun(
   const [left] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
-    .where(and(eq(turns.sessionId, sessionId), ne(turns.status, "queued")));
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        ne(turns.status, "queued"),
+        ownTurn(sql.raw('"turns"')),
+      ),
+    );
   const after = left?.sequence ?? 0;
   const queued = await tx
     .select({ sequence: turns.sequence })

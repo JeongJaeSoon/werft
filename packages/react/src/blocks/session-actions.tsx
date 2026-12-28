@@ -13,6 +13,7 @@ import {
   ConfirmDialog,
   cn,
   formatTimestamp,
+  RequestPages,
   RequestStack,
   Text,
   Tooltip,
@@ -50,10 +51,11 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
+import { useArrived } from "./arrived-request.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { PermissionRow, QuestionRow } from "./request-row.tsx";
-import { waitedWords } from "./request-words.tsx";
+import { requestTitle, waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -83,8 +85,8 @@ export interface SessionActionProps {
 /**
  * A permission request as the full card, as one line of a list, or as a
  * list line under its session's name (`heading`), the answer at its end.
- * `composer` stacks every request, questions too, in one box on the session's
- * message box.
+ * `composer` shows the requests, questions too, one at a time in one box on
+ * the session's message box.
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
 
@@ -147,6 +149,14 @@ const SESSION_REFUSALS = [
   "CHECKPOINT_UNAVAILABLE",
 ] as const;
 
+// Somebody decided the request first: how, rather than only that it is over.
+const DECIDED = [
+  ["already_allowed", "request.alreadyAllowed"],
+  ["already_allowed_session", "request.alreadyAllowedSession"],
+  ["already_denied", "request.alreadyDenied"],
+  ["already_answered", "request.alreadyAnswered"],
+] as const;
+
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
 const CALLER_LIMITED = {
@@ -174,6 +184,8 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
       reasonCode(error) === "requester_inactive"
     )
       return t("session.refused.requester_inactive");
+    const decided = DECIDED.find(([how]) => how === reasonCode(error));
+    if (error.code === "REQUEST_EXPIRED" && decided) return t(decided[1]);
     const code = SESSION_REFUSALS.find((known) => known === error.code);
     if (code) return t(`session.refused.${code}`);
     return refusal?.(error) ?? t("session.command.refused");
@@ -388,6 +400,8 @@ export function RecoveryDecisions({
   );
 }
 
+const NO_REQUESTS: readonly PendingRequest[] = [];
+
 /** The session's open requests, each answerable where it is drawn. */
 export function PendingAnswers({
   sessionId,
@@ -452,10 +466,19 @@ export function PendingAnswers({
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
   const stacked = layout === "composer";
-  // Those on the screen when the list first drew any; the rest came since.
-  const firstListed = useRef<ReadonlySet<string> | null>(null);
-  if (items.length > 0)
-    firstListed.current ??= new Set(items.map((one) => one.request_id));
+  const arrived = useArrived(stacked ? items : NO_REQUESTS);
+  // The one in view, of several; once it goes, the one that takes its place.
+  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
+  const viewedAt = (() => {
+    const found = items.findIndex((one) => one.request_id === viewed?.id);
+    return found >= 0
+      ? found
+      : Math.max(0, Math.min(viewed?.at ?? 0, items.length - 1));
+  })();
+  const view = (at: number) => {
+    const request = items[at];
+    if (stacked && request) setViewed({ id: request.request_id, at });
+  };
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -509,7 +532,7 @@ export function PendingAnswers({
   const answered = useRef<string | null>(null);
   // The answered request leaves the list as its answer goes. Its card stays,
   // hidden, until the answer settles: a refused one comes back as it was
-  // left, its typed reason and the refusal on it.
+  // left, the refusal on it.
   const sentRequest = useRef<PendingRequest | null>(null);
   const goingId = sentRequest.current?.request_id;
   const going =
@@ -619,6 +642,7 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
+    view(items.findIndex((request) => request.request_id === body.request_id));
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -644,6 +668,13 @@ export function PendingAnswers({
       onError: (error) => {
         answered.current = null;
         returned.current = { id: body.request_id, from };
+        setViewed({
+          id: body.request_id,
+          at: Math.max(
+            0,
+            items.findIndex((one) => one.request_id === body.request_id),
+          ),
+        });
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -721,18 +752,20 @@ export function PendingAnswers({
       }
     />
   );
-  const allow = (request: PendingRequest) => () =>
-    send({
-      request_id: request.request_id,
-      kind: "permission",
-      action: "allow",
-    });
-  const deny = (request: PendingRequest) => (text: string) =>
+  const allow =
+    (request: PendingRequest) =>
+    (forSession = false) =>
+      send({
+        request_id: request.request_id,
+        kind: "permission",
+        action: "allow",
+        ...(forSession ? { remember: "session" as const } : {}),
+      });
+  const deny = (request: PendingRequest) => () =>
     send({
       request_id: request.request_id,
       kind: "permission",
       action: "deny",
-      ...(text ? { reason: text } : {}),
     });
   const stackedRow = (request: PendingRequest) => {
     const shared = {
@@ -743,7 +776,6 @@ export function PendingAnswers({
       reason: reason === undefined ? reasonFor(request) : undefined,
       error: errorFor(request),
       expiredText: expiredFor(request),
-      arrived: firstListed.current?.has(request.request_id) === false,
     };
     return request.kind === "permission" ? (
       <PermissionRow
@@ -796,6 +828,11 @@ export function PendingAnswers({
               : undefined
         }
       />
+      <output className="sr-only">
+        {arrived === undefined
+          ? null
+          : t("request.arrived", { request: requestTitle(t, arrived).text })}
+      </output>
       {reason === undefined || summary ? null : <Reason text={reason} />}
       {parkedUntil === undefined || summary ? null : (
         <Reason
@@ -820,22 +857,33 @@ export function PendingAnswers({
         <RequestStack
           hidden={items.length === 0}
           joined={joined}
-          count={
-            items.length > 1
-              ? t("request.waiting", { count: items.length })
-              : undefined
+          pages={
+            items.length > 1 ? (
+              <RequestPages
+                label={t("request.waiting", { count: items.length })}
+                at={viewedAt + 1}
+                total={items.length}
+                previousLabel={t("request.previous")}
+                nextLabel={t("request.next")}
+                onMove={(at) => view(at - 1)}
+              />
+            ) : undefined
           }
         >
-          <ul className="m-0 flex list-none flex-col divide-y p-0">
-            {drawnItems.map((request) => (
-              <li
-                key={request.request_id}
-                data-request={request.request_id}
-                hidden={request === going}
-              >
-                {stackedRow(request)}
-              </li>
-            ))}
+          <ul className="m-0 flex list-none flex-col p-0">
+            {drawnItems
+              .filter(
+                (request) => request === going || request === items[viewedAt],
+              )
+              .map((request) => (
+                <li
+                  key={request.request_id}
+                  data-request={request.request_id}
+                  hidden={request === going}
+                >
+                  {stackedRow(request)}
+                </li>
+              ))}
           </ul>
         </RequestStack>
       ) : (
@@ -897,10 +945,8 @@ export function PendingAnswers({
                       t("session.answer.allowFor", { tool, session: short }),
                     denyName: (tool) =>
                       t("session.answer.denyFor", { tool, session: short }),
-                    denyReason: t("session.answer.denyReason"),
-                    denyReasonOpen: t("session.answer.denyReasonOpen"),
                   }}
-                  onAllow={allow(request)}
+                  onAllow={() => allow(request)()}
                   onDeny={deny(request)}
                 />
               ) : summary ? (

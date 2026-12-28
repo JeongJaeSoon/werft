@@ -536,7 +536,9 @@ describe("성과 규칙", () => {
 
   test("왼쪽 목차가 네 묶음과 그 수를 보이고, 누르면 그 묶음으로 간다", async () => {
     await opened();
-    const nav = within(screen.getByRole("navigation", { name: "성과 규칙" }));
+    const nav = within(
+      screen.getByRole("navigation", { name: "이 쪽의 구역" }),
+    );
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "AI 판정 설정",
       "구분3",

@@ -28,6 +28,8 @@ export const sessionFilesKo = {
   "attach.preparing": "준비하는 중",
   "attach.keptTooLarge": "세션에 보관할 수 있는 크기보다 큽니다",
   "attach.missing": "작업이 끝났을 때 파일이 없었습니다",
+  "session.slack.channelUntold": "#이름을 볼 수 없는 채널",
+  "session.slack.nameUntold": "@이름을 알 수 없는 사람",
   "session.unreadFiles.title": "읽지 못한 파일",
   "session.unreadFiles.unnamed": "이름 없는 파일",
   "session.unreadFile.no_permission":
@@ -88,6 +90,8 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "attach.preparing": "Getting ready",
   "attach.keptTooLarge": "too large to keep in the session",
   "attach.missing": "not there when the work ended",
+  "session.slack.channelUntold": "#a channel you can’t see the name of",
+  "session.slack.nameUntold": "@someone whose name is unknown",
   "session.unreadFiles.title": "Files it could not read",
   "session.unreadFiles.unnamed": "File without a name",
   "session.unreadFile.no_permission":
@@ -150,6 +154,8 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "attach.preparing": "準備中",
   "attach.keptTooLarge": "セッションに保管できるサイズを超えています",
   "attach.missing": "作業が終わったときにファイルがありませんでした",
+  "session.slack.channelUntold": "#名前を表示できないチャンネル",
+  "session.slack.nameUntold": "@名前がわからない人",
   "session.unreadFiles.title": "読めなかったファイル",
   "session.unreadFiles.unnamed": "名前のないファイル",
   "session.unreadFile.no_permission":

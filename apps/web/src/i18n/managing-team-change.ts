@@ -96,7 +96,7 @@ export const managingTeamChangeKo = {
   "teamCut.reconnectBody":
     "넣은 값은 다음 주소로 나가는 요청에만 붙습니다: {hosts}",
   "teamCut.reconnectAsk":
-    "주소는 워크스페이스 어드민이 허용해야 열립니다. 막히면 이 탭의 막힌 기록에서 허용을 요청하세요.",
+    "주소는 워크스페이스 어드민이 허용해야 열립니다. 막히면 이 탭의 막힌 주소에서 허용을 요청하세요.",
   "teamCut.reconnecting": "연결하는 중…",
   "teamCut.reconnected": "다시 연결했습니다: {name}",
   "teamCut.taken":
@@ -206,7 +206,7 @@ export const managingTeamChangeEn: Record<
   "teamCut.reconnectBody":
     "The value you enter is added only to requests to {hosts}.",
   "teamCut.reconnectAsk":
-    "A workspace admin has to allow the address. If it is refused, ask for it under the refusal log in this tab.",
+    "A workspace admin has to allow the address. If it is blocked, ask for it under Blocked addresses in this tab.",
   "teamCut.reconnecting": "Connecting…",
   "teamCut.reconnected": "Reconnected {name}.",
   "teamCut.taken":
@@ -314,7 +314,7 @@ export const managingTeamChangeJa: Record<
   "teamCut.reconnectFor": "{name}を接続し直す",
   "teamCut.reconnectBody": "入れた値は{hosts}へのリクエストにだけ付きます。",
   "teamCut.reconnectAsk":
-    "アドレスはワークスペースの管理者が許可すると開きます。拒否されたら、このタブの拒否の記録から許可を依頼してください。",
+    "アドレスはワークスペースの管理者が許可すると開きます。ブロックされたら、このタブのブロックされたアドレスから許可を依頼してください。",
   "teamCut.reconnecting": "接続しています…",
   "teamCut.reconnected": "{name}を接続し直しました。",
   "teamCut.taken":

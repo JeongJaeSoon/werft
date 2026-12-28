@@ -1,7 +1,4 @@
-import {
-  WORKSPACE_MANAGER_ROLES,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
   ApprovalPlace,
   ApproverCandidate,
@@ -12,6 +9,7 @@ import type {
   AnswerMembership,
   ChannelMemberCheckable,
 } from "../surface/ports/channel-member-checkable.ts";
+import { roleHolds } from "./permission-policy.ts";
 
 /** The one membership question the approver table asks of a channel. */
 export type AnswerMembershipCheck = Pick<
@@ -104,8 +102,6 @@ export const requesterAt = (
     ? (at.holderUserId ?? null)
     : at.requesterUserId;
 
-const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-
 const same = (a: string | null, b: string) =>
   a !== null && a.toLowerCase() === b.toLowerCase();
 
@@ -114,7 +110,7 @@ function named(at: RequestPlace, person: ApproverCandidate): boolean {
   const rule = APPROVERS[at.place];
   return (
     (rule.requester && same(requesterAt(at), person.userId)) ||
-    (rule.managers && MANAGERS.includes(person.role)) ||
+    (rule.managers && roleHolds(person.role, "agent.manage")) ||
     (rule.agentAdmins && person.agentAdmin)
   );
 }

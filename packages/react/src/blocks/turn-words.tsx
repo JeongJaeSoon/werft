@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { KeyValueList } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
-import { useBlockText } from "./text.ts";
+import { type BlockText, useBlockText } from "./text.ts";
 
 type Brief = NonNullable<TurnSummary["brief"]>;
 
@@ -18,16 +18,29 @@ export const isProposed = (turn: TurnSummary): boolean =>
  * words, or its goal when they wrote none. An older server tells no part
  * apart, so its whole message is shown.
  */
-export const instructionOf = (turn: TurnSummary): string =>
-  turn.person_message ??
-  (isProposed(turn) ? turn.brief?.goal : undefined) ??
-  turn.message;
+export const instructionOf = (turn: TurnSummary, t: BlockText): string =>
+  namesTold(
+    turn.person_message ??
+      (isProposed(turn) ? turn.brief?.goal : undefined) ??
+      turn.message,
+    t,
+  );
+
+/** The text, with words for each Slack name the server did not tell. */
+const namesTold = (text: string, t: BlockText): string =>
+  text.replace(/<([@#])[A-Z][A-Z0-9]+>/g, (_, sign: string) =>
+    t(
+      sign === "#" ? "session.slack.channelUntold" : "session.slack.nameUntold",
+    ),
+  );
 
 /** The goal the agent made of a request, and when it is done. */
 export function BriefText({ brief }: { readonly brief: Brief }) {
   const { t } = useBlockText();
   const words = (text: string) => (
-    <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>
+    <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+      {namesTold(text, t)}
+    </span>
   );
   return (
     <KeyValueList

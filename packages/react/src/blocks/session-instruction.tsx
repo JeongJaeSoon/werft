@@ -155,9 +155,9 @@ export function Instruction({
     <span className="italic">{t("session.sourceDeleted")}</span>
   ) : turn.files ? (
     // The cards name them.
-    withoutFileNames(instructionOf(turn))
+    withoutFileNames(instructionOf(turn, t))
   ) : (
-    instructionOf(turn)
+    instructionOf(turn, t)
   );
   const proposed = !turn.source_deleted_at && isProposed(turn);
   if (isInserted(turn, opensFor !== undefined)) {
