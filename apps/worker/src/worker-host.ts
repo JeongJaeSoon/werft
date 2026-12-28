@@ -426,7 +426,6 @@ export class WorkerHost {
         );
       }
     }
-    const scrubbed = scrubbingGateway(this.options.gateway, this.scrubber);
     const publisher = new EventPublisher({
       gateway: this.options.gateway,
       scrubber: this.scrubber,
@@ -468,7 +467,7 @@ export class WorkerHost {
       );
     });
     this.pending = new PendingRequestRegistry({
-      gateway: scrubbed,
+      gateway: scrubbingGateway(this.options.gateway, this.scrubber),
       eventsStored: (toolUseId, askedAt) =>
         publisher.toolUseStored(
           toolUseId,
