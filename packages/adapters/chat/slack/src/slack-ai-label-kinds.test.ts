@@ -20,6 +20,7 @@ import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import {
+  SLACK_OUTBOX_MESSAGES,
   SLACK_TEXT_MAX,
   slackOutboxAiLabel,
   slackOutboxPresentation,
@@ -347,13 +348,15 @@ describe("the AI line on outbox rows", () => {
               const last = sent.at(-1);
               expect(last?.text).toEndWith(`\n\n${slackAiLabelText(locale)}`);
               expect(last?.text?.split("Werft")).toHaveLength(2);
-              // Whole, or cut with "…" before the line.
+              // Whole, or cut and said so before the line.
               const said = last?.text?.slice(
                 0,
                 -`\n\n${slackAiLabelText(locale)}`.length,
               );
               if (LONG.has(kind) && said !== slackOutboxText({ text })) {
-                expect(said).toEndWith("…");
+                expect(said).toEndWith(
+                  `…\n\n${SLACK_OUTBOX_MESSAGES[locale ?? "en"].cut}`,
+                );
               }
               if (last?.blocks === undefined || last.blocks.length === 0) {
                 // Text alone only once Slack refused the blocks.

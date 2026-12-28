@@ -4,7 +4,12 @@ import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
-import { SLACK_TEXT_MAX } from "./slack-outbox-render.ts";
+import {
+  SLACK_OUTBOX_MESSAGES,
+  SLACK_TEXT_MAX,
+} from "./slack-outbox-render.ts";
+
+const CUT = `…\n\n${SLACK_OUTBOX_MESSAGES.en.cut}`;
 
 // A conversation turn's answer, posted in its thread under the agent's name,
 // ending with the AI line.
@@ -225,7 +230,7 @@ describe("a conversation reply row", () => {
     await deliver(row({ text: "&".repeat(16_000), locale: "en" }));
     const text = posted[0]?.text ?? "";
     expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(text.endsWith("…\n\nAI agent · Werft")).toBe(true);
+    expect(text.endsWith(`${CUT}\n\nAI agent · Werft`)).toBe(true);
   });
 
   test.each([
@@ -248,7 +253,7 @@ describe("a conversation reply row", () => {
       const text = posted[0]?.text ?? "";
       expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
       expect(text).toContain(
-        `…\n\n${tail}\n\n<https://app.example/sessions/x|`,
+        `${CUT}\n\n${tail}\n\n<https://app.example/sessions/x|`,
       );
     },
   );

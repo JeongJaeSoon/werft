@@ -52,7 +52,13 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
+        | "emptyReply"
+        | "uncertain"
+        | "link"
+        | "web"
+        | "api"
+        | "afterTurn"
+        | "cut",
         string
       >
     >
@@ -65,6 +71,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
+    cut: "답이 길어 앞부분만 올렸습니다.",
   },
   ja: {
     emptyReply: "回答が完了しました。内容はWebで確認してください",
@@ -73,6 +80,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
+    cut: "回答が長いため、最初の部分だけを投稿しました。",
   },
   en: {
     emptyReply: "The answer is done. See it on the web",
@@ -81,6 +89,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
+    cut: "The answer is long, so only its first part is posted here.",
   },
 };
 
@@ -186,7 +195,9 @@ export function slackOutboxText(
   let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
   if (text.length <= room + 1) return text + link;
   // Too long: the body is cut ahead of its last lines, which go whole.
+  const said = `\n\n${SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE].cut}`;
   let after = link;
+  room -= said.length;
   if (body.tail !== undefined && body.text.endsWith(body.tail)) {
     const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
     text = escaped(
@@ -210,7 +221,7 @@ export function slackOutboxText(
     piece = escaped(text.slice(0, cut));
     cut -= piece.length - room;
   }
-  return `${piece}…${after}`;
+  return `${piece}…${said}${after}`;
 }
 
 /** An answer's words as the blocks its post shows; null when they do not fit. */

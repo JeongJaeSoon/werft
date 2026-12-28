@@ -257,6 +257,14 @@ describe("finalReplyText", () => {
     ).toBe("Found it.\n\nHere it is.");
   });
 
+  test("joins the parts of a long answer with nothing between, and keeps one whose start is gone", () => {
+    const more = (value: string) => said({ text: value, continues: true });
+    expect(
+      finalReplyText([text("One."), text("Two, "), more("three"), more(".")]),
+    ).toBe("One.\n\nTwo, three.");
+    expect(finalReplyText([tool, more("the end.")])).toBe("the end.");
+  });
+
   test("is empty when the turn ended on a tool call or said nothing", () => {
     expect(finalReplyText([text("Looking."), tool])).toBe("");
     expect(finalReplyText([{ payload: null }])).toBe("");
@@ -264,6 +272,7 @@ describe("finalReplyText", () => {
 });
 
 describe("slackOutboxText", () => {
+  const cut = `…\n\n${SLACK_OUTBOX_MESSAGES.en.cut}`;
   const link = `\n\n<https://console.example/sessions/s1|${SLACK_OUTBOX_MESSAGES.en.link}>`;
 
   test("labels the link in the body's language, English without one", () => {
@@ -368,21 +377,21 @@ describe("slackOutboxText", () => {
   test("cuts to Slack's limit, never inside an escape or a surrogate pair", () => {
     // chat.postMessage truncates text past 40,000 characters.
     expect(SLACK_TEXT_MAX).toBe(40_000);
-    const room = SLACK_TEXT_MAX - link.length;
+    const room = SLACK_TEXT_MAX - link.length - cut.length + 1;
     const url = "https://console.example/sessions/s1";
     const entity = slackOutboxText({
-      text: `${"a".repeat(room - 3)}&&&&`,
+      text: `${"a".repeat(room - 3)}${"&".repeat(40)}`,
       link_url: url,
     });
     expect(entity.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(entity).toEndWith(`aa…${link}`);
+    expect(entity).toEndWith(`aa${cut}${link}`);
 
     const emoji = slackOutboxText({
-      text: `${"a".repeat(room - 2)}😀😀`,
+      text: `${"a".repeat(room - 2)}${"😀".repeat(60)}`,
       link_url: url,
     });
     expect(emoji.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(emoji).toEndWith(`a…${link}`);
+    expect(emoji).toEndWith(`a${cut}${link}`);
     // Throws on a lone surrogate.
     expect(() => encodeURIComponent(emoji)).not.toThrow();
 
@@ -392,17 +401,37 @@ describe("slackOutboxText", () => {
       link_url: url,
     });
     expect(over.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(over).toEndWith(`a…${link}`);
+    expect(over).toEndWith(`a${cut}${link}`);
   });
 
+  test.each([
+    ["ko", "답이 길어 앞부분만 올렸습니다.", "웹에서 열기"],
+    [
+      "en",
+      "The answer is long, so only its first part is posted here.",
+      "Open on the web",
+    ],
+    ["ja", "回答が長いため、最初の部分だけを投稿しました。", "Webで開く"],
+  ] as const)(
+    "says in the reader's language (%s) that a long answer was cut, and links to all of it",
+    (locale, words, open) => {
+      const url = "https://console.example/sessions/s1";
+      const post = (length: number) =>
+        slackOutboxText({ text: "가".repeat(length), link_url: url, locale });
+      expect(post(20_000)).toBe(`${"가".repeat(20_000)}\n\n<${url}|${open}>`);
+      expect(post(60_000)).toEndWith(`가…\n\n${words}\n\n<${url}|${open}>`);
+      expect(post(60_000).length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
+    },
+  );
+
   test("a cut that leaves a code fence open escapes what the fence held", () => {
-    const cut = slackOutboxText({
+    const post = slackOutboxText({
       text: `\`\`\`\n<!channel> <@U2> <@U1>\n${"a".repeat(SLACK_TEXT_MAX)}\n\`\`\``,
       mention_user_ids: ["U1"],
     });
-    expect(cut.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(cut).toStartWith("```\n&lt;!channel&gt; &lt;@U2&gt; &lt;@U1&gt;\n");
-    expect(cut).toEndWith("a…");
+    expect(post.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
+    expect(post).toStartWith("```\n&lt;!channel&gt; &lt;@U2&gt; &lt;@U1&gt;\n");
+    expect(post).toEndWith(`a${cut}`);
     // A fence still closed after the cut shows its control as written.
     expect(
       slackOutboxText({ text: `\`<!here>\` ${"b".repeat(SLACK_TEXT_MAX)}` }),
