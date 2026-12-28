@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
   IMAGE_PACKAGES_FILE,
+  mcpPartsOf,
   type RuntimeConfig,
   repositoryInstructionsOn,
 } from "@werft-ai/contracts";
@@ -559,10 +560,21 @@ function mcpServersOf(
   runtimeConfig: RuntimeConfig,
   egressCredentialUrl: string,
 ): PlatformMcpServer[] {
+  const partsOf = (s: { name: string; endpoint: string }) => {
+    const parts = Object.keys(mcpPartsOf(s.endpoint));
+    return parts.length === 0
+      ? {}
+      : {
+          parts: parts.map(
+            (part) => `${egressCredentialUrl}/mcp/${s.name}/${part}`,
+          ),
+        };
+  };
   return (runtimeConfig.mcp_servers ?? []).map((s) => ({
     name: s.name,
     binding: s.binding,
     url: `${egressCredentialUrl}/mcp/${s.name}`,
+    ...partsOf(s),
     token: s.access.token,
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),

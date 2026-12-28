@@ -3,6 +3,7 @@ import {
   isMcpToolName,
   isRecord,
   isStorableIdentifier,
+  mcpPartsOf,
   SESSION_EXTENSIONS_BYTES,
   unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
@@ -777,20 +778,51 @@ export const TOOLS_LIST_DEADLINE_MS = 20_000;
  */
 export async function listTools(
   deps: WorkspaceMcpRemoteDeps,
+  input: ListInput,
+): Promise<ListedTools> {
+  // The other servers the address stands for list under the one name; one that
+  // fails fails the read, so no list is kept that lacks its tools.
+  const [{ readBytes, ...first }, ...others] = await Promise.all([
+    listToolsAt(deps, input),
+    ...Object.values(mcpPartsOf(input.url)).map((url) =>
+      listToolsAt(deps, { ...input, url }),
+    ),
+  ]);
+  let bytes = readBytes;
+  const names = new Set(first.tools.map(({ name }) => name));
+  for (const other of others) {
+    const more = other.tools.filter(({ name }) => !names.has(name));
+    for (const { name } of more) names.add(name);
+    first.tools.push(...more);
+    first.skipped += other.skipped + other.tools.length - more.length;
+    first.unlistable ??= other.unlistable;
+    first.incomplete ??= other.incomplete;
+    bytes += other.readBytes;
+  }
+  if (bytes > SESSION_EXTENSIONS_BYTES) first.incomplete ??= "too_large";
+  return first;
+}
+
+type ListInput = {
+  url: string;
+  serverName: string;
   /** Null for a server that takes no credential: no Authorization goes. */
-  input: {
-    url: string;
-    serverName: string;
-    token: string | null;
-    now?: () => Date;
-  },
-): Promise<{
+  token: string | null;
+  now?: () => Date;
+};
+
+type ListedTools = {
   tools: ListedWorkspaceMcpTool[];
   skipped: number;
   unlistable: WorkspaceMcpUnlistableTool | null;
   /** Set when reading stopped before the list's end: no session can carry it. */
   incomplete: WorkspaceMcpToolsIncomplete | null;
-}> {
+};
+
+async function listToolsAt(
+  deps: WorkspaceMcpRemoteDeps,
+  input: ListInput,
+): Promise<ListedTools & { readBytes: number }> {
   const now = input.now ?? (() => new Date());
   const deadline = now().getTime() + TOOLS_LIST_DEADLINE_MS;
   const left = () => deadline - now().getTime();
@@ -930,9 +962,9 @@ export async function listTools(
     tools,
     skipped,
     unlistable,
-    // A last page can take the read past it too.
-    incomplete:
-      incomplete ?? (readBytes > SESSION_EXTENSIONS_BYTES ? "too_large" : null),
+    incomplete,
+    // A last page can take the read past what a session carries too.
+    readBytes,
   };
 }
 

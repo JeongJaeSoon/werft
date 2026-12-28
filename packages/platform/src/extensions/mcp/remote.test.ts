@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import {
+  createFakeGoogleMcp,
+  type FakeGoogleService,
+} from "@werft-ai/testkit/fakes/google-mcp";
 import {
   FAKE_ISSUER,
   FAKE_MCP_URL,
@@ -396,6 +401,54 @@ describe("listTools", () => {
       serverName: "tracker",
       token: FAKE_TOKEN,
     });
+
+  test("an address that stands for other servers lists theirs too, and a part that fails fails the read", async () => {
+    const google = createFakeGoogleMcp({ accepts: () => false });
+    const services: Record<string, FakeGoogleService> = {
+      [GOOGLE_DRIVE_MCP.url]: "drive",
+      [GOOGLE_DRIVE_MCP.parts.docs]: "docs",
+      [GOOGLE_DRIVE_MCP.parts.sheets]: "sheets",
+    };
+    const listed = (down?: FakeGoogleService) =>
+      listTools(
+        {
+          allowsUrl: () => true,
+          http: async ({ url, method, headers, body }) => {
+            const service = services[url];
+            if (service === undefined || service === down) {
+              return { status: 503, text: "", headers: new Headers() };
+            }
+            const answer = await google.handle(
+              service,
+              new Request(url, { method, headers, body } as RequestInit),
+            );
+            return {
+              status: answer.status,
+              text: await answer.text(),
+              headers: answer.headers,
+            };
+          },
+        },
+        {
+          url: GOOGLE_DRIVE_MCP.url,
+          serverName: "google-drive",
+          token: FAKE_TOKEN,
+        },
+      );
+    const { tools, skipped, incomplete } = await listed();
+    expect(tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ["list_recent_files", true],
+      ["download_file_content", true],
+      ["create_file", false],
+      ["trash_file", false],
+      ["read_doc", true],
+      ["update_doc", false],
+      ["get_values", true],
+      ["update_values", false],
+    ]);
+    expect([skipped, incomplete]).toEqual([0, null]);
+    expect(await reasonOf(listed("sheets"))).toBe("mcp_failed");
+  });
 
   test("tools are not counted: 300 tools over three pages are all kept, the 300th last", async () => {
     const page = (from: number) =>

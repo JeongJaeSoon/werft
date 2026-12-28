@@ -229,6 +229,7 @@ function mcpConfig(
         remoteMcpRelay({
           name: s.name,
           url: s.url,
+          ...(s.parts === undefined ? {} : { parts: s.parts }),
           token: s.token,
           tools: exposedMcpTools(s),
           ...(s.platform === true

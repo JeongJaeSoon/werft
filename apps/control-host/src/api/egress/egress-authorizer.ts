@@ -238,6 +238,7 @@ const authorizeRequestSchema = z.union([
       token: tokenSchema,
       purpose: z.literal("mcp"),
       server: mcpServerIdSchema,
+      part: z.string().min(1).max(32).optional(),
       rpc: z
         .object({
           method: z.string().min(1).max(128).nullable(),

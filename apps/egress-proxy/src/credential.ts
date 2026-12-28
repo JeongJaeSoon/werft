@@ -1414,6 +1414,7 @@ export function startCredentialProxy(
       try {
         if (route.purpose === "mcp") {
           const read = whole === null ? null : await whole;
+          if (route.part !== undefined) question.part = route.part;
           if (request.method === "POST") {
             const parsed = read instanceof Uint8Array ? mcpCallOf(read) : null;
             if (parsed === null) {

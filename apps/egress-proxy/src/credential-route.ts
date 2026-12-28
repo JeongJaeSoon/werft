@@ -10,6 +10,8 @@ import type { EgressPurpose } from "./purposes.ts";
 export type CredentialRoute = {
   purpose: EgressPurpose;
   server?: string;
+  /** mcp only: another server the registered one stands for. */
+  part?: string;
   /** repository only: the catalog id the path named, for another repository. */
   repository?: string;
   /** repository only: a push, which the API takes and checks itself. */
@@ -40,6 +42,10 @@ const OBJECT_STORE_PREFIX = "/object-store";
 // The streamable HTTP transport's three methods, on the server's one URL.
 const MCP_METHODS = new Set(["POST", "GET", "DELETE"]);
 export const MCP_PATH = /^\/mcp\/([a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})$/;
+// The parts a registered server may stand for. Which address each one is, and
+// whether this server has it, is the authorizer's to say.
+const MCP_PART_PATH =
+  /^(\/mcp\/[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})\/(docs|sheets)$/;
 /** Where a push grant sends it: a path on the authorizer's own listener. */
 export const GIT_PUSH_PATH = /^\/git-push\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // `/repository/...`, the session's own repository, or `/repository/<id>/...`,
@@ -103,10 +109,17 @@ export function routeOf(
       search,
     };
   }
-  const server = MCP_PATH.exec(pathname)?.[1];
+  const [, whole = pathname, part] = MCP_PART_PATH.exec(pathname) ?? [];
+  const server = MCP_PATH.exec(whole)?.[1];
   if (server !== undefined) {
     return MCP_METHODS.has(method) && search === ""
-      ? { purpose: "mcp", server, path: "", search }
+      ? {
+          purpose: "mcp",
+          server,
+          ...(part === undefined ? {} : { part }),
+          path: "",
+          search,
+        }
       : null;
   }
   const packages = PACKAGES_PATH.exec(pathname);

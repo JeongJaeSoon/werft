@@ -240,6 +240,8 @@ export type PlatformMcpServer = {
   /** What the server is for the fingerprint: its release binding. */
   binding: string;
   url: string;
+  /** Its routes to the other servers it stands for; their tools are its own. */
+  parts?: readonly string[];
   token: string;
   /**
    * The tool allowlist; the run exposes only this server's share of it, and

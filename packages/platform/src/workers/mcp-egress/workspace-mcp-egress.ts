@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mcpPartUrl } from "@werft-ai/contracts";
 import {
   type SessionToolsGate,
   SHARED_TOOLS_HINTS,
@@ -218,6 +219,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }
+    // The registered address, or the other server of it the route names.
+    const url = mcpPartUrl(state.url, request.part);
+    if (url === null) return refuse("workspace_server_unavailable");
     // One connection per exchange, chosen before anything goes out: whatever
     // the server answers, the call is not sent again on another's.
     const chosen = await usedMcpConnection(state, deps);
@@ -268,7 +272,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
-    const at = new URL(state.url);
+    const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
     if (state.network === "private") {
       // Marked, with the installation's own hosts to deny, for a proxy that
@@ -278,7 +282,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps.privateUpstream === undefined
           ? "egress_proxy_outdated"
           : await registeredUpstream(
-              { url: state.url, headers: [] },
+              { url, headers: [] },
               "private",
               request.registeredPrivateUpstream === true,
               deps.privateUpstream,
@@ -321,7 +325,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       // with one of the installation's own addresses, which the proxy's
       // public rules would let through. Told before the credential is read
       // (a refresh would send to it) or a call recorded.
-      const judged = await deps.publicUpstream.judge(state.url);
+      const judged = await deps.publicUpstream.judge(url);
       if (judged === "address_not_allowed") return refuse(judged);
       if (judged !== "public") {
         return {
@@ -333,7 +337,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     }
     let deny: readonly string[] | undefined;
     if (publicHttps) {
-      const fenced = await publicDenied({ url: state.url, headers: [] }, asked);
+      const fenced = await publicDenied({ url, headers: [] }, asked);
       if (fenced === "installation_hosts_pending") {
         return {
           kind: "unavailable",
