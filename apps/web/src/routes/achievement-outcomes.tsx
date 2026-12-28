@@ -13,11 +13,14 @@ export function OutcomeCosts({
   since,
   until,
   agentId,
+  hideWhenNone,
 }: {
   readonly scope: "me" | "installation";
   readonly since: string;
   readonly until: string;
   readonly agentId?: string | undefined;
+  /** The page already says the period came to nothing. */
+  readonly hideWhenNone: boolean;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -36,6 +39,8 @@ export function OutcomeCosts({
     placeholderData: keepPreviousData,
     retry: false,
   });
+  if (hideWhenNone && !outcomes.isError && !outcomes.data?.merged_pr_count)
+    return null;
   return (
     <UsageOutcomes
       data={outcomes.isError ? undefined : outcomes.data}

@@ -283,7 +283,12 @@ function app(reached: Record<string, unknown> = {}) {
           authorization,
           store: store("pulls"),
         } as never),
-        createSessionPushList({ authorization, records: store("pushes") }),
+        createSessionPushList({
+          authorization,
+          records: store("pushes"),
+          looks: store("pushLooks"),
+          catalog: { repositories: {} },
+        }),
       );
       registerGitHubWorkRoutes(
         router,
@@ -371,6 +376,7 @@ const ROUTES: Record<string, Call> = {
     body: { request_id: "req-1", kind: "permission", action: "allow" },
   },
   listSessionPushes: {},
+  endSessionPush: { body: { pushed: true } },
   listPullRequests: {},
   openPullRequest: { body: { head: "fix/it" } },
   updatePullRequest: { body: { title: "hello" } },
@@ -411,6 +417,7 @@ const PARAMS: Record<string, string> = {
   run_id: "1",
   number: "1",
   path: "report.txt",
+  push_id: crypto.randomUUID(),
 };
 
 const declared = API_ROUTE_DECLARATIONS.filter(

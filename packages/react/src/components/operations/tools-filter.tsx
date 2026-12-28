@@ -86,10 +86,10 @@ export function ToolsFilter({
           all={messages.allAgents}
           unlisted={messages.unlistedAgent}
           {...agent}
-          className="flex-1 sm:w-48 sm:flex-none"
+          className="w-full sm:w-48"
         />
       )}
-      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none [&>[data-slot=native-select-wrapper]]:w-full">
+      <div className="w-full min-w-0 sm:w-48 [&>[data-slot=native-select-wrapper]]:w-full">
         <NativeSelect
           aria-label={messages.sort}
           value={sort}

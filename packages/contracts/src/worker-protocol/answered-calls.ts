@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { rememberRuleSchema } from "../api/answer.ts";
 import { workingFolderSchema } from "../api/pending.ts";
 import {
   requestIdSchema,
   sha256HexSchema,
   turnIdSchema,
 } from "../shared/index.ts";
+import { rememberRuleSchema } from "../shared/remember-rule.ts";
 
 export const permissionGrantSchema = z
   .object({

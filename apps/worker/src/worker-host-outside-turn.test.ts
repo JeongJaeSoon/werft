@@ -662,6 +662,86 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(large).toHaveLength(2);
   });
 
+  /** Tells every poll after the first turn to go for a new worker. */
+  class RepeatedStop extends FakeWorkerGateway {
+    told = 0;
+    override async nextInput(
+      request: Parameters<FakeWorkerGateway["nextInput"]>[0],
+    ) {
+      if (this.finalized.length > 0) {
+        this.told += 1;
+        // What a round trip to the server costs.
+        await Bun.sleep(2);
+        this.askBackgroundStop({ stop_background_for: "worker_change" });
+      }
+      return super.nextInput(request);
+    }
+  }
+
+  test("a stop for a new worker told again and again neither brings a failed save forward nor puts the next one off", async () => {
+    const tried = async (everyTime: CaptureRefusal, idleRetryMs: number[]) => {
+      const gateway = new RepeatedStop();
+      const { captures, host, log } = harness(oneTurn, {
+        everyTime,
+        gateway,
+        outsideTurnCheckpoint: {
+          idleRetryMs,
+          idleRetrySpread: 0,
+          retryBackoffMs: [20],
+          retryHoldMs: 1,
+        },
+      });
+      gateway.enqueue("write a file");
+      const loop = host.runLoop();
+      await untilLogged(log, "worker.idle.stop_blocked");
+      await Bun.sleep(600);
+      const saves = captures.filter(({ kind }) => kind === "before_idle_exit");
+      const { told } = gateway;
+      host.drain("received SIGTERM");
+      await loop;
+      return { saves: saves.length, told };
+    };
+    const [due, held, large] = await Promise.all([
+      tried(REFUSED, [200, 60_000]),
+      tried(REFUSED, [60_000]),
+      tried(TOO_LARGE, [20]),
+    ]);
+    expect(due.saves).toBe(2);
+    expect(held.saves).toBe(1);
+    expect(large.saves).toBe(1);
+    for (const { told } of [due, held, large]) {
+      expect(told).toBeGreaterThan(3);
+      // Held back between polls: 600 ms at 20 ms each, and the slack of a run.
+      expect(told).toBeLessThan(60);
+    }
+  });
+
+  test("a stop for a new worker that follows a poll without one is tried at once", async () => {
+    const { captures, gateway, host, log } = harness(oneTurn, {
+      everyTime: REFUSED,
+      outsideTurnCheckpoint: { idleRetryMs: [60_000] },
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    const saves = () =>
+      captures.filter(({ kind }) => kind === "before_idle_exit").length;
+    gateway.enqueue("write a file");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    await untilLogged(log, "worker.idle.stop_blocked");
+    expect(saves()).toBe(1);
+    const polled = gateway.calls.filter((call) => call === "nextInput").length;
+    await eventually(
+      () =>
+        gateway.calls.filter((call) => call === "nextInput").length >=
+        polled + 3,
+    );
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    await eventually(() => saves() === 2);
+    host.drain("received SIGTERM");
+    await loop;
+  });
+
   /** An idle worker that could not save, told to go without; it holds a volume it can seal. */
   async function toldToGo(
     refused: { everyTime: CaptureRefusal } | { failures: CaptureRefusal[] },
@@ -754,6 +834,34 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(left.gateway.releases[0]?.unsaved).toBeUndefined();
     expect(left.stopped).toEqual(stopCounted("idle", "idle"));
   });
+
+  test.each([
+    ["out of budget", "idle"],
+    ["asked by the scheduler to drain", "idle"],
+    ["told by a signal to stop", "drained"],
+  ] as const)(
+    "a worker %s names the turn its last capture did not save",
+    async (why, outcome) => {
+      for (const saved of [false, true]) {
+        const { gateway, host, log } = harness(oneTurn, {
+          ...(saved ? { failures: [TOO_LARGE] } : { everyTime: TOO_LARGE }),
+          timeouts: { idleTimeoutMs: 60_000 },
+        });
+        gateway.enqueue("write a file");
+        const loop = host.runLoop();
+        await eventually(() => gateway.finalized.length === 1);
+        if (why === "out of budget") gateway.overBudget = true;
+        else if (why === "told by a signal to stop") host.drain("SIGTERM");
+        else gateway.requestDrain();
+
+        expect((await loop).outcome).toBe(outcome);
+        expect(log).toContain("worker.released");
+        expect(gateway.releases.map((release) => release.unsaved)).toEqual([
+          saved ? undefined : { turn_id: "1", reason: "workspace_too_large" },
+        ]);
+      }
+    },
+  );
 
   test("a gateway that does not know the field still gets the release", async () => {
     const { gateway } = await toldToGo({ everyTime: TOO_LARGE }, true);

@@ -214,7 +214,12 @@ export function ConversationsTab({
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-wrap gap-2">
               <FilterMenu
-                label={t("agent.conversations.initiator.label")}
+                className="max-md:w-full max-md:justify-between"
+                label={t(
+                  show === "all"
+                    ? "agent.conversations.initiator.any"
+                    : "agent.conversations.initiator.label",
+                )}
                 options={SHOWS.map((value) => ({
                   value,
                   label: t(SHOW_LABEL[value]),

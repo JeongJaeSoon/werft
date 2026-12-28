@@ -1,3 +1,0 @@
-#### The release that carries a session on in a new one [#세션을-새-세션에서-이어-하는-릴리스]
-
-You can roll back to `vPREVIOUS`. What a [session that carries another on](/sessions/start#carry-on) took along is in the database, in `session_carried_turns`, a table `vPREVIOUS` does not know. **When such a session is deleted, or cleaned up as long unused, while you are rolled back, these words stay in the table, and upgrading again does not delete them by itself.** Neither the console nor the API shows them.

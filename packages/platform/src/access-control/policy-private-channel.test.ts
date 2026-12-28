@@ -675,6 +675,9 @@ describe("pending requests after the requester left", () => {
           async listStopCancelled() {
             return [];
           },
+          async listSettled() {
+            return [];
+          },
           async listOpenAcross() {
             return [];
           },

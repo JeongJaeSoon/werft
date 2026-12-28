@@ -3,6 +3,8 @@
  * `session.unreadFile.*` says why, by the reason the server gave.
  */
 export const sessionFilesKo = {
+  "session.slack.channelUntold": "#이름을 볼 수 없는 채널",
+  "session.slack.nameUntold": "@이름을 알 수 없는 사람",
   "session.unreadFiles.title": "읽지 못한 파일",
   "session.unreadFiles.unnamed": "이름 없는 파일",
   "session.unreadFile.no_permission":
@@ -38,6 +40,8 @@ export const sessionFilesKo = {
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
+  "session.slack.channelUntold": "#a channel you can’t see the name of",
+  "session.slack.nameUntold": "@someone whose name is unknown",
   "session.unreadFiles.title": "Files it could not read",
   "session.unreadFiles.unnamed": "File without a name",
   "session.unreadFile.no_permission":
@@ -74,6 +78,8 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
+  "session.slack.channelUntold": "#名前を表示できないチャンネル",
+  "session.slack.nameUntold": "@名前がわからない人",
   "session.unreadFiles.title": "読めなかったファイル",
   "session.unreadFiles.unnamed": "名前のないファイル",
   "session.unreadFile.no_permission":

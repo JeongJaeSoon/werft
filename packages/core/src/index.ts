@@ -16,7 +16,6 @@ export {
   AGENT_GITHUB_WORKFLOW_FILE,
   githubPermissionsMissing,
   githubRefNamesAgentBranch,
-  githubRefusalBy,
 } from "@werft-ai/contracts/github-rules";
 export {
   administeredAgentsQuery,

@@ -55,7 +55,7 @@ export const auditEventSchema = z
     }),
     reason_code: z.string().nullable().meta({
       description:
-        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
+        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing.",
     }),
     // Optional, so a newer client still reads an older server.
     justification: z.string().nullable().optional().meta({

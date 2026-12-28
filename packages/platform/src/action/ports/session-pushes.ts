@@ -50,8 +50,15 @@ export interface SessionPushRecords {
    */
   begin(push: SessionPushBy & { command: PushCommand }): Promise<string>;
   /**
-   * Writes the push's receipt and, of one that was sent, how it ended on its
-   * row. An unknown end leaves the row as `begin` wrote it.
+   * Its sender is still at it. Said every half minute, for GitHub not to be
+   * asked, nor a person, what became of a push that is on its way.
+   */
+  sending(id: string): Promise<void>;
+  /**
+   * Writes how the push ended: its receipt and, of one that was sent, its row.
+   * An unknown end leaves the row as `begin` wrote it, and the receipt to
+   * whoever learns the end. A push has one end and one receipt: an answer that
+   * comes after another end was written is noted beside it when it differs.
    */
   end(push: SessionPushRecord): Promise<void>;
   /** The newest pushes of the owner's session, newest first. */

@@ -227,6 +227,116 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 <NextRelease />
 
+### Before you upgrade to `v0.7.0` [#v070으로-올리기-전에-할-일]
+
+Do only what applies to you. Without the first item, the upgrade does not go through. The database owner password needs nothing on a Kubernetes installation.
+
+1. **An installation on `v0.6.20` or earlier**: [upgrade to `v0.6.21` first](#migration-기록을-파일-하나로-합친-릴리스). Roll back only to `v0.6.21`.
+2. **An installation with NetworkPolicies of your own**: open the path from slack, scheduler and reconciler [to the API's ingest port](#모니터링-연동을-콘솔로-옮기는-릴리스).
+3. **An installation that tied policies, image pull secrets or cloud permissions to the ServiceAccount `<fullname>-workload` by name**: tie what Slack needs to `<fullname>-slack` too. The Slack Pod now uses that account. Annotations go in `serviceAccounts.slack.annotations`. If you use only what the chart makes, there is nothing to do.
+4. **An installation that restricts the API's egress itself**: open `raw.githubusercontent.com` on `443` ([Release that checks the packages sessions fetch](#패키지를-검사해서-받는-릴리스)). If you send to a monitoring tool, also open [the collector's address and port](#모니터링-연동을-콘솔로-옮기는-릴리스).
+5. **Any other installation**: programs that call the API, `OTEL_` environment variables, the memory of deleted agents, pull request merging, package registries, routines that open secret settings files, and scripts that call `gitleaks` are the same as 2 to 6, 9 and 10 in [the same list of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v070으로-올리기-전에-할-일).
+
+### The order to upgrade to `v0.7.0` in [#v070으로-올리는-순서]
+
+Follow [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체) and [step 2](#2-최종-worker-교체) of this page as they are. The order is egress proxy → control plane → worker; replace the next one only after the one before it is ready.
+
+- **Upgrade when no turn, or few, are running.** During this upgrade itself [turns may be cut off](#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스).
+- **The console is not upgraded separately.** It is in the same image as the api. Once every `api` Pod is on the new release, reload any console left open.
+- **The upgrade is done only when the worker is on it too.** Until then routines' time zones and reminders work as in the earlier release, and [installs with some package tools are refused](/run-server/self-hosting/upgrade-compose#패키지를-검사해서-받는-릴리스).
+- **If the migrate Job fails**, the database and the running release are as they were, or the upgrade can go on from there. If the Job log has `upgrade it to v0.6.21 first, then to this version`, [go through `v0.6.21` first](#migration-기록을-파일-하나로-합친-릴리스). If it has `Slack session links still have no report mode`, [restart the earlier release's API](#옛-push-승인과-slack-연결-설정을-정리하는-릴리스).
+
+### After you upgrade to `v0.7.0` [#v070으로-올린-뒤에-할-일]
+
+Look at channels shared with another organization, memory that needs a folder, alerts and dashboards built on logs and traces, the line numbers in `.gitleaksignore`, and old invite links. They are the same as in [the same list of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v070으로-올린-뒤에-할-일).
+
+### The release where turns carry on while the api restarts [#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스]
+
+There is nothing to do. The egress proxy holds the requests that try to go out while the api restarts, and sends them afterwards ([in detail](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)). A new api Pod becomes ready once it can judge outbound requests, up to 20 seconds later than before. During this upgrade itself turns may still be cut off as before, because the egress proxy running at that time is `v0.6.21`. You can roll back to `v0.6.21`.
+
+### The release that deletes the memory of deleted agents [#삭제한-에이전트의-기억을-지우는-릴리스]
+
+Only an installation that has deleted agents before has something to do: see before the upgrade whether there is memory to keep. From the release after `v0.6.21`, deleting an agent also deletes its memory, at once and for good. What is left of the memory of agents deleted earlier is deleted once during the upgrade and cannot be brought back, so back up first if there is anything to keep. For how to see the number of files that will go, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-기억을-지우는-릴리스).
+
+### Release that calls people where the waiting work started [#승인을-기다리는-일을-시작된-자리에서-부르는-릴리스]
+
+From `v0.7.0`, work that waits for an approval or an answer calls people where it started. There is nothing to do when you upgrade. For what changes and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#승인을-기다리는-일을-시작된-자리에서-부르는-릴리스).
+
+### Release that no longer takes old invite links [#옛-모양의-초대-링크를-받지-않는-릴리스]
+
+An invite link in the old form, whose address starts with `/invite/`, no longer opens, and whoever opens it is told to ask for a new invite. Links the console makes now (`/invite#token=…`) open as before. If links in the old form are still in use, after the upgrade select **Withdraw** for those invites on the console's **Members & teams** screen, then make new links and send them. If none are in use, there is nothing to do. No data changes, so you can go back to `v0.6.21`.
+
+### The release that finds secrets by one set of rules [#비밀-값을-찾는-규칙을-하나로-합치는-릴리스]
+
+Only an installation with a script that looks for hidden values or calls `gitleaks`, or with `kubernetes-secret-yaml` lines in a `.gitleaksignore`, has something to do. From the release after `v0.6.21`, the marker in place of a hidden value and the rules that stop a push change, and the control-host image has no `gitleaks` program. Workflow inputs with names such as `max_tokens` are no longer masked. What to check is in [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#비밀-값을-찾는-규칙을-하나로-합치는-릴리스). No chart value changes.
+
+### Release that adds switches for channels shared with another organization [#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스]
+
+From `v0.7.0`, connected tools and file uploads work in Slack channels shared with another organization only once they are turned on after the upgrade. If you do not use them there, there is nothing to do. For where they are turned on, by whom, and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스).
+
+### Release that checks the packages sessions fetch [#패키지를-검사해서-받는-릴리스]
+
+If you used a public registry such as crates.io, Maven Central, npm or PyPI as an allowed address, turn on "Package registries" in that agent's settings before the upgrade. If you restrict the api's egress yourself, open `raw.githubusercontent.com` on `443`. Other installations have nothing to do. The [same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#패키지를-검사해서-받는-릴리스) covers the address the api newly fetches from, the tools that do not work during the upgrade, and the tables added. To change where the list is fetched from, set `api.extraEnv.PACKAGE_ADVISORIES_URL`.
+
+### The release that can send Claude Code's monitoring data [#claude-code의-모니터링-자료를-보낼-수-있는-릴리스]
+
+Only an installation with environment variables that start with `OTEL_` on an API connection or in a repository settings file has something to do: rename them before the upgrade. From the release after `v0.6.21`, Monitoring in the console has a **Claude Code** card. Moving away from environment variable names that start with `OTEL_`, and what to look at before rolling back, are the same as in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#claude-code의-모니터링-자료를-보낼-수-있는-릴리스).
+
+There is no chart value to change. Claude Code's data reaches the API the way the workers' logs and traces already do.
+
+### The release that carries a session on in a new one [#세션을-새-세션에서-이어-하는-릴리스]
+
+There is nothing to do for the upgrade, and you can roll back to `v0.6.21`. What a session that carries another on took along stays in the database when that session is deleted or cleaned up while you are rolled back. See [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션을-새-세션에서-이어-하는-릴리스).
+
+### Release that divides an agent's memory into folders [#에이전트의-기억을-폴더로-나누는-릴리스]
+
+If any agent has memory on, admins move what is under **Needs a folder** after the upgrade. If none has, there is nothing to do. From the release after `v0.6.21`, an agent's memory is divided into folders by who may read it. No existing memory is deleted or changed, and only files confirmed to come from one place are put in that place's folder and used. For what changes and how to see the number of files that remain, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트의-기억을-폴더로-나누는-릴리스).
+
+### Release that sends a DM about Slack apps to approve [#승인할-slack-앱을-dm으로-알리는-릴리스]
+
+When a new version asks for more Slack permissions, the workspace's Werft app sends one DM to each person who can approve them (admins, agent admins). If some apps still wait for the permissions of an earlier version when you upgrade to this release, those people get it once. If you do not want that, approve the remaining apps under **Agents > Slack app approvals** in the console before you upgrade. It does not go out where the Werft app is not installed, or to people who have not linked their Slack account. You can go back to `v0.6.21`, and upgrading again does not send it again for the same permissions.
+
+### Release that reads the egress trace ID in its new shape only [#외부-접속-추적-번호를-새-모양으로만-읽는-릴리스]
+
+There is nothing to do: `v0.6.21` already writes the new shape. Attempts running during the upgrade carry on.
+
+### Release that drops the API's former names and two env variables [#api의-옛-이름과-env-두-개를-빼는-릴리스]
+
+If a program that calls the agent API still reads the names changed in `v0.6.20` by their former ones, fix it before the upgrade. Without such a program there is nothing to do. Answers no longer carry `active_release_id`, `previous_release_id`, `agent_release_id`, `release_id`, `active_release`, `releases`, `unreadable_releases`, `release`, or a field starting with `release_`; only the new names remain. The one exception is the `result` of a receipt (`GET /v1/receipts/{receipt_id}`), which keeps `agent_release_id`. `POST /v1/agents/{id}/releases` is gone, and `POST /v1/agents/{id}/activate` takes `settings_id` alone. The new names work from `v0.6.20` on.
+The migrate Job no longer carries `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS`. An earlier release's migrate Job has already moved them into the console's Session rules. If one is still set, the Job log says `Ignored removed settings: <name>`; remove it from `config.limits` and `api.extraEnv`.
+
+The migrate Job deletes the old token budget values, which nothing uses any more. `v0.6.21` does not read them either, so you can go back to it.
+
+### The release that puts the migrations into one file [#migration-기록을-파일-하나로-합친-릴리스]
+
+The migrate Job of the release after `v0.6.21` accepts only a database that reached `v0.6.21`. **From `v0.6.20` or earlier, upgrade to `v0.6.21` first.** Otherwise the Job fails with `Refusing to migrate, nothing was changed`, and the database and the running release stay as they are. An installation upgraded from `v0.6.21` can be rolled back to `v0.6.21`, but on a database this release installed, Pods of `v0.6.21` or earlier do not become ready. For what to do about each reason it stops, see [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스).
+
+### Release that clears up the old push approval and Slack link settings [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
+
+Unless the migrate Job stops with the text below, there is nothing to do for the upgrade. An agent once set to ask a person before every push was already kept from pushing in `v0.6.21`. The migrate Job moves that state to **Pushes blocked**, and the agent still does not push. To let it push again, select **Unblock** in the agent's **GitHub** tab.
+
+If the migrate Job stops with `Slack session links still have no report mode`, some old Slack links have not been moved to the new setting yet. It does not stop if `v0.6.21` has started normally even once. The old Slack links and the push setting are still as they were. Other migrations of this release that ran first may stay applied, and you do not need to undo them.
+
+The migrate Job runs before the servers are replaced, so the API of `v0.6.21` is still running. Restart it.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+Once the API log says `Summary session links moved`, upgrade again.
+
+You can go back to `v0.6.21`. The moved settings stay as they are.
+
+### The release that moves monitoring to the console [#모니터링-연동을-콘솔로-옮기는-릴리스]
+
+Only an installation with NetworkPolicies of its own, or one that restricts the API's egress itself, has something to do: open the paths below before the upgrade. From the release after `v0.6.21`, where logs, metrics and traces are sent is set in the console. What happens to an installation that sent traces by environment variables, and what to look at before rolling back, is in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스). In the chart, this changes:
+
+- The API's ingest port (`config.tracing.ingestPort`, `4319` by default) is always open on the API's internal Service. It stays on the public Service only where `api.extraEnv.TRACE_INGEST_URL` is set.
+- The chart gives `TRACE_INGEST_URL` to every role, so you need not set it. If you set it in `api.extraEnv`, every role uses that value.
+- NetworkPolicies from slack, scheduler and reconciler to that port of the API are added. If you use policies of your own, open the same path. A rule that let slack out to the collector can go.
+- Only the API goes out to the collector. If you restrict the API's egress yourself, open the collector's address and port.
+
 ### The migrations of the release after `v0.6.20` [#v0620-migration]
 
 The migrate Job of the release after `v0.6.20` runs 16 migrations. Before you upgrade, see the tables that can take long and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0620-다음-판의-migration).

@@ -16,6 +16,10 @@ spec:
     metadata:
       labels: {app: postgres}
     spec:
+      # As PID 1 the postmaster inherits what a probe leaves behind, and takes
+      # one that ends with 2 (pg_isready's "no response") for a crashed backend:
+      # it ends every connection and goes into recovery.
+      shareProcessNamespace: true
       containers:
         - name: postgres
           image: postgres:16@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
@@ -28,16 +32,25 @@ spec:
             - log_min_duration_statement=500ms
             - -c
             - shared_preload_libraries=pg_stat_statements
+            # upgrade.sh leaves this log in a public artifact.
+            - -c
+            - log_parameter_max_length=0
           env:
             - {name: POSTGRES_DB, value: sessions}
             - {name: POSTGRES_USER, value: postgres}
             - {name: POSTGRES_PASSWORD, value: dev}
           ports:
             - containerPort: 5432
+          # Without a request it gets what CPU the other Pods leave, which on a
+          # runner-sized node in a rollout is next to none for seconds.
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
           readinessProbe:
             exec:
-              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U postgres -d sessions"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sessions"]
             periodSeconds: 5
+            # Longer than pg_isready's own 3 s, so that it answers by itself.
+            timeoutSeconds: 10
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data

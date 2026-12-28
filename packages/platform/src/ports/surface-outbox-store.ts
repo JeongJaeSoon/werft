@@ -1034,10 +1034,9 @@ export type SurfaceOutboxSettle =
 
 /**
  * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a
- * private channel push's requester gone from the channel
- * (`*_requester_left`), or how it ended (`done` for a turn's notice from
- * before the cards).
+ * that can no longer be approved (`reject_only`), either one with a private
+ * channel push's requester gone from it (`*_requester_left`), or how it ended
+ * (`done` for a turn's notice from before the cards).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1051,6 +1050,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "waitEnded"
+  | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"

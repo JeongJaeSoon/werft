@@ -215,7 +215,6 @@ export const slackKo = {
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",
-  "slack.sectionNav": "Slack 구역",
   "slack.creation": "Slack 앱 생성",
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",

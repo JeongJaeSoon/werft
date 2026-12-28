@@ -34,7 +34,7 @@ apps/docs/content/upgrade.d/94S-<번호>/
 `vPREVIOUS`로 되돌릴 수 있다. 새 표는 그대로 남는다.
 ```
 
-절은 티켓 번호가 큰 것부터 놓인다. 사이트의 빌드는 두 문서의 `<NextRelease />` 자리에 조각을 넣어 보여 준다. PR과 main의 빌드(`bun run --cwd apps/docs dev`)에서는 다음 판의 할 일이 보인다. 공개 사이트는 릴리스 태그에서 배포되므로 나온 판의 할 일만 보인다. 나오기 전에 읽을 곳은 `main`의 `apps/docs/content/upgrade.d`다.
+절은 티켓 번호가 큰 것부터 놓이고, 판의 이름으로 된 폴더(`v0.7.0`)는 맨 앞에 놓인다. 할 일이 여럿인 판은 이 폴더에 올리기 전, 올리는 순서, 올린 뒤의 절을 두고 자세한 절로 링크한다. 사이트의 빌드는 두 문서의 `<NextRelease />` 자리에 조각을 넣어 보여 준다. PR과 main의 빌드(`bun run --cwd apps/docs dev`)에서는 다음 판의 할 일이 보인다. 공개 사이트는 릴리스 태그에서 배포되므로 나온 판의 할 일만 보인다. 나오기 전에 읽을 곳은 `main`의 `apps/docs/content/upgrade.d`다.
 
 빠진 번역과 틀린 모양은 `tests/upgrade-notes.test.ts`가, 번역의 어긋남과 끊긴 링크는 `tests/docs-*.test.ts`가 막는다.
 
