@@ -949,6 +949,169 @@ describe("backup → restore re-pin", () => {
     });
   });
 
+  describe("the check of a checkpoint row", () => {
+    /**
+     * A held checkpoint with a stored output, judged as its row states it.
+     * `sealed` puts another manifest in its place, `spoil` changes the
+     * bucket after everything is held.
+     */
+    async function judged(
+      change: {
+        row?: Partial<Pick<CheckpointRow, "revision" | "sessionId">>;
+        sealed?: (manifest: CheckpointManifest) => Uint8Array;
+        spoil?: (
+          store: MemoryCheckpointObjectStore,
+          manifest: CheckpointManifest,
+        ) => void;
+      } = {},
+    ) {
+      const store = createMemoryCheckpointObjectStore({ versioned: true });
+      const { manifest, row } = await seed(
+        store,
+        [{ path: "notes.txt", text: "n" }],
+        undefined,
+        undefined,
+        [{ path: "out/report.md", text: "# report" }],
+      );
+      const pinned = refsOf(manifest) as (ObjectRef & { version: string })[];
+      const bytes = change.sealed?.(manifest);
+      if (bytes !== undefined) {
+        const manifestRef = `${row.manifestRef}.other`;
+        const put = await store.putImmutable(manifestRef, bytes);
+        row.manifestRef = manifestRef;
+        row.manifestSha256 = sha256Hex(bytes);
+        row.manifestVersion = put.version ?? null;
+      }
+      await store.hold?.(row.manifestRef, row.manifestVersion as string);
+      for (const { key, version } of pinned) await store.hold?.(key, version);
+      change.spoil?.(store, manifest);
+
+      const listed = new Map(
+        (await store.listVersions("")).map(({ key, version }) => [
+          JSON.stringify([key, version]),
+          "listed",
+        ]),
+      );
+      const { revision, sessionId } = { ...row, ...change.row };
+      let result = { lines: [] as string[], plan: [] as string[] };
+      await withDir(async (dir) => {
+        const file = join(dir, "read");
+        await writeFile(file, "");
+        const read = await ReadObjects.open(file, async () => listed);
+        const { lines } = await verifyRows({
+          objects: store,
+          read,
+          rows: parseRows(
+            `${sessionId}|${revision}|${row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+          ),
+        });
+        // The plan step of verify-restore.sh is handed the same read file,
+        // and asks nothing of an object the rows step noted as read.
+        result = { lines, plan: await planProblems(store, pinned, read) };
+      });
+      return { ...result, manifest };
+    }
+
+    const noteOf = (manifest: CheckpointManifest) => {
+      const [note] = manifest.workspace.untracked;
+      if (note?.version === undefined) throw new Error("no untracked file");
+      return { ...note, version: note.version };
+    };
+    const outputOf = (manifest: CheckpointManifest) => {
+      const [output] = storedOutputs(manifest.outputs);
+      if (output?.version === undefined) throw new Error("no stored output");
+      return { ...output, version: output.version };
+    };
+    /** The manifest again, its untracked file stated as `note`. */
+    const stating = (
+      manifest: CheckpointManifest,
+      note: CheckpointManifest["workspace"]["untracked"][number],
+    ) =>
+      claudeCheckpointCodec.encode({
+        ...manifest,
+        workspace: { ...manifest.workspace, untracked: [note] },
+      }).bytes;
+
+    test("passes one that is whole, and its plan", async () => {
+      const { lines, plan } = await judged();
+      expect(lines).toEqual([expect.stringMatching(/^PASS /)]);
+      expect(plan).toEqual([]);
+    });
+
+    test("fails on an object not held, and the plan step after it does too", async () => {
+      const { lines, manifest, plan } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = noteOf(manifest);
+          store.releaseHold(key, version);
+        },
+      });
+      const { key, version } = noteOf(manifest);
+      expect({ lines, plan }).toEqual({
+        lines: [
+          expect.stringMatching(/^FAIL .* part: .* has legal hold 'OFF'/),
+        ],
+        plan: [`${key} version ${version} is not held`],
+      });
+    });
+
+    test("fails on an object the manifest names without a version", async () => {
+      const { lines } = await judged({
+        sealed: (manifest) => {
+          const { version: _, ...unpinned } = noteOf(manifest);
+          return stating(manifest, unpinned);
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* part: .* is not pinned by version/),
+      ]);
+    });
+
+    test("fails on an object of another size than the manifest says", async () => {
+      const { lines } = await judged({
+        sealed: (manifest) => {
+          const note = noteOf(manifest);
+          return stating(manifest, { ...note, bytes: note.bytes + 1 });
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* part: 1 bytes, manifest says 2 /),
+      ]);
+    });
+
+    test("fails on a stored output that is gone", async () => {
+      const { lines, manifest } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = outputOf(manifest);
+          store.releaseHold(key, version);
+          store.purgeVersion(key, version);
+        },
+      });
+      expect(lines).toEqual([
+        expect.stringContaining(`object missing ${outputOf(manifest).key}`),
+      ]);
+    });
+
+    test("fails on the manifest of another session or another revision", async () => {
+      for (const row of [{ sessionId: randomUUID() }, { revision: 1 }]) {
+        const { lines, manifest } = await judged({ row });
+        expect(lines).toEqual([
+          expect.stringContaining(
+            `manifest: sealed for ${manifest.sessionId}@0, not this row`,
+          ),
+        ]);
+      }
+    });
+
+    test("fails on a manifest that does not decode", async () => {
+      const { lines } = await judged({
+        sealed: () => new TextEncoder().encode("{}"),
+      });
+      expect(lines).toEqual([
+        expect.stringMatching(/^FAIL .* manifest: codec rejected it: /),
+      ]);
+    });
+  });
+
   describe("a second check of the same bucket", () => {
     /** A held checkpoint, and its bucket checked as each `upgrade` run does. */
     async function checked(file: string) {
