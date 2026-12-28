@@ -1166,8 +1166,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     const editsDue = async () => {
       await db
         .update(slackOutbox)
-        .set({ nextAttemptAt: sql`now()` })
-        .where(eq(slackOutbox.kind, "progress"));
+        .set({ nextAttemptAt: sql`now()`, settleNextAt: null });
       await db.execute(
         sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
       );

@@ -1,0 +1,167 @@
+// What a standing notice's post shows once its thing ended, by the one standard
+// for every name, and that nothing else redraws one.
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import {
+  SLACK_NOTICE_MESSAGES,
+  type SlackStandingName,
+  slackNoticeShown,
+  slackWerftWord,
+} from "@werft-ai/contracts";
+import {
+  STANDING_RULES,
+  type StandingFact,
+  type SurfaceCardClaim,
+  standingOf,
+} from "@werft-ai/platform";
+import { slackNoticeNow } from "./slack-notice-over.ts";
+
+const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
+const SAID = "What it says";
+
+const claimOf = (
+  tells: SlackStandingName,
+  over: Partial<SurfaceCardClaim> = {},
+): SurfaceCardClaim => ({
+  id: crypto.randomUUID(),
+  claimToken: crypto.randomUUID(),
+  workspaceId: crypto.randomUUID(),
+  appId: crypto.randomUUID(),
+  sessionId: null,
+  channelId: "C0OPS",
+  messageTs: "1761300000.000100",
+  dedupeKey: "a key",
+  rendered: null,
+  uncertainRev: 0,
+  uncertain: false,
+  inherited: false,
+  attempts: 0,
+  kind: "failure_notice",
+  surfaceUserId: null,
+  ...over,
+  body: {
+    tells,
+    text: SAID,
+    locale: "ko",
+    link_url: "https://werft.example/sessions/1",
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text: SAID } },
+      { type: "actions", elements: [{ type: "button", action_id: "a" }] },
+    ],
+    ...over.body,
+  },
+});
+
+test.each(NAMES)(
+  "%s: a person's turn keeps its words and says how it came out, and anything else goes",
+  async (name) => {
+    for (const standing of ["went_on", "over"] as const) {
+      const now = await slackNoticeNow(claimOf(name), name, { standing }, 0);
+      if (now === "keep") throw new Error("left as it was");
+      expect(now.rendered).toBe(standing);
+      const drawn = JSON.stringify(now);
+      // Nothing to press, and no link in place of a result.
+      expect(drawn).not.toContain('"button"');
+      expect(drawn).not.toContain("werft.example");
+      const { later, to } = slackNoticeShown(name);
+      if (later === "gone" || to === "one") {
+        expect(now.removed).toBe(true);
+        continue;
+      }
+      expect(now.removed).toBeUndefined();
+      expect(now.text).toContain(SAID);
+      expect(JSON.stringify(now.blocks)).toContain(SAID);
+      expect(now.text.split("\n").at(-1)).not.toBe(SAID);
+    }
+  },
+);
+
+test("work that goes on reads the same whatever had cut it", async () => {
+  const lines = await Promise.all(
+    (
+      [
+        "ownershipLost",
+        "turnStalled",
+        "model.removed",
+        "workStopped",
+        "needsPersonInput",
+      ] as const
+    ).map(async (name) => {
+      const now = await slackNoticeNow(
+        claimOf(name),
+        name,
+        { standing: "went_on" },
+        0,
+      );
+      return now === "keep" ? now : now.text.split("\n").at(-1);
+    }),
+  );
+  expect(new Set(lines)).toEqual(new Set([slackWerftWord("ko", "wentOn")]));
+});
+
+test("one that still holds is left alone, and drawn again only where its post may show other words", async () => {
+  const name = "mentionLate";
+  const now = (over: Partial<SurfaceCardClaim>) =>
+    slackNoticeNow(claimOf(name, over), name, { standing: "up" }, 0);
+  expect(await now({})).toBe("keep");
+  expect(await now({ rendered: "said:mentionLate" })).toBe("keep");
+  const again = { rendered: "said:mentionLate" };
+  expect(await now({ rendered: "said:mentionWaiting" })).toMatchObject(again);
+  expect(await now({ uncertain: true })).toMatchObject(again);
+  expect(await now({ inherited: true })).toMatchObject(again);
+});
+
+test("a muted thread's line on progress says that it stops there", async () => {
+  expect(
+    await slackNoticeNow(
+      claimOf("mentionWaiting"),
+      "mentionWaiting",
+      { standing: "muted" },
+      0,
+    ),
+  ).toMatchObject({
+    rendered: "muted",
+    text: SLACK_NOTICE_MESSAGES.ko.mentionMuted,
+  });
+});
+
+test("a thread its session's no more is told how it came out, and not of what", async () => {
+  const now = await slackNoticeNow(
+    claimOf("ownershipLost", { detached: true }),
+    "ownershipLost",
+    { standing: "went_on" },
+    0,
+  );
+  expect(JSON.stringify(now)).not.toContain(SAID);
+  expect(now).toMatchObject({ text: slackWerftWord("ko", "wentOn") });
+});
+
+test("the first fact that holds says how it ended, whatever else does", () => {
+  const holds =
+    (...facts: StandingFact[]) =>
+    (fact: StandingFact) =>
+      facts.includes(fact);
+  expect(standingOf("ownershipLost", holds())).toBe("up");
+  expect(standingOf("ownershipLost", holds("gone_on"))).toBe("went_on");
+  expect(standingOf("ownershipLost", holds("gone_on", "session_over"))).toBe(
+    "over",
+  );
+  expect(standingOf("mentionLate", holds("thread_muted"))).toBe("muted");
+});
+
+// The restart list's [Set again] changes one line of a list that stays: it is
+// no standing notice.
+test("only the one redraw edits or takes down a post", () => {
+  const callers = readdirSync(import.meta.dir)
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .filter((file) =>
+      /\.(updateMessage|removeMessage)\??\.?\(|host\.edit\(/.test(
+        readFileSync(`${import.meta.dir}/${file}`, "utf8"),
+      ),
+    );
+  expect(callers.sort()).toEqual([
+    "slack-card-settle.ts",
+    "slack-interactions.ts",
+    "slack-restart-notice.ts",
+  ]);
+});
