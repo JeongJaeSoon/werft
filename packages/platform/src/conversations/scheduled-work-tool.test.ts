@@ -8,10 +8,12 @@ import type {
   ScheduledWorkToolArgs,
   SlackChannelSharing,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { ConversationToolTurn } from "./ports/conversation-read-tool-store.ts";
 import {
   createScheduledWorkTool,
   type LookBack,
+  type RoutineLastRun,
   type ScheduledWork,
   type ScheduledWorkAsker,
 } from "./scheduled-work-tool.ts";
@@ -31,7 +33,13 @@ const DM: ConversationToolTurn["place"] = { kind: "dm", personUserId: ASKER };
 const routine = (
   name: string,
   channelId: string,
-  more: { public?: boolean; paused?: boolean; timeZone?: string } = {},
+  more: {
+    public?: boolean;
+    paused?: boolean;
+    timeZone?: string;
+    running?: boolean;
+    last?: RoutineLastRun;
+  } = {},
 ): ScheduledWork => ({
   kind: "routine",
   id: id(),
@@ -43,6 +51,8 @@ const routine = (
   timeZone: more.timeZone ?? "UTC",
   nextRunAt: more.paused ? null : new Date("2026-12-27T09:00:00.000Z"),
   paused: more.paused ?? false,
+  running: more.running ?? false,
+  last: more.last ?? null,
 });
 const lookBack = (note: string, askedBy = ASKER): LookBack => ({
   kind: "follow_up",
@@ -174,6 +184,7 @@ describe("what is told", () => {
         time_zone: "UTC",
         next_run_at: "2026-12-27 09:00",
         stopped: false,
+        last_run: null,
       },
       {
         id: back.id,
@@ -184,6 +195,45 @@ describe("what is told", () => {
         due_at: "2026-12-27 19:00",
         asked_by_this_person: true,
       },
+    ]);
+  });
+
+  test("a routine is told with how its last run went, and why one that did not finish did not", async () => {
+    const at = new Date("2026-12-26T09:00:00.000Z");
+    const runs: [Omit<RoutineLastRun, "at">, Record<string, unknown>][] = [
+      [{ outcome: "ended", reason: null, error: null }, { result: "finished" }],
+      [
+        {
+          outcome: "failed",
+          reason: null,
+          error: agentError("TURN_TIMED_OUT"),
+        },
+        { result: "failed", why: agentError("TURN_TIMED_OUT").message },
+      ],
+      [
+        { outcome: "failed", reason: null, error: null },
+        { result: "failed", why: "the cause is not known" },
+      ],
+      [
+        { outcome: "stopped", reason: null, error: null },
+        { result: "stopped", why: "a person stopped it" },
+      ],
+      [
+        { outcome: "skipped", reason: "budget_zero", error: null },
+        { result: "skipped", why: "the agent had no budget" },
+      ],
+    ];
+    const { work } = await rig([
+      ...runs.map(([last]) => routine("Ran", HERE, { last: { at, ...last } })),
+      routine("Runs now", HERE, { running: true }),
+    ]).list();
+    expect(work.map(({ last_run }) => last_run)).toEqual([
+      ...runs.map(([, told]) => ({ at: "2026-12-26 09:00", ...told })),
+      null,
+    ]);
+    expect(work.map(({ running_now }) => running_now)).toEqual([
+      ...runs.map(() => undefined),
+      true,
     ]);
   });
 

@@ -60,6 +60,7 @@ import type {
   RoutineSkipCount,
   RoutineStore,
 } from "./ports/routine-store.ts";
+import { SKIP_WORDS } from "./routine-reasons.ts";
 import {
   type RoutineRunChoice,
   type RoutineRunTurns,
@@ -181,30 +182,6 @@ export function routineRunOutcome(
 /** The first line of every run's input, before the routine's own words. */
 export const ROUTINE_RUN_FIRST_LINE =
   "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
-
-const SKIP_WORDS = {
-  previous_run_open: "the run before was still open",
-  server_down: "the server was down",
-  failed: "the run could not start",
-  agent_stopped: "the agent was stopped",
-  no_agent_admin: "the agent had no admin",
-  place_unreachable: "the channel could not be reached",
-  membership_unconfirmed: "Slack could not say who was in the channel",
-  guest_instructions: "a guest wrote its instructions",
-  writer_unconfirmed:
-    "whoever wrote its instructions could not be told to be a member",
-  channel_shared:
-    "another organization shared the channel, or was invited to it, and runs there are not allowed",
-  sharing_unconfirmed:
-    "Slack could not say whether another organization shared the channel",
-  thread_work_stopped: "the work in the thread was stopped",
-  budget_refused: "the agent's budget took no more of its own work",
-  budget_zero: "the agent had no budget",
-  provider_refused: "the model provider refused the agent's connection",
-  unchanged: "nothing it watches had changed",
-  source_unreadable: "a place it watches could not be read",
-  awaited_input: "the run waited for a person",
-} as const satisfies Record<RoutineSkipReason, string>;
 
 /**
  * What a run's turn starts with: the fixed first line, one line counting the
