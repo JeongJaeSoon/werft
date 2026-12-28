@@ -403,6 +403,7 @@ describe("database schema", () => {
       "worker_startup_totals",
       "workers",
       "workspace_mcp_connections",
+      "workspace_mcp_server_icons",
       "workspace_mcp_servers",
       "workspace_permission_policies",
       "workspaces",
