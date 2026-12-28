@@ -576,6 +576,19 @@ test("a draft starts as its person changed it, and only the one they were shown,
   expect(session?.message).toBe(mine);
 });
 
+test("[보안] a draft of a hidden topic can no longer be started", async () => {
+  const turnId = await draftedTask();
+  const { rows } = await w.client.query<{ topic_id: string }>(
+    "SELECT topic_id FROM conversation_turns WHERE id = $1",
+    [turnId],
+  );
+  const hiding = hidingBy(w.db, w.world.workspaceId, w.admin);
+  await hiding.hide(rows[0]?.topic_id as never);
+  await expect(start(turnId, DRAFTED)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
 test("a message read for a draft and deleted since takes the draft back, before it is started and after", async () => {
   const mark = () =>
     w.client.query(
