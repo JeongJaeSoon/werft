@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  onTestFinished,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type {
   ModelCall,
   ModelCallDetailResponse,
   ModelCallSummaryResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -1014,6 +1021,35 @@ describe("모델 호출 탭", () => {
     expect(asked(shown, "").at(-1)?.get("from")).toBe(OLD_RANGE.from);
     const address = new URLSearchParams(shown.history.location.search);
     expect([address.has("call"), address.has("on")]).toEqual([false, false]);
+  });
+
+  test("휴대폰에서 연 호출도 날짜와 함께 주소에 남고, 닫으면 둘 다 없어진다", async () => {
+    setViewport({ width: 390, height: 844 });
+    onTestFinished(() => setViewport({ width: 1024, height: 768 }));
+    const one = oldCall();
+    const shown = at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+      ...oldRoutes([one]),
+      [`${BASE}/${one.id}`]: () => json(200, detail(one)),
+    });
+    const user = await setupUser();
+    const [row] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (row === undefined) throw new Error("no row");
+    await user.click(row);
+    await screen.findByRole("dialog", { name: "호출 상세" });
+    const kept = () => {
+      const address = new URLSearchParams(shown.history.location.search);
+      return [address.get("call"), address.get("on")];
+    };
+    expect(kept()).toEqual([one.id, OLD]);
+    await waitFor(() =>
+      expect(asked(shown, `/${one.id}`).at(-1)?.get("from")).toBe(
+        OLD_RANGE.from,
+      ),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(kept()).toEqual([null, null]));
   });
 
   test("비어 있는 쪽 뒤에 더 있으면 이어서 읽고, 그동안 없다고 하지 않는다", async () => {
