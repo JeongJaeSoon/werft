@@ -159,6 +159,21 @@ test("the usage screen names a session of the assistant to its person alone", as
   ]);
 });
 
+test("what each person spent on the assistant is counted under their name, with nothing of what it was for", async () => {
+  const { rows } = await createPostgresUsageReader(db).usageBreakdown(
+    {
+      kind: "installation",
+      narrow: { ownerId: world.workspaceId, agentId: world.agentId },
+    },
+    period,
+    "user",
+  );
+  expect(rows.map(({ key, costUsd }) => [key, Number(costUsd)])).toEqual([
+    [dm.userId, 1],
+  ]);
+  expect(JSON.stringify(rows)).not.toContain("of the assistant");
+});
+
 test("nothing said to the assistant is handed to a monitoring tool", async () => {
   const other = await world.person();
   const { turnId } = await other.writeOnWeb("look into it");

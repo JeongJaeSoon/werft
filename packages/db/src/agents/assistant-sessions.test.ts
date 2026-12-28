@@ -6,12 +6,14 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
+  sessionObjectPrefix,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { turnPlacesWithoutChannels } from "../access-control/session-shares.ts";
+import { createPostgresConversationAccess } from "../conversations/conversation-access.ts";
 import { createPostgresConversationHandingStore } from "../conversations/handoff-turns.ts";
 import {
   createDatabaseIdentityReader,
@@ -19,11 +21,16 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, apiKeys, sessionShares } from "../schema.ts";
+import { agents, apiKeys, sessionShares, workspaces } from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { finishTurn, testWorkerGateway } from "../testing/gateway.ts";
 import { idOf, person } from "../testing/people.ts";
-import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { claimLaunch } from "../testing/sessions.ts";
+import {
+  makeFixtureRelease,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
 
 let client: PGlite;
 let db: Database;
@@ -50,6 +57,10 @@ const policy = () =>
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
     sessions: createPostgresSessionShareStore(db),
+    conversations: createPostgresConversationAccess(db, {
+      members: { subject: async () => null },
+      channelMembers: { isMember: async () => false },
+    }),
   });
 
 const may = async (
@@ -131,6 +142,101 @@ describe("a session of the assistant", () => {
       place: "private_session",
       holderUserId: dm.userId,
     });
+  });
+
+  test("is read past its person by the primary owner alone, who says why, and so is the talk", async () => {
+    const { workspaceId } = world;
+    const [admin, primary] = [
+      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "admin"),
+    ];
+    await db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: idOf(primary) })
+      .where(eq(workspaces.id, workspaceId));
+    const dm = await world.person();
+    const colleague = work.effects(await world.person()).caller;
+    const sessionId = await asked(dm);
+    const audit = async (caller: Caller, why: boolean) =>
+      Promise.all(
+        [
+          { kind: "session" as const, id: sessionId },
+          { kind: "conversation" as const, id: dm.conversationId },
+        ].map(
+          async (resource) =>
+            (
+              await policy().authorize({
+                subject: {
+                  ...caller.subject,
+                  ...(why && {
+                    justification: "a report of a leak",
+                    justification_category: "security_incident" as const,
+                    justification_reference: "case 1",
+                  }),
+                },
+                action: "session.audit_read",
+                resource: { ...resource, owner_scope: workspaceId },
+                request_id: randomUUID(),
+              })
+            ).reason_code,
+        ),
+      );
+    expect(await audit(primary, true)).toEqual(["ok", "ok"]);
+    expect(await audit(primary, false)).toEqual([
+      "justification_required",
+      "justification_required",
+    ]);
+    for (const other of [admin, colleague]) {
+      expect(await audit(other, true)).not.toContain("ok");
+    }
+    // What there is to read is listed by its number, and nothing is told of it.
+    const { items } = await createPostgresSessionShareStore(db).auditTargets({
+      workspaceId,
+      ownerId: workspaceId,
+      userId: dm.userId,
+      viewer: {
+        userId: idOf(primary),
+        apiKeyId: null,
+        agentIds: [world.agentId],
+      },
+      limit: 10,
+    });
+    expect(new Set(items.map(({ id }) => id))).toEqual(
+      new Set<string>([sessionId, dm.conversationId]),
+    );
+    expect(JSON.stringify(items)).not.toContain("look into it");
+  });
+
+  test("[보안] is worked on by a worker that reaches nothing of another person's", async () => {
+    const gateway = testWorkerGateway(db, testSessionCatalog());
+    const working = async (words: string) => {
+      const dm = await world.person();
+      const { sessionId } = await work.askedFor(dm, words);
+      const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
+      return { sessionId, worker, store: claimed.object_store.access };
+    };
+    const [mine, theirs] = [
+      await working("sort my letters"),
+      await working("plan my trip"),
+    ];
+    await expect(
+      gateway.nextInput(mine.worker.principal, theirs.worker.scope),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const next = await gateway.nextInput(
+      mine.worker.principal,
+      mine.worker.scope,
+    );
+    expect(JSON.stringify(next)).toContain("sort my letters");
+    expect(JSON.stringify(next)).not.toContain("plan my trip");
+    const files = await gateway.authorizeObjectAccess({
+      token: mine.store.token,
+    });
+    expect(files.scope).toBe(sessionObjectPrefix(mine.sessionId));
+    // Its one session done, it is handed no other to go on with.
+    await finishTurn(gateway, mine.worker, next.input?.turn_id ?? "");
+    expect(
+      (await gateway.nextInput(mine.worker.principal, mine.worker.scope)).input,
+    ).toBeNull();
   });
 
   test("is private whatever its start asks for", async () => {
