@@ -66,6 +66,15 @@ describe("scripted Messages API", () => {
     ).toBe(1);
   });
 
+  test("a conversation turn plays the message it answers, not one told before it", () => {
+    const before = `${SPEC_MARKER}${JSON.stringify({ ...spec, id: "old" })}`;
+    const text = `Earlier\n<<<DATA\n| person: ${before}\nDATA>>>\n\n[now] ${SPEC_MARKER}${JSON.stringify(spec)}`;
+    expect(planOf([{ role: "user", content: text }])).toEqual({
+      spec,
+      step: 0,
+    });
+  });
+
   test("the engine's trailing text does not break the spec's JSON", () => {
     const text = `${SPEC_MARKER}${JSON.stringify(spec)}\n\n{"not":"spec"}`;
     expect(planOf([{ role: "user", content: text }])?.spec).toEqual(spec);
