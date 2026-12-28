@@ -21,7 +21,10 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
-import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import {
+  conversationTurnEnded,
+  recordTurnMemoryFolders,
+} from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
@@ -960,9 +963,15 @@ export const createPostgresApiConnectionRequests = (
 export const createPostgresMemoryStore = (
   db: Database,
   deletions: DeletionRecords,
-  merge?: Parameters<typeof createMemoryStoreWith>[3],
+  merge?: Parameters<typeof createMemoryStoreWith>[4],
 ) =>
-  createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+  createMemoryStoreWith(
+    db,
+    slackSessionPlaceParticipation,
+    deletions,
+    recordTurnMemoryFolders,
+    merge,
+  );
 
 /** A web message's tasks, judging the DM's readers by the same. */
 export const createPostgresWebTasks = (db: Database) =>
