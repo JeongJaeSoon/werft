@@ -97,14 +97,16 @@ describe("a session the cleanup of unused sessions hid", () => {
     ).toBe("allow");
   });
 
-  test("refuses every action on it, the admin's outside its share too, and gives its date only to one who could see it", async () => {
+  test("refuses every action on it but an admin's emergency stop, and gives its date only to one who could see it", async () => {
     const hidden = policy(CLEANED_AT);
     expect(SESSION_ACTIONS).toContain("session.audit_read");
     for (const action of SESSION_ACTIONS) {
       for (const caller of [creator, stranger, admin]) {
         const decision = await hidden.authorize(ask(caller, action));
         expect(authorizationDecisionSchema.parse(decision)).toEqual(decision);
-        expect(decision.outcome, `${action}`).toBe("deny");
+        // An emergency stop is by role alone and opens nothing of the session.
+        const stop = action === "session.execution_revoke" && caller === admin;
+        expect(decision.outcome, `${action}`).toBe(stop ? "allow" : "deny");
         if (caller !== creator) {
           expect(decision.cleaned_up_at, `${action}`).toBeUndefined();
           expect(decision.reason_code, `${action}`).not.toBe("cleaned_up");
