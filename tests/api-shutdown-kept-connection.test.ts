@@ -267,7 +267,7 @@ async function behindProxy(app: {
 // handed out after that, nobody would run or report.
 describe("a poll whose caller goes down while it waits, through the egress proxy", () => {
   test("the conversation runtime's next-turn leases no turn queued after it left, and the next runtime's poll takes it", async () => {
-    const BEARER = ["runtime", "bearer", "for", "this", "test"].join("-");
+    const BEARER = crypto.randomUUID();
     const real = createConversationRuntimeTurns({
       queue: createMemoryConversationTurnQueue(),
     });
@@ -330,7 +330,7 @@ describe("a poll whose caller goes down while it waits, through the egress proxy
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
-          auth: { kind: "egress_token", token: ["wec", "one-call"].join("_") },
+          auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
         },
         call: { max_tokens: 1_024 },
         input: { id: crypto.randomUUID(), text: "hello" },

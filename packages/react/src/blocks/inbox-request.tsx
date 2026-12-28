@@ -1,51 +1,87 @@
+import type { ApiError } from "@werft-ai/client";
 import type { PendingRequest } from "@werft-ai/contracts";
 import {
   Button,
-  CodeBlock,
   FieldError,
   formatTimestamp,
+  LINK_TOUCH_CLASS,
+  RequestAnswer,
+  RequestAnswers,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type JSX, useId, useRef, useState } from "react";
-import {
-  DenyReason,
-  ReasonToggle,
-} from "../components/session/answer-form.tsx";
+import { type JSX, type ReactNode, useRef, useState } from "react";
 import { Busy } from "../components/session/busy.tsx";
-import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
-import { readWhole } from "../components/session/input-text.ts";
-import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
-import { ToAgentNote } from "../components/session/to-agent-note.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
+import { AllowAnswer, RequestCall } from "./request-row.tsx";
+import { openedTitle, requestTitle } from "./request-words.tsx";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
-import { inputNamesOf, useBlockText } from "./text.ts";
+import { withoutRepeats } from "./session-chat-lines.ts";
+import { useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
 /** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
 const MAIN_ACTION = "border border-primary px-2.5";
-const PLAIN_ACTION = "border-border-strong px-2.5";
-
-/** The words the host gives the answer controls; the rest come from the block's own catalog. */
-export interface InboxRequestLabels {
-  readonly allow: string;
-  readonly deny: string;
-  readonly showInput: string;
-}
+const PLAIN_ACTION = "px-2.5";
 
 export interface InboxRequestProps extends SessionActionProps {
   readonly sessionId: string;
   readonly request: PendingRequest;
-  readonly labels: InboxRequestLabels;
+  /** Names what is asked over it, where the panel is headed with the session. */
+  readonly titled?: boolean;
+  /** Ends the row of a permission's buttons, and stands alone once they are gone. */
+  readonly beside?: ReactNode;
   /** An answer is on its way: the request has left the lists but stays here until it settles. */
   readonly onSend?: (() => void) | undefined;
-  /** The answer settled: taken, or refused (its words stay on this request). */
-  readonly onSettled?: ((taken: boolean) => void) | undefined;
+  /**
+   * The answer settled: taken, or refused with these words, which this request
+   * keeps too.
+   */
+  readonly onSettled?: ((taken: boolean, refused?: string) => void) | undefined;
+}
+
+/** Sends one answer at a time and keeps why the last was refused. */
+function useRequestAnswer(
+  sessionId: string,
+  {
+    refusal,
+    onSend,
+    onSettled,
+  }: Pick<InboxRequestProps, "refusal" | "onSend" | "onSettled">,
+) {
+  const answer = useAnswer(sessionId);
+  const refused = useRefusal(refusal);
+  const [error, setError] = useState<string | undefined>();
+  // `isPending` shows only after the next render: a second press or submit in
+  // the same tick would send again, and its refusal would hide the first's success.
+  const sending = useRef(false);
+  const send = (body: Parameters<typeof answer.mutateAsync>[0]) => {
+    if (sending.current) return;
+    sending.current = true;
+    setError(undefined);
+    onSend?.();
+    // Awaited, not given as options: those are dropped when the row that sent
+    // it leaves the list, as it does at once.
+    void answer
+      .mutateAsync(body)
+      .then(
+        () => onSettled?.(true),
+        (failure: ApiError) => {
+          const words = refused(failure);
+          setError(words);
+          onSettled?.(false, words);
+        },
+      )
+      .finally(() => {
+        sending.current = false;
+      });
+  };
+  return { send, error, pending: answer.isPending };
 }
 
 /**
@@ -56,71 +92,59 @@ export interface InboxRequestProps extends SessionActionProps {
 export function InboxRequest({
   sessionId,
   request,
-  labels,
+  titled = false,
+  beside,
   unavailable,
   refusal,
   onSend,
   onSettled,
 }: InboxRequestProps): JSX.Element {
   const { t, locale } = useBlockText();
-  const answer = useAnswer(sessionId);
-  const refused = useRefusal(refusal);
-  const [error, setError] = useState<string | undefined>();
+  const { send, error, pending } = useRequestAnswer(sessionId, {
+    refusal,
+    onSend,
+    onSettled,
+  });
   const expired = useExpired(request, Date.now());
   const reason =
     unavailable?.answer ??
     (request.answerable === false
       ? t("session.answer.notAnswerer")
       : undefined);
-  const blocked = reason !== undefined || answer.isPending;
-  // `isPending` shows only after the next render: a second press or submit in
-  // the same tick would send again, and its refusal would hide the first's success.
-  const sending = useRef(false);
-
-  const send = (body: Parameters<typeof answer.mutate>[0]) => {
-    if (sending.current) return;
-    sending.current = true;
-    setError(undefined);
-    onSend?.();
-    answer.mutate(body, {
-      onSuccess: () => onSettled?.(true),
-      onError: (failure) => {
-        setError(refused(failure));
-        onSettled?.(false);
-      },
-      onSettled: () => {
-        sending.current = false;
-      },
-    });
-  };
+  const blocked = reason !== undefined || pending;
 
   return (
     <div
       data-slot="inbox-request"
-      aria-busy={answer.isPending || undefined}
+      data-window-part
+      aria-busy={pending || undefined}
       className="flex min-w-0 flex-col gap-3 text-control"
     >
+      {titled && request.kind === "permission" ? (
+        <h3 className="m-0 font-medium text-control leading-5 break-keep wrap-anywhere">
+          {openedTitle(t, request).node}
+        </h3>
+      ) : null}
       {request.kind === "permission" ? (
         <PermissionBody
+          beside={beside}
           request={request}
-          labels={labels}
           blocked={blocked}
-          pending={answer.isPending}
+          pending={pending}
           expired={expired}
           send={send}
+          error={error}
         />
       ) : (
         <QuestionBody
           request={request}
-          labels={labels}
           blocked={blocked}
-          pending={answer.isPending}
+          pending={pending}
           expired={expired}
           send={send}
           error={error}
         />
       )}
-      {request.kind === "question" ? null : <FieldError>{error}</FieldError>}
       {reason === undefined ? null : <Text variant="meta">{reason}</Text>}
       {expired ? (
         <Text variant="meta" role="status">
@@ -137,27 +161,6 @@ export function InboxRequest({
           })}
         </Text>
       )}
-      {/* Below the answer's own messages, which would be far off under it. */}
-      {request.kind === "permission" ? (
-        <section
-          data-slot="inbox-input"
-          aria-label={labels.showInput}
-          className="mt-1 min-w-0 border-t pt-3"
-        >
-          <h3 className="my-1 font-medium text-control leading-5 in-data-[slot=sheet]:mt-4">
-            {labels.showInput}
-          </h3>
-          <div className="mt-2">
-            <InputView
-              request={request}
-              names={inputNamesOf(t)}
-              {...(readWhole(request.tool)
-                ? {}
-                : { rawLabel: t("session.input.raw") })}
-            />
-          </div>
-        </section>
-      ) : null}
     </div>
   );
 }
@@ -167,132 +170,158 @@ type Send = (
 ) => void;
 
 interface BodyProps {
-  readonly labels: InboxRequestLabels;
   readonly blocked: boolean;
   readonly pending: boolean;
   readonly expired: boolean;
   readonly send: Send;
+  /** Why the last answer was refused. */
+  readonly error: string | undefined;
+}
+
+/** What a request asks, in one sentence, as its row and its detail are named. */
+export function RequestTitle({
+  request,
+}: {
+  readonly request: PendingRequest;
+}): JSX.Element {
+  const { t } = useBlockText();
+  return <>{requestTitle(t, request).node}</>;
+}
+
+/**
+ * The answers at the end of a request's row: always the same two. A question,
+ * a request that lapsed and one this reader may not answer have nothing here.
+ */
+export function InboxRowAnswer({
+  sessionId,
+  request,
+  unavailable,
+  refusal,
+  onSend,
+  onSettled,
+}: Omit<InboxRequestProps, "titled" | "beside">): JSX.Element | null {
+  const { t } = useBlockText();
+  const { send, pending } = useRequestAnswer(sessionId, {
+    refusal,
+    onSend,
+    onSettled,
+  });
+  const expired = useExpired(request, Date.now());
+  if (
+    request.kind !== "permission" ||
+    expired ||
+    unavailable?.answer !== undefined ||
+    request.answerable === false
+  )
+    return null;
+  const { text } = requestTitle(t, request);
+  const answer = (action: "allow" | "deny") => () => {
+    if (!pending)
+      send({ request_id: request.request_id, kind: "permission", action });
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className={PLAIN_ACTION}
+        aria-disabled={pending || undefined}
+        aria-label={t("request.deny", { request: text })}
+        once={true}
+        onClick={answer("deny")}
+      >
+        {t("session.answer.deny")}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        className={MAIN_ACTION}
+        aria-disabled={pending || undefined}
+        aria-label={t("request.allow", { request: text })}
+        once={true}
+        onClick={answer("allow")}
+      >
+        {t("session.answer.allow")}
+      </Button>
+    </>
+  );
 }
 
 function PermissionBody({
   request,
-  labels,
+  beside,
   blocked,
   pending,
   expired,
   send,
-}: BodyProps & {
-  readonly request: Extract<PendingRequest, { kind: "permission" }>;
-}) {
+  error,
+}: BodyProps &
+  Pick<InboxRequestProps, "beside"> & {
+    readonly request: Extract<PendingRequest, { kind: "permission" }>;
+  }) {
   const { t } = useBlockText();
-  const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const reasonId = useId();
-  const { summary } = request;
+  // Not `disabled` while sending: that takes focus off the button.
+  const sending = {
+    disabled: blocked && !pending,
+    "aria-disabled": pending || undefined,
+    once: true,
+  };
   return (
     <>
-      {summary === undefined ? (
-        <p className="m-0 leading-5">
-          <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
-            {request.tool}
-          </code>
-        </p>
+      <RequestCall request={request} />
+      {expired ? (
+        <>
+          <FieldError>{error}</FieldError>
+          {beside ? <div>{beside}</div> : null}
+        </>
       ) : (
-        <div data-slot="tool-summary" className="flex min-w-0 flex-col gap-2">
-          <p className="m-0 leading-5 [overflow-wrap:anywhere]">
-            <span className="text-muted-foreground">
-              {t(summary.verb.key, summary.verb.params)}
-            </span>
-            {summary.target === null ? null : (
-              <>
-                {" "}
-                <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
-                  {summary.target}
-                </code>
-              </>
-            )}
-          </p>
-          {summary.excerpt === null ? null : (
-            <CodeBlock className="max-h-24 overflow-y-auto">
-              {summary.excerpt}
-            </CodeBlock>
-          )}
+        <div data-window-answers className="contents">
+          <div
+            data-window-buttons
+            className="flex flex-wrap items-center gap-2"
+          >
+            <RequestAnswers>
+              <RequestAnswer
+                variant="outline"
+                {...sending}
+                onClick={() => {
+                  if (blocked) return;
+                  setDenying(true);
+                  send({
+                    request_id: request.request_id,
+                    kind: "permission",
+                    action: "deny",
+                  });
+                }}
+              >
+                <Busy shown={pending && denying} />
+                {t("session.answer.deny")}
+              </RequestAnswer>
+              <AllowAnswer
+                {...sending}
+                rules={request.session_allow}
+                busy={blocked}
+                onAllow={(forSession) => {
+                  if (blocked) return;
+                  setDenying(false);
+                  send({
+                    request_id: request.request_id,
+                    kind: "permission",
+                    action: "allow",
+                    ...(forSession ? { remember: "session" as const } : {}),
+                  });
+                }}
+              >
+                <Busy shown={pending && !denying} />
+                {t("session.answer.allow")}
+              </AllowAnswer>
+            </RequestAnswers>
+            {beside}
+          </div>
+          <FieldError>{error}</FieldError>
         </div>
-      )}
-      <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
-      <ClassifierNote
-        classifier={request.classifier}
-        messages={{
-          blocked: t("session.pending.classifierBlocked"),
-          unavailable: t("session.pending.classifierUnavailable"),
-          reason: (why) =>
-            t("session.pending.classifierReason", { reason: why }),
-          unavailableReason: t("session.pending.classifierUnavailableReason"),
-          once: t("session.pending.classifierOnce"),
-        }}
-      />
-      {expired ? null : (
-        <div className="flex flex-wrap gap-2">
-          {/* Not `disabled` while sending: that takes focus off the button. */}
-          <Button
-            type="button"
-            size="sm"
-            className={MAIN_ACTION}
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (blocked) return;
-              setDenying(false);
-              send({
-                request_id: request.request_id,
-                kind: "permission",
-                action: "allow",
-              });
-            }}
-          >
-            <Busy shown={pending && !denying} />
-            {labels.allow}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={PLAIN_ACTION}
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (blocked) return;
-              setDenying(true);
-              const text = writing ? reason.trim() : "";
-              send({
-                request_id: request.request_id,
-                kind: "permission",
-                action: "deny",
-                ...(text ? { reason: text } : {}),
-              });
-            }}
-          >
-            <Busy shown={pending && denying} />
-            {labels.deny}
-          </Button>
-          <ReasonToggle
-            open={writing}
-            controls={reasonId}
-            onToggle={() => setWriting((open) => !open)}
-          >
-            {t("session.answer.denyReasonOpen")}
-          </ReasonToggle>
-        </div>
-      )}
-      {expired || !writing ? null : (
-        <DenyReason
-          id={reasonId}
-          value={reason}
-          onChange={setReason}
-          label={t("session.answer.denyReason")}
-          readOnly={pending}
-        />
       )}
     </>
   );
@@ -306,7 +335,6 @@ function QuestionBody({
   error,
 }: BodyProps & {
   readonly request: Extract<PendingRequest, { kind: "question" }>;
-  readonly error: string | undefined;
 }) {
   const { t, locale } = useBlockText();
   return (
@@ -358,11 +386,13 @@ export function InboxContext({
   speakers,
   clock,
 }: InboxContextProps): JSX.Element | null {
-  const { formatMessage } = useBlockText();
+  const { t, formatMessage } = useBlockText();
   const { renderLink } = useWerft();
   const { events } = useSessionEvents(sessionId, true);
   const turns = useSessionTurns(sessionId, true);
-  const lines = chatItems(events, turns.data?.items, formatMessage)
+  const lines = withoutRepeats(
+    chatItems(events, turns.data?.items, formatMessage),
+  )
     .flatMap((item) => {
       if (item.at >= before) return [];
       if (item.kind === "user") {
@@ -373,7 +403,7 @@ export function InboxContext({
                 id: item.id,
                 at: item.at,
                 who: item.turn.created_by?.display_name || speakers.you,
-                text: instructionOf(item.turn),
+                text: instructionOf(item.turn, t),
               },
             ];
       }
@@ -429,8 +459,7 @@ export function InboxContext({
         {renderLink({
           to: "session",
           id: sessionId,
-          className:
-            "inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline",
+          className: `${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline`,
           children: (
             <>
               {viewLabel}

@@ -1,11 +1,13 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
   formatTableDateTime,
   KeyValueList,
+  LINK_TOUCH_CLASS,
   Section,
   Skeleton,
   StatusText,
@@ -15,7 +17,7 @@ import {
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { EndedFold } from "../components/ended-fold.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
@@ -168,7 +170,11 @@ function WatchItems({
                   key: "agent",
                   node: (
                     <span className="inline-flex items-center gap-1.5">
-                      {agent ? <AgentTile name={agent} /> : <HiddenAgentTile />}
+                      {agent ? (
+                        <AgentFace agent={{ id: agentId, name: agent }} />
+                      ) : (
+                        <HiddenAgentTile />
+                      )}
                       {agent ?? t("session.agent.hidden")}
                     </span>
                   ),
@@ -257,7 +263,7 @@ function WatchActions({
     : [];
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:mt-4">
         {children}
         <Button
           type="button"
@@ -280,7 +286,7 @@ function WatchActions({
             to="/sessions/$id"
             params={{ id: sessionId }}
             aria-label={`${t("agent.followUps.openSession")}: ${title}`}
-            className="inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline"
+            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
           >
             {t("agent.followUps.openSession")}
             <ChevronRight

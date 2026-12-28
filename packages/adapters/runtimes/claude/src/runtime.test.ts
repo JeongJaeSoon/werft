@@ -1145,6 +1145,48 @@ describe("Claude SDK adapter options", () => {
     });
   });
 
+  test.each([
+    ["one that starts subagents", ["Read", "Agent"], undefined, true],
+    ["one without them", ["Read"], undefined, false],
+    ["one they are denied to", ["Read", "Agent"], ["Agent"], false],
+  ])(
+    "a subagent may hand its report back in a run of %s alone",
+    async (_which, tools, disallowedTools, passes) => {
+      const options = buildSdkOptions(
+        {
+          ...config,
+          tools,
+          ...(disallowedTools === undefined ? {} : { disallowedTools }),
+        },
+        { onPermission: async () => ({ behavior: "allow" }) },
+      );
+      const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+      if (pre === undefined) throw new Error("PreToolUse hook is required");
+      const answer = await pre(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "SubagentHandback",
+          tool_input: { message: "done" },
+          tool_use_id: "toolu_1",
+          agent_id: "agent-1",
+        } as never,
+        "toolu_1",
+        { signal: new AbortController().signal },
+      );
+      const asked = await options.canUseTool?.(
+        "SubagentHandback",
+        { message: "done" },
+        {
+          requestId: "request-1",
+          signal: new AbortController().signal,
+          toolUseID: "toolu_2",
+        } as never,
+      );
+      expect(Object.keys(answer)).toEqual(passes ? [] : ["hookSpecificOutput"]);
+      expect(asked?.behavior).toBe(passes ? "allow" : "deny");
+    },
+  );
+
   test("bypassPermissions opts into the SDK's skip and keeps the tool allowlist in the PreToolUse hook", async () => {
     const ledger = new TurnLedger("s1");
     const options = buildSdkOptions(
@@ -1314,7 +1356,7 @@ describe("Claude SDK adapter options", () => {
     ]) {
       expect(
         rule
-          .replace(/`merge_pull_request`/g, "")
+          .replace(/`(merge|close_other)_pull_request`/g, "")
           .replace(/`mcp__github__merge_pull_request`/g, ""),
       ).not.toMatch(/mcp__|_pull_request/);
       // Which branch a push may change, by force or not, is the engine's own
@@ -1326,21 +1368,36 @@ describe("Claude SDK adapter options", () => {
     expect(PLATFORM_AUTO_MODE.environment.join(" ")).toContain(
       "`git push` goes to the platform",
     );
-    // Merging: allowed for the one tool and for a pull request this session
-    // opened when the user asked; denied by any other route; not trusted.
+    // Merging: allowed for the one tool and for the pull request the user asked
+    // for, whoever opened it; denied by any other route; not trusted.
     const merge = (rules: readonly string[]) =>
       rules.filter((rule) => rule.startsWith("Werft Pull Request Merge:"));
     for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
       const [rule, ...more] = merge(mode.allow);
       expect(more).toEqual([]);
       expect(rule).toContain("`merge_pull_request`");
-      expect(rule).toContain("this session opened");
-      expect(rule).toContain("when the user asked");
+      expect(rule).toContain("whoever opened it");
+      expect(rule).toContain("when the user asked in this conversation");
+      expect(rule).toContain("merging one when the user did not ask");
+      expect(rule).toContain("fits more than one pull request");
       expect(rule).toContain("any other route to merge");
       expect(rule).toContain("bypassing branch protection");
       expect(mode.soft_deny.join(" ")).toContain(
         "merging pull requests by any route other than `mcp__github__merge_pull_request`",
       );
+    }
+    // Closing one it did not open: only when the user asked for that one.
+    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      const [rule, ...more] = mode.allow.filter((entry) =>
+        entry.startsWith("Werft Pull Request Close:"),
+      );
+      expect(more).toEqual([]);
+      expect(rule).toContain("`close_other_pull_request`");
+      expect(rule).toContain("this session did not open");
+      expect(rule).toContain("when the user asked");
+      expect(rule).toContain("closing one when the user did not ask");
+      expect(rule).toContain("fits more than one pull request");
+      expect(rule).toContain("any other route to close one");
     }
     expect(PLATFORM_AUTO_MODE.allow.join(" ")).not.toContain(
       "merging or approving",

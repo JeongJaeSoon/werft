@@ -1,7 +1,9 @@
 import {
   createPostgresAgentPushedBranches,
+  createPostgresPushLooks,
   createPostgresPushTargets,
   createPostgresRetiredPushes,
+  createPostgresSessionOutcomes,
   createPostgresSessionPushes,
   type Database,
   sessionPushLendRefusal,
@@ -9,21 +11,22 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  createPushLooks,
   createPushSender,
   createRetiredPushes,
   createSessionPush,
   createSessionPushPolicy,
   createWrittenTextCheck,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
-import { gitleaksPushScanner, gitleaksTextScanner } from "./gitleaks.ts";
 import { pushSpaceFromEnv } from "./push-space.ts";
+import { pushSecretScanner, textSecretScanner } from "./secret-scan.ts";
 
 /** The check of the text a tool call or the API writes on GitHub. */
 export const wireWrittenTextCheck = (logger: StructuredLogger) =>
-  createWrittenTextCheck({ scanner: gitleaksTextScanner(), logger });
+  createWrittenTextCheck({ scanner: textSecretScanner(), logger });
 
 type SenderDeps = Parameters<typeof createPushSender>[0];
 type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];
@@ -37,7 +40,7 @@ export function wirePushes(
     Required<Pick<PolicyDeps, "catalog" | "installations">> & {
       db: Database;
       logger: StructuredLogger;
-      secretKey: SecretKey;
+      secretKey: SecretBox;
       sessions: Parameters<typeof createSessionPush>[0]["store"];
       tools: Parameters<typeof createSessionPush>[0]["tools"];
       git: Omit<Parameters<typeof wireGitPusher>[0], "roomOf" | "scanner">;
@@ -48,7 +51,7 @@ export function wirePushes(
   const pusher = wireGitPusher({
     ...deps.git,
     roomOf: space.roomOf,
-    scanner: gitleaksPushScanner(),
+    scanner: pushSecretScanner(),
   });
   const branches = createPostgresAgentPushedBranches(db);
   const targets = createPostgresPushTargets(db);
@@ -75,13 +78,24 @@ export function wirePushes(
     gate,
     logger,
   }).start();
+  const looks = createPostgresPushLooks(db);
+  const looking = createPushLooks({
+    store: looks,
+    gate,
+    quota: createPostgresSessionOutcomes(db),
+    logger,
+  }).start();
   const grantKey = gitPushGrantKeyOf(deps.secretKey);
   return {
     grantKey,
     records,
+    looks,
     /** The authorizer's listener with a session's `git push` in front. */
     route: (rest: (request: Request) => Promise<Response>) =>
       routeGitPush({ push, grantKey, logger }, rest),
-    loops: [{ name: "retired-pushes", close: () => retired.stop() }],
+    loops: [
+      { name: "retired-pushes", close: () => retired.stop() },
+      { name: "push-looks", close: () => looking.stop() },
+    ],
   };
 }

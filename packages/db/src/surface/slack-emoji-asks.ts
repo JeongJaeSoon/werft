@@ -6,6 +6,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { closeAskDm } from "./ask-dms.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 import { askedSession } from "./slack-request-marks.ts";
 
@@ -43,6 +44,8 @@ const ASK_MINUTES = 10;
 /** What a person's emoji on a message is looked up and kept by. */
 export function createPostgresSlackEmojiStore(db: Database) {
   return {
+    answered: (dedupeKey: string) => closeAskDm(db, dedupeKey),
+
     /**
      * The agents Slack tells of an emoji in the channel, in one order every one
      * of them reads: those whose app hears emoji, and `self`, which

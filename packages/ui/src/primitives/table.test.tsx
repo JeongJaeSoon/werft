@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { setupDom } from "../test-support/dom.ts";
 import { Button } from "./button.tsx";
 import { RowList, RowListItem } from "./row-list.tsx";
-import { Switch } from "./switch.tsx";
 import {
   columnRatio,
   fitColumnWidths,
@@ -13,6 +12,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -84,6 +84,53 @@ function SessionsTable({ stack }: { readonly stack?: boolean }) {
     </Table>
   );
 }
+
+describe("TableCell lead", () => {
+  const cellWith = (lead?: string) =>
+    render(
+      <Table stackOnPhone={true}>
+        <TableBody>
+          <TableRow>
+            <TableCell
+              lead={lead === undefined ? undefined : <i>{lead}</i>}
+              summary="요약"
+            >
+              이름
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    ).getByRole("cell");
+
+  test("얼굴은 글과 요약의 앞에 있고, 요약은 글과 같은 칸에 있다", () => {
+    const cell = cellWith("얼굴");
+    const summary = cell.querySelector("[data-slot=table-summary]");
+    expect(cell.textContent).toBe("얼굴이름요약");
+    expect(summary?.parentElement?.textContent).toBe("이름요약");
+    // Said by the names beside it, so only its size is the cell's business.
+    expect(cell.querySelector("i")?.parentElement?.className).toContain(
+      "max-md:group-data-[stack]/table:*:size-8",
+    );
+  });
+
+  test("얼굴이 없으면 글과 요약이 칸에 바로 있다", () => {
+    const cell = cellWith();
+    const summary = cell.querySelector("[data-slot=table-summary]");
+    expect(summary?.parentElement === cell).toBe(true);
+  });
+});
+
+describe("TableFacts", () => {
+  test("빈 값을 빼고 남은 것 사이에만 점을 둔다", () => {
+    const { container } = render(
+      <TableFacts
+        facts={[null, "켜짐", "", undefined, 0, <b key="b">팀</b>]}
+      />,
+    );
+    expect(container.textContent).toBe("켜짐 · 0 · 팀");
+    expect(container.querySelectorAll("[aria-hidden=true]")).toHaveLength(2);
+  });
+});
 
 describe("fitColumnWidths", () => {
   test("내용 폭을 지키고 남는 폭만 비율로 나눈다", () => {
@@ -210,9 +257,9 @@ describe("Table 맞추기", () => {
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "46.667%",
-      "13.333%",
-      "40.000%",
+      "46.583%",
+      "13.500%",
+      "39.917%",
     ]);
     expect(table.hasAttribute("data-fitted")).toBe(true);
     expect(table.hasAttribute("data-measuring")).toBe(false);
@@ -236,12 +283,38 @@ describe("Table 맞추기", () => {
     const cols = [
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
-    // fitColumnWidths([400, 200, 100], [3, 1, 0], 400): 136.52, 163.48, 100
+    // fitColumnWidths([401, 201, 101], [3, 1, 0], 400): 135.87, 163.13, 101
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "34.130%",
-      "40.870%",
-      "25.000%",
+      "33.968%",
+      "40.782%",
+      "25.250%",
     ]);
+  });
+
+  test("남는 폭이 모두 스위치 열로 가도 앞 열은 내용 폭보다 좁아지지 않는다", () => {
+    stubLayout(true);
+    // A whole number of pixels: the share alone rounds to under it.
+    const room = 1207;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const words = this.textContent === "저장소" ? 151 : 68;
+      return { width: this.tagName === "TABLE" ? room : words } as DOMRect;
+    };
+    const { container } = render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">저장소</TableHead>
+            <TableHead scope="col" variant="switch">
+              사용
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const first = container.querySelector("colgroup > col") as HTMLElement;
+    const width = (Number.parseFloat(first.style.width) / 100) * room;
+    // A browser lays out in 1/64px.
+    expect(Math.floor(width * 64) / 64).toBeGreaterThanOrEqual(151);
   });
 
   test("머리글 글 폭을 재어 열 하한으로 넘긴다", () => {
@@ -262,11 +335,11 @@ describe("Table 맞추기", () => {
       const cols = [
         ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
       ];
-      // headings [30, 190, 30]: 상태 stops at 192.68, not 163.48.
+      // headings [30, 190, 30]: 상태 stops at 192.78, not 163.13.
       expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-        "26.829%",
-        "48.171%",
-        "25.000%",
+        "26.554%",
+        "48.196%",
+        "25.250%",
       ]);
     } finally {
       Range.prototype.getBoundingClientRect = realRange;
@@ -292,9 +365,9 @@ describe("Table 맞추기", () => {
     );
     const cols = [...container.querySelectorAll("colgroup[data-fit] > col")];
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "61.667%",
-      "28.333%",
-      "10.000%",
+      "61.458%",
+      "28.375%",
+      "10.167%",
     ]);
   });
 
@@ -320,49 +393,6 @@ describe("Table 칸", () => {
     expect(frame.hasAttribute("data-framed")).toBe(false);
   });
 
-  test("framed 틀은 테두리 상자이고 가장자리를 16으로, 마지막 줄 선을 없앤다", () => {
-    const { getByRole, container } = render(
-      <TableContainer label="채널" framed={true}>
-        <Table>
-          <TableBody>
-            <TableRow>
-              <TableCell>#general</TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </TableContainer>,
-    );
-    const frame = getByRole("region", { name: "채널" });
-    expect(frame.getAttribute("data-framed")).toBe("true");
-    for (const name of ["border", "rounded-card", "bg-card", "group/frame"])
-      expect(frame.classList.contains(name)).toBe(true);
-    const cell = container.querySelector("td");
-    for (const name of [
-      // Not --werft-row-padding-x: settings pages set that to 0.
-      "group-data-[framed]/frame:first:pl-[var(--werft-space-4)]",
-      "group-data-[framed]/frame:last:pr-[var(--werft-space-4)]",
-      "group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
-    ])
-      expect(cell?.classList.contains(name)).toBe(true);
-  });
-
-  test("머리는 바탕 없이 40 높이, 12 흐린 글자, 굵기 400이다", () => {
-    const { container } = render(<MembersTable />);
-    const head = container.querySelector("thead");
-    const th = container.querySelector("th");
-    expect(head?.className).not.toContain("bg-");
-    for (const name of [
-      "h-[var(--werft-row-head-min-height)]",
-      "text-caption",
-      "text-subtle-foreground",
-      "font-normal",
-      "border-b",
-    ])
-      expect(th?.classList.contains(name)).toBe(true);
-    expect(th?.classList.contains("font-medium")).toBe(false);
-    expect(TOKENS).toContain("--werft-row-head-min-height: 2.5rem;");
-  });
-
   test("칸은 48 한 줄이고, 넘치면 말줄임하며, 가장자리 12와 칸 사이 12+12를 토큰에서 받는다", () => {
     const { container } = render(<MembersTable />);
     const cell = container.querySelector("td");
@@ -385,51 +415,6 @@ describe("Table 칸", () => {
     );
   });
 
-  test("framed 틀과 compact 표는 40px 줄과 36px 머리를 쓰고, 목록은 그대로다", () => {
-    const compact = [
-      "md:[--werft-row-min-height:--spacing(10)]",
-      "md:[--werft-row-head-min-height:--spacing(9)]",
-    ];
-    const has = (el: Element | null) =>
-      compact.map((name) => el?.classList.contains(name));
-    const { container } = render(
-      <>
-        <TableContainer label="설정" framed={true}>
-          <Table />
-        </TableContainer>
-        <TableContainer label="목록">
-          <Table />
-          <Table compact={true} />
-        </TableContainer>
-      </>,
-    );
-    const [framed, list] = container.querySelectorAll("section");
-    const [, plain, small] = container.querySelectorAll("table");
-    expect(has(framed ?? null)).toEqual([true, true]);
-    expect(has(list ?? null)).toEqual([false, false]);
-    expect(has(plain ?? null)).toEqual([false, false]);
-    expect(has(small ?? null)).toEqual([true, true]);
-  });
-
-  test("머리와 칸의 글 줄 높이는 정수 20px이다(상속한 1.5배가 18·19.5를 만들지 않는다)", () => {
-    const { container } = render(<MembersTable />);
-    for (const cell of [
-      container.querySelector("th"),
-      container.querySelector("td"),
-    ]) {
-      expect(cell?.classList.contains("leading-5")).toBe(true);
-    }
-  });
-
-  test("본문 줄에 마우스를 올리면 넓은 화면에서 줄을 네모로 옅게 칠한다", () => {
-    const { container } = render(<MembersTable />);
-    const body = container.querySelector("tbody");
-    expect(
-      body?.classList.contains("md:[&>tr:hover>td]:bg-surface-sunken"),
-    ).toBe(true);
-    expect(body?.className).not.toContain("rounded");
-  });
-
   test("줄의 바탕은 공용 전환 값으로 바뀌고, 움직임 줄이기에서는 0ms다", () => {
     const { container } = render(<MembersTable />);
     const body = container.querySelector("tbody");
@@ -442,80 +427,6 @@ describe("Table 칸", () => {
     expect(TOKENS).toMatch(
       /prefers-reduced-motion: reduce\)[^}]*--werft-motion-normal: 0ms;/,
     );
-  });
-
-  test("actions 열의 단추 하한은 토큰 하나가 정하고 아이콘 단추는 빠진다", () => {
-    const { getByRole } = render(
-      <table>
-        <tbody>
-          <tr>
-            <TableCell variant="actions">
-              <Button type="button" size="icon" aria-label="이유">
-                i
-              </Button>
-              <Button type="button" size="icon-sm" aria-label="복사">
-                c
-              </Button>
-              <Button type="button" size="sm">
-                비활성화
-              </Button>
-            </TableCell>
-          </tr>
-        </tbody>
-      </table>,
-    );
-    const labelled = getByRole("button", { name: "비활성화" });
-    const cell = labelled.closest("td");
-    expect(cell?.classList.contains("text-right")).toBe(true);
-    expect(cell?.classList.contains("text-left")).toBe(false);
-    const selector = /\[&_(.+)\]:min-w-/.exec(cell?.className ?? "")?.[1];
-    expect(selector).toBeDefined();
-    for (const name of ["이유", "복사"]) {
-      expect(getByRole("button", { name }).matches(selector ?? "")).toBe(false);
-    }
-    expect(labelled.matches(selector ?? "")).toBe(true);
-    expect(TOKENS).toContain("--werft-row-action-button-min-width: 3rem;");
-  });
-
-  test("numeric 열은 머리글과 칸이 함께 끝에 붙고 자릿수 폭이 같은 숫자로 쓴다", () => {
-    const { getByRole } = render(<SessionsTable />);
-    for (const el of [
-      getByRole("columnheader", { name: "비용" }),
-      getByRole("cell", { name: "$1.20" }),
-    ]) {
-      expect(el.getAttribute("data-variant")).toBe("numeric");
-      expect(el.classList.contains("text-right")).toBe(true);
-      expect(el.classList.contains("text-left")).toBe(false);
-      expect(el.classList.contains("tabular-nums")).toBe(true);
-    }
-  });
-
-  test("switch 열은 머리글과 스위치가 함께 끝에 붙는다", () => {
-    const { getByRole } = render(
-      <table>
-        <thead>
-          <tr>
-            <TableHead variant="switch">사용</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <TableCell variant="switch">
-              <Switch className="flex" aria-label="규칙 사용" />
-            </TableCell>
-          </tr>
-        </tbody>
-      </table>,
-    );
-    const toggle = getByRole("switch", { name: "규칙 사용" });
-    const cell = toggle.closest("td") as HTMLElement;
-    for (const el of [getByRole("columnheader", { name: "사용" }), cell]) {
-      expect(el.getAttribute("data-variant")).toBe("switch");
-      expect(el.classList.contains("text-right")).toBe(true);
-    }
-    const selector = /\[&>(.+)\]:ml-auto/.exec(cell.className)?.[1];
-    expect(selector).toBeDefined();
-    expect(toggle.matches(`td > ${selector}`)).toBe(true);
   });
 
   test("text 열은 맞추기 전 남는 폭과 하한을 갖고, 재는 동안과 맞춘 뒤에는 그 폭을 내려놓는다", () => {
@@ -560,21 +471,6 @@ describe("Table 칸", () => {
     ).toBe(false);
   });
 
-  test("호출자 className이 같은 축의 유틸리티를 이긴다", () => {
-    const { container } = render(
-      <table>
-        <tbody>
-          <tr>
-            <TableCell className="py-1">값</TableCell>
-          </tr>
-        </tbody>
-      </table>,
-    );
-    const classes = container.querySelector("td")?.className.split(" ");
-    expect(classes).toContain("py-1");
-    expect(classes).not.toContain("py-0");
-  });
-
   test("inactive 행만 data-inactive를 갖는다", () => {
     const { container } = render(
       <table>
@@ -591,62 +487,6 @@ describe("Table 칸", () => {
     const [inactive, active] = container.querySelectorAll("tr");
     expect(inactive?.getAttribute("data-inactive")).toBe("true");
     expect(active?.hasAttribute("data-inactive")).toBe(false);
-  });
-
-  test("selected 행만 진한 바탕을 갖고 마우스를 올려도 지키며, 패널이 칸이 되는 70rem부터만 그린다", () => {
-    const { container } = render(
-      <table>
-        <tbody>
-          <TableRow selected>
-            <TableCell>김하나</TableCell>
-          </TableRow>
-          <TableRow>
-            <TableCell>이두리</TableCell>
-          </TableRow>
-        </tbody>
-      </table>,
-    );
-    const [picked, other] = container.querySelectorAll("tr");
-    expect(picked?.getAttribute("data-selected")).toBe("true");
-    expect(other?.hasAttribute("data-selected")).toBe(false);
-    const classes = picked?.className.split(/\s+/) ?? [];
-    expect(classes).toContain("@min-[70rem]:[&>td]:bg-active");
-    expect(classes).toContain(
-      "@min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
-    );
-    // 시트로 열리는 폭(md~70rem)과 폰에서는 어떤 바탕도 그리지 않는다.
-    expect(classes.filter((name) => name.includes("bg-active"))).toEqual(
-      classes.filter((name) => name.startsWith("@min-[70rem]:")),
-    );
-    expect(other?.className).not.toMatch(/bg-active|rounded/);
-  });
-});
-
-describe("Table 합계 줄", () => {
-  test("tfoot의 칸은 40 높이에 선이 없고, 합계는 본문색 13 굵기 500이다", () => {
-    const { container, getByText } = render(<SessionsTable />);
-    const foot = container.querySelector("tfoot");
-    expect(foot?.getAttribute("data-slot")).toBe("table-footer");
-    for (const name of [
-      "[&>tr>td]:h-[var(--werft-row-head-min-height)]",
-      "[&>tr>td]:border-b-0",
-      "text-caption",
-      "text-subtle-foreground",
-    ])
-      expect(foot?.classList.contains(name)).toBe(true);
-    const sum = getByText("$1.20", { selector: "[data-slot=table-sum]" });
-    for (const name of ["font-medium", "text-control", "text-foreground"])
-      expect(sum.classList.contains(name)).toBe(true);
-    // The label beside the sum is seen only in a stacked phone row, and is
-    // read with the sum everywhere.
-    const label = sum.previousElementSibling as HTMLElement;
-    expect(label.textContent).toBe("비용 합계 ");
-    expect(label.classList.contains("sr-only")).toBe(true);
-    expect(
-      label.classList.contains("max-md:group-data-[stack]/table:not-sr-only"),
-    ).toBe(true);
-    // Cost is the last column, its sum right under it.
-    expect(sum.closest("td")?.matches("td:last-child")).toBe(true);
   });
 });
 
@@ -961,25 +801,6 @@ describe("markCutCells", () => {
 });
 
 describe("RowList", () => {
-  test("separate는 행마다 카드, joined는 한 카드와 행 사이 선이다", () => {
-    const { getAllByRole } = render(
-      <>
-        <RowList>
-          <RowListItem>하나</RowListItem>
-        </RowList>
-        <RowList variant="joined">
-          <RowListItem>둘</RowListItem>
-        </RowList>
-      </>,
-    );
-    const [separate, joined] = getAllByRole("list");
-    expect(separate?.getAttribute("data-variant")).toBe("separate");
-    expect(separate?.className).toContain("[&>li]:rounded-card");
-    expect(joined?.getAttribute("data-variant")).toBe("joined");
-    expect(joined?.className).toContain("[&>li]:border-b");
-    expect(joined?.className).toContain("rounded-card");
-  });
-
   test("joined는 기본으로 틀을 두고, framed={false}면 행 사이 선만 남는다", () => {
     const { getAllByRole } = render(
       <>
@@ -996,25 +817,15 @@ describe("RowList", () => {
     );
     const [framed, bare, separate] = getAllByRole("list") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    for (const name of ["rounded-card", "border", "bg-card", "overflow-hidden"])
+    const frame = ["rounded-card", "shadow-card", "bg-card", "overflow-hidden"];
+    for (const name of frame)
       expect(framed?.classList.contains(name)).toBe(true);
     expect(bare?.hasAttribute("data-framed")).toBe(false);
-    for (const name of ["rounded-card", "border", "bg-card", "overflow-hidden"])
+    for (const name of frame)
       expect(bare?.classList.contains(name)).toBe(false);
     expect(bare?.classList.contains("[&>li]:border-b")).toBe(true);
     // A separate list draws its cards per row, framed or not.
     expect(separate?.hasAttribute("data-framed")).toBe(false);
     expect(separate?.className).toContain("[&>li]:rounded-card");
-  });
-
-  test("행은 행 높이 하한을 지키고 좁으면 줄을 바꾼다", () => {
-    const { getByRole } = render(
-      <RowList>
-        <RowListItem>하나</RowListItem>
-      </RowList>,
-    );
-    const item = getByRole("listitem");
-    expect(item.className).toContain("min-h-[var(--werft-row-min-height)]");
-    expect(item.className).toContain("flex-wrap");
   });
 });

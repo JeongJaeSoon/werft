@@ -11,7 +11,7 @@
 - `react`·`react-dom`은 쓰는 쪽 앱의 것을 쓴다(peerDependencies). 두 벌이 되면 hook이 깨진다.
 - 런타임 의존성은 shadcn/ui가 쓰는
   `@radix-ui/react-checkbox`·`@radix-ui/react-dialog`·`@radix-ui/react-radio-group`·`@radix-ui/react-slot`·`@radix-ui/react-tabs`·`class-variance-authority`·`clsx`·`tailwind-merge`,
-  아이콘 `lucide-react`뿐이다. 런타임에 import하는 패키지는 devDependencies가 아니라 여기에 둔다.
+  아이콘 `lucide-react`, 명령과 코드에 색을 나누는 `unbash`·`highlight.js`뿐이다. 런타임에 import하는 패키지는 devDependencies가 아니라 여기에 둔다.
   예외는 `fonts.css`가 `@import`하는 `pretendard`다. 배포물에는 폰트를 싣지 않으므로(아래 "배포 산출물") devDependencies에 둔다.
 - Radix는 `src/primitives/` 안에서만 import한다. Dialog 구현이 둘이 되지 않게 하려는 것이다.
 - `src/package.test.ts`가 이 경계를 검사한다. 새 의존성을 넣으려면 그 테스트를 먼저 고쳐야 한다.
@@ -103,8 +103,8 @@ bun scripts/ui-pack-smoke.ts              # 빈 Vite+React 앱에 설치해 렌�
 
 `.github/workflows/ui-release.yml`이 태그 push·수동 실행에서 빌드·smoke·pack을 하고 tarball을 artifact `ui-package`로 남긴다. PR consumer 검사는 ci.yml의 `ui-pack`이 담당한다.
 수동 실행은 pack에서 멈춘다. 이것이 dry run이다. 게시(`publish` job)는 `ui-v*` 태그의 **push**이고 그 커밋이
-main에 있을 때만 돌고, `release` environment의 필수 승인자가 승인해야 시작한다. 그 job만 `packages: write`를 받고, 인증은 자동
-`GITHUB_TOKEN`이다.
+main에 있을 때만 돈다. 지금 이 job이 쓰는 `release` environment는 `ui-v*` 태그를 받지 않아 게시가 거부된다. 처음 게시하기 전에
+승인자가 있는 자기 environment를 따로 만든다. 그 job만 `packages: write`를 받고, 인증은 자동 `GITHUB_TOKEN`이다.
 
 아직 게시하지 않는다. 첫 게시 전에 사람이 정할 것:
 
@@ -118,14 +118,14 @@ main에 있을 때만 돌고, `release` environment의 필수 승인자가 승�
 
 1. `packages/ui/package.json`의 `version`을 올리는 PR을 land한다(`private: true`는 그대로다. 배포용 package.json은 빌드가 만든다).
 2. main의 그 커밋에 `ui-vX.Y.Z` 태그를 push한다. 태그 이름과 `version`이 다르면 build job이 실패한다.
-3. 오너가 태그 게시를 결정한 경우에만 `release` environment의 deployment 정책에 `ui-v*`를 더한다. 현재 정책은 `main` 브랜치와 `v*` 태그만 허용하므로 그 전에는 `publish` job이 거부된다. required reviewer는 유지하고, tag ruleset으로 태그 생성자를 제한하는 것을 권장한다.
+3. 오너가 태그 게시를 결정한 경우에만 environment를 새로 만들고 `publish` job이 그것을 쓰게 한다. 필수 승인자를 두고, 받는 곳은 `ui-v*` 태그만으로 한다. tag ruleset으로 태그 생성자를 제한하는 것을 권장한다.
 4. 승인자는 이벤트가 `push`인지, 태그가 패키지 버전과 일치하는지 직접 확인한다. 신뢰할 수 있는 checkout에서 `git fetch origin main` 뒤 `git merge-base --is-ancestor <태그의 커밋 SHA> origin/main` 또는 GitHub compare로 main 소속을 독립 확인한다. 태그의 workflow를 고치면 smoke 로그도 임의로 만들 수 있으므로 로그만 승인 근거로 삼지 않는다. 태그 패턴을 허용한 environment는 해당 태그 ref의 workflow를 고친 수동 실행도 통과시킬 수 있으므로 이벤트·ref·커밋을 별도로 확인한다.
 
-`ui-v*` 태그는 `images.yml`(`v*` 태그)을 시작하지 않는다. `tests/ui-release.test.ts`가 이 게이트를 검사한다.
+`ui-v*` 태그는 `images.yml`을 시작하지 않는다. `tests/ui-release.test.ts`가 이 게이트를 검사한다.
 
 이 게이트는 워크플로 파일 안의 조건이다. 이 저장소의 브랜치는 PR에서 워크플로를 고쳐 job에 `packages: write`를 직접 요청할 수
-있으므로(`images.yml`도 같다), 파일만으로는 머지 전 게시를 막지 못한다. 막는 것은 저장소 설정이다. 브랜치를 push할 수 있는
-사람(저장소 write 권한)을 좁게 두고 PR은 리뷰 뒤에 머지한다. 첫 게시 뒤에는 패키지 설정의 Manage Actions access를 이 저장소로
+있으므로(`images.yml`도 같다), 파일만으로는 병합 전 게시를 막지 못한다. 막는 것은 저장소 설정이다. 브랜치를 push할 수 있는
+사람(저장소 write 권한)을 좁게 두고 PR은 리뷰 뒤에 병합한다. 첫 게시 뒤에는 패키지 설정의 Manage Actions access를 이 저장소로
 한정한다. 모두 사람이 하는 설정이다.
 
 ## 토큰
@@ -133,9 +133,20 @@ main에 있을 때만 돌고, `release` environment의 필수 승인자가 승�
 색·간격·타이포·radius·shadow·모션은 `src/foundations/tokens.css` **한 곳**에만 있다. 라이트가 기본이고,
 다크는 시스템 설정(`prefers-color-scheme`)과 수동 전환(`:root[data-theme="dark"]`) 양쪽으로 온다.
 
-값은 콘솔 디자인 캔버스 v35 규칙표를 따르고, 2026-12-16 콘솔 시안의 값을 더했다. 간격은 4·8·12·16·24·32(아래 "세로 리듬과 좌측선"의 2·6·10·20·40·64도 토큰 이름으로), 글자는 11·12·13·14·20·24(10은 아이콘 모서리의 개수 배지에만, `--werft-text-3xs`), 반경은 키 표시 4·작은 표지 6·컨트롤 8·카드 12·폰 시트 16·pill,
-그림자는 떠 있는 요소용 `--werft-shadow-pop` 하나다. 바탕은 사이드바 `--werft-color-sidebar`와 메인·카드 `--werft-color-surface` 둘이다. 사이드바 nav 행은 hover에 `bg-sidebar-hover`, 현재 페이지에 `bg-sidebar-selected`를 쓰고, 검색 줄만 `bg-sidebar-accent`로 가라앉힌다.
-`--werft-color-canvas`는 `--werft-color-surface`의 옛 이름으로, apps/docs가 읽어서 남겨 두었다. 새 코드에서 쓰지 않는다.
+기준은 [콘솔 기준 시안](https://files.94soon.dev/artifacts/2026-12-25-anstrich-reference/index.html)의 "규칙"이다. 폰에서 창이 열리는 모습은 [폰의 창 시안](https://files.94soon.dev/artifacts/2026-12-27-phone-windows/index.html)을 본다.
+
+| 무엇 | 값 |
+|---|---|
+| 글자 크기 | 12 표지·시각·표 머리글, 13 덧붙이는 설명, 14 본문과 단추, 16 부분 제목, 24 페이지 제목과 숫자, 32 화면에 하나뿐인 합계. 10(`--werft-text-3xs`)은 사진 없는 얼굴의 글자와 아이콘 모서리의 개수 배지에만 |
+| 폰(768px 미만)의 글자 | 12→13, 13→14, 14→16, 16→18. 24와 32는 그대로. 줄 높이는 어느 크기든 글자의 1.5배 이상 |
+| 굵기 | 본문 400, 단추와 지금 줄 500, 제목과 숫자 600 |
+| 간격 | 4·8·12·16·24·32. 2·6·10·20·64는 아래 "세로 리듬과 좌측선"의 자리에만 |
+| 모서리 | 키 표시 4, 작은 표지와 구간 6, 컨트롤 8, 행 바탕과 코드 상자 10, 카드·메뉴·창·말풍선 16, 알약 |
+| 바탕 | 페이지 `canvas` 하나. 홀로 서는 것(숫자, 차트, 설정 묶음, 목록 옆 패널)만 `surface` 카드이고 다크에서 한 단계 밝다. 회색에는 푸른 기가 없다 |
+| 파랑 | 누를 수 있거나 고른 것, 그리고 진행 중인 일의 점에만 |
+| 그림자 | 카드 `shadow-card`, 단추와 입력칸 `shadow-control`, 떠 있는 것 `shadow-pop`, 창 끝에 붙은 패널 `shadow-drawer` |
+
+글자 크기와 줄 높이를 화면에 숫자로 적지 않는다. 토큰을 쓰면 폰에서 따로 고치지 않아도 커진다.
 
 Tailwind 4의 `@theme` 블록 대신 `--werft-` 접두사를 붙인 평범한 커스텀 프로퍼티를 쓴다.
 `@theme`는 Tailwind 컴파일러를 거쳐야만 살아남는데, 이 패키지는 Tailwind 없이도 렌더돼야 하기 때문이다.
@@ -144,7 +155,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 ## 화면 구성 원칙
 
-화면은 정보를 위에서 아래로 한 줄씩 쌓아 만들지 않는다. 값은 위 v35 규칙표를 따른다.
+화면은 정보를 위에서 아래로 한 줄씩 쌓아 만들지 않는다. 값은 위 표를 따른다.
 
 - 같은 대상에 대한 정보는 한 덩어리로 묶는다. 제목·개수·링크·카드를 각각 한 줄씩 쌓지 않는다.
 - 개수·상태는 제목 옆 배지로, 대상 이름·기한은 카드 첫 줄 한 줄로 둔다.
@@ -157,13 +168,30 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 예를 들어 제목, "N건" 줄, 대상 ID 줄, 반폭 카드, 표를 차례로 쌓고 같은 대상을 표에 또 보이는 영역은 첫째·둘째·넷째 원칙을 어긴다.
 개수는 제목 옆 배지로, ID는 카드 첫 줄로 옮기고, 표에서는 그 대상을 뺀다.
 
+### 폰에서 창이 열리는 방법
+
+768px 미만에서 창은 두 가지로만 열리고, 가운데에 뜨는 창은 작은 확인 창까지 하나도 없다. [시안](https://files.94soon.dev/artifacts/2026-12-27-phone-windows/index.html)
+
+- **있는 것을 보는 창**은 화면 전체로 열린다(`DialogContent`·`SheetContent`의 `phone="page"`, `DetailPanel`). 왼쪽 위 화살표로 돌아가고, 주소가 있어 링크로도 열린다(`apps/web`의 `useOpened`).
+- **무엇을 하는 창**(만들기, 고치기, 고르기, 확인)은 아래에서 올라온다. 따로 정하지 않으면 이쪽이다. 입력이 길면 키만 커진다.
+- 단추 옆에 뜨는 ⋯ 메뉴와 설명 풍선은 창이 아니다.
+- 창에서 이어지는 창은 같은 자리에서 내용이 바뀌고, 휴대폰의 뒤로 가기는 맨 위의 창 하나만 닫는다.
+- 화면 전체로 열리는 창의 제목은 화살표 옆에 두 줄까지 선다. `DialogTitle`이 스스로 그리로 간다.
+- 닫는 자리는 창마다 꼭 하나다. 취소 단추가 있으면 ×를 두지 않고, 없으면 폰에서 `closeLabel`로 ×를 둔다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
+
+새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
+
+### 긴 목록
+
+서버가 세는 목록은 이전/다음으로 넘기고 "242개 가운데 1–12"를 적는다(`apps/web`의 `useCursorPage`·`useClientPage`·`ListPagination`). 한 쪽은 창 높이에 맞춰 10~50행, 폰은 12행이다. 첫 줄 번호가 주소의 `?from=`에 남는다. 시간순으로 이어 읽는 기록과 창 안의 짧은 목록은 "더 보기"를 쓴다. 어느 화면이 어느 쪽인지는 기준 시안의 "규칙"에 있다.
+
 ### 세로 리듬과 좌측선
 
-설정 화면은 섹션을 둥근 테두리 카드로 감싸지 않는다. 섹션은 아래 구분선 없이 제목·설명으로 시작하고 본문까지 16px(`gap-4`)를 두며, 섹션 사이에는 `--werft-space-section`, 안쪽 블록에는 `--werft-space-block`을 쓴다. 가능하면 `SettingsSection`을 재사용한다.
+설정 화면의 섹션은 카드 밖에서 제목·설명으로 시작하고, 그 아래의 행 묶음이나 입력칸을 카드 하나에 담는다. 제목에서 본문까지 `--werft-space-heading`, 섹션 사이에는 `--werft-space-section`, 안쪽 블록에는 `--werft-space-block`을 쓴다. `SettingsSection`을 재사용한다.
 
-테두리는 입력칸·버튼·칩/배지·라디오 선택 카드 같은 조작 대상에만 둔다. 표와 목록의 테두리는 다음이 앞으로의 기준이다(2026-12-23, 아직 따르지 않는 화면이 있다). 목록 화면은 외곽 프레임 없이 행 사이 선으로만 구분하고(`framed={false}`), 설정 화면의 표와 목록은 앞 문장의 예외로 모두 둥근 테두리를 두른다(`framed`). 기준 시안은 `werft-console/table/all.html`이다. 안내 문단과 요약·검토 구역도 별도 테두리로 감싸지 않는다. 오류·위험 안내는 글자·아이콘·의미 있는 배경색을 유지하며 장식 테두리만 뺀다. 대화상자·시트의 경계와 내부 입력 컨트롤은 유지한다.
+테두리는 입력칸·버튼·칩/배지·라디오 선택 카드 같은 조작 대상에만 두고, 카드는 `shadow-card`의 가는 선으로 선다. 목록 화면의 표는 틀 없이 행 사이 선으로만 구분하고, 설정 묶음과 대화 안의 표만 카드에 담는다(`TableContainer`의 `framed`). 안내 문단과 요약·검토 구역도 별도 테두리로 감싸지 않는다. 오류·위험 안내는 글자·아이콘·의미 있는 배경색을 유지하며 장식 테두리만 뺀다. 대화상자·시트의 경계와 내부 입력 컨트롤은 유지한다.
 
-왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·아이콘·제목 굵기로 하고, 얇은 전체 테두리는 앞 문단대로 조작 대상(승인 카드처럼 누를 것이 있는 상자 포함)에만 쓴다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 부탁한 쪽의 글은 오른쪽 말풍선, 일하는 에이전트의 글은 왼쪽이다. 누가 보든 같다.
+왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·아이콘·제목 굵기로 하고, 얇은 전체 테두리는 앞 문단대로 조작 대상(기다리는 요청의 상자처럼 누를 것이 있는 상자 포함)과 대화 안에서 에이전트가 만든 것(명령, 결과, 파일)에만 쓴다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 사람의 글은 오른쪽 회색 말풍선, 일하는 에이전트의 글은 바탕 없이 왼쪽이다. 누가 보든 같다.
 
 간격은 상자 경계에서 잰다. 4·8·12·16·24·32를 쓴다. 2는 사이드바·쪽 안 목차의 줄 사이와 작은 부품 안쪽에, 6·10은 부품 안쪽(아이콘과 글자 사이, 입력칸·작은 단추·메뉴 줄·목차 줄·말풍선 도움말의 안쪽 여백)에만 쓴다. px 값을 직접 적지 않고, 토큰(`--werft-space-0-5`·`--werft-space-1-5`·`--werft-space-2-5`)이나 같은 값의 Tailwind 눈금(`gap-0.5`, `gap-1.5`, `px-2.5`)을 쓴다.
 
@@ -174,16 +202,17 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 | 제목 위 경로 → 제목 | 8px. 경로 줄은 글자 12/16, 항목 사이 4px |
 | 페이지 머리(제목·설명) → 첫 섹션 | `--werft-space-page-head` 24px. 768px 미만은 16px. 머리 안 설명 글 → 단추도 16px |
 | 섹션 ↔ 섹션 | `--werft-space-section` 32px |
-| 섹션 안 블록 ↔ 블록, 섹션 제목 → 내용 | `--werft-space-block` 16px |
+| 섹션 제목 → 내용 | `--werft-space-heading` 12px |
+| 섹션 안 블록 ↔ 블록 | `--werft-space-block` 16px |
+| line 탭 ↔ 탭 | `--werft-space-tab-gap` 20px |
+| 설정 화면의 위험 구역 위 | `--werft-space-danger-zone` 64px |
 | 폼 필드 ↔ 필드 | 16px. 라디오·체크박스 묶음 안은 12px |
 | 카드 안 | padding 16px, 목록 행 padding 12px 16px |
 
-2026-12-16 콘솔 시안의 간격 셋은 토큰만 있고 부품은 아직 읽지 않는다: line 탭 사이 20px(`--werft-space-tab-gap`), 설정 화면 섹션 사이 40px(`--werft-space-settings-section`), 위험 구역 위 64px(`--werft-space-danger-zone`). 부품이 이 이름을 읽게 하는 PR이 위 표와 이 절의 `gap-6`·`--werft-space-section` 글을 함께 고친다.
-
-- 페이지 틀은 하나다(`PageFrame`, V4-PAGE-FRAME). 목록·설정·폼·상세 모두 좌우 여백 16px(768px부터 `--werft-gutter` 32px) 안에서 `--werft-w-page`(1440px)까지 넓어진 뒤 가운데에 놓인다. 화면마다 폭이나 여백을 따로 적지 않는다. 설정 내비 안의 화면(설정 탭 전부와 key 만들기)도 내비를 뺀 나머지를 틀 끝까지 써서, 구획 선·카드·표의 오른쪽 끝이 다른 화면과 같은 선에 놓인다. 입력칸처럼 길어지면 읽기 어려운 요소만 각자 최대 폭(`max-w-80`, `--werft-layout-reading-width` 등)을 둔다. 구획의 설명(`SettingsSection` `description`)은 폭을 두지 않고 틀 끝까지 한 줄로 흐른다. 세션 상세는 대화 탭이 화면 높이를 쓰므로 같은 `PageFrame`을 자기가 그린다.
-- 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 `gap-6`으로 띄워 첫 탭 글자가 선 위에 온다.
-- 768px부터 화면 위를 가로지르는 줄(topbar)은 없다. 페이지 머리가 화면 위 24px에서 시작한다. 768px 미만에는 메뉴 단추만 있는 줄(`--werft-topbar-h`)이 남는다.
-- 위로 올라갈 곳은 제목 위 경로 한 줄(`PageBreadcrumb`)에 둔다. 위쪽 길만 적고 지금 쪽은 적지 않는다(바로 아래 제목이 그 이름이다). 사이드바 항목 자신의 화면에는 경로가 없어 제목이 첫 줄이고, 그 아래 상세·설정 화면은 경로만큼 제목이 24px 내려온다. 콘솔 셸은 주소에서 구한 경로를 `PageBreadcrumbProvider`로 넘기고, 자기 경로를 주는 화면은 그것이 셸의 것을 대신해 늘 한 줄이다. `PageHeader` 없이 머리를 직접 그리는 화면(세션 상세)은 `usePageBreadcrumb()`으로 같은 경로를 받아 제목 바로 위에 둔다.
+- 페이지 틀은 하나다(`PageFrame`, V4-PAGE-FRAME). 목록·설정·폼·상세 모두 좌우 여백 16px(768px부터 `--werft-gutter` 24px) 안에서 `--werft-w-page`(1440px)까지 넓어진 뒤 가운데에 놓인다. 화면마다 폭이나 여백을 따로 적지 않는다. 설정 내비 안의 화면(설정 탭 전부와 key 만들기)도 내비를 뺀 나머지를 틀 끝까지 써서, 구획 선·카드·표의 오른쪽 끝이 다른 화면과 같은 선에 놓인다. 입력칸처럼 길어지면 읽기 어려운 요소만 각자 최대 폭(`max-w-80`, `--werft-layout-reading-width` 등)을 둔다. 구획의 설명(`SettingsSection` `description`)은 폭을 두지 않고 틀 끝까지 한 줄로 흐른다. 세션 상세는 대화 탭이 화면 높이를 쓰므로 같은 `PageFrame`을 자기가 그린다.
+- 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 20px씩 띄워 첫 탭 글자가 선 위에 온다. 표는 행의 바탕이 글자보다 12px 넓게 칠해지도록 양쪽으로 12px씩 나가고, 글자는 그 선에 남는다.
+- 768px부터 화면 위를 가로지르는 줄(topbar)은 없다. 페이지 머리가 화면 위 24px에서 시작한다. 768px 미만에는 위에 화면 이름과 뒤로 가기가 있는 줄, 아래에 탭 줄(`phone-nav.tsx`)이 선다.
+- 위로 올라갈 곳은 제목 위 경로 한 줄(`PageBreadcrumb`)에 둔다. 위쪽 길만 적고 지금 쪽은 적지 않는다(바로 아래 제목이 그 이름이다). 사이드바 항목 자신의 화면에는 경로가 없어 제목이 첫 줄이고, 그 아래 상세·설정 화면은 경로만큼 제목이 24px 내려온다. 콘솔 셸은 주소에서 구한 경로를 `PageBreadcrumbProvider`로 넘기고, 자기 경로를 주는 화면은 그것이 셸의 것을 대신해 늘 한 줄이다. 대화 화면(세션 상세, DM)의 머리 `ChatHead`에는 경로가 없다. 목록은 사이드바에 있고, 폰에서는 윗줄의 뒤로 가기가 맡는다.
 - 사이드바(`AppNav`)는 안쪽 8px에서 머리(높이 36px, 아래 선 없음)로 시작하고, 전환·검색 줄·목록이 8px씩 떨어져 선다. 줄은 높이 32px·모서리 8px·줄 사이 2px이고, 묶음 머리말은 위 24px(높이 44px)로 줄과 구분한다. 줄 가운데 굵게(500) 쓰는 것은 지금 쪽 줄과 채운 줄 단추뿐이고, 그 밖에는 조직 이름·고른 전환 칸·제목 줄·묶음 머리말이 굵다. 접으면 폭이 `--werft-layout-sidebar-width`(236px)에서 `--werft-layout-sidebar-rail-width`(48px)로 줄고, 글자는 옅어진다. 오른쪽 선 1px이 48px 안에 있으므로 접으면 오른쪽 안쪽을 7px로 줄여 칸(줄 폭 32px)의 가운데를 x24에 두고, 조직 표지, 접기 단추, 전환 칸, 줄의 16px 아이콘은 그 한 세로선에 그대로 선다. 24px 아바타만 왼쪽으로 4px 옮겨(펼칠 때 같은 길이로 돌아온다) 그 선에 선다. 펼친 꼴에서는 줄 안쪽 8px에서 시작한다(표지는 위 14px·왼쪽 12px). 발은 접으면 아바타 하나다. 답을 기다리는 일은 알림 종이 아니라 수신함 줄의 배지가 알린다. 접기 단추는 표지 아래로 내려가 머리가 68px가 되고, 전환은 아이콘 두 칸 세로(62px)가 되며, 펼친 때만 있는 줄은 닫힌다. 폭·글자·닫히는 줄이 같은 `--werft-motion-normal`로 움직인다. 접은 줄의 개수 배지(높이 14px)는 자리 계산에서 빠져(절대 위치) 아이콘 오른쪽 위에 얹히므로 배지가 있어도 아이콘 자리는 같고, 접었을 때만 있는 목록 줄의 배지는 한 자리 배지의 왼쪽 끝에서 빈 쪽으로 자라며 세 글자부터는 사이드바 끝 2px 안쪽에 멈춘다. 머리말 아래 목록은 묶음마다 줄을 6개까지 보이고, 넘칠 때만 끝에 "N개 더 보기" 줄(`AppNavMore`, 흐린 보통 굵기 글자, ⋯는 24px 아바타 자리 가운데라 글자가 이름들과 같은 x에서 시작)을 두며 그 줄은 머리말의 "전체 N"과 같은 곳으로 간다. 다 보일 때는 그 줄이 없다. 창이 낮아 목록이 스크롤되면 `useAppNavRows`가 모든 묶음의 보이는 줄 수를 함께 하나씩(1개까지) 줄여 끝 줄이 목록 안에 남게 하고, N은 그만큼 늘어난다. 접힌 꼴에서는 이 줄도 닫힌다.
 - 표의 열은 글이면 시작(`GridTable` `align="start"` / `Table` `default`·`text`·`nowrap`), 숫자(`align="end"` / `numeric`, `tabular-nums`)·설정 스위치(`align="end"` / `switch`)·행 동작(`align="action"` / `actions`)이면 끝에 붙고, 머리글은 그 열의 셀과 같은 쪽에 선다(가운데 정렬 금지). 짧은 열은 `max-content`, 가장 긴 글 열은 `minmax(0,1fr)`로 두고, `narrowCards`로 카드를 쌓을 때는 모든 열을 시작에 붙인다.
 - 실측은 verify 스킬의 `browser.mjs measure`와 `layout-report.mjs`로 한다([web-console.md](../../.claude/skills/verify-werft/features/web-console.md)).
@@ -197,7 +226,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 |---|---|---|
 | foundations · `src/foundations/` | 없음 | `tokens.css`·`styles.css`·`theme.css`·`fonts.css`(+`fonts/`), `cn`, `useReducedMotion`, `useMediaQuery`, `formatTimestamp` |
 | primitives · `src/primitives/` | foundations | shadcn 항목 `Button`·`Badge`·`Card*`·`Input`·`Textarea`·`NativeSelect*`·`Checkbox`·`RadioGroup*`·`Tabs*`·`Dialog*`·`Field*`, 그리고 `Skeleton`. 도메인을 모른다. 의미 있는 상태는 `Badge`가 아니라 `StatusLabel`로 |
-| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), `Stepper`, 채팅 `ChatList`·`ChatMessage`(부탁한 쪽의 글은 오른쪽 파란 말풍선, 일하는 에이전트의 글은 왼쪽 회색. 누가 보든 같다)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
+| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 3분의 2를 넘지 않는다)과 그 안의 요청 한 줄 `RequestLine`(제목을 누르면 접고 편다. 답은 `RequestAnswers`·`RequestAnswer`·`RequestSplitAnswer`이고, 넓으면 제목 옆에, 좁으면 카드 맨 아래에 반씩 선다)·`RequestCommand`(한 줄에서 잘리는 명령)·`RequestMark`(누구 차례인지, 어떻게 끝났는지의 아이콘)·`RequestPages`(여럿을 하나씩 넘긴다), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `ReceiptSummary`·`ReceiptLink`(`unknown`은 성공으로 그리지 않는다), `ApiErrorState`(`error.code`별 "할 일"을 채운 `ErrorState`), `Session*`·`Timeline`·`Message`·`Composer`·`ApprovalCard`·`ApprovalRow`·`QuestionCard`·`StageIndicator`.
 

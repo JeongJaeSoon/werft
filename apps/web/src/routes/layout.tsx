@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ErrorComponentProps,
   Link,
@@ -63,10 +63,13 @@ import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { WindowSteps } from "../components/window-steps.tsx";
 import {
+  CARRY_PATH,
   isAccountPath,
   isWorkPath,
   SESSION_PATH,
+  startsConversations,
   useInboxCount,
   useWorkAgents,
 } from "../components/work-nav.tsx";
@@ -79,6 +82,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import { routineRunsQuery } from "./agent-detail/routines.tsx";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -102,7 +106,9 @@ export function RootLayout() {
       {authed ? null : (
         <div className="hidden grow basis-0 group-has-[>.auth-page]/root:block" />
       )}
-      <Outlet />
+      <WindowSteps>
+        <Outlet />
+      </WindowSteps>
       {authed ? null : (
         <footer className="mt-auto flex justify-end group-has-[>.auth-page]/root:grow group-has-[>.auth-page]/root:basis-0 group-has-[>.auth-page]/root:items-end">
           <div className="p-4">
@@ -180,7 +186,8 @@ function LocaleSwitch() {
   const { t, locale, setLocale } = useI18n();
   return (
     <Field orientation="horizontal" className="w-auto gap-2">
-      <FieldLabel>{t("common.language")}</FieldLabel>
+      {/* Each choice is its language's own name. */}
+      <FieldLabel className="sr-only">{t("common.language")}</FieldLabel>
       <NativeSelect
         value={locale}
         onChange={(event) => setLocale(event.target.value as Locale)}
@@ -197,6 +204,7 @@ function LocaleSwitch() {
 
 // The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
+const ROUTINE_PATH = /^\/agents\/([^/]+)\/routines\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
   const me = useMe();
@@ -240,9 +248,11 @@ function AuthedShell() {
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
+  // Agents are drawn by the characters this list holds, on every screen.
+  useQuery(agentsQuery(client));
   const tabs =
     phone &&
-    ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
+    ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
       path.test(pathname),
     );
 
@@ -261,8 +271,9 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
-            // no sidebar to hold the button.
-            work={isWorkPath(pathname)}
+            // no sidebar to hold the button. The account page and the teams
+            // are settings, where the design draws none.
+            work={startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -308,7 +319,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/ownerless|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
 // Their buttons stand at the screen's foot, where the tabs would be.
@@ -319,7 +330,25 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
+  readonly back?:
+    | NavItem["to"]
+    | "/more"
+    | "/more/settings"
+    | "/my-sessions"
+    | { readonly session: string }
+    /** An agent's routines. */
+    | { readonly routinesOf: string };
+}
+
+function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
+  if (typeof back === "string") return { to: back } as const;
+  if ("session" in back)
+    return { to: "/sessions/$id", params: { id: back.session } } as const;
+  return {
+    to: "/agents/$id",
+    params: { id: back.routinesOf },
+    search: { tab: "routines" },
+  } as const;
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -347,6 +376,23 @@ function usePhoneHead(
     enabled: false,
   });
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
+  const managedId = AGENT_PATH.exec(pathname)?.[1];
+  const managed = useQuery({
+    ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
+    enabled: false,
+  });
+  const [, routinesOf, routineId] = ROUTINE_PATH.exec(pathname) ?? [];
+  const routine = useInfiniteQuery({
+    ...routineRunsQuery(client, routineId ?? ""),
+    enabled: false,
+  });
+  if (managed.data && !managed.isError)
+    return { title: managed.data.agent.name, own: true, back: "/agents" };
+  if (managedId === "new")
+    return { title: t("agents.newTitle"), own: true, back: "/agents" };
+  const routineName = routine.data?.pages[0]?.routine.name;
+  if (routinesOf && routineName && !routine.isError)
+    return { title: routineName, own: true, back: { routinesOf } };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that
@@ -356,6 +402,14 @@ function usePhoneHead(
       title: title ?? t("shell.mySessions"),
       own: false,
       back: "/my-sessions",
+    };
+  }
+  const carriedId = CARRY_PATH.exec(pathname)?.[1];
+  if (carriedId !== undefined) {
+    return {
+      title: t("sessionCarry.title"),
+      own: true,
+      back: { session: carriedId },
     };
   }
   if (/^\/more\/?$/.test(pathname)) {
@@ -444,7 +498,7 @@ function ShellPhoneHeader({
             title={t("shell.back")}
           >
             {/* The list above is not the page shown. */}
-            <Link to={head.back} activeOptions={{ exact: true }}>
+            <Link {...phoneBackLink(head.back)} activeOptions={{ exact: true }}>
               <ChevronLeft aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
@@ -661,11 +715,13 @@ function ShellMain({
   // frame their own body; every other screen sits in the shared frame.
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
-  const flush = SESSION_PATH.test(pathname) || DM_AGENT_PATH.test(pathname);
+  const flush = [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
+    path.test(pathname),
+  );
   return (
     <Main
       className={cn(
-        "web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1",
+        "web-shell__main flex w-full min-w-0 flex-col bg-background md:col-start-2 md:row-start-1",
         // Below md the header's back button is the way up, so the line above
         // the title goes; when the header says the title, the h1 stays for
         // screen readers and the focus a page change gives it.

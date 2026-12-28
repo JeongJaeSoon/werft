@@ -1,3 +1,5 @@
+import { TOOLS_ALLOWED_ONE_CALL_AT_A_TIME } from "@werft-ai/contracts";
+import { REQUEST_CANCELLED_BY_DENIAL } from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -5,6 +7,7 @@ import {
   isNotNull,
   isNull,
   notExists,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -20,8 +23,9 @@ const denied = alias(pendingRequests, "denied_request");
  * over `pending_requests` left joined to `permission_grants`. It lasts only as
  * long as the worker run it was given to or, given after its turn parked, the
  * run that was handed it and spent it. Starting the session over ends it, and
- * so does a later denial of the same call or of one its rules cover. Every
- * check of such an allow reads this, so they give one answer.
+ * so does a later denial of the same call or of one its rules cover. A tool
+ * whose calls are allowed one at a time has none. Every check of such an allow
+ * reads this, so they give one answer.
  */
 export function sessionAllowLasts(
   db: Database,
@@ -36,6 +40,11 @@ export function sessionAllowLasts(
   },
 ): SQL | undefined {
   return and(
+    // An older worker names the tool in what it asks alone.
+    notInArray(
+      sql`coalesce(${pendingRequests.tool}, ${pendingRequests.payload} ->> 'tool', '')`,
+      [...TOOLS_ALLOWED_ONE_CALL_AT_A_TIME],
+    ),
     // The worker said the run never took it: it allowed nothing.
     or(
       isNull(pendingRequests.settledOutcome),
@@ -69,11 +78,13 @@ export function sessionAllowLasts(
 /**
  * Whether an allow, given once or kept for the session, may run the very call
  * it was given on: not once the same call was asked again and denied. A denial
- * of a twin asked beside it is the twin's. One kept for the session also ends
- * when the session is started over.
+ * of a twin asked beside it is the twin's, but one no worker had taken goes
+ * with the turn that denial stopped. One kept for the session also ends when
+ * the session is started over.
  */
 export function allowRunsOwnCall(db: Database): SQL | undefined {
   return and(
+    sql`${pendingRequests.settledReason} IS DISTINCT FROM ${REQUEST_CANCELLED_BY_DENIAL}`,
     or(isNull(pendingRequests.sessionAllowSubject), notStartedOver(db)),
     notDeniedSince(
       db,

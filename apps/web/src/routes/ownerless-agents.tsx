@@ -12,11 +12,13 @@ import type {
   ListOwnerlessAgentsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
   Badge,
   Button,
+  Code,
   Combobox,
   Dialog,
   DialogClose,
@@ -26,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  formatTimestamp,
+  formatTableDateTime,
   Page,
   RowList,
   SettingRow,
@@ -37,10 +39,10 @@ import { type FormEvent, useId, useState } from "react";
 import {
   memberPagesQuery,
   queryKeysOf,
-  scopedKey,
   teamPagesQuery,
 } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { ownerlessAgentsQuery } from "../components/agent-ownerless.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -49,9 +51,6 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { AgentTabs } from "./agents.tsx";
 
 type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
-
-const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
-  scopedKey(client, "ownerless-agents");
 
 /** The agents page's second tab: the agents no one administers, and naming an admin. */
 export function OwnerlessAgentsScreen() {
@@ -76,14 +75,7 @@ function OwnerlessAgents() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const [assigning, setAssigning] = useState<Agent | null>(null);
-  const listed = useQuery({
-    queryKey: ownerlessKey(client),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/ownerless-agents"),
-      ) as Promise<ListOwnerlessAgentsResponse>,
-    retry: false,
-  });
+  const listed = useQuery(ownerlessAgentsQuery(client));
 
   if (listed.isPending) return <StatusScreen kind="loading" />;
   if (listed.error) {
@@ -112,11 +104,14 @@ function OwnerlessAgents() {
           <SettingRow
             key={agent.id}
             title={
-              <TextLink asChild className="[overflow-wrap:anywhere]">
-                <Link to="/agents/$id" params={{ id: agent.id }}>
-                  {agent.name}
-                </Link>
-              </TextLink>
+              <span className="flex min-w-0 items-center gap-2">
+                <AgentFace agent={agent} />
+                <TextLink asChild className="[overflow-wrap:anywhere]">
+                  <Link to="/agents/$id" params={{ id: agent.id }}>
+                    {agent.name}
+                  </Link>
+                </TextLink>
+              </span>
             }
             badge={
               <Badge variant="amber">
@@ -127,14 +122,18 @@ function OwnerlessAgents() {
                 )}
               </Badge>
             }
-            description={`${agent.slug} · ${
-              // A later reconciler pass marks it; until then there is no date.
-              agent.ownerless_since
-                ? t("ownerlessAgents.since", {
-                    at: formatTimestamp(agent.ownerless_since, locale),
-                  })
-                : t("ownerlessAgents.sinceUnknown")
-            }`}
+            description={
+              <>
+                <Code>{agent.slug}</Code>
+                {" · "}
+                {/* A later reconciler pass marks it; until then there is no date. */}
+                {agent.ownerless_since
+                  ? t("ownerlessAgents.since", {
+                      at: formatTableDateTime(agent.ownerless_since, locale),
+                    })
+                  : t("ownerlessAgents.sinceUnknown")}
+              </>
+            }
             actions={
               <Button
                 type="button"
@@ -198,7 +197,9 @@ function AssignDialog({
   };
   const refresh = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: ownerlessKey(client) }),
+      queryClient.invalidateQueries({
+        queryKey: ownerlessAgentsQuery(client).queryKey,
+      }),
       queryClient.invalidateQueries({ queryKey: queryKeysOf(client).agents }),
     ]);
 

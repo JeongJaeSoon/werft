@@ -101,7 +101,7 @@ describe("초대 탭", () => {
     expect([waiting, adminWaiting].map(badge)).toEqual([undefined, "어드민"]);
     // On a phone the sender and the expiry are in the line under the address.
     const line = rowOf(waiting).querySelector("[data-slot=table-summary]");
-    expect(line?.textContent).toContain("초대 중·보낸 사람 Owner·만료 ");
+    expect(line?.textContent).toContain("초대 중 · 보낸 사람 Owner · 만료 ");
     expect(within(rowOf(expired)).queryByRole("button")).toBeNull();
     expect(screen.queryByRole("button", { name: /다시 보내기/ })).toBeNull();
     // The tab is current, and its count leaves the lapsed one out.
@@ -110,7 +110,7 @@ describe("초대 탭", () => {
         .getByRole("link", { name: "초대 기다리는 초대 2개" })
         .getAttribute("aria-current"),
     ).toBe("page");
-    expect(screen.getByRole("button", { name: "구성원 초대" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "초대" })).toBeDefined();
   });
 
   test("확인받고 거두며, 취소하면 아무것도 보내지 않는다", async () => {
@@ -214,13 +214,11 @@ describe("초대 탭", () => {
     });
     const user = await setupUser();
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
     fail = false;
     await user.click(retry);
     await withdrawOf(waiting);
-    expect(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("button", { name: "초대" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 

@@ -3,8 +3,8 @@ import {
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
 } from "@werft-ai/contracts";
+import { maskForReader } from "@werft-ai/system";
 import { z } from "zod";
-import { maskSecretsIn } from "../../../text-checks.ts";
 import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
 
 export const WERFT_PROGRESS_TOOL = "update_progress";
@@ -77,7 +77,7 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
           async call(args, call) {
             const written = await store.write(
               call,
-              maskSecretsIn({
+              maskForReader({
                 plan: args.plan ?? null,
                 now: args.now ?? null,
                 changed: args.changed ?? null,

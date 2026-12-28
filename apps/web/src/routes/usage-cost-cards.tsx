@@ -11,12 +11,11 @@ import { useWerft } from "@werft-ai/react";
 import {
   CostliestSessionsCard,
   CostReviewCard,
-  SeatTimeByLevelCard,
-  SeatTimeByTeamCard,
+  SeatTimeCard,
   SessionLimitsCard,
   UsageCell,
 } from "@werft-ai/react/components";
-import { linkVariants } from "@werft-ai/ui";
+import { MoreLink } from "@werft-ai/ui";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   narrowKey,
@@ -24,6 +23,8 @@ import {
   type UsageNarrow,
   usageSummaryQuery,
 } from "./usage.tsx";
+
+export const USAGE_STALE_MS = 60_000;
 
 interface PeriodProps {
   readonly since: string;
@@ -47,12 +48,9 @@ export function CostReview({ since, until, narrow }: PeriodProps) {
     <CostReviewCard
       summary={summary.data}
       modelsLink={(children) => (
-        <Link
-          to="/settings/workspace/model-connections"
-          className={linkVariants()}
-        >
-          {children}
-        </Link>
+        <MoreLink asChild size="control" arrow>
+          <Link to="/settings/workspace/model-connections">{children}</Link>
+        </MoreLink>
       )}
       error={
         summary.isError ? (
@@ -74,7 +72,11 @@ export function CostliestSessions({
   since,
   until,
   narrow,
-}: PeriodProps & { readonly scope: "installation" | "me" }) {
+  as: View = CostliestSessionsCard,
+}: PeriodProps & {
+  readonly scope: "installation" | "me";
+  readonly as?: typeof CostliestSessionsCard;
+}) {
   const { client } = useWerft();
   const sessions = useQuery({
     queryKey: scopedKey(
@@ -100,10 +102,12 @@ export function CostliestSessions({
         }),
       ) as Promise<UsageSessionsResponse>,
     placeholderData: keepPreviousData,
+    // The card and the cost's details show one answer.
+    staleTime: USAGE_STALE_MS,
     retry: false,
   });
   return (
-    <CostliestSessionsCard
+    <View
       sessions={sessions.data?.sessions}
       error={
         sessions.isError ? (
@@ -140,7 +144,7 @@ export function OwnSessionLimits() {
   );
 }
 
-/** Seat time by isolation level and by team, which only an admin may read. */
+/** Each team's seat time, which only an admin may read. */
 export function SeatTime({ since, until, narrow }: PeriodProps) {
   const { client } = useWerft();
   const seats = useQuery({
@@ -160,20 +164,19 @@ export function SeatTime({ since, until, narrow }: PeriodProps) {
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const card = {
-    rows: seats.data?.rows,
-    error: seats.isError ? (
-      <LoadFailure error={seats.error} onRetry={() => void seats.refetch()} />
-    ) : undefined,
-  };
   return (
-    <>
-      <UsageCell span={5}>
-        <SeatTimeByLevelCard {...card} />
-      </UsageCell>
-      <UsageCell span={7}>
-        <SeatTimeByTeamCard {...card} />
-      </UsageCell>
-    </>
+    <UsageCell span={12}>
+      <SeatTimeCard
+        rows={seats.data?.rows}
+        error={
+          seats.isError ? (
+            <LoadFailure
+              error={seats.error}
+              onRetry={() => void seats.refetch()}
+            />
+          ) : undefined
+        }
+      />
+    </UsageCell>
   );
 }

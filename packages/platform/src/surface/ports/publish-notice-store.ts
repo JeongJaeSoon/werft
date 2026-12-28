@@ -1,5 +1,5 @@
 import type { UserLocale } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-said.ts";
 
 /**
  * A published agent whose publish notice is still owed: its team named a Slack

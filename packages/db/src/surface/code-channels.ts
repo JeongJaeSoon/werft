@@ -10,6 +10,7 @@ import {
   slackWerftWord,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
+  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
   type CodeChannelApp,
@@ -21,6 +22,8 @@ import {
   type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
+  type StoredSourceSet,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -29,8 +32,10 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  answersSaid,
   fromSessions,
   fromToldSession,
+  fromTurns,
   insertSystemReceipt,
   joinLatestPullRequest,
   joinSession,
@@ -40,6 +45,8 @@ import {
   sessionAlias,
   sessionHiddenByAdmin,
   sessionHidingOf,
+  turnCompleted,
+  turnOnlyMoved,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -52,7 +59,7 @@ import {
 import { linkInCodeChannel } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { stopHoldsWork } from "./emergency-stop-hold.ts";
-import { closingReportMode } from "./link-posting.ts";
+import { reportModeOf } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 const cc = sql.raw("cc");
@@ -148,6 +155,12 @@ const idsIn = (ids: readonly string[]) =>
     sql`, `,
   )})`;
 
+function pullRequestAt(url: string) {
+  const [, repository = "", number = "0"] =
+    /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(url) ?? [];
+  return { url, repository, number: Number(number) };
+}
+
 /** The link the work goes on under, else as the one before it was. */
 type NextLink = {
   id: string;
@@ -170,7 +183,7 @@ async function relink(tx: Database, next: NextLink): Promise<boolean> {
   const [closed] = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned',
-        report_mode = ${closingReportMode(sql.raw('"session_links"'))}
+        report_mode = ${reportModeOf(sql.raw('"session_links"'))}
       WHERE id = ${next.from}::uuid AND closed_at IS NULL AND revoked_at IS NULL
       RETURNING id`),
   );
@@ -208,17 +221,20 @@ async function endProgressPost(
 ): Promise<void> {
   const said = slackWerftWord(locale, "moved");
   const key = `progress:${linkId}`;
-  const body = {
-    text: said,
-    locale,
-    foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
-    progress: { stage: "ended", note: null },
-  };
+  const { kind, body } = surfaceOutboxSaid({
+    kind: "progress",
+    body: {
+      text: said,
+      locale,
+      foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
+      progress: { stage: "ended", note: null },
+    },
+  });
   await tx.execute(sql`
     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
     SELECT ${randomUUID()}::uuid, p.workspace_id, p.agent_id, p.slack_app_id,
-      p.installation_id, 'progress', p.channel_id, p.thread_ts,
+      p.installation_id, ${kind}, p.channel_id, p.thread_ts,
       ${JSON.stringify(body)}::jsonb, ${`${key}:0:closed:0:abandoned`}, ${key}
     FROM slack_outbox p
     WHERE p.progress_key = ${key} AND p.status IN ('sent', 'sending')
@@ -656,6 +672,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
           JOIN slack_outbox o ON o.session_link_id = cc.link_id
             AND o.kind = 'reply' AND NOT starts_with(o.dedupe_key, ${key})
             AND o.status <> 'voided_by_delete' AND o.body ->> 'text' <> ''
+            AND NOT ${turnOnlyMoved(sql`o.session_id`, sql`o.sources_turn`)}
           WHERE cc.id = ${id}::uuid AND cc.state = 'ended'
             -- An answer the thread was given already is not given again, nor one
             -- an emergency stop ended, or an older one in its place.
@@ -670,6 +687,54 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
           RETURNING id`),
       );
       return rows.length > 0;
+    },
+
+    async unsaidOfEnd(id) {
+      const key = codeChannelKeys.end(id, 0).slice(0, -1);
+      const [turn] = rowsOf<{
+        rowId: number | string;
+        turnId: number;
+        sources: StoredSourceSet | null;
+      }>(
+        await db.execute(sql`
+          SELECT last.id AS "rowId", last.sequence AS "turnId", last.sources
+          FROM code_channels cc
+          JOIN session_links ol ON ol.id = cc.origin_link_id AND NOT ol.muted
+          CROSS JOIN LATERAL (
+            SELECT t.id, t.sequence, t.sources, t.created_at ${fromTurns("t")}
+            WHERE t.session_id = cc.session_id AND ${turnCompleted("t")}
+              AND NOT ${turnOnlyMoved(sql`t.session_id`, sql`t.sequence`)}
+            ORDER BY t.sequence DESC LIMIT 1) last
+          WHERE cc.id = ${id}::uuid AND cc.state = 'ended'
+            AND last.created_at >= ol.created_at
+            AND last.created_at < cc.opened_at
+            -- Any row of it, one that failed or was ended included.
+            AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+              WHERE o.session_link_id IN (cc.origin_link_id, cc.link_id)
+                AND o.kind = 'reply' AND o.sources_turn = last.sequence
+                AND NOT starts_with(o.dedupe_key, ${key}))`),
+      );
+      const [pull] = rowsOf<{ url: string }>(
+        await db.execute(sql`
+          SELECT pr.url FROM code_channels cc
+          ${joinLatestPullRequest("cc.session_id")}
+          WHERE cc.id = ${id}::uuid`),
+      );
+      return {
+        result:
+          turn === undefined
+            ? null
+            : {
+                turnId: turn.turnId,
+                sources: turn.sources,
+                events: (await answersSaid(db, [Number(turn.rowId)])).map(
+                  ({ payload, neutral }) => ({
+                    payload: withStoredNeutralFields(payload, neutral),
+                  }),
+                ),
+              },
+        pullRequest: pull === undefined ? null : pullRequestAt(pull.url),
+      };
     },
 
     async archived(id) {
@@ -779,16 +844,11 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             AND cc.pull_request_shown IS DISTINCT FROM pr.url || ' ' || pr.state
           ORDER BY cc.created_at LIMIT ${limit}`),
       );
-      return rows.map((row) => {
-        const [, repository = "", number = "0"] =
-          /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(row.url) ?? [];
-        return {
-          ...row,
-          repository,
-          number: Number(number),
-          shows: `${row.url} ${row.state}`,
-        };
-      });
+      return rows.map((row) => ({
+        ...row,
+        ...pullRequestAt(row.url),
+        shows: `${row.url} ${row.state}`,
+      }));
     },
 
     async pullRequestShown(id, shows) {

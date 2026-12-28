@@ -54,7 +54,7 @@ import {
   type DeletionRecords,
   type RoutineThreadFinder,
   resolveAgentRelease,
-  type SecretKey,
+  type SecretBox,
   type SecretStore,
   type SessionCatalogView,
   type SessionPlaceObserver,
@@ -68,6 +68,7 @@ import {
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type SurfaceMemberCheckStore,
   type ThreadFileReader,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
@@ -116,6 +117,7 @@ import {
   type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
+  withEditedText,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
@@ -171,7 +173,7 @@ export interface SlackBotStage {
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
-  startChannels: SessionStartChannels;
+  startChannels: ReturnType<typeof slackStartChannels>;
   /** Says on a paused routine's lines that it is back on. */
   routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**
@@ -234,11 +236,13 @@ export function wireSlackChannelMembers(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
+  checks?: SurfaceMemberCheckStore;
   logger: StructuredLogger;
   storageUnavailable?: (error: unknown) => boolean;
 }): SlackChannelMembers {
   return createSlackChannelMembers({
     store: deps.store,
+    ...(deps.checks === undefined ? {} : { checks: deps.checks }),
     ...(deps.storageUnavailable === undefined
       ? {}
       : { storageUnavailable: deps.storageUnavailable }),
@@ -552,7 +556,7 @@ export interface SlackServicesStageDeps {
 /** The stores by which an app is removed: by Slack's event, or in the console. */
 export const slackRemovalStores = (
   db: Database,
-  key: SecretKey,
+  key: SecretBox,
   deletionRecords: DeletionRecords,
 ) => ({
   apps: createPostgresSlackAppStore(db, key, deletionRecords),
@@ -563,6 +567,7 @@ export const slackRemovalStores = (
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
+  secretKey: SecretBox,
 ): Pick<
   SlackServicesStageDeps,
   | "inbox"
@@ -573,10 +578,15 @@ export function slackEventsStores(
   | "codeChannels"
   | "memberNotices"
 > {
+  const editedTexts = { secretKey, rewrite: withEditedText };
   return {
     memberNotices: createPostgresMemberNoticeStore(db),
-    inbox: createPostgresSlackInboundEventStore(db),
-    sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
+    inbox: createPostgresSlackInboundEventStore(db, { editedTexts }),
+    sourceMarks: createPostgresSlackSourceMarkStore(
+      db,
+      deletionRecords,
+      editedTexts,
+    ),
     emoji: {
       ...createPostgresSlackEmojiStore(db),
       ...createPostgresSlackFinishTells(db),

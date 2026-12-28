@@ -129,8 +129,9 @@ APPLIED_JSON="$(psql_in "$PROJECT" -Atc \
   "SELECT json_agg(json_build_object('hash', hash, 'when', created_at) ORDER BY created_at) FROM drizzle.__drizzle_migrations")"
 [ -n "$APPLIED_JSON" ] && [ "$APPLIED_JSON" != "null" ] || die "drizzle.__drizzle_migrations is empty; this database was never migrated"
 HEAD_WHEN="$(printf '%s' "$APPLIED_JSON" | jq -r '.[-1].when')"
-HEAD_TAG="$(expected_migrations | awk -v w="$HEAD_WHEN" '$2 == w { print $3 }')"
-CHECKOUT_HEAD="$(expected_migrations | tail -n1 | cut -d' ' -f3)"
+EXPECTED="$(expected_migrations "$APPLIED_JSON")"
+HEAD_TAG="$(printf '%s\n' "$EXPECTED" | awk -v w="$HEAD_WHEN" '$2 == w { print $3 }')"
+CHECKOUT_HEAD="$(printf '%s\n' "$EXPECTED" | tail -n1 | cut -d' ' -f3)"
 if [ -z "$HEAD_TAG" ]; then
   log "backup: warning — applied head $HEAD_WHEN is not a migration this checkout knows; restore will refuse this bundle"
   HEAD_TAG="unknown-${HEAD_WHEN}"

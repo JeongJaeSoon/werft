@@ -375,6 +375,7 @@ integration("deleting an agent on PostgreSQL", () => {
         surface_binding_ids: [bindingId],
         stopped: { sessions: 1, turns: 0 },
         cancelled_requests: 0,
+        memory_files: 0,
         api_key_ids: [keyId],
       },
     });

@@ -48,7 +48,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea } from "../schema-shared.ts";
+import { bytea, retireColumns } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
 
@@ -413,10 +413,14 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
-    // The queued turn this attempt's worker was last asked to leave to a new
-    // one (worker-change.ts): asked again about it, the worker stayed, and is
-    // handed it. Null when none was, and on attempts from before it.
+    // The turn this attempt's worker was last asked to go over
+    // (worker-change.ts): the queued one a new worker was to take, or, with
+    // none in line, the last it ran. Null when none was, once the worker
+    // stayed and was handed it, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When it was first asked over that turn. Null with none, and on an ask
+    // from before it, which counts as heard.
+    stopAskedAt: timestamp("stop_asked_at", { withTimezone: true }),
     // When this attempt's engine was first found to hold what it read at its
     // start past its use (attempt-relaunch.ts): the attempt ends the turn it
     // holds and is handed no next one, which the next claim's engine runs.
@@ -518,7 +522,7 @@ export const providerUsage = pgTable(
     // nothing (a connection that declared `billing: none`), not because the
     // model has no list price. False in every row from before.
     adminZeroed: boolean("admin_zeroed").notNull().default(false),
-    // Unused: model_calls has it. Kept while an older image may write it.
+    // Unused: model_calls has it. Kept while an older image names it.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
@@ -537,6 +541,8 @@ export const providerUsage = pgTable(
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],
 );
+
+retireColumns(providerUsage, "firstHeaderMs");
 
 // The one launch registry: a row is the reserved slot, and it carries the
 // hash of the one-time nonce the worker trades for its binding. The row is
@@ -1226,6 +1232,9 @@ export const egressCas = pgTable(
     keyVersion: integer("key_version"),
     keyNonce: bytea("key_nonce"),
     keyCiphertext: bytea("key_ciphertext"),
+    /** As `secret_values.wrapped_key` and `key_ref`. */
+    wrappedKey: text("wrapped_key"),
+    keyRef: text("key_ref"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1239,6 +1248,10 @@ export const egressCas = pgTable(
     check(
       "egress_cas_value_check",
       sql`${table.state} IN ('current', 'next', 'retired') AND (${table.state} = 'retired') = (${table.retiredAt} IS NOT NULL) AND (${table.state} = 'retired') = (${table.keyCiphertext} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyNonce} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyVersion} IS NULL)`,
+    ),
+    check(
+      "egress_cas_wrapped_key_check",
+      sql`(${table.wrappedKey} IS NULL) = (${table.keyRef} IS NULL) AND (${table.keyCiphertext} IS NOT NULL OR ${table.wrappedKey} IS NULL)`,
     ),
   ],
 );
@@ -1339,8 +1352,7 @@ export const providerConnections = pgTable(
     modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
     /**
      * Unused: the operator's old judgement of the engine's auto mode
-     * classifier over this connection. Nothing reads or writes it any more;
-     * kept so no migration drops data.
+     * classifier over this connection. Kept while an older image names it.
      */
     autoMode: text("auto_mode")
       .$type<"supported" | "unsupported" | "unknown">()
@@ -1400,6 +1412,8 @@ export const providerConnections = pgTable(
     ),
   ],
 );
+
+retireColumns(providerConnections, "autoMode");
 
 /**
  * One row per request refused at once because no one may answer it where it

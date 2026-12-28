@@ -17,8 +17,9 @@ import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
-  formerly,
   pageSchema,
+  personSchema,
+  photoUrlSchema,
   receiptIdSchema,
   requestIdSchema,
   revisionSchema,
@@ -28,7 +29,6 @@ import {
   timestampSchema,
   turnIdSchema,
   userIdSchema,
-  withFormerNames,
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
@@ -41,6 +41,10 @@ import {
 } from "../shared/runtime-kind.ts";
 import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
 import { receiptStatusSchema } from "./receipt.ts";
+import {
+  sessionCarriedFromSchema,
+  sessionCarryOnSchema,
+} from "./session-carry.ts";
 
 export {
   RUNTIME_KIND_OF_PROVIDER,
@@ -319,7 +323,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // recovery_required. A deterministic runtime mismatch stops after
   // the first launch with reason incompatible_checkpoint, and an engine
   // that lacks a feature the settings need after the first launch with
-  // the worker's reason. A checkpoint only a retracted worker image
+  // reason unsupported_features. What a worker said in its own words reads
+  // worker_failed: the server log has them. A checkpoint only a retracted worker image
   // restores stops before any launch with reason runtime_retired. After the
   // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
   // continues without it, close ends the session. A restore that succeeds
@@ -461,15 +466,10 @@ export const sessionWakeupSchema = z.object({
     description:
       "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
   }),
-  asked_by: z
-    .object({ user_id: z.uuid(), display_name: z.string() })
-    .strict()
-    .nullable()
-    .optional()
-    .meta({
-      description:
-        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
-    }),
+  asked_by: personSchema.nullable().optional().meta({
+    description:
+      "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+  }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
@@ -605,36 +605,18 @@ export const sessionSummarySchema = z.object({
       id: agentIdSchema,
       name: z.string().min(1),
       settings_version_no: z.number().int().positive(),
-      release_version_no: formerly(
-        z.number().int().positive(),
-        "settings_version_no",
-      ),
       // Null from a server before the field, for the rollout reason above.
       settings_label: releaseLabelSchema.nullable().default(null),
-      release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
       // Null from a server before the field, for the same rollout reason.
       settings_is_active: z.boolean().nullable().default(null),
-      release_is_active: formerly(z.boolean().nullable(), "settings_is_active"),
       // Null from a server before the field, for the same rollout reason.
       settings_unapplied_reason: z
         .enum(RELEASE_UNAPPLIED_REASONS)
         .nullable()
         .default(null),
-      release_unapplied_reason: formerly(
-        z.enum(RELEASE_UNAPPLIED_REASONS).nullable(),
-        "settings_unapplied_reason",
-      ),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
-    .overwrite(
-      withFormerNames({
-        settings_version_no: "release_version_no",
-        settings_label: "release_label",
-        settings_is_active: "release_is_active",
-        settings_unapplied_reason: "release_unapplied_reason",
-      }),
-    )
     .nullable()
     .default(null)
     .meta({
@@ -649,14 +631,10 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
-  created_by: z
-    .object({ user_id: userIdSchema, display_name: z.string() })
-    .nullable()
-    .default(null)
-    .meta({
-      description:
-        "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
-    }),
+  created_by: personSchema.nullable().default(null).meta({
+    description:
+      "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
+  }),
   channel: surfaceKindSchema.nullable().default(null).meta({
     description:
       "Where the request that created the session came from: `web` for the console, `api` for an API key, `slack` for a chat surface. Null for an older session whose creating request cannot be told from what was recorded.",
@@ -764,6 +742,10 @@ export const sessionSummarySchema = z.object({
     description:
       "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
+  asked_person: z.boolean().optional().meta({
+    description:
+      "Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it.",
+  }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -825,11 +807,11 @@ export const sessionTaskSchema = z.object({
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
-      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains.",
+      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does.",
   }),
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
-      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say.",
   }),
   closed_at: timestampSchema.nullable().optional().meta({
     description:
@@ -934,7 +916,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       stopped_at: timestampSchema,
       /** Null when no person is recorded, and to a reader of the session who may not read its agent. */
       stopped_by: z
-        .object({ user_id: userIdSchema, name: z.string() })
+        .object({
+          user_id: userIdSchema,
+          name: z.string(),
+          photo_url: photoUrlSchema,
+        })
         .strict()
         .nullable(),
       /** Null to a reader of the session who may not read its agent. */
@@ -1043,6 +1029,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     .meta({
       description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
     }),
+  carried_from: sessionCarriedFromSchema.nullable().optional().meta({
+    description:
+      "The session whose conversation this one carries on (`GET /v1/sessions/{id}/carried-turns` lists what was said there). `readable` is false when the caller may not read that session now, cleaned up included: its `session_id` and `title` are then null, and the words stay. `title` is null also for a session with no title or one withheld for its deleted Slack message. Null for a session that carries none on. Absent from a server older than the field.",
+  }),
+  carry_on: sessionCarryOnSchema.optional().meta({
+    description:
+      "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field.",
+  }),
   renamable: z.boolean().optional().meta({
     description:
       "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
@@ -1117,10 +1111,10 @@ const sessionStatusCountsSchema = z.object({
 const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
-    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\`, \`finished_since\`, \`failed_since\`, \`long_wait\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
-    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Nor is it present with \`finished_since\`, \`failed_since\` or \`long_wait\`. Absent from a server older than the field.`,
   }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,

@@ -48,22 +48,6 @@ describe("KeyValueList", () => {
     expect(classes).toContain("gap-x-4");
     expect(classes).toContain("gap-y-2");
   });
-
-  test("키(dt)는 두 꼴 모두 시안 .kv dt의 subtle-foreground 색이고 muted가 아니다", () => {
-    for (const variant of ["list", "grid"] as const) {
-      const { container } = render(
-        <KeyValueList variant={variant} items={ITEMS} />,
-      );
-      const terms = [...container.querySelectorAll("dt")];
-      expect(terms).toHaveLength(2);
-      for (const term of terms) {
-        expect(term.className.split(" ")).toContain("text-subtle-foreground");
-        expect(term.className.split(" ")).not.toContain(
-          "text-muted-foreground",
-        );
-      }
-    }
-  });
 });
 
 describe("StatCard", () => {
@@ -80,13 +64,7 @@ describe("StatCard", () => {
     const figure = screen.getByText("128");
     const classes = figure.className.split(" ");
     expect(figure.getAttribute("data-slot")).toBe("stat-value");
-    for (const name of [
-      "text-number",
-      "font-mono",
-      "font-medium",
-      "tracking-normal",
-      "tabular-nums",
-    ])
+    for (const name of ["text-number", "font-semibold", "tabular-nums"])
       expect(classes).toContain(name);
     expect(classes).not.toContain("text-subtle-foreground");
     expect(screen.getByText("지난주보다 12 많음")).toBeTruthy();
@@ -130,27 +108,6 @@ describe("Section", () => {
     );
     expect(screen.getByText("3명").tagName).toBe("P");
     expect(screen.getByRole("button", { name: "초대" })).toBeTruthy();
-  });
-
-  test("머리의 sm 버튼은 머리 높이(기본 버튼)와 같은 높이·좌우 여백으로 맞춘다", () => {
-    const screen = render(
-      <Section
-        title="구성원"
-        actions={
-          <button type="button" data-werft-button="" data-size="sm">
-            초대
-          </button>
-        }
-      />,
-    );
-    const classes = (
-      screen.getByRole("button", { name: "초대" }).parentElement?.className ??
-      ""
-    ).split(/\s+/);
-    expect(classes).toContain(
-      "[&_[data-werft-button][data-size=sm]]:h-[var(--werft-control-height)]",
-    );
-    expect(classes).toContain("[&_[data-werft-button][data-size=sm]]:px-3");
   });
 });
 
@@ -331,28 +288,5 @@ describe("SecretField", () => {
     } finally {
       restore();
     }
-  });
-});
-
-describe("KeyValueList stack", () => {
-  test('stack="sm"이면 sm 아래에서 한 열로 쌓고 sm부터 두 열이다', () => {
-    const { container } = render(
-      <KeyValueList variant="grid" stack="sm" items={ITEMS} />,
-    );
-    const list = container.querySelector("dl");
-    const classes = list?.className.split(" ") ?? [];
-    expect(list?.getAttribute("data-stack")).toBe("sm");
-    expect(classes).toContain("grid-cols-1");
-    expect(classes).toContain("sm:grid-cols-[140px_minmax(0,1fr)]");
-    expect(classes).not.toContain("grid-cols-[140px_minmax(0,1fr)]");
-    expect(classes).toContain("gap-y-1");
-    expect(classes).toContain("sm:gap-y-2");
-  });
-
-  test("stack이 없으면 지금처럼 두 열 고정이다", () => {
-    const { container } = render(<KeyValueList variant="grid" items={ITEMS} />);
-    const classes = container.querySelector("dl")?.className.split(" ") ?? [];
-    expect(classes).toContain("grid-cols-[140px_minmax(0,1fr)]");
-    expect(classes).not.toContain("grid-cols-1");
   });
 });

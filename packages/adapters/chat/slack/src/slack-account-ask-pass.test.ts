@@ -175,6 +175,53 @@ describe("asking a turn's requester about their own account", () => {
     expect(cards[0]?.body.text).toContain("다른 채널에 새 글로 부탁하면");
   });
 
+  test("in a code channel the card asks about the channel, in the original thread about the thread", async () => {
+    const { cards } = await pass({
+      due: [need({ threadTs: SLACK_CHANNEL_THREAD_TS }), need()],
+    });
+    expect(cards.map(({ body }) => body.text?.split("\n")[0])).toEqual([
+      "이 채널에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
+      "이 스레드에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
+    ]);
+  });
+
+  test.each([
+    ["ko", "일은 끝났지만 채널에 올린 글은 없어요.", "채널에 올리지 않았어요."],
+    [
+      "en",
+      "The work has ended, but nothing was posted to the channel.",
+      "I didn't post it.",
+    ],
+    [
+      "ja",
+      "作業は終わりましたが、チャンネルには何も投稿していません。",
+      "チャンネルには投稿しませんでした。",
+    ],
+  ] as const)(
+    "in a code channel one with nothing posted is told of the channel (%s)",
+    async (locale, silent, dropped) => {
+      const turn: AttachedTurnUnposted = {
+        sessionId: crypto.randomUUID(),
+        turn: 2,
+        workspaceId: "workspace-1",
+        agentId: "agent-1",
+        slackAppId: "app-1",
+        installationId: "installation-1",
+        channelId: "C0CODE",
+        threadTs: SLACK_CHANNEL_THREAD_TS,
+        requesterSlackUserId: "U0ASKED",
+        locale,
+      };
+      const post = { id: crypto.randomUUID(), end: "failed" as const };
+      const { cards } = await pass({
+        due: [],
+        unposted: [turn, { ...turn, post }],
+      });
+      expect(cards[0]?.body.text).toStartWith(silent);
+      expect(cards[1]?.body.text).toStartWith(dropped);
+    },
+  );
+
   test("one whose own session posted nothing is told so alone, with the way to the web", async () => {
     const turn: AttachedTurnUnposted = {
       sessionId: crypto.randomUUID(),

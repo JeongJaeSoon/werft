@@ -118,16 +118,13 @@ describe("ui-release.yml", () => {
     }
   });
 
-  // images.yml publishes on v* tags and ci.yml builds only main; a ui-v* tag
-  // must start neither.
+  // images.yml and ci.yml build only main; a ui-v* tag must start neither.
   test("a ui-v* tag starts no other push workflow", () => {
     const pushOf = (file: string) =>
       (Bun.YAML.parse(read(file)) as { on: { push: unknown } }).on.push;
     expect(pushOf(".github/workflows/images.yml")).toEqual({
       branches: ["main"],
-      tags: ["v*"],
     });
-    expect(new Bun.Glob("v*").match("ui-v0.1.0")).toBe(false);
     expect(pushOf(".github/workflows/ci.yml")).toEqual({ branches: ["main"] });
   });
 });

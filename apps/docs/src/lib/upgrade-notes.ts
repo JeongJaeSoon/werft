@@ -170,23 +170,23 @@ export function addNotes(
   return `${page.slice(0, at)}${body}\n\n${page.slice(at)}`;
 }
 
-/** The newest release CHANGELOG.md lists, other than `releasing`. */
-function previousRelease(root: string, releasing?: string): string {
+/** The newest release CHANGELOG.md lists. */
+function newestListed(root: string): string {
   const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
-  for (const [, version] of changelog.matchAll(/^## (v\d\S*)$/gm)) {
-    if (version !== undefined && version !== releasing) return version;
-  }
-  throw new Error("CHANGELOG.md lists no earlier release");
+  const version = /^## (v\d\S*)$/m.exec(changelog)?.[1];
+  if (version === undefined) throw new Error("CHANGELOG.md lists no release");
+  return version;
 }
 
-/** The upgrade pages with every note in them, by path from the root. */
+/**
+ * The upgrade pages with every note in them, by path from the root.
+ * `previous` is the release installations upgrade from.
+ */
 export function pagesWithNotes(
   root: string,
   notes: Note[],
-  releasing: string,
+  previous: string,
 ): Map<string, string> {
-  if (notes.length === 0) return new Map();
-  const previous = previousRelease(root, releasing);
   return new Map(
     [...FILES.keys()]
       .filter((file) => notes.some((note) => note.parts.has(file)))
@@ -209,6 +209,6 @@ export function withNextRelease(
   const page =
     notes.length === 0
       ? text
-      : addNotes(text, basename(path), notes, previousRelease(root));
+      : addNotes(text, basename(path), notes, newestListed(root));
   return page.replace(MARKER, "");
 }

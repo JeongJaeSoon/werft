@@ -16,7 +16,7 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  formatTimestamp,
+  formatTableDateTime,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -261,13 +261,13 @@ function RequestRow({
               by:
                 ask.requested_by?.display_name ??
                 t("networkAccess.createdByUnknown"),
-              at: formatTimestamp(ask.requested_at, locale),
+              at: formatTableDateTime(ask.requested_at, locale),
             })}
             {" · "}
             {t("networkAccess.requests.denied", {
               count: String(ask.recorded_denied_turns),
-              first: formatTimestamp(ask.first_denied_at, locale),
-              last: formatTimestamp(ask.last_denied_at, locale),
+              first: formatTableDateTime(ask.first_denied_at, locale),
+              last: formatTableDateTime(ask.last_denied_at, locale),
             })}
             {ask.note === null
               ? null
@@ -280,7 +280,7 @@ function RequestRow({
               name:
                 request.decided_by?.display_name ??
                 t("networkAccess.createdByUnknown"),
-              at: formatTimestamp(request.decided_at, locale),
+              at: formatTableDateTime(request.decided_at, locale),
             })}
             {request.reason === null
               ? null
@@ -290,7 +290,7 @@ function RequestRow({
         {request.last_returned === null ? null : (
           <Text as="span" variant="meta">
             {t("networkAccess.requests.lastReturned", {
-              at: formatTimestamp(request.last_returned.decided_at, locale),
+              at: formatTableDateTime(request.last_returned.decided_at, locale),
               reason: request.last_returned.reason ?? "",
             })}
           </Text>

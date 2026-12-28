@@ -2,8 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
+import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
@@ -22,6 +24,28 @@ beforeAll(async () => {
 afterAll(async () => {
   slack.stop();
   await close();
+});
+
+// First: the permissions a version asks for are new to a database once.
+test("apps a new version needs approved are told to who may approve them, and a lost answer is not sent again", async () => {
+  const w = await world(db);
+  await staleAgentApp(db, w.workspaceId);
+  await staleAgentApp(db, w.workspaceId);
+  let lost = false;
+  await step(db, async (...sent) => {
+    const response = await fetch(...sent);
+    if (lost) return response;
+    lost = true;
+    throw new Error("the connection closed before the answer");
+  });
+  await step(db);
+  expect((await w.statuses()).sort()).toEqual(["sent", "uncertain"]);
+  for (const admin of [w.from, w.to]) {
+    expect(w.told(admin).map((message) => message.text)).toEqual([
+      expect.stringContaining("회원님이 승인할 앱은 2개입니다"),
+    ]);
+    expect(JSON.stringify(w.told(admin))).not.toContain("문서");
+  }
 });
 
 test("a transfer reaches both people, and a revoke the key's owner, once each", async () => {
@@ -57,6 +81,32 @@ test("a way to sign in connected to an account reaches its person alone", async 
     expect.stringContaining("새 로그인 수단(Keycloak)이 연결되었습니다"),
   ]);
   expect(w.told(w.from)).toEqual([]);
+});
+
+test("a new admin is told to the admins, but not to the one who made them", async () => {
+  const w = await world(db);
+  expect((await w.makeAdmin(memberManageAllow)).outcome).toBe("changed");
+  await step(db);
+  await step(db);
+  expect(w.told(w.to).map((message) => message.text)).toEqual([
+    expect.stringContaining(
+      "어드민이 되었습니다\n박하린 님이 회원님을 어드민으로 바꿨습니다",
+    ),
+  ]);
+  expect(w.told(w.from)).toEqual([]);
+});
+
+test("a role changes while Slack refuses every message", async () => {
+  const w = await world(db);
+  slack.failures.set("chat.postMessage", "invalid_auth");
+  try {
+    await w.makeAdmin(memberManageAllow);
+    await step(db);
+  } finally {
+    slack.failures.delete("chat.postMessage");
+  }
+  expect(await w.statuses()).toEqual(["failed"]);
+  expect((await w.makeAdmin(memberManageAllow)).outcome).toBe("changed");
 });
 
 test("a transfer finishes while Slack keeps a send waiting", async () => {

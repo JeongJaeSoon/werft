@@ -8,7 +8,7 @@ const { render, within } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
-const { UsageCostTrend } = await import("./usage-daily-cost.tsx");
+const { UsageCostTrend } = await import("./usage-cost-trend.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -89,6 +89,12 @@ const ticks = () =>
       ?.children ?? []),
   ].map((tick) => tick.textContent);
 
+/** The names over the chart, each a button that brings its part out. */
+const names = () =>
+  [...document.querySelectorAll("fieldset button")].map(
+    (button) => button.textContent,
+  );
+
 const stacks = () =>
   [
     ...document.querySelectorAll<HTMLElement>('[data-slot="bar-chart-stack"]'),
@@ -126,7 +132,7 @@ describe("비용 추이 카드", () => {
     const bar = document.querySelector('[data-slot="bar-chart-plot"] button');
     expect(bar?.getAttribute("aria-label")).toBe(
       [
-        "10/23 · 합계 $40.00",
+        "10/23 · $40.00",
         "triage-bot $10.00",
         "deploy-bot $5.00",
         "review-bot $3.00",
@@ -134,10 +140,98 @@ describe("비용 추이 카드", () => {
         "나머지 3개 $20.00",
       ].join("\n"),
     );
-    const legend = document.querySelector('[data-slot="bar-chart-legend"]');
-    expect(legend?.textContent).toBe(
-      "triage-botdeploy-botreview-botdocs-bot나머지 3개",
+    expect(names()).toEqual([
+      "모두",
+      "triage-bot$30.00",
+      "deploy-bot$5.00",
+      "review-bot$3.00",
+      "docs-bot$2.00",
+      "나머지 3개$20.00",
+    ]);
+  });
+
+  test("이름을 누르면 그 몫만 아래로 내려와 진하고, 다시 누르거나 '모두'를 누르면 풀린다", async () => {
+    const user = await setupUser();
+    const { getByRole } = withPlatform(
+      <UsageCostTrend
+        series={response(FOUR, [
+          bucket("2026-10-23", ["10", "5", "3", "2"], "20"),
+        ])}
+        split="agent"
+        restCount={3}
+        days={7}
+      />,
     );
+    const parts = () =>
+      [
+        ...document.querySelectorAll(
+          '[data-slot="bar-chart-stack"] [data-series]',
+        ),
+      ].map((part) => [
+        part.getAttribute("data-series"),
+        part.className.includes("opacity-25"),
+      ]);
+    const whole = [
+      ["1", false],
+      ["2", false],
+      ["3", false],
+      ["4", false],
+      ["rest", false],
+    ];
+    expect(parts()).toEqual(whole);
+    const deploy = getByRole("button", { name: /^deploy-bot/ });
+    await user.click(deploy);
+    expect(deploy.getAttribute("aria-pressed")).toBe("true");
+    expect(parts()).toEqual([
+      ["2", false],
+      ["1", true],
+      ["3", true],
+      ["4", true],
+      ["rest", true],
+    ]);
+    await user.click(deploy);
+    expect(parts()).toEqual(whole);
+    await user.click(deploy);
+    await user.click(getByRole("button", { name: "모두" }));
+    expect(parts()).toEqual(whole);
+  });
+
+  test("합계 옆에 평균과 세션당 비용을 적고, 대화 비용이 있을 때만 나눠 적는다", () => {
+    const figure = (talk: string) => {
+      const view = withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [
+            bucket("2026-10-23", ["4", "0", "0", "0"], "0", {
+              session_count: 2,
+              conversation_cost_usd: talk,
+            }),
+            bucket("2026-10-22", ["2", "0", "0", "0"], "0"),
+          ])}
+          split="agent"
+          days={7}
+        />,
+      );
+      const text = document.querySelector(
+        '[data-slot="cost-trend-figure"]',
+      )?.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(figure("0")).toBe("$6.00추정세션당 $2.00하루 평균 $3.00");
+    expect(figure("1")).toBe(
+      "$7.00추정 · 세션 $6.00 · 대화 $1.00세션당 $2.00 (대화 제외)하루 평균 $3.50",
+    );
+  });
+
+  test("단가를 모르는 호출뿐이면 $0.00이 아니라 금액 미상이고, 그 호출 수를 적는다", () => {
+    const unknown = {
+      ...response([], [bucket("2026-10-23", [], "0")]),
+      unknown_price: { call_count: 3, token_count: 20 },
+    };
+    withPlatform(<UsageCostTrend series={unknown} split="agent" days={7} />);
+    const figure = document.querySelector('[data-slot="cost-trend-figure"]');
+    expect(figure?.textContent).toStartWith("금액 미상");
+    expect(figure?.textContent).toContain("단가 미상 3건");
   });
 
   test("나눔 없이 온 답(옛 서버)의 막대는 그 날 세션과 대화 비용을 더한 한 몫이다", () => {
@@ -155,17 +249,9 @@ describe("비용 추이 카드", () => {
       document
         .querySelector('[data-slot="bar-chart-plot"] button')
         ?.getAttribute("aria-label"),
-    ).toContain("합계 $10.00");
-  });
-
-  test("이름도 비용도 없는 기간은 나머지 한 칸 범례를 둔다", () => {
-    const old = response([], [bucket("2026-10-23", [], "0")]);
-    withPlatform(
-      <UsageCostTrend series={old} split="agent" restCount={0} days={7} />,
-    );
-    expect(
-      document.querySelector('[data-slot="bar-chart-legend"]')?.textContent,
-    ).toContain("나머지");
+    ).toContain(" · $10.00");
+    // One part is the whole: there is nothing to pick.
+    expect(names()).toEqual([]);
   });
 
   test("이름 없는 몫과 삭제된 에이전트, 볼 수 없는 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
@@ -185,22 +271,21 @@ describe("비용 추이 카드", () => {
         days={7}
       />,
     );
-    const legend = document.querySelector('[data-slot="bar-chart-legend"]');
-    expect(
-      [...(legend?.children ?? [])].map((item) => item.textContent),
-    ).toEqual([
-      "triage-bot",
-      "삭제된 에이전트",
-      "이름 없음",
-      "볼 수 없는 에이전트",
-      "나머지 2개",
+    expect(names()).toEqual([
+      "모두",
+      "triage-bot$4.00",
+      "삭제된 에이전트$3.00",
+      "이름 없음$2.00",
+      "볼 수 없는 에이전트$1.00",
+      "나머지 2개$1.00",
     ]);
     const stack = document.querySelector('[data-slot="bar-chart-stack"]');
     expect(
       [...(stack?.children ?? [])].map((part) =>
         part.getAttribute("data-series"),
       ),
-    ).toEqual(["1", "2", "3", "4", "rest"]);
+      // The day read is hatched over its parts.
+    ).toEqual(["1", "2", "3", "4", "rest", null]);
   });
 
   test("보고 안 된 날은 조각 수와 무관하게 그 날 막대 전체에 빗금 한 겹을 덮고 조각 색은 그대로다", () => {
@@ -240,7 +325,7 @@ describe("비용 추이 카드", () => {
       '[data-slot="bar-chart-plot"] button',
     );
     expect(bars[1]?.getAttribute("aria-label")?.split("\n")[0]).toBe(
-      "10/24 · 합계 $40.00 · 보고 안 된 비용 있음",
+      "10/24 · $40.00 · 아직 세는 중 · 보고 안 된 비용 있음",
     );
   });
 
@@ -278,7 +363,7 @@ describe("비용 추이 카드", () => {
     }
   });
 
-  test("필터로 하나만 남으면 그 이름이 계열 1 색 막대이고 범례 한 줄도 같은 색이다", () => {
+  test("필터로 하나만 남으면 그 이름이 계열 1 색 막대이고, 고를 이름 단추는 없다", () => {
     withPlatform(
       <UsageCostTrend
         series={response(
@@ -307,13 +392,9 @@ describe("비용 추이 카드", () => {
     expect(bars[1]?.getAttribute("data-partial")).toBe("true");
     // One name: no part lines under the total.
     expect(bars[1]?.getAttribute("aria-label")).toBe(
-      "10/24 · 합계 $2.00 · 보고 안 된 비용 있음",
+      "10/24 · $2.00 · 아직 세는 중 · 보고 안 된 비용 있음",
     );
-    const legend = document.querySelector('[data-slot="bar-chart-legend"]');
-    expect(legend?.children.length).toBe(1);
-    expect(legend?.textContent).toBe("triage-bot");
-    const swatch = legend?.querySelector("span > span");
-    expect(swatch?.className.split(" ")).toContain("bg-series-1");
+    expect(names()).toEqual([]);
     expect(
       document
         .querySelector('[data-slot="bar-chart-stack"] [data-series="1"]')
@@ -415,12 +496,50 @@ describe("비용 추이 카드", () => {
     expect(head.className.split(" ")).toContain("sticky");
     expect(head.className.split(" ")).toContain("top-0");
     const box = table.closest('[data-slot="cost-trend-table"]');
-    expect(box?.className.split(" ")).toContain("overflow-y-auto");
+    expect(box?.className.split(" ")).toContain("md:overflow-y-auto");
     expect(box?.contains(head)).toBe(true);
     // The note that sends the reader to the day counts stays under the table.
     expect(box?.nextElementSibling?.textContent).toBe(
       "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
     );
+  });
+
+  test("휴대폰의 30일 표는 7일씩 묶고, 줄을 펴면 그 7일이 새것부터 날마다 나온다", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const user = await setupUser();
+      const days = Array.from({ length: 30 }, (_, index) =>
+        bucket(`2026-09-${String(index + 1).padStart(2, "0")}`, [], `${index}`),
+      );
+      const { getByRole } = withPlatform(
+        <UsageCostTrend
+          series={response([], days)}
+          split="agent"
+          restCount={0}
+          days={30}
+        />,
+      );
+      await user.click(getByRole("button", { name: "표" }));
+      const [, ...rows] = within(getByRole("table")).getAllByRole("row");
+      expect(rows.length).toBe(5);
+      const newest = rows[0] as HTMLElement;
+      expect(newest.textContent).toContain("9/24–9/30");
+      expect(newest.textContent).toContain("$182.00");
+      const list = newest.querySelector("[hidden]") as HTMLElement;
+      await user.click(within(newest).getByRole("button"));
+      expect(list.hidden).toBe(false);
+      expect([...list.children].map((line) => line.textContent)).toEqual(
+        [30, 29, 28, 27, 26, 25, 24].map((day) => `9/${day}$${day - 1}.00`),
+      );
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   test("펼침 단추와 이름 목록은 표가 이름 열을 접는 바로 그 폭에서 나타난다", async () => {
@@ -534,8 +653,7 @@ describe("비용 추이 카드", () => {
       />,
       "en",
     );
-    const legend = document.querySelector('[data-slot="bar-chart-legend"]');
-    expect(legend?.lastElementChild?.textContent).toBe("Others");
+    expect(names().at(-1)).toBe("Others$5.00");
     expect(
       document
         .querySelector('[data-slot="bar-chart"]')
@@ -583,7 +701,7 @@ describe("비용 추이 카드", () => {
 
     test("$0.01부터 $20 미만도 눈금이 서로 다르다", () => {
       for (const [cost, want] of [
-        ["0.01", ["$0.010", "$0.008", "$0.006", "$0.004", "$0.002", "$0"]],
+        ["0.01", ["$0.010", "$0.005", "$0"]],
         ["0.03", ["$0.03", "$0.02", "$0.01", "$0.00"]],
         ["0.07", ["$0.08", "$0.06", "$0.04", "$0.02", "$0.00"]],
         ["5.10", ["$6", "$4", "$2", "$0"]],
@@ -600,7 +718,7 @@ describe("비용 추이 카드", () => {
       }
     });
 
-    test("하루 최대 $5는 $1 단위의 정수 눈금이다(1달러 단위부터 정수)", () => {
+    test("하루 최대 $5는 $2 단위의 정수 눈금이다(1달러 단위부터 정수)", () => {
       withPlatform(
         <UsageCostTrend
           series={response(FOUR, [one("5.00")])}
@@ -608,10 +726,10 @@ describe("비용 추이 카드", () => {
           days={7}
         />,
       );
-      expect(ticks()).toEqual(["$5", "$4", "$3", "$2", "$1", "$0"]);
+      expect(ticks()).toEqual(["$6", "$4", "$2", "$0"]);
     });
 
-    test("비용이 0이면 최대 $1을 네 칸으로 나눈 센트 눈금이다", () => {
+    test("비용이 0이면 $0.50 한 칸의 센트 눈금이다", () => {
       withPlatform(
         <UsageCostTrend
           series={response(FOUR, [one("0")])}
@@ -619,7 +737,7 @@ describe("비용 추이 카드", () => {
           days={7}
         />,
       );
-      expect(ticks()).toEqual(["$1.00", "$0.75", "$0.50", "$0.25", "$0.00"]);
+      expect(ticks()).toEqual(["$0.50", "$0.00"]);
     });
 
     test("하루 최대 $2는 $0.50 단위의 센트 눈금이다", () => {
@@ -633,7 +751,7 @@ describe("비용 추이 카드", () => {
       expect(ticks()).toEqual(["$2.00", "$1.50", "$1.00", "$0.50", "$0.00"]);
     });
 
-    test("시안처럼 1·2·5 단위에 눈금 다섯 칸 안이라, 하루 최대 $25면 꼭대기가 $25다", () => {
+    test("1·2·5 단위에 눈금 네 칸 안이라, 하루 최대 $25면 꼭대기가 $30다", () => {
       withPlatform(
         <UsageCostTrend
           series={response(FOUR, [
@@ -644,7 +762,7 @@ describe("비용 추이 카드", () => {
           days={7}
         />,
       );
-      expect(ticks()).toEqual(["$25", "$20", "$15", "$10", "$5", "$0"]);
+      expect(ticks()).toEqual(["$30", "$20", "$10", "$0"]);
     });
 
     test("$1 이상은 정수 눈금이고, 꼭대기는 최댓값을 올린 한 눈금이다", () => {

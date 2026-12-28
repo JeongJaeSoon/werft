@@ -785,6 +785,8 @@ describe("what the giver's thread is shown of it", () => {
     turnId: ConversationTurnId,
     args: Record<string, unknown> = {},
   ) => h.within(turnId, (held) => h.call(held, READ_HANDOFFS_TOOL, args));
+  /** What is said beside the handoff's own ID, whose digits are random. */
+  const besideId = (text: string, id: string) => text.replaceAll(id, "");
 
   test("a later turn there reads it; a turn of another thread finds nothing", async () => {
     const { thread, id } = await cameBack();
@@ -796,9 +798,8 @@ describe("what the giver's thread is shown of it", () => {
       "It came to 412.",
     );
     const other = await w.askedTurn((await w.newThread()).topicId);
-    expect((await read(other.turnId, { handoff_id: id })).text).not.toContain(
-      "412",
-    );
+    const elsewhere = await read(other.turnId, { handoff_id: id });
+    expect(besideId(elsewhere.text, id)).not.toContain("412");
     expect((await read(other.turnId)).text).toBe(
       "Nothing was handed on from here.",
     );
@@ -821,7 +822,7 @@ describe("what the giver's thread is shown of it", () => {
       expect(text).toContain("third quarter");
       expect(text).toContain("It did the work.");
       expect(text).toContain("another organization may read the channel");
-      expect(text).not.toContain("412");
+      expect(besideId(text, id)).not.toContain("412");
       expect((await read(later.turnId)).text).toContain(id);
       h.now.sharing = "internal";
       expect((await read(later.turnId, { handoff_id: id })).text).toContain(
@@ -860,7 +861,7 @@ describe("what the giver's thread is shown of it", () => {
     const later = await w.askedTurn(thread.topicId);
     const { text } = await read(later.turnId, { handoff_id: id });
     expect(text).toContain(id);
-    expect(text).not.toContain("412");
+    expect(besideId(text, id)).not.toContain("412");
     expect(text).not.toContain("third quarter");
   });
 
@@ -918,7 +919,7 @@ describe("a stop reaches the work handed on from a thread", () => {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "Stopped." },
+    body: { tells: "workStopped" as const, text: "Stopped." },
     dedupeKey: onceKey,
   });
 

@@ -16,7 +16,6 @@ import {
   type ReleaseData,
   restoreRows,
   rowCounts,
-  shippedIn,
 } from "./testing/release-data.ts";
 
 /**
@@ -47,6 +46,19 @@ const data = JSON.parse(
 const EMPTIED_ON_PURPOSE: Record<string, string> = {};
 
 const quiet = { logger: createLogger({ sinks: [] }) };
+
+const journal = readJournal(MIGRATIONS_FOLDER);
+const shipped = ({ tag }: { tag: string }) => data.migrations.includes(tag);
+const since = journal.filter((entry) => !shipped(entry));
+const statementsOf = (tag: string) =>
+  readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8")
+    .split("--> statement-breakpoint")
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+// The middle one that runs in a transaction; none right after a release.
+const cut = since
+  .slice(Math.floor(since.length / 2))
+  .find(({ tag }) => !runsOutsideTransaction(statementsOf(tag)));
 
 integration(`migrations since ${data.release} on its rows`, () => {
   const databases: TempDatabase[] = [];
@@ -89,7 +101,7 @@ integration(`migrations since ${data.release} on its rows`, () => {
   }
 
   beforeAll(() => {
-    release = migrationsWhere(shippedIn(data));
+    release = migrationsWhere(shipped);
   });
 
   afterAll(async () => {
@@ -98,9 +110,8 @@ integration(`migrations since ${data.release} on its rows`, () => {
   }, 60_000);
 
   test("the fixture is a release's rows, before every migration since", () => {
-    const tags = readJournal(MIGRATIONS_FOLDER).map(({ tag }) => tag);
-    expect(tags).toEqual(
-      expect.arrayContaining([data.through, ...data.stamped]),
+    expect(journal.filter(shipped).map(({ tag }) => tag)).toEqual(
+      data.migrations,
     );
     expect(Object.keys(data.tables)).toEqual(
       expect.arrayContaining(["sessions", "turns", "events", "agents"]),
@@ -118,7 +129,7 @@ integration(`migrations since ${data.release} on its rows`, () => {
 
       const first = await migrateDatabase(url, quiet);
       const after = await rowCounts(pool);
-      expect(first.applied).toBeGreaterThan(0);
+      expect(first.applied).toBe(since.length);
       expect(lost(before, after)).toEqual([]);
       expect(
         diffCatalogs(await catalog(pool), await catalog(empty.pool)),
@@ -134,49 +145,38 @@ integration(`migrations since ${data.release} on its rows`, () => {
     }
   }, 300_000);
 
-  test("a migration cut off halfway is rolled back, and the next run finishes on the same rows", async () => {
-    const journal = readJournal(MIGRATIONS_FOLDER);
-    const shipped = shippedIn(data);
-    const since = journal.filter((entry) => !shipped(entry));
-    const statementsOf = (tag: string) =>
-      readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8")
-        .split("--> statement-breakpoint")
-        .map((statement) => statement.trim())
-        .filter(Boolean);
-    // The middle one that runs in a transaction, as a crash would leave it.
-    const cut = since
-      .slice(Math.floor(since.length / 2))
-      .find(({ tag }) => !runsOutsideTransaction(statementsOf(tag)));
-    if (!cut) throw new Error("no transactional migration since the release");
-    const { url, pool } = await atRelease();
-    const halfway = migrationsWhere(
-      (entry) => shipped(entry) || entry.idx < cut.idx,
-    );
-    try {
-      const before = await rowCounts(pool);
-      await migrateDatabase(url, { ...quiet, migrationsFolder: halfway });
-
-      const client = await pool.connect();
+  if (cut) {
+    test("a migration cut off halfway, as by a crash, is rolled back, and the next run finishes on the same rows", async () => {
+      const { url, pool } = await atRelease();
+      const halfway = migrationsWhere(
+        (entry) => shipped(entry) || entry.idx < cut.idx,
+      );
       try {
-        await client.query("BEGIN");
-        const statements = statementsOf(cut.tag);
-        for (const statement of statements.slice(
-          0,
-          Math.max(1, Math.ceil(statements.length / 2)),
-        )) {
-          await client.query(statement);
-        }
-        await client.query("ROLLBACK");
-      } finally {
-        client.release();
-      }
+        const before = await rowCounts(pool);
+        await migrateDatabase(url, { ...quiet, migrationsFolder: halfway });
 
-      const finished = await migrateDatabase(url, quiet);
-      expect(finished.total).toBe(journal.length);
-      expect(lost(before, await rowCounts(pool))).toEqual([]);
-    } finally {
-      rmSync(halfway, { recursive: true, force: true });
-      await pool.end();
-    }
-  }, 300_000);
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const statements = statementsOf(cut.tag);
+          for (const statement of statements.slice(
+            0,
+            Math.max(1, Math.ceil(statements.length / 2)),
+          )) {
+            await client.query(statement);
+          }
+          await client.query("ROLLBACK");
+        } finally {
+          client.release();
+        }
+
+        const finished = await migrateDatabase(url, quiet);
+        expect(finished.total).toBe(journal.length);
+        expect(lost(before, await rowCounts(pool))).toEqual([]);
+      } finally {
+        rmSync(halfway, { recursive: true, force: true });
+        await pool.end();
+      }
+    }, 300_000);
+  }
 });

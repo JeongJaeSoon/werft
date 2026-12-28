@@ -9,7 +9,7 @@ import {
   runtimeCanEnroll,
 } from "./conversation-runtime.ts";
 
-const CALL_TOKEN = ["wec", "one-call"].join("_");
+const CALL_TOKEN = `wec_${crypto.randomUUID()}`;
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
 const CONVERSATION = crypto.randomUUID();

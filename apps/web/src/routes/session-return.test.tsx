@@ -61,9 +61,9 @@ function detail(patch: Partial<SessionDetail>) {
     agent: {
       id: AGENT_ID,
       name: "배포 지기",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: true,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: true,
     },
     durability: {
       last_transcript_persisted_at: AT,
@@ -115,32 +115,36 @@ const panel = () => screen.findByRole("region", { name: "진행 상황" });
 describe("세션 화면: 오래 비웠다가 열었을 때", () => {
   beforeEach(() => localStorage.removeItem(SEEN));
 
-  test("입력칸 위에 에이전트의 지금과 누구를 기다리는지 보이고, 내가 답할 질문을 그 칸에서 답한다", async () => {
+  test("입력칸 위에 에이전트의 지금과 누구를 기다리는지 보이고, 내가 답할 질문은 그 아래 요청 상자에 한 번 있다", async () => {
     seenAgo(5 * 60 * MINUTE);
     open();
-    const box = within(await panel());
+    const region = await panel();
+    const box = within(region);
     expect(box.getByText(NOW_LINE)).toBeTruthy();
     expect(box.getByText("김도현 님 답 기다림")).toBeTruthy();
     expect(
       box.getByRole("link", { name: /진행 글 보기/ }).getAttribute("href"),
     ).toBe(PROGRESS.slack_url);
-    expect(await box.findByText("모아 두기")).toBeTruthy();
-    // Asked once on the page, not in the conversation too.
+    const answer = await screen.findByText("모아 두기");
     expect(screen.getAllByText("모아 두기")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "요청 보기" })).toBeNull();
+    expect(region.contains(answer)).toBe(false);
+    expect(
+      region.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
-  test("접으면 제목만 남고, 요청 보기를 누르면 다시 펼친다", async () => {
+  test("접으면 제목만 남고 요청은 그대로 보이며, 누르면 다시 펼친다", async () => {
     open();
     const region = await panel();
     const box = within(region);
-    await box.findByText("모아 두기");
+    await screen.findByText("모아 두기");
     const fold = box.getByRole("button", { name: "접기" });
     const id = fold.getAttribute("aria-controls") ?? "";
     const body = () => document.getElementById(id);
     fireEvent.click(fold);
     expect(body()?.className).toBe("hidden");
-    fireEvent.click(screen.getByRole("button", { name: "요청 보기" }));
+    expect(screen.getByText("모아 두기")).toBeTruthy();
+    fireEvent.click(fold);
     expect(body()?.className).not.toBe("hidden");
   });
 

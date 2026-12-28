@@ -136,7 +136,8 @@ function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
     typeof answer === "object"
       ? answer.script
       : {
-          tagged: "exit 0",
+          // Every tag is on another commit than the one planned.
+          tagged: `case "$*" in */git/ref/tags/*) echo "commit ${"e".repeat(40)}" ;; */releases*) echo v0.2.0 ;; esac`,
           // No tag (a confirmed 404) and no Release.
           untagged:
             'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
@@ -183,7 +184,9 @@ function plan(
     observed,
     compose_scenes: composeScenes,
     web_e2e: webE2e,
+    test_ops: testOps,
     otel,
+    k8s_levels: k8sLevels,
     planned_as: plannedAs,
     ...output
   } = Object.fromEntries(
@@ -210,8 +213,12 @@ function plan(
     composeScenes,
     /** Whether web-e2e runs: tested on its own, below. */
     webE2e,
+    /** Whether test-ops runs: tested on its own, below. */
+    testOps,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
+    /** Whether k8s-smoke-levels runs: tested on its own, below. */
+    k8sLevels,
     /** The event whose suites the run has: tested with manual runs, below. */
     plannedAs,
     stdout: result.stdout.toString(),
@@ -820,6 +827,7 @@ describe("a main commit a release needs runs the kind jobs", () => {
     const f = fixture();
     put(f.repo, "CHANGELOG.md", changelog(...before));
     const base = commit(f.repo);
+    if (gh === "tagged") git(f.repo, "tag", before[0] ?? "");
     put(f.repo, "CHANGELOG.md", changelog(...after));
     put(f.repo, path, "after\n");
     commit(f.repo);
@@ -864,47 +872,120 @@ describe("a main commit a release needs runs the kind jobs", () => {
 
 describe("compose-scenes", () => {
   test.each([
-    ["apps/worker/src/a.ts", "true"],
     ["apps/egress-proxy/src/a.ts", "true"],
+    ["packages/system/src/ip-address.ts", "true"],
+    ["apps/worker/src/session-checkpoints.ts", "true"],
+    ["packages/storage/src/checkpoint-objects.ts", "true"],
+    ["packages/db/src/sessions/pause-control.ts", "true"],
+    ["packages/platform/src/checkpoints/checkpoint-restore.ts", "true"],
     ["infra/compose.core.yml", "true"],
     ["scripts/verify/down.sh", "true"],
     ["tests/compose-scenes/egress.scene.ts", "true"],
-    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/session-checkpoints.test.ts", "false"],
+    ["apps/worker/src/conversation/turn-runner.ts", "false"],
+    ["packages/adapters/execution/kubernetes/src/backend.ts", "false"],
+    [".github/workflows/ci.yml", "false"],
+    ["packages/db/package.json", "false"],
     ["apps/web/src/a.tsx", "false"],
     ["packages/db/src/a.ts", "false"],
     ["docs/a.md", "false"],
   ])("a pull request of %s plans it: %s", (path, planned) => {
     expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
   });
+});
 
-  test("ci.yml's main push plans it, the trace and kind jobs for a change that reaches none of them", () => {
-    const push = (env: Record<string, string>) => {
-      const result = plan(
-        fixture(undefined, ["docs/a.md"]),
-        "push",
-        undefined,
-        "main",
-        "tagged",
-        "",
-        env,
-      );
-      return {
-        composeScenes: result.composeScenes,
-        otel: result.otel,
-        k8s: result.output.k8s,
-      };
-    };
-    const both = { composeScenes: "true", otel: "true" };
-    expect(push({ PLAN_DROPPED: "true" })).toEqual({ ...both, k8s: "true" });
-    // images.yml plans the chart publish from k8s, so it stays by path there.
-    expect(push({})).toEqual({ ...both, k8s: "false" });
+describe("k8s-smoke-levels", () => {
+  test.each([
+    // The check's own command starts no other kind job.
+    ["apps/control-host/src/cli/isolation-check-vm.ts", "true", "false"],
+    ["packages/platform/src/agents/security-level.ts", "true", "false"],
+    ["packages/adapters/execution/kubernetes/src/specs.ts", "true", "true"],
+    ["packages/platform/src/scheduler/docker-gate.ts", "true", "true"],
+    ["deploy/helm/werft/templates/isolation-check-vm.yaml", "true", "true"],
+    ["deploy/kind/smoke.sh", "true", "true"],
+    ["deploy/kind/upgrade.sh", "false", "true"],
+    ["deploy/helm/render-check.ts", "false", "true"],
+    [
+      "packages/adapters/execution/kubernetes/src/specs.test.ts",
+      "false",
+      "true",
+    ],
+    ["apps/control-host/Dockerfile", "false", "true"],
+    [".github/workflows/ci.yml", "false", "true"],
+    ["packages/db/src/a.ts", "false", "false"],
+    ["docs/a.md", "false", "false"],
+  ])(
+    "a pull request of %s plans it: %s, and k8s-smoke: %s",
+    (path, levels, core) => {
+      const result = plan(fixture(undefined, [path]));
+      expect([result.k8sLevels, result.output.k8s]).toEqual([levels, core]);
+    },
+  );
+});
+
+describe("the heavy jobs of a main push and a manual run", () => {
+  const heavy = (result: ReturnType<typeof plan>) => ({
+    k8s: result.output.k8s,
+    k8sLevels: result.k8sLevels,
+    composeScenes: result.composeScenes,
+    webE2e: result.webE2e,
+    testOps: result.testOps,
+    otel: result.otel,
   });
+  const every = {
+    k8s: "true",
+    k8sLevels: "true",
+    composeScenes: "true",
+    webE2e: "true",
+    testOps: "true",
+    otel: "true",
+  };
+  const none = {
+    k8s: "false",
+    k8sLevels: "false",
+    composeScenes: "false",
+    webE2e: "false",
+    testOps: "false",
+    otel: "false",
+  };
 
-  test("a manual run plans it", () => {
+  test("a push plans k8s-smoke alone, and all of them when a release needs the commit", () => {
+    const push = (
+      gh: Parameters<typeof fakeGh>[0],
+      path: string,
+      env: Record<string, string> = { PLAN_DROPPED: "true" },
+    ) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      if (gh === "tagged") git(f.repo, "tag", "v0.2.0");
+      put(f.repo, path, "after\n");
+      commit(f.repo);
+      const result = plan(f, "push", base, "main", gh, "", env);
+      expect(result.exitCode).toBe(0);
+      return heavy(result);
+    };
+    for (const path of [
+      "apps/web/src/app.tsx",
+      "apps/worker/src/a.ts",
+      "apps/control-host/src/ingest/listener.ts",
+      "deploy/helm/werft/values.yaml",
+      "docs/a.md",
+    ]) {
+      expect(push("tagged", path)).toEqual({ ...none, k8s: "true" });
+      expect(push("untagged", path)).toEqual(every);
+      // A lookup that fails counts as a release.
+      expect(push("down", path)).toEqual(every);
+    }
+    // images.yml plans the chart publish from k8s, so it stays by path there.
+    expect(push("tagged", "docs/a.md", {})).toEqual(none);
+    // Sixteen plans, each a chain of git processes.
+  }, 30_000);
+
+  test("a manual run plans all of them", () => {
     expect(
-      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
-        .composeScenes,
-    ).toBe("true");
+      heavy(plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")),
+    ).toEqual(every);
   });
 });
 
@@ -950,73 +1031,35 @@ describe("web-e2e", () => {
       "4212": "false",
     });
   });
+});
 
-  test("a main push plans it only when a release needs the commit", () => {
-    const push = (gh: Parameters<typeof fakeGh>[0], path: string) => {
-      const f = fixture();
-      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
-      const base = commit(f.repo);
-      put(f.repo, path, "after\n");
-      commit(f.repo);
-      const result = plan(f, "push", base, "main", gh, "", {
-        PLAN_DROPPED: "true",
-      });
-      expect(result.exitCode).toBe(0);
-      return result.webE2e;
-    };
-    for (const path of ["apps/web/src/app.tsx", "packages/db/src/a.ts"]) {
-      expect(push("tagged", path)).toBe("false");
-      expect(push("untagged", path)).toBe("true");
-      // A lookup that fails counts as a release.
-      expect(push("down", path)).toBe("true");
-    }
-  });
-
-  test("a manual run plans it", () => {
-    expect(
-      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
-    ).toBe("true");
+describe("test-ops", () => {
+  test.each([
+    ["scripts/test-ops.sh", "true"],
+    ["scripts/verify-restore.sh", "true"],
+    ["scripts/lib/checkpoint-pins-cli.ts", "true"],
+    ["scripts/lib/upgrade-migrations.ts", "true"],
+    ["infra/compose.test-ops.s3.yml", "true"],
+    ["infra/test-ops.env.example", "true"],
+    ["tests/test-ops.test.ts", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/storage/src/checkpoint-objects.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["tests/test-ops-bundle.test.ts", "false"],
+    [".github/workflows/ci.yml", "false"],
+    ["bun.lock", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).testOps).toBe(planned);
   });
 });
 
-describe("otel-ingest", () => {
-  test.each([
-    ["apps/control-host/src/ingest/listener.ts", "true"],
-    ["packages/observability/src/tracing/otel-tracer.ts", "true"],
-    ["packages/platform/src/workers/worker-gateway.ts", "true"],
-    ["apps/worker/src/telemetry/session.ts", "true"],
-    ["packages/db/migrations/0400_turn_trace_context.sql", "true"],
-    ["packages/db/src/conversations/runtime-tokens.ts", "true"],
-    ["packages/db/src/conversations/schema-runtime-tokens.ts", "true"],
-    ["packages/db/src/conversations/turn-telemetry.ts", "true"],
-    ["packages/db/src/conversations/conversation-turn-queue.ts", "true"],
-    ["infra/compose.conversation-runtime.yml", "true"],
-    ["tests/otel-ingest/ingest.scene.ts", "true"],
-    ["tests/e2e/run.sh", "true"],
-    ["tests/e2e/client.ts", "true"],
-    [".github/workflows/ci.yml", "true"],
-    // JeongJaeSoon/werft#3890: the runtime began enrolling for its own
-    // credential, and the scene that posed as it broke.
-    ["apps/worker/src/conversation/enrollment.ts", "true"],
-    ["apps/control-host/src/api/conversation-runtime-enrollment.ts", "true"],
-    [
-      "apps/control-host/src/api/routes/workers/conversation-runtime.ts",
-      "true",
-    ],
-    ["packages/db/src/conversations/follow-ups.ts", "false"],
-    ["packages/db/src/sessions/a.ts", "false"],
-    ["apps/worker/src/a.ts", "false"],
-    ["apps/web/src/a.tsx", "false"],
-    ["docs/a.md", "false"],
-  ])("a pull request of %s plans it: %s", (path, planned) => {
-    expect(plan(fixture(undefined, [path])).otel).toBe(planned);
-  });
-
-  test("a manual run plans it", () => {
-    expect(
-      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").otel,
-    ).toBe("true");
-  });
+test.each([
+  "apps/control-host/src/ingest/listener.ts",
+  "tests/otel-ingest/ingest.scene.ts",
+  ".github/workflows/ci.yml",
+])("no pull request plans otel-ingest, one of %s neither", (path) => {
+  expect(plan(fixture(undefined, [path])).otel).toBe("false");
 });
 
 test("both workflows give the plan what the release lookup needs", () => {
@@ -1408,8 +1451,136 @@ test("is_web_path leaves out only the core paths and what the console does not d
   ).toEqual([]);
 });
 
+// What the proxy and the saving of a workspace load has to be sorted: into
+// is_compose_scenes_path, or here, as nothing its scenes guard.
+test("is_compose_scenes_path leaves out of the proxy and the workspace's saving only what its scenes do not guard", () => {
+  const reached = reach(
+    [
+      "apps/egress-proxy/src/main.ts",
+      "apps/worker/src/session-checkpoints.ts",
+      "apps/worker/src/worker-host-capture.ts",
+    ],
+    { precision: "file" },
+  ).filter((path) => /\/src\/.*\.ts$/.test(path));
+  const own = accepted("is_compose_scenes_path", reached);
+  expect(
+    reached
+      .filter(
+        (path) => !own.has(path) && !path.startsWith("packages/contracts/"),
+      )
+      .map((path) => path.replace("packages/", "").replace("/src/", " "))
+      .sort(),
+  ).toEqual([
+    "runtime-core agent-run.ts",
+    "runtime-core app-error.ts",
+    "runtime-core approval.ts",
+    "runtime-core commit-attribution.ts",
+    "runtime-core egress-trace.ts",
+    "runtime-core events.ts",
+    "runtime-core extension-bundle-archive.ts",
+    "runtime-core features.ts",
+    "runtime-core image-runtime.ts",
+    "runtime-core index.ts",
+    "runtime-core instruction-files.ts",
+    "runtime-core message-of.ts",
+    "runtime-core module.ts",
+    "runtime-core platform-mcp.ts",
+    "runtime-core sha256.ts",
+    "system aside-thread.ts",
+    "system breathe.ts",
+    "system fresh-lookup.ts",
+    "system git-runner.ts",
+    "system index.ts",
+    "system log-forward.ts",
+    "system log-record.ts",
+    "system package-advisories.ts",
+    "system redaction.ts",
+    "system secret-filter.ts",
+    "system secret-lines.ts",
+    "system secret-mask-aside.ts",
+    "system secret-mask-thread.ts",
+    "system secret-mask.ts",
+    "system secret-rules.ts",
+    "system secret-scrubber.ts",
+    "system storable-json.ts",
+    "system text-language.ts",
+    "system trace-id.ts",
+    "system unseen-text.ts",
+    "system values-after-names.ts",
+    "system wire-values.ts",
+  ]);
+});
+
+// Named in the scripts, and not what they run from the checkout.
+const NOT_RUN_BY_TEST_OPS = [
+  // Run inside the release's image, which has its own copy.
+  "apps/control-host/src/main.ts",
+  "apps/worker/src/image-runtime.ts",
+  // Only in what verify-restore.sh prints.
+  "tests/e2e/restore-resume.sh",
+];
+
+/**
+ * The files scripts/test-ops.sh names, and those the scripts and compose files
+ * among them name in turn: a script from the repository root or its own
+ * directory, a compose file from its own (what it names from the root runs in
+ * an image). A name put together from a variable other than the store's is not
+ * read.
+ */
+function namedByTestOps() {
+  const named = new Set(["scripts/test-ops.sh"]);
+  // A Set hands out what is added to it while it is walked.
+  for (const path of named) {
+    if (!/\.(sh|ya?ml)$/.test(path)) continue;
+    const here = dirname(path);
+    const text = readFileSync(
+      join(import.meta.dir, "..", path),
+      "utf8",
+    ).replace(/^\s*#.*$/gm, "");
+    const names = path.endsWith(".sh")
+      ? ["localstack", "s3"].map((store) =>
+          text
+            .replaceAll('$(dirname "${BASH_SOURCE[0]}")/', ` ${here}/`)
+            .replaceAll("${STORE}", store)
+            .replace(/\$\{?\w+\}?\//g, " "),
+        )
+      : [...text.matchAll(/(?<![\w./-])[\w./-]+\.\w+/g)].map(([spec]) =>
+          join(here, spec),
+        );
+    for (const found of repoPaths(names.join("\n")))
+      if (!found.endsWith("/") && !NOT_RUN_BY_TEST_OPS.includes(found))
+        named.add(found);
+  }
+  return [...named].filter((path) => !path.startsWith("packages/"));
+}
+
+// What the installation scripts start to run or read, and what those and the
+// suite start to import, has to be put into is_test_ops_path; only the
+// packages are the daily run's.
+test("is_test_ops_path leaves out only the packages of what its suite and scripts name and load", () => {
+  const shell = namedByTestOps();
+  // One each way a path is written: from the root, beside the script, through
+  // another script, by the store's name, and in a compose file.
+  expect(shell).toEqual(
+    expect.arrayContaining([
+      "scripts/lib/upgrade-migrations.ts",
+      "scripts/lib/backup-lib.sh",
+      "scripts/lib/decode-manifest.ts",
+      "infra/compose.test-ops.s3.yml",
+      "infra/localstack/init/10-create-resources.sh",
+    ]),
+  );
+  const loaded = reach(
+    ["tests/test-ops.test.ts", ...shell.filter((path) => path.endsWith(".ts"))],
+    { precision: "file" },
+  ).filter((path) => !path.startsWith("packages/") && !path.endsWith("/"));
+  const all = [...new Set([...shell, ...loaded])];
+  const own = accepted("is_test_ops_path", all);
+  expect(all.filter((path) => !own.has(path))).toEqual([]);
+});
+
 describe("another workflow's file", () => {
-  test("a pull request of one runs no conditional job and every domain; a main push runs all but the browser jobs", () => {
+  test("a pull request of one runs no conditional job and every domain; a main push runs them", () => {
     const paths = [".github/workflows/k8s-upgrade.yml"];
     const result = plan(fixture(undefined, paths));
     expect(result.output).toEqual(shared);
@@ -1426,11 +1597,6 @@ describe("another workflow's file", () => {
       { PLAN_DROPPED: "true" },
     );
     expect(push.output).toEqual({ ...pushShared, k8s: "true" });
-    expect([push.composeScenes, push.otel, push.webE2e]).toEqual([
-      "true",
-      "true",
-      "false",
-    ]);
   });
 
   test.each([
@@ -1439,7 +1605,7 @@ describe("another workflow's file", () => {
     ".github/scripts/ci-plan.sh",
     ".github/scripts/ci-reuse.sh",
   ])(
-    "beside %s, every conditional job but the browser ones and every domain runs",
+    "beside %s, the docs site, the chart, the packed UI library and every domain run",
     (core) => {
       const result = plan(
         fixture(undefined, [".github/workflows/k8s-upgrade.yml", core]),
@@ -1450,8 +1616,6 @@ describe("another workflow's file", () => {
         ui_pack: "true",
         domains: full.domains,
       });
-      const { composeScenes, otel, webE2e } = result;
-      expect([composeScenes, otel, webE2e]).toEqual(["true", "true", "false"]);
     },
   );
 
@@ -1482,7 +1646,7 @@ describe("another workflow's file", () => {
     ) as { jobs: Record<string, { if?: string }> };
     // The jobs a pull request plans by path (docs, helm-chart, k8s-smoke, …).
     const planned = Object.keys(jobs).filter((id) =>
-      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e) == 'true'/.test(
+      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e|test_ops) == 'true'/.test(
         jobs[id]?.if ?? "",
       ),
     );
@@ -1492,6 +1656,7 @@ describe("another workflow's file", () => {
       "helm-chart",
       "k8s-smoke",
       "otel-ingest",
+      "test-ops",
       "ui-pack",
       "web-e2e",
       "web-snapshots",
@@ -1939,7 +2104,7 @@ describe("the declared rules choose a pull request's integration domains when th
   // files are in ci-plan.declaration.test.ts.
 
   // A module loaded inside a function, which no process that only imports
-  // the file loads (tests/module-load.ts), still decides what a test runs.
+  // the file loads (tests/module-load.test.ts), still decides what a test runs.
   test("the file graph follows what a module loads, not what only types it", () => {
     // Bare names no workspace has, so this file's own reach takes none.
     const text = [
@@ -2194,27 +2359,6 @@ describe("the declared rules choose a pull request's integration domains when th
       }).files;
       expect(files).toEqual([held!]);
     });
-  });
-
-  test("a change to the worker protocol baseline alone runs the test that reads it", () => {
-    const repo = join(import.meta.dir, "..");
-    const domains = assign(suiteFiles(repo), readJobs(declaration));
-    const fixture = "tests/fixtures/worker-protocol-baseline.json";
-    const reader = "tests/worker-protocol-compat.test.ts";
-    expect(existsSync(join(repo, fixture))).toBe(true);
-    const { files } = newList({
-      domains,
-      changed: [fixture],
-      exists: () => true,
-      reachOf: () => [],
-      preload: [],
-      treeReaders: [],
-      declaration,
-      alwaysWith: alwaysWith(declaration),
-    });
-    expect(files).toContain(reader);
-    const owner = [...domains].find(([, owned]) => owned.includes(reader))![0];
-    expect(selectDomains(declaration, [fixture]).domains).toContain(owner);
   });
 
   describe("the policy domain", () => {

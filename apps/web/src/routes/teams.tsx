@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   ListTeamsResponse,
@@ -39,6 +39,7 @@ import {
   Heading,
   Input,
   ItemCount,
+  linkVariants,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RemoveButton,
@@ -53,6 +54,7 @@ import {
   Skeleton,
   StatusText,
   TableCell,
+  TableFacts,
   TableHead,
   TableRow,
   TableTime,
@@ -77,21 +79,22 @@ import {
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
-import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
-import { LoadFailure } from "../components/load-failure.tsx";
 import {
-  LONG_CELL,
-  MemberTableFrame,
-  SummaryDot,
-} from "../components/member-table.tsx";
-import { MyTeams } from "../components/my-teams.tsx";
-import { PagedListFooter } from "../components/paged-list-footer.tsx";
+  CursorListFailure,
+  ListFrame,
+  ListPagination,
+  useCursorPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import {
   SEARCH_MAX,
   SEARCH_SETTLE_MS,
   useSearchTerm,
 } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { leadNames, TeamLeads } from "../components/team-leads.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamChannel } from "./team-channel.tsx";
@@ -128,19 +131,26 @@ export function TeamsScreen() {
     ...teamPagesQuery(client, q),
     enabled: manages,
   });
-  const items = teams.data?.pages.flatMap((page) => page.items) ?? [];
+  const [from, goTo] = useListFrom();
+  const listed = useCursorPage({ list: teams, from, goTo });
+  const { items } = listed;
   const search = useRef<HTMLInputElement>(null);
+  const find = (next: string) => {
+    setQuery(next);
+    if (from > 1) goTo(1, { replace: true });
+  };
   const clear = () => {
-    setQuery("");
+    find("");
     search.current?.focus();
   };
 
-  if (!manages) return <MyTeams showEmpty />;
+  // Whoever cannot manage teams reads them on the work side.
+  if (!manages) return <Navigate to="/teams" replace />;
 
   // Creating a team is the page head's button (TeamCreateButton).
   const listEmpty =
     !teams.isPending && !teams.error && items.length === 0 && query === "";
-  const section = (
+  return (
     <div
       className={
         listEmpty
@@ -154,11 +164,12 @@ export function TeamsScreen() {
           <SearchInput
             ref={search}
             type="search"
+            wrapperClassName="max-sm:max-w-none"
             aria-label={t("teams.listSearch")}
             placeholder={t("teams.listSearch")}
             maxLength={SEARCH_MAX}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => find(event.target.value)}
           />
         </div>
       )}
@@ -180,18 +191,12 @@ export function TeamsScreen() {
       ) : items.length === 0 ? (
         <EmptyState title={t("teams.empty")} />
       ) : (
-        <div className="flex flex-col gap-4">
+        <ListFrame list={listed}>
           <TeamTable items={items} />
-          <PagedListFooter list={teams} />
-        </div>
+          <CursorListFailure list={teams} />
+          <ListPagination list={listed} />
+        </ListFrame>
       )}
-    </div>
-  );
-  if (!isApiError(teams.error, "FORBIDDEN")) return section;
-  return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
-      {section}
-      <MyTeams showEmpty />
     </div>
   );
 }
@@ -213,7 +218,11 @@ function useManagedAgents() {
   };
 }
 
-function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
+function TeamTable({
+  items,
+}: {
+  readonly items: readonly ListTeamsResponse["items"][number][];
+}) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { managedBy } = useManagedAgents();
@@ -234,9 +243,6 @@ function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
       }
     >
       {items.map((team) => {
-        const leads = team.leads
-          ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
-          .join(", ");
         const agents = managedBy(team.id)?.length;
         return (
           <TableRow
@@ -254,28 +260,35 @@ function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
             }}
           >
             <TableCell
-              summary={[
-                leads ? `${t("teams.directory.column.lead")} ${leads}` : null,
-                t("teams.memberCount", { count: team.member_count }),
-                agents === undefined
-                  ? null
-                  : t("teams.directory.agentCount", { count: agents }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              summary={
+                <TableFacts
+                  facts={[
+                    team.leads?.length ? (
+                      <>
+                        {t("teams.directory.column.lead")}{" "}
+                        <TeamLeads leads={team.leads} />
+                      </>
+                    ) : null,
+                    t("teams.memberCount", { count: team.member_count }),
+                    agents === undefined
+                      ? null
+                      : t("teams.directory.agentCount", { count: agents }),
+                  ]}
+                />
+              }
             >
               <Link
                 to="/members/teams/$teamId"
                 params={{ teamId: team.id }}
                 aria-label={t("teams.open", { name: team.name })}
-                className="font-medium text-foreground"
+                className={linkVariants()}
               >
                 {team.name}
               </Link>
             </TableCell>
             {/* An older server names no leads: that is not "none". */}
-            <TableCell className="text-muted-foreground" title={leads}>
-              {leads === "" ? t("teams.directory.noLead") : leads}
+            <TableCell title={leadNames(t, team.leads)}>
+              <TeamLeads leads={team.leads} />
             </TableCell>
             <TableCell variant="numeric">{team.member_count}</TableCell>
             <TableCell variant="numeric">{agents}</TableCell>
@@ -854,7 +867,7 @@ function TeamMembers({
                 const name = member.display_name ?? member.email;
                 const inactive = member.disabled_at !== null;
                 const status = (
-                  <StatusText status={inactive ? "failed" : "done"}>
+                  <StatusText status={inactive ? "idle" : "done"}>
                     {t(
                       inactive
                         ? "members.state.suspended"
@@ -868,31 +881,21 @@ function TeamMembers({
                 return (
                   <TableRow
                     key={member.user_id}
-                    // Not `inactive`, as on 구성원: the status says it.
-                    className={inactive ? INACTIVE_ROW_CLASS : undefined}
                     data-disabled={inactive}
                     data-member-id={member.user_id}
                   >
                     <TableCell
-                      summary={
-                        <>
-                          {t(
-                            inactive
-                              ? "members.state.suspended"
-                              : "members.state.active",
-                          )}
-                          <SummaryDot />
-                          {member.email}
-                        </>
+                      lead={
+                        <MemberPhoto name={name} photo={member.photo_url} />
                       }
+                      summary={<TableFacts facts={[status, member.email]} />}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <MemberPhoto name={name} photo={member.photo_url} />
-                        <Text as="span" weight="medium">
+                        <Text as="span" weight="medium" truncate>
                           {name}
                         </Text>
                         {member.role === "lead" ? (
-                          <Badge variant="blue">{t("teams.role.lead")}</Badge>
+                          <Badge>{t("teams.role.lead")}</Badge>
                         ) : null}
                       </span>
                     </TableCell>

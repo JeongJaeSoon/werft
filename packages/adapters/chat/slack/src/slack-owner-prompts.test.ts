@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  SurfaceOutboxClaim,
-  SurfaceOutboxEntry,
-  SurfaceOutboxStore,
-  SurfaceOwnerPrompt,
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
+import {
+  type SurfaceOutboxClaim,
+  type SurfaceOutboxEntry,
+  type SurfaceOutboxStore,
+  type SurfaceOwnerPrompt,
+  surfaceOutboxFrom,
+  THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -42,11 +45,11 @@ const owned: SurfaceOwnerPrompt = {
   },
 };
 
-async function ownerRows() {
+async function ownerRows(due = owned) {
   const rows: SurfaceOutboxEntry[] = [];
   const count = await enqueueSlackOwnerPrompts({
     outbox: {
-      unpromptedOwnerRequests: async () => [owned],
+      unpromptedOwnerRequests: async () => [due],
       enqueue: async (entry) => {
         rows.push(entry);
         return "enqueued";
@@ -104,6 +107,75 @@ describe("an attached session's card", () => {
     expect(rows[0]?.body.blocks).toEqual(linked[0]?.body.blocks);
     expect(rows[0]?.body.text).toBe(linked[0]?.body.text);
     expect(JSON.stringify(rows[0]?.body.blocks)).toContain(RAW);
+  });
+
+  test("of a post names the place it would go to", async () => {
+    const prompt = {
+      ...owned.prompt,
+      tool: THREAD_POST_REQUEST_TOOL,
+      input: { text: "The summary." },
+    } as SurfaceOwnerPrompt["prompt"];
+    const { rows } = await ownerRows({ ...owned, prompt });
+    expect(rows[0]?.body.text).toStartWith("Post this answer to the thread?");
+    const there = await ownerRows({
+      ...owned,
+      prompt,
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+    });
+    expect(there.rows[0]?.body.text).toStartWith(
+      "Post this answer to the channel?",
+    );
+  });
+
+  test("a question is put as the agent, a request to approve as Werft, in the thread and to one person alike", async () => {
+    const question: SurfaceOwnerPrompt["prompt"] = {
+      kind: "question",
+      requestId: "toolu_2",
+      questions: [
+        {
+          question_id: "q1",
+          prompt: "Drop the table?",
+          options: [
+            { option_id: "yes", label: "Yes" },
+            { option_id: "no", label: "No" },
+          ],
+          multi_select: false,
+          allow_free_text: false,
+        },
+      ],
+      expiresAt: "2026-11-03T00:00:00Z",
+    };
+    for (const [prompt, from] of [
+      [question, "agent"],
+      [owned.prompt, "werft"],
+    ] as const) {
+      const rows: SurfaceOutboxEntry[] = [];
+      const enqueue = async (entry: SurfaceOutboxEntry) => {
+        rows.push(entry);
+        return "enqueued" as const;
+      };
+      const pass = { consoleOrigin: "https://console.example", limit: 10 };
+      await enqueueSlackOwnerPrompts({
+        ...pass,
+        outbox: {
+          unpromptedOwnerRequests: async () => [{ ...owned, prompt }],
+          enqueue,
+        },
+      });
+      await enqueueSlackPrompts({
+        ...pass,
+        outbox: {
+          unpromptedRequests: async () => [
+            { ...owned, prompt, sessionLinkId: "link-1" },
+          ],
+          enqueue,
+        },
+      });
+      expect(rows.map((row) => [row.kind, surfaceOutboxFrom(row)])).toEqual([
+        ["notice", from],
+        ["input_notice", from],
+      ]);
+    }
   });
 });
 

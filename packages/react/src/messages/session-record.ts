@@ -10,10 +10,6 @@ export const sessionRecordKo = {
   "session.record.failed": "실패",
   "session.record.session": "세션",
   "session.record.ended": "끝남",
-  "session.record.approval": "승인",
-  "session.record.question": "질문",
-  "session.record.waiting": "기다리는 중",
-  "session.record.waitedFor": "{minutes}분째",
   "session.record.routine": "루틴",
   "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "시작함",
@@ -35,6 +31,8 @@ export const sessionRecordKo = {
   "session.record.ownAccount.signInWorkspace":
     "{server}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했습니다",
   "session.record.ownAccount.none": "{server}: 에이전트 계정으로 했습니다",
+  "session.record.ownAccount.workspace":
+    "{server}: 워크스페이스 계정으로 했습니다",
   "session.record.ownAccount.signIn": "{server}에 다시 로그인해야 합니다",
   "session.record.ownAccount.open": "내 계정 열기",
   "session.record.mcpRefusal.reconnect.own":
@@ -70,10 +68,6 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.failed": "Failed",
   "session.record.session": "Session",
   "session.record.ended": "Ended",
-  "session.record.approval": "Approval",
-  "session.record.question": "Question",
-  "session.record.waiting": "Waiting",
-  "session.record.waitedFor": "{minutes} min so far",
   "session.record.routine": "Routine",
   "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "Started",
@@ -95,6 +89,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.ownAccount.signInWorkspace":
     "{server}: your own account needs signing in to again, so this was done on the workspace's account",
   "session.record.ownAccount.none": "{server}: done on the agent's account",
+  "session.record.ownAccount.workspace":
+    "{server}: done on the workspace's account",
   "session.record.ownAccount.signIn": "You need to sign in again to {server}",
   "session.record.ownAccount.open": "Open my account",
   "session.record.mcpRefusal.reconnect.own":
@@ -130,10 +126,6 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.failed": "失敗",
   "session.record.session": "セッション",
   "session.record.ended": "終了",
-  "session.record.approval": "承認",
-  "session.record.question": "質問",
-  "session.record.waiting": "待機中",
-  "session.record.waitedFor": "{minutes}分経過",
   "session.record.routine": "ルーティン",
   "session.record.routineName": "「{name}」",
   "session.record.routineStarted": "開始",
@@ -157,6 +149,8 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "{server}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました",
   "session.record.ownAccount.none":
     "{server}: エージェントのアカウントで行いました",
+  "session.record.ownAccount.workspace":
+    "{server}: ワークスペースのアカウントで行いました",
   "session.record.ownAccount.signIn": "{server}に再ログインが必要です",
   "session.record.ownAccount.open": "アカウントを開く",
   "session.record.mcpRefusal.reconnect.own":

@@ -76,7 +76,7 @@ GitHub ツールは、App に与えた権限と、エージェントでオンに
 | キーは誰が付けるか | egress proxy が接続のキーを付けます。 | egress proxy が接続のキーを付けます。 | 付けません。 | egress proxy が接続のキーを付けます。 |
 | 何が記録されるか（どこで見るか） | セッション使用量（`GET /v1/sessions/{id}/usage`）と egress proxy ログです。 | モデル接続の呼び出しに含まれます。 | 接続記録と `Egress allowed`・`Egress denied` の行です。 | 成果の `judgment_count` と `judge_cost_usd` です。 |
 | 既定のオン・オフ | オフです。接続の登録が必要です。 | Claude モデルではオンです。 | 設定はオンです。接続先を許可したときに実際に通信します。 | オフです。判定用の接続を作って選びます。 |
-| 管理者が止める方法 | 接続を無効にするか削除します（[モデル接続の設定](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > 組織設定 > 一般**の「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
+| 管理者が止める方法 | 接続を無効にするか削除します（[モデル接続の設定](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > システム設定 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
 
 エンジンは付随する通信（telemetry など）を切った状態で起動します。モデルリクエストと auto モードの判定リクエストには、会話と作業の内容が含まれます。成果判定の設定 `transcript` が `recent` の場合、判定リクエストにも直近の会話が含まれることがあります。
 
@@ -92,13 +92,13 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | キーは誰が付けるか | キーはありません。 | egress proxy が登録した bot classic PAT を付けます。 | `images.pullSecrets` |
 | 何が記録されるか（どこで見るか） | 接続記録（`route: packages`）、失敗した `fetch_package` receipt、egress proxy ログです。 | `fetch_github_package` receipt（成功と拒否）です。 | Werft には残りません。クラスターや daemon の記録は未確認です。 |
 | 既定のオン・オフ | エージェントごとに設定します。新しく作るエージェントの値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。新しいインストールではオン、以前の版から上げたインストールではオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
-| エージェント管理者か管理者が止める方法 | エージェントの**設定**で「パッケージレジストリ」をオフにします。 | token か許可リストを削除します。 | 止めずに社内ミラーへ切り替えます。 |
+| エージェント管理者か管理者が止める方法 | エージェントの**設定**で「パッケージの取得」をオフにします。 | token か許可リストを削除します。 | 止めずに社内ミラーへ切り替えます。 |
 
 公開レジストリの新しいバージョンは、既定で `7` 日が経過してから取得できます。[待たないバージョンと、いつでも拒否するバージョン](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)があります。公開レジストリのアドレスは、許可アドレスに入れても直接は開きません。GitHub など、ほかの場所からの取得にはこの期間は適用されません。レジストリの redirect は[パッケージダウンロード先](/run-server/self-hosting/reference/configuration)に書いた場所にだけ従い、既定の一覧は空です。
 
 **社内ミラーを使うインストール**
 
-- パッケージ: packages 経路の接続先は固定のため、ミラーに差し替える設定はありません。エージェントの「パッケージレジストリ」をオフにしたまま、ミラーを読み取り専用の[許可するアドレス](/agents/network-access)に追加し、リポジトリのパッケージツール設定をミラーに向けます。この経路では Werft はキーを付けません。プライベートアドレスのミラーは IP アドレスで追加します。
+- パッケージ: packages 経路の接続先は固定のため、ミラーに差し替える設定はありません。エージェントの「パッケージの取得」をオフにしたまま、ミラーを読み取り専用の[許可するアドレス](/agents/network-access)に追加し、リポジトリのパッケージツール設定をミラーに向けます。この経路では Werft はキーを付けません。プライベートアドレスのミラーは IP アドレスで追加します。
 - イメージ: `images.registry` または各 `images.*.repository` をミラーに変え、認証が必要な場合は `images.pullSecrets` を release namespace と worker namespace の両方に置きます（[独自イメージのビルド](/run-server/self-hosting/build-images)）。
 
 ## Werft サーバーの通信 [#server]
@@ -130,7 +130,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api | `hooks.slack.com` | `443` | 絵文字で依頼するエージェントを選んだあと、その質問を消すとき |
 | 外向き | api | モデル接続のモデル一覧（`GET /v1/models`） | 接続先アドレスのポート | コンソールで一覧を取得するとき |
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
-| 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（ログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
+| 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
 | 内向き | GitHub | api の webhook アドレス | 入口のポート | GitHub App を登録したとき |
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |

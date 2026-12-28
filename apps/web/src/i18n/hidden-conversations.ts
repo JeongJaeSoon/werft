@@ -20,6 +20,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.column.requester": "요청자",
   "hiddenConversations.column.set": "숨긴 것",
   "hiddenConversations.column.by": "숨긴 사람",
+  "hiddenConversations.column.byAt": "숨긴 사람·시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
   "hiddenConversations.noMatch": "맞는 대화가 없습니다.",
   "hiddenConversations.sessions": "세션 {count}개",
@@ -27,7 +28,6 @@ export const hiddenConversationsKo = {
   "hiddenConversations.copies": "복제한 세션 {count}개",
   "hiddenConversations.copies.one": "복제한 세션 1개",
   "hiddenConversations.unseen": "볼 수 없는 대화",
-  "hiddenConversations.askOwner": "프라이머리 오너에게 부탁",
   "hiddenConversations.byBackup": "백업 복원",
 
   "hiddenConversations.place.thread": "{name}의 스레드",
@@ -105,7 +105,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.withCopies": "복제한 세션도 함께 숨기기",
   "hiddenConversations.withCopiesHint":
     "이 대화의 말을 이어받아 연 세션입니다. 함께 숨기면 그 뒤에 나눈 말까지 숨겨집니다.",
-  "hiddenConversations.fork": "갈라서 시작한 세션",
+  "hiddenConversations.fork": "복제한 세션",
 
   "hiddenConversations.reason": "이유",
   "hiddenConversations.reason.sensitive": "개인정보나 비밀값이 들어감",
@@ -314,6 +314,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.column.requester": "Requester",
   "hiddenConversations.column.set": "What is hidden",
   "hiddenConversations.column.by": "Hidden by",
+  "hiddenConversations.column.byAt": "Hidden by, time",
   "hiddenConversations.none": "No hidden conversations.",
   "hiddenConversations.noMatch": "No conversation matches.",
   "hiddenConversations.sessions": "{count} sessions",
@@ -321,7 +322,6 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.copies": "{count} copied sessions",
   "hiddenConversations.copies.one": "1 copied session",
   "hiddenConversations.unseen": "Conversation you cannot see",
-  "hiddenConversations.askOwner": "Ask the primary owner",
   "hiddenConversations.byBackup": "Restored from a backup",
 
   "hiddenConversations.place.thread": "Thread in {name}",
@@ -403,7 +403,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.withCopies": "Hide copied sessions too",
   "hiddenConversations.withCopiesHint":
     "These were opened with this conversation carried over. Hiding them also hides what was said in them afterwards.",
-  "hiddenConversations.fork": "Forked",
+  "hiddenConversations.fork": "Copied session",
 
   "hiddenConversations.reason": "Reason",
   "hiddenConversations.reason.sensitive": "Holds personal data or a secret",
@@ -622,6 +622,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.column.requester": "依頼者",
   "hiddenConversations.column.set": "非表示の範囲",
   "hiddenConversations.column.by": "非表示にした人",
+  "hiddenConversations.column.byAt": "非表示にした人・日時",
   "hiddenConversations.none": "非表示の会話はありません。",
   "hiddenConversations.noMatch": "該当する会話がありません。",
   "hiddenConversations.sessions": "セッション {count}件",
@@ -629,7 +630,6 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.copies": "複製したセッション {count}件",
   "hiddenConversations.copies.one": "複製したセッション 1件",
   "hiddenConversations.unseen": "閲覧できない会話",
-  "hiddenConversations.askOwner": "プライマリーオーナーに依頼",
   "hiddenConversations.byBackup": "バックアップの復元",
 
   "hiddenConversations.place.thread": "{name} のスレッド",
@@ -709,7 +709,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.withCopies": "複製したセッションも一緒に非表示",
   "hiddenConversations.withCopiesHint":
     "この会話を引き継いで開いたセッションです。一緒に非表示にすると、その後の会話も非表示になります。",
-  "hiddenConversations.fork": "分岐したセッション",
+  "hiddenConversations.fork": "複製したセッション",
 
   "hiddenConversations.reason": "理由",
   "hiddenConversations.reason.sensitive": "個人情報や秘密の値が含まれている",

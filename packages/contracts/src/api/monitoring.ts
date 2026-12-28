@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { timestampSchema } from "../shared/index.ts";
+import { runtimeKindSchema } from "../shared/runtime-kind.ts";
+
+/** Whose data a connection sends: the server's own, or an engine's. */
+export type MonitoringSource = "werft" | z.infer<typeof runtimeKindSchema>;
 
 /** What is sent, in the order the console lists it. */
 export const MONITORING_SIGNAL_VALUES = ["logs", "metrics", "traces"] as const;
@@ -156,12 +160,25 @@ export const monitoringConnectionSchema = z.strictObject({
   signals: z.array(monitoringSignalStateSchema).min(1),
   /** Carried over from the server's environment, and sends traces alone. */
   from_environment: z.boolean(),
+  /** The words of conversations and code go too. Never the server's own. */
+  include_content: z.boolean(),
   updated_at: timestampSchema,
 });
 export type MonitoringConnection = z.infer<typeof monitoringConnectionSchema>;
 
 export const monitoringResponseSchema = z.strictObject({
   connection: monitoringConnectionSchema.nullable(),
+  /** The engines whose own data can be sent, each through its connection. */
+  engines: z.array(
+    z.strictObject({
+      engine: runtimeKindSchema,
+      /** The name its maker gives it. */
+      name: z.string(),
+      /** The signals its maker calls a beta. */
+      beta_signals: z.array(monitoringSignalSchema),
+      connection: monitoringConnectionSchema.nullable(),
+    }),
+  ),
 });
 export type MonitoringResponse = z.infer<typeof monitoringResponseSchema>;
 

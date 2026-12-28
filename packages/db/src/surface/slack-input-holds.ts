@@ -5,6 +5,7 @@ import {
   linkInputAlias,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { countUntold } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -69,6 +70,31 @@ export async function closeHeldOfFailedMirror(
         SELECT 1 FROM slack_outbox m
         WHERE m.input_id = ${inputId}::uuid
           AND m.status IN ('pending', 'sending', 'uncertain'))`);
+}
+
+/** The receipts that count a row of `slack_outbox` as told, null for none. */
+export const receiptsOfRow = sql<
+  string[] | null
+>`slack_outbox.body -> 'receipt_ids'`;
+
+/**
+ * What goes with outbox rows closed before they reached Slack: what a mirror
+ * held closes too, in id order, as every path that takes several inputs does,
+ * and the receipts that counted a row as told are set right.
+ */
+export async function settleUnsent(
+  tx: Database,
+  closed: readonly {
+    inputId?: string | null;
+    receiptIds: string[] | null;
+  }[],
+): Promise<void> {
+  const inputs = closed.flatMap(({ inputId }) => inputId ?? []);
+  for (const inputId of [...new Set(inputs)].sort()) {
+    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
+  }
+  const receipts = closed.flatMap(({ receiptIds }) => receiptIds ?? []);
+  await countUntold(tx, receipts, false);
 }
 
 /**

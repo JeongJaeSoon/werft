@@ -27,7 +27,7 @@ const request = {
   kind: "connect" as const,
   host: "registry.example.com",
   port: 443,
-  proxyAuthorization: () => `Basic ${btoa(`werft:${token}`)}`,
+  proxyAuthorization: () => `Basic ${btoa(`${token}:none`)}`,
 };
 
 function marking(
@@ -78,9 +78,10 @@ describe("the question about a destination on the proxy's own lists", () => {
   test("a question not answered by the dispatch's deadline opens nothing", async () => {
     const { markListed } = marking(() => new Promise(() => {}));
     const started = Date.now();
-    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual(
-      UNREAD,
-    );
+    expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual({
+      ...UNREAD,
+      unanswered: true,
+    });
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 

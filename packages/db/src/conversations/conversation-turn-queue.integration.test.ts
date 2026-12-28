@@ -1171,6 +1171,7 @@ integration("a topic's engine across API processes", () => {
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         ledger: createPostgresTopicSessionLedger(db),
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         instructions: async () => "",
       }),
       ...options,

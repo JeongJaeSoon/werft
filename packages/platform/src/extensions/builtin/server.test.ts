@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import { z } from "zod";
 import { MASKED } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
@@ -15,8 +16,7 @@ import {
 } from "./server.ts";
 
 const GRANT = { sessionId: "session-1", attemptId: "att_1" };
-// Built here, so no file holds a value shaped like a credential.
-const TOKEN = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const TOKEN = fakeSecret("github-pat");
 
 test("a delivery exposes one write tool and only fixed outcomes cross its boundary", async () => {
   let delivered = false;
@@ -52,7 +52,7 @@ test("a delivery exposes one write tool and only fixed outcomes cross its bounda
   ]) {
     const invalid = await send({ ...args, ...extra });
     expect(invalid.result?.isError).toBe(true);
-    expect(JSON.stringify(invalid)).not.toContain(TOKEN);
+    expect(JSON.stringify(invalid).includes(TOKEN)).toBe(false);
   }
   expect(recorded).toEqual([]);
   for (const outcome of ["succeeded", "failed", "refused"]) {
@@ -81,8 +81,8 @@ function serverOf(
     version: "v9.9.9",
     ...(onInternalError === undefined ? {} : { onInternalError }),
   });
-  return async (method: string, params?: unknown): Promise<Answer> =>
-    (await handle(
+  return async (method: string, params?: unknown): Promise<Answer> => {
+    const answer = await handle(
       GRANT,
       {
         jsonrpc: "2.0",
@@ -91,7 +91,11 @@ function serverOf(
         ...(params === undefined ? {} : { params }),
       },
       "req-1",
-    )) as Answer;
+    );
+    // Here for every test, before one compares, and so prints, the answer.
+    expect(JSON.stringify(answer).includes(TOKEN)).toBe(false);
+    return answer as Answer;
+  };
 }
 
 // One part of each kind an area can add.
@@ -448,10 +452,36 @@ describe("no secret value leaves the server", () => {
       name: "find",
       arguments: { query: TOKEN },
     });
-    expect(JSON.stringify(called)).not.toContain(TOKEN);
     expect(called.result).toEqual({
       content: [{ type: "text", text: `found ${MASKED}` }],
       structuredContent: { query: MASKED, leaked: MASKED },
+    });
+  });
+
+  test("an answer this thread has no time to check still arrives, masked", async () => {
+    const ask = serverOf([
+      tools,
+      {
+        resources: {
+          list: async () => [],
+          read: async (uri) => [
+            { uri, mimeType: "text/plain", text: `page ${TOKEN}` },
+          ],
+        },
+      },
+    ]);
+    const [called, read] = await whileChecksFail(async () => [
+      await ask("tools/call", { name: "find", arguments: { query: TOKEN } }),
+      await ask("resources/read", { uri: "werft://page" }),
+    ]);
+    expect(called?.result).toEqual({
+      content: [{ type: "text", text: `found ${MASKED}` }],
+      structuredContent: { query: MASKED, leaked: MASKED },
+    });
+    expect(read?.result).toEqual({
+      contents: [
+        { uri: "werft://page", mimeType: "text/plain", text: `page ${MASKED}` },
+      ],
     });
   });
 

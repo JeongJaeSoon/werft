@@ -177,7 +177,7 @@ function ActionTable({
     .filter((group) => group.rows.length > 0);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-md:[&>[data-slot=native-select-wrapper]]:flex-auto">
         <SearchInput
           type="search"
           aria-label={t("permissions.search")}
@@ -458,7 +458,7 @@ export function MemberAccess({
           ))}
         </NativeSelect>
         {person?.primary_owner ? (
-          <Badge variant="violet">{t("permissions.owner")}</Badge>
+          <Badge variant="gray">{t("permissions.owner")}</Badge>
         ) : person ? (
           <RoleBadge role={person.role} />
         ) : null}

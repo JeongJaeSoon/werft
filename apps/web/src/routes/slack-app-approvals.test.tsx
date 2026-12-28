@@ -267,7 +267,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       PAGE,
       server([...many(11, app), approved("끝난 봇"), approved("또 끝난 봇")]),
     );
-    await screen.findByRole("link", { name: "봇 11" });
+    await screen.findByRole("link", { name: "봇 10" });
     // The apps left come first; the approved are one link away.
     expect(count("link", "끝난 봇")).toBe(0);
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("2");
@@ -286,27 +286,43 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         .map((option) => option.textContent),
     ).toEqual(["남은 앱 11", "승인 필요 11", "승인됨 2", "모든 앱 13"]);
     await user.selectOptions(states, "모든 앱 13");
-    await screen.findByRole("link", { name: "봇 11" });
-    await user.click(screen.getByRole("button", { name: "2페이지" }));
+    await screen.findByRole("link", { name: "봇 10" });
+    // The window holds ten; the API's pages of twelve are cut to it.
+    await screen.findByText("13개 가운데 1–10");
+    await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "또 끝난 봇" });
-    expect(history.location.search).toBe("?state=all&page=2");
+    screen.getByRole("link", { name: "봇 11" });
+    expect(count("link", "봇 10")).toBe(0);
+    screen.getByText("13개 가운데 11–13");
+    expect(history.location.search).toBe("?state=all&from=11");
     // A new search starts over on its first page.
     await user.type(screen.getByRole("searchbox"), "봇 7");
-    await screen.findByRole("link", { name: "봇 7" });
-    await waitFor(() => expect(count("link", "봇 11")).toBe(0));
+    // While the address still says 11, the word may be asked of page 2 as well.
+    await waitFor(() =>
+      expect(
+        api.calls.some(({ search }) => {
+          const asked = new URLSearchParams(search);
+          return asked.get("q") === "봇 7" && asked.get("page") === "1";
+        }),
+      ).toBe(true),
+    );
+    // 봇 7 alone is the answer: the whole list's first page has both, and the
+    // screen has neither while it reads.
+    await waitFor(() =>
+      expect([count("link", "봇 7"), count("link", "봇 1")]).toEqual([1, 0]),
+    );
     expect(history.location.search).toBe("?state=all");
-    expect(api.calls.at(-1)?.search).toContain("page=1");
   });
 
-  test("a page past the end moves to the last one, and a feature no app waits for narrows nothing", async () => {
+  test("a first row past the end moves to the last page, and a feature no app waits for narrows nothing", async () => {
     const { history } = renderAt(
-      `${PAGE}?page=9&feature=base`,
+      `${PAGE}?from=97&feature=base`,
       server(many(13, app)),
     );
     await screen.findByRole("link", { name: "봇 13" });
     await waitFor(() =>
-      expect(new URLSearchParams(history.location.search).get("page")).toBe(
-        "2",
+      expect(new URLSearchParams(history.location.search).get("from")).toBe(
+        "11",
       ),
     );
     expect(
@@ -422,6 +438,14 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "배포 봇" });
     expect(count("heading", "새로 필요한 권한")).toBe(0);
     expect(document.body.textContent).not.toContain(SLACK_ADMIN);
+    // Each app's own state says it; the page does not say it again.
+    expect(count("columnheader", "꺼진 기능")).toBe(0);
+    expect(screen.queryByText(/가운데 .*끝남/)).toBeNull();
+    expect(
+      screen
+        .getAllByText("승인됨")
+        .filter((word) => word.closest("table") === null),
+    ).toEqual([]);
   });
 
   /** The page's own links; the side menu has one of the same name. */
@@ -621,7 +645,27 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await waitFor(() => expect(count("dialog")).toBe(0));
   });
 
-  test("on a phone a row's lines say its state, then the first feature or who started it", async () => {
+  test.each([
+    ["off in one row", [REACTIONS], true],
+    ["off in none", [], false],
+  ] as const)(
+    "the column of features that are off is there with something %s",
+    async (_, missing, there) => {
+      renderAt(
+        PAGE,
+        server([
+          app("배포 봇", { missing_features: [...missing] }),
+          app("리뷰 봇", { missing_features: [] }),
+        ]),
+      );
+      await rowOf("리뷰 봇");
+      expect(
+        screen.queryAllByRole("columnheader", { name: "꺼진 기능" }),
+      ).toHaveLength(there ? 1 : 0);
+    },
+  );
+
+  test("on a phone a row's lines say its state, then what is off or who started it", async () => {
     renderAt(
       PAGE,
       server([
@@ -637,13 +681,13 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       (await rowOf(name)).querySelector("[data-slot=table-summary]")
         ?.textContent;
     expect(await lines("배포 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기 외 1개",
+      "승인 필요부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기결제팀",
     );
     expect(await lines("리뷰 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기",
+      "승인 필요부탁한 글에 상태 이모지 달기결제팀",
     );
     expect(await lines("분류 봇")).toMatch(
-      /^Slack에서 끝나지 않음.*Joon 님이 시작$/,
+      /^Slack에서 끝나지 않음.*Joon 님이 시작결제팀$/,
     );
   });
 
@@ -729,23 +773,10 @@ describe("Slack 앱 승인으로 가는 길", () => {
     approved("끝난 봇"),
   ];
 
-  test("the overview has one to-do for every app left, with what is off", async () => {
-    renderAt("/", server(apps()));
-    const todo = (await screen.findByText(TITLE)).closest("li") as HTMLElement;
-    expect(todo.textContent).toContain(
-      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기.",
-    );
-    expect(
-      within(todo)
-        .getByRole("link", { name: "승인하러 가기" })
-        .getAttribute("href"),
-    ).toBe(PAGE);
-  });
-
   test("the inbox has one line for them, counted once in its badge", async () => {
     renderAt("/inbox", server(apps()));
     const row = (await screen.findByRole("link", { name: TITLE })).closest(
-      "tr",
+      "li",
     ) as HTMLElement;
     expect(row.textContent).toContain("배포 봇 외 2개");
     await screen.findByText(

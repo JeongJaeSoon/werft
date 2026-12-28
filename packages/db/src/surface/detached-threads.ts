@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   slackClock,
-  slackNoticeText,
+  slackNoticeSaid,
   slackWerftWord,
 } from "@werft-ai/contracts";
-import type { SessionShareStore } from "@werft-ai/platform";
+import { type SessionShareStore, surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import { hastenLinesOfSession } from "../handoffs/index.ts";
@@ -26,10 +26,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { codeChannelMayTake } from "./code-channel-audience.ts";
-import {
-  AFTER_TURN_CLOSED_LINK_GRACE,
-  closingReportMode,
-} from "./link-posting.ts";
+import { AFTER_TURN_CLOSED_LINK_GRACE, reportModeOf } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
@@ -167,7 +164,7 @@ async function detachThreads(
       revokedAt: sql`now()`,
       closedAt: sql`coalesce(${sessionLinks.closedAt}, now())`,
       closedReason: sql`coalesce(${sessionLinks.closedReason}, 'abandoned')`,
-      reportMode: closingReportMode(sql.raw('"session_links"')),
+      reportMode: reportModeOf(sql.raw('"session_links"')),
     })
     .where(inArray(sessionLinks.id, ids));
   await reopenSlackRequestMarks(tx, ids);
@@ -215,15 +212,15 @@ async function endDetached(
     sessionLinkId: null,
   };
   if (told) {
+    const said = slackNoticeSaid(locale, { message: "threadEndedHere" });
     await tx.insert(slackOutbox).values({
       ...line,
       id: randomUUID(),
       // A `notice` is for one person; this line is for the thread.
-      kind: "failure_notice",
-      body: {
-        text: slackNoticeText(locale, { message: "threadEndedHere" }),
-        locale,
-      },
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: { ...said, locale },
+      }),
       dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
     });
   }
@@ -244,17 +241,19 @@ async function endDetached(
   await tx.insert(slackOutbox).values({
     ...line,
     id: randomUUID(),
-    kind: "progress",
     // As the message of any session closed with nobody asking ends: the same
     // line and no button, keyed as one, so it only ever edits the post. None of
     // the session's words: under no session, the row outlives its purge, and
     // this is the post's last edit, whatever they were made from.
-    body: {
-      text: closed,
-      locale,
-      foot: { text: `${closed} · ${slackClock(Date.now() / 1000)}` },
-      progress: { stage: "ended", note: null },
-    },
+    ...surfaceOutboxSaid({
+      kind: "progress",
+      body: {
+        text: closed,
+        locale,
+        foot: { text: `${closed} · ${slackClock(Date.now() / 1000)}` },
+        progress: { stage: "ended", note: null },
+      },
+    }),
     dedupeKey: `${progressKey}:0:closed:0:abandoned`,
     progressKey,
   });

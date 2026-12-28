@@ -8,13 +8,14 @@ import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
   EmptyState,
-  formatTimestamp,
+  formatTableDateTime,
   Page,
   RowAction,
   RowList,
   StatusText,
   Text,
 } from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -69,6 +70,13 @@ function stateOf(token: Token): keyof typeof STATE {
     ? "silent"
     : "revoked";
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Not answering, and its last request more than a day ago: folded away. */
+const isQuiet = (token: Confirming["token"], now: number): boolean =>
+  stateOf(token) === "silent" &&
+  now - Date.parse(token.reported_at ?? token.created_at) > DAY_MS;
 
 /**
  * The product web only warns on a response value it does not know, so a newer
@@ -150,7 +158,7 @@ function Seats() {
   const notify = useNotify();
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const number = new Intl.NumberFormat(locale);
-  const at = (iso: string) => formatTimestamp(iso, locale);
+  const at = (iso: string) => formatTableDateTime(iso, locale);
   const count = (value: number) => number.format(value);
   const list = useQuery(responseServersQuery(client));
   const rules: ScreenWriteRules = {
@@ -213,6 +221,7 @@ function Seats() {
     );
   }
   const target = confirming?.token;
+  const now = Date.now();
   return (
     <div className="flex flex-col gap-[var(--werft-space-block)]">
       {list.data.unanswered ? (
@@ -224,73 +233,98 @@ function Seats() {
           title={t("conversationRuntimes.empty")}
           description={t("conversationRuntimes.emptyHint")}
         />
-      ) : (
-        <RowList
-          variant="joined"
-          // The settings layout zeroes the row inset; a framed list needs it.
-          className="[--werft-row-padding-x:var(--werft-space-4)]"
-          aria-label={t("conversationRuntimes.listTitle")}
-        >
-          {tokens.map((token) => (
-            <li
-              key={token.id}
-              className="flex min-h-12 flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-3 sm:flex-row sm:items-center sm:gap-3"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* A seat is a Pod name or a hostname the runtime chose. */}
+      ) : null}
+      {[false, true].map((folded) => {
+        const group = tokens.filter((one) => isQuiet(one, now) === folded);
+        if (group.length === 0) return null;
+        const name = folded
+          ? t("conversationRuntimes.quiet", { count: count(group.length) })
+          : t("conversationRuntimes.listTitle");
+        const rows = (
+          <RowList
+            key="rest"
+            variant="joined"
+            // The settings layout zeroes the row inset; a framed list needs it.
+            className="[--werft-row-padding-x:var(--werft-space-4)]"
+            aria-label={name}
+          >
+            {group.map((token) => (
+              <li
+                key={token.id}
+                className="flex min-h-12 flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-3 sm:flex-row sm:items-center sm:gap-3"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* A seat is a Pod name or a hostname the runtime chose. */}
+                    <Text
+                      as="span"
+                      weight="medium"
+                      className="min-w-0 [overflow-wrap:anywhere]"
+                    >
+                      <bdi>{token.seat}</bdi>
+                    </Text>
+                    <Text as="span" variant="meta">
+                      <StatusText status={STATE[stateOf(token)].status}>
+                        {t(STATE[stateOf(token)].label)}
+                      </StatusText>
+                    </Text>
+                  </div>
                   <Text
-                    as="span"
-                    weight="medium"
-                    className="min-w-0 [overflow-wrap:anywhere]"
+                    as="div"
+                    variant="meta"
+                    className="flex flex-wrap gap-x-3 gap-y-1"
                   >
-                    <bdi>{token.seat}</bdi>
-                  </Text>
-                  <Text as="span" variant="meta">
-                    <StatusText status={STATE[stateOf(token)].status}>
-                      {t(STATE[stateOf(token)].label)}
-                    </StatusText>
+                    {linesOf(t, token, at, count).map((line) => (
+                      <span key={line}>{line}</span>
+                    ))}
                   </Text>
                 </div>
-                <Text
-                  as="div"
-                  variant="meta"
-                  className="flex flex-wrap gap-x-3 gap-y-1"
-                >
-                  {linesOf(t, token, at, count).map((line) => (
-                    <span key={line}>{line}</span>
-                  ))}
-                </Text>
-              </div>
-              {token.revoked_at === null ? (
-                <RowAction
-                  variant="danger"
-                  className="shrink-0"
-                  disabled={busy}
-                  aria-label={t("conversationRuntimes.revokeFor", {
-                    seat: token.seat,
-                  })}
-                  onClick={() => setConfirming({ kind: "revoke", token })}
-                >
-                  {t("conversationRuntimes.revoke")}
-                </RowAction>
-              ) : token.held_turns === 0 ? (
-                <RowAction
-                  variant="danger"
-                  className="shrink-0"
-                  disabled={busy}
-                  aria-label={t("conversationRuntimes.removeFor", {
-                    seat: token.seat,
-                  })}
-                  onClick={() => setConfirming({ kind: "remove", token })}
-                >
-                  {t("conversationRuntimes.remove")}
-                </RowAction>
-              ) : null}
-            </li>
-          ))}
-        </RowList>
-      )}
+                {token.revoked_at === null ? (
+                  <RowAction
+                    variant="danger"
+                    className="shrink-0"
+                    disabled={busy}
+                    aria-label={t("conversationRuntimes.revokeFor", {
+                      seat: token.seat,
+                    })}
+                    onClick={() => setConfirming({ kind: "revoke", token })}
+                  >
+                    {t("conversationRuntimes.revoke")}
+                  </RowAction>
+                ) : token.held_turns === 0 ? (
+                  <RowAction
+                    variant="danger"
+                    className="shrink-0"
+                    disabled={busy}
+                    aria-label={t("conversationRuntimes.removeFor", {
+                      seat: token.seat,
+                    })}
+                    onClick={() => setConfirming({ kind: "remove", token })}
+                  >
+                    {t("conversationRuntimes.remove")}
+                  </RowAction>
+                ) : null}
+              </li>
+            ))}
+          </RowList>
+        );
+        return folded ? (
+          <details key="quiet" className="group">
+            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-control max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              />
+              <Text as="span" weight="medium">
+                {name}
+              </Text>
+            </summary>
+            <div className="pt-2">{rows}</div>
+          </details>
+        ) : (
+          rows
+        );
+      })}
       <ConfirmDialog
         open={confirming !== null}
         onOpenChange={(open) => {

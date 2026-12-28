@@ -420,8 +420,8 @@ export async function a2Statements(
   await path("outbox.afterTurnReplies", () =>
     outbox.afterTurnReplies(10, null as never),
   );
-  await path("outbox.capacityWaits", async () => {
-    await outbox.capacityWaits?.(10, 1_000);
+  await path("outbox.lateStarts", async () => {
+    await outbox.lateStarts?.(10);
   });
   await path("outbox.progressDue", async () => {
     await outbox.progressDue?.(10, 1_000);

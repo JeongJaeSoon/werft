@@ -237,7 +237,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(
       document.getElementById(resume.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("보기만 할 수 있습니다. 새 세션을 시작하세요.");
+    ).toContain("이 세션을 바꿀 수 없습니다.");
   });
 
   test("the emergency stop band holds a disabled restart and its long note sits under the composer", async () => {
@@ -298,10 +298,10 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(line.parentElement?.textContent).toMatch(
       /^긴급 정지 · 정서윤 · 오늘 \d{2}:\d{2} · 이유: 키 유출 의심$/,
     );
-    const head = screen.getByRole("heading", { level: 1 });
-    expect(head.textContent).toContain("멈춤");
+    const head = screen.getByRole("heading", { level: 1 }).closest("header");
+    expect(head?.textContent).toContain("멈춤");
     for (const other of ["쉬는 중", "일시 정지됨", "종료됨"])
-      expect(head.textContent).not.toContain(other);
+      expect(head?.textContent).not.toContain(other);
   });
 
   test("저장본이 없어 일시 정지되지 않은 세션: 다시 켜면 바로 새 글을 받는다고 한다", async () => {

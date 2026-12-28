@@ -515,8 +515,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ["리뷰가 달림: 수정 요청 (mona)", "넘기지 않음 · 쓰기 권한이 없는 사람"],
       ["리뷰가 달림: 승인 (mona)", "실패 · 까닭을 알 수 없음"],
       ["리뷰가 달림 (알 수 없음)", "넘기지 않음 · 기한이 지남"],
-      ["머지됨", "넘기지 않음 · 그 뒤에 새로 바뀜"],
-      ["머지되지 않고 닫힘", "넘기지 않음 · 기다리기가 먼저 끝남"],
+      ["병합됨", "넘기지 않음 · 그 뒤에 새로 바뀜"],
+      ["병합되지 않고 닫힘", "넘기지 않음 · 기다리기가 먼저 끝남"],
     ];
     expect(lines.length).toBe(expected.length);
     expect(
@@ -670,11 +670,16 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
                   state: "dropped",
                   end_reason: "provider_refused",
                 }),
+                followUp({
+                  ...ended,
+                  state: "dropped",
+                  end_reason: "asker_gone",
+                }),
               ],
               0,
-              4,
+              5,
             )
-          : page([], 0, 4),
+          : page([], 0, 5),
       ),
     );
     const reads = () =>
@@ -684,11 +689,14 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
     expect(reads()).toEqual(["open"]);
     const user = await setupUser();
-    const fold = screen.getByRole("button", { name: "끝난 것 4" });
+    const fold = screen.getByRole("button", { name: "끝난 것 5" });
     await user.click(fold);
     const list = await screen.findByRole("table", { name: "끝난 것" });
     expect(reads()).toEqual(["open", "ended"]);
-    const rows = await bodyRows(list, 4);
+    const rows = await bodyRows(list, 5);
+    expect(rows[4]?.textContent).toContain(
+      "12월 14일 · 요청한 사람이 에이전트를 쓸 수 없게 됐거나, 비공개 채널에 없었습니다",
+    );
     expect(rows[3]?.textContent).toContain(
       "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
     );

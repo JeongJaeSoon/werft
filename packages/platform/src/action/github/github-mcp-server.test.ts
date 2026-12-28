@@ -4,6 +4,7 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
+  GITHUB_MCP_TOOL_REFUSALS,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
@@ -11,7 +12,7 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { REDACTED, REPLACEMENT } from "@werft-ai/system";
+import { REPLACEMENT } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
@@ -47,6 +48,7 @@ import type { GitHubApi } from "../ports/github-api.ts";
 import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
 import { switchOffDetails } from "../tools/dispatch.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
+import { withMergeHint } from "../tools/merge-refusals.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import {
   createGitHubMcpServer,
@@ -66,6 +68,12 @@ const SECRET = `leak-${crypto.randomUUID()}`;
 const KEY = new Uint8Array(32).fill(7);
 const grant = { sessionId: SESSION, attemptId: "att_1" };
 const OPEN = { head: "topic", title: "Fix" };
+const MERGE = {
+  number: 7,
+  title: "Fix",
+  opened_by: "octocat",
+  commit_sha: "a".repeat(40),
+};
 
 const creator: ReceiptActor = {
   principal: { kind: "user", id: "33333333-3333-4333-8333-333333333333" },
@@ -166,6 +174,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     checkedByActionsAlone: unused,
     listOpenPullRequestHeads: unused,
     getBranchHead: unused,
+    getTagTarget: unused,
+    hasCommit: unused,
     hasBranch: async (branch) => {
       if (branch === "unreadable") {
         throw new GitHubCallError("branch read", 502, "req-9");
@@ -298,6 +308,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           answer("update", actor, sessionId, await readBody(), number),
         comment: async (actor, sessionId, number, { readBody }) =>
           answer("comment", actor, sessionId, await readBody(), number),
+        closeOther: async (actor, sessionId, body) =>
+          answer("closeOther", actor, sessionId, body, body.number),
         merge: async (actor, sessionId, number, { readBody }) => {
           if (control.mergeOffIn !== null) {
             control.pullRequestRefusal = {
@@ -509,7 +521,9 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
+      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -520,9 +534,11 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
       "dispatch_workflow",
       "rerun_workflow",
+      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -695,7 +711,7 @@ describe("a session under the agent's settings", () => {
         switch_labels: {
           en: "Approve reviews",
           ko: "리뷰 승인",
-          ja: "レビュー承認",
+          ja: "レビューの承認",
         },
       },
     });
@@ -721,14 +737,11 @@ describe("a session under the agent's settings", () => {
     for (const offIn of ["agent", "ceiling", "both"] as const) {
       const h = under();
       h.control.mergeOffIn = offIn;
-      const answer = await h.call("merge_pull_request", {
-        number: 7,
-        commit_sha: "a".repeat(40),
-      });
+      const answer = await h.call("merge_pull_request", MERGE);
       expect(payload(answer).isError).toBeUndefined();
       expect(payload(answer).body.refusal).toEqual({
         code: "github_refused",
-        by: "github",
+        by: "policy",
         retryable: false,
         details: {
           receipt_id: "receipt-pr",
@@ -740,11 +753,220 @@ describe("a session under the agent's settings", () => {
       reason_code: "merge_off",
       off_in: "agent",
       switch_labels: {
-        en: "Merge its own pull requests",
-        ko: "자기 PR 머지",
-        ja: "自分の PR のマージ",
+        en: "Merge PRs",
+        ko: "PR 병합",
+        ja: "PR のマージ",
       },
     });
+  });
+
+  test("a switch that is off is told as Werft's, with who turns it on, and as working in the same conversation once it is on", () => {
+    for (const feature of ["review", "actions", "merge"] as const) {
+      const hints = (["agent", "ceiling", "both"] as const).map(
+        (offIn) => switchOffDetails(feature, offIn).hint,
+      );
+      for (const hint of hints) {
+        expect(hint).toContain("Werft's settings stop it, not GitHub");
+        expect(hint).toContain(
+          "in this same conversation from the person's next message",
+        );
+        expect(hint).not.toMatch(/new session|next session|next turn/);
+      }
+      expect(hints[0]).toContain("an agent admin or a workspace admin");
+      expect(hints[1]).toContain("only a workspace admin");
+      expect(hints[2]).toContain("for the workspace first, then");
+    }
+    // A session on a release's settings never takes the agent's change.
+    for (const offIn of ["agent", "both"] as const) {
+      const { hint } = switchOffDetails("merge", offIn, "release");
+      expect(hint).toContain("only a session started after the change");
+      expect(hint).not.toContain("same conversation");
+    }
+  });
+
+  test("check_github_switches says which of the three are on now, on both sides, and asks no service", async () => {
+    const switches = async (h: ReturnType<typeof under>) => {
+      const { body } = payload(await h.call("check_github_switches", {}));
+      expect(body.ok).toBe(true);
+      expect([h.asked, h.works]).toEqual([[], []]);
+      return body.result;
+    };
+    const everyOn = github({ review: true, actions: true });
+    const on = { on: true, hint: null };
+    expect(
+      await switches(
+        under({
+          github: {
+            ...everyOn,
+            features: { ...everyOn.features, merge: true },
+          },
+          ceiling: {
+            ...GITHUB_CEILING_NONE,
+            review: true,
+            actions: true,
+            merge: true,
+          },
+        }),
+      ),
+    ).toEqual({
+      approve_reviews: on,
+      run_workflows: on,
+      merge_pull_requests: on,
+    });
+    const off = (
+      feature: "review" | "actions" | "merge",
+      offIn: "agent" | "ceiling" | "both",
+    ) => ({ on: false, hint: switchOffDetails(feature, offIn).hint });
+    expect(
+      await switches(
+        under({
+          github: github({ review: true }),
+          ceiling: { ...GITHUB_CEILING_NONE, merge: true },
+        }),
+      ),
+    ).toEqual({
+      approve_reviews: off("review", "ceiling"),
+      run_workflows: off("actions", "both"),
+      merge_pull_requests: off("merge", "agent"),
+    });
+  });
+
+  // Each reason a merge is stopped for, with who stopped it as the agent is
+  // told.
+  const STOPPED: readonly [
+    refusal: PullRequestRefusal,
+    details: Record<string, unknown>,
+    by: string,
+    said: RegExp,
+  ][] = [
+    ["merge_blocked", { held_by: "github" }, "github", /^GitHub stopped/],
+    [
+      "merge_blocked",
+      { held_by: "werft" },
+      "platform",
+      /^Werft stopped the merge, not GitHub.*only for a time, call again.*a person can merge it on GitHub/,
+    ],
+    ["no_pull_request", {}, "platform", /^GitHub shows no.*ask which one/],
+    ["pull_request_differs", {}, "platform", /^Nothing was merged.*ask which/],
+    ["head_moved", {}, "github", /^Nothing was merged.*another commit/],
+    ["pull_request_closed", {}, "platform", /already closed.*opened again/],
+    ["forge_failed", {}, "github", /^GitHub did not answer.*try again later/],
+    ["missing_scope", {}, "platform", /^Werft stopped.*signed in to Werft/],
+    ["unverified_principal", {}, "platform", /^Werft stopped.*signed in/],
+    ["not_found", {}, "platform", /^Werft found no.*tell the person/],
+    ["no_repository", {}, "policy", /ask the person/],
+    [
+      "catalog_changed",
+      {},
+      "platform",
+      /no longer registered.*workspace admin/,
+    ],
+    [
+      "no_forge",
+      {},
+      "platform",
+      /^Nothing was merged.*does not say whether no GitHub App is connected for it or GitHub did not answer.*workspace admin/,
+    ],
+    ["github_settings_unsupported", {}, "platform", /finishing the update/],
+    [
+      "github_refused",
+      { reason_code: "repository_not_allowed" },
+      "policy",
+      /^Werft stopped.*allows it in the agent's GitHub settings/,
+    ],
+    [
+      "github_refused",
+      { reason_code: "session_stopped" },
+      "platform",
+      /^Werft stopped.*session is stopped.*ask again/,
+    ],
+    [
+      "github_refused",
+      { reason_code: "github_disabled" },
+      "policy",
+      /^GitHub is off for this agent in Werft.*turns it on/,
+    ],
+    [
+      "github_refused",
+      { reason_code: "app_permission_missing" },
+      "github",
+      /^The workspace's GitHub App has no permission.*gives the App/,
+    ],
+    ...(
+      [
+        "over_workspace_ceiling",
+        "ambiguous_app",
+        "pinned_app_removed",
+        "app_required",
+      ] as const
+    ).map(
+      (reason_code) =>
+        [
+          "github_refused",
+          { reason_code },
+          "policy",
+          /^Werft's GitHub settings stopped.*workspace admin/,
+        ] as [PullRequestRefusal, Record<string, unknown>, string, RegExp],
+    ),
+  ];
+  test.each(STOPPED)(
+    "a merge stopped as %s %j is told with who stopped it, why and what is next",
+    async (refusal, details, by, said) => {
+      const h = under();
+      h.control.pullRequestRefusal = { refusal, details };
+      const told = payload(await h.call("merge_pull_request", MERGE)).body
+        .refusal as { by: string; details: { hint: string } };
+      expect(told.by).toBe(by);
+      expect(told.details.hint).toMatch(said);
+      // No code, field of an id or receipt is in what is to be passed on.
+      expect(told.details.hint).not.toMatch(/receipt|_refused|_off\b/);
+      expect(told.details.hint).not.toContain(refusal);
+    },
+  );
+
+  test.each([
+    ["github_refused", {}],
+    ["github_refused", { reason_code: "a_later_reason" }],
+    ["github_refused", { reason_code: "workflow_not_allowed" }],
+    ["a_later_code", {}],
+  ])(
+    "a merge refused as %s %j is told as one whose reason is not known",
+    (code, details) => {
+      const { hint } = withMergeHint({
+        code,
+        by: "github",
+        retryable: false,
+        details,
+      }).details as { hint: string };
+      expect(hint).toMatch(
+        /does not give a reason you can use.*the reason is not known/,
+      );
+      expect(hint).not.toMatch(/settings|stopped|failed/);
+    },
+  );
+
+  test("a merge Werft's own storage did not answer for is told as Werft's, and as not merged", async () => {
+    const { hint } = withMergeHint({
+      code: "backend_unavailable",
+      by: "platform",
+      retryable: true,
+    }).details as { hint: string };
+    expect(hint).toMatch(
+      /^Nothing was merged: Werft could not check.*GitHub was not asked to merge it.*Werft is not answering/,
+    );
+  });
+
+  test("every code a merge can be refused with is told, but a wrong call and the switches, which say it themselves", () => {
+    const untold = GITHUB_MCP_TOOL_REFUSALS.merge_pull_request.filter(
+      (code) =>
+        withMergeHint({ code, by: "platform", retryable: false }).details
+          ?.hint === undefined,
+    );
+    expect(untold.sort()).toEqual([
+      "feature_off",
+      "merge_off",
+      "validation_error",
+    ]);
   });
 
   test("a run the App cannot be given a token for is refused with its reason code, not as a fault", async () => {
@@ -792,7 +1014,7 @@ describe("a session under the agent's settings", () => {
       details: {
         reason_code: "actions_off",
         off_in: "agent",
-        hint: "\"Run workflows directly (run, rerun, cancel)\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
+        hint: 'This agent cannot run workflows: "Run workflows" ("workflow 실행" in Korean, "ワークフローの実行" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine. Werft\'s settings stop it, not GitHub: it is off in this agent\'s GitHub settings, where an agent admin or a workspace admin turns it on. Once it is on, it works in this same conversation from the person\'s next message: tell them to ask again here.',
       },
     });
     // Reading CI is a `gh api` call, whose refusal is told the same way.
@@ -800,9 +1022,9 @@ describe("a session under the agent's settings", () => {
       reason_code: "workflows_off",
       off_in: "agent",
       switch_labels: {
-        en: "Edit workflow files and see CI results",
-        ko: "workflow 파일 수정과 CI 결과 보기",
-        ja: "ワークフローファイルの変更と CI 結果の確認",
+        en: "Edit workflow files and read CI results",
+        ko: "workflow 파일 고치고 CI 결과 보기",
+        ja: "ワークフローファイルの編集と CI 結果の確認",
       },
     });
 
@@ -810,7 +1032,7 @@ describe("a session under the agent's settings", () => {
     expect((await refusalOf(bothOff)).details).toMatchObject({
       reason_code: "actions_off",
       off_in: "both",
-      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
+      hint: switchOffDetails("actions", "both").hint,
     });
 
     // On for the agent, off in the ceiling: the same code, not the gate's
@@ -822,7 +1044,7 @@ describe("a session under the agent's settings", () => {
     expect((await refusalOf(ceilingOff)).details).toMatchObject({
       reason_code: "actions_off",
       off_in: "ceiling",
-      hint: '"Run workflows directly (run, rerun, cancel)" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.',
+      hint: switchOffDetails("actions", "ceiling").hint,
     });
     expect(ceilingOff.works).toEqual([]);
   });
@@ -846,7 +1068,7 @@ describe("a session under the agent's settings", () => {
           code: "feature_off",
           by: "policy",
           retryable: false,
-          details: switchOffDetails("actions", "agent"),
+          details: switchOffDetails("actions", "agent", "release"),
         },
       },
     });
@@ -960,11 +1182,16 @@ describe("tools/call", () => {
       ],
       [
         "merge_pull_request",
-        { number: 7, commit_sha: "a".repeat(40), method: "rebase" },
+        { ...MERGE, method: "rebase" },
         {
           tool: "merge",
           number: 7,
-          body: { commit_sha: "a".repeat(40), method: "rebase" },
+          body: {
+            title: MERGE.title,
+            opened_by: MERGE.opened_by,
+            commit_sha: MERGE.commit_sha,
+            method: "rebase",
+          },
         },
       ],
     ] as const;
@@ -986,8 +1213,11 @@ describe("tools/call", () => {
       ["update_pull_request", { number: 7 }],
       ["update_pull_request", { title: "Fix" }],
       ["comment_pull_request", { number: 0, body: "Done" }],
-      // Which commit is merged is the caller's to say.
+      // Which commit is merged, and of which pull request, is the caller's to say.
       ["merge_pull_request", { number: 7 }],
+      ["merge_pull_request", { ...MERGE, commit_sha: undefined }],
+      ["merge_pull_request", { ...MERGE, title: undefined }],
+      ["merge_pull_request", { ...MERGE, opened_by: undefined }],
     ] as const) {
       expect(payload(await h.call(tool, args))).toMatchObject({
         isError: true,
@@ -1019,7 +1249,7 @@ describe("tools/call", () => {
           code: "feature_off",
           by: "policy",
           retryable: false,
-          details: switchOffDetails("actions", "agent"),
+          details: switchOffDetails("actions", "agent", "release"),
         },
       },
     });
@@ -1082,7 +1312,7 @@ describe("tools/call", () => {
         ok: false,
         refusal: {
           code: "github_refused",
-          by: "github",
+          by: "policy",
           retryable: false,
           details: {
             reason_code: "workflow_not_allowed",
@@ -1325,6 +1555,28 @@ describe("tools/call", () => {
     });
     expect(JSON.stringify(answer)).not.toContain(SECRET);
     expect(h.forge.reviews).toEqual([]);
+  });
+
+  test("a workflow input that holds a secret is refused by its name, and neither the answer nor a record has the value", async () => {
+    const h = harness({ github: github({ actions: true }) });
+    const receipts: unknown[] = [];
+    h.workStore.recordReceipt = async (receipt) => {
+      receipts.push(receipt);
+      return "receipt-1";
+    };
+    const answer = await h.call("dispatch_workflow", {
+      workflow: "ci.yml",
+      ref: "main",
+      inputs: { env: "staging", token: SECRET },
+    });
+    expect(payload(answer).body.refusal).toMatchObject({
+      code: "secret_found",
+      by: "platform",
+      details: { places: ["inputs.token line 1 (test-secret)"] },
+    });
+    expect([h.works, h.dispatches]).toEqual([[], []]);
+    expect(receipts).toHaveLength(1);
+    expect(JSON.stringify([answer, receipts])).not.toContain(SECRET);
   });
 
   test("a service code no table names is the platform's and final", async () => {
@@ -1652,7 +1904,11 @@ describe("a session a routine opened", () => {
       }),
       readsOnly: true,
     });
-    const reads = new Set<string>(["list_repositories", "attach_repository"]);
+    const reads = new Set<string>([
+      "check_github_switches",
+      "list_repositories",
+      "attach_repository",
+    ]);
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const refusal = payload(await h.call(tool, {})).body.refusal as
         | { code?: string; details?: { reason_code?: string } }
@@ -1912,7 +2168,7 @@ describe("a call the engine asks a person for", () => {
       expect(h.control.approvalsAsked[0]?.shownHash).toBe(
         approvalInputHash("mcp__github__submit_review", {
           ...review,
-          body: `https://${REDACTED}@example.com/${REPLACEMENT}`,
+          body: `https://[Hidden value]:x@example.com/${REPLACEMENT}`,
         }),
       );
     });
@@ -1936,8 +2192,8 @@ describe("a call the engine asks a person for", () => {
         inputs: { target: value },
       });
       expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
+      expect(hint?.includes(value)).toBe(false);
       expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
-      expect(hint).not.toContain(value);
       expect(h.dispatches).toEqual([]);
     });
   });

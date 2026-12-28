@@ -1,12 +1,14 @@
 import type {
   CheckpointRef,
   NextInputResponse,
+  ReleaseRequest,
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   SEAT_HANDOVER_REASON,
   STOPPED_SUBAGENT,
+  TURN_INTERRUPT_REASON,
   WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -107,6 +109,8 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /** One went out with an interrupted turn, and may not be stored yet. */
+  private interruptNoticeSent = false;
   /**
    * Commands a stop named before a drain cut it short, in the order they were
    * named; the one notice the drain's pass sends carries them too.
@@ -146,13 +150,57 @@ export class OwedCapture {
     this.tellStorageLost();
   }
 
+  /** The capture a turn ends with, by how it ended. */
+  captureTurn(
+    run: AgentRun,
+    ended: {
+      cut: boolean;
+      interrupted: boolean;
+      parked: WorkerCheckpointState | null;
+    },
+  ): Promise<Captured> {
+    if (ended.cut) return this.captureCut(run);
+    if (ended.parked !== null) return this.capture(run, ended.parked);
+    return ended.interrupted ? this.captureInterrupted(run) : this.capture(run);
+  }
+
+  /**
+   * Lets out what the engine said while the turn was closed. A notice of work
+   * stopped with the turn is stored before the next input is asked for: the
+   * gateway tells that input of it.
+   */
+  async releaseEvents(): Promise<void> {
+    const { publisher } = this.deps;
+    publisher?.release();
+    if (!this.interruptNoticeSent) return;
+    this.interruptNoticeSent = false;
+    // A publisher that failed has already failed the worker.
+    await this.deps
+      .untilAbandoned(publisher?.idle() ?? Promise.resolve())
+      .catch(() => {});
+  }
+
   /**
    * The capture of a turn cut for a drain, tried twice: this worker leaves,
    * and the gateway carries no unsaved turn on.
    */
-  async captureCut(run: AgentRun): Promise<Captured> {
+  private async captureCut(run: AgentRun): Promise<Captured> {
     const first = await this.capture(run).catch(() => undefined);
     return first?.ref ? first : this.capture(run);
+  }
+
+  /**
+   * The capture of an interrupted turn. What it left running goes with it:
+   * nobody is left to wait for that work, and while it runs there is no
+   * checkpoint for the session to go on from.
+   */
+  private async captureInterrupted(run: AgentRun): Promise<Captured> {
+    const first = await this.capture(run);
+    if (first.refusal?.reason !== "background_writer") return first;
+    const below = await this.descendantsNow();
+    if (below === undefined) return first;
+    await this.stopBackground(run, below, TURN_INTERRUPT_REASON);
+    return this.capture(run);
   }
 
   /**
@@ -353,6 +401,8 @@ export class OwedCapture {
     this.oweForOutput();
     const owed = this.owed;
     if (owed === undefined) return;
+    // Reached after a poll with no stop in it: the next stop is a new one.
+    owed.changeTried = false;
     if (kind === "between_turns" && owed.mode !== "quiet") return;
     if (!(await this.quiet(run))) return;
     await this.captureOwed(run, kind);
@@ -724,7 +774,8 @@ export class OwedCapture {
   /**
    * How a worker idle since `idleSince` goes now, `"stay"` when it tried and
    * is kept, and null when no try is due: nothing asked for one, and the
-   * capture it owes failed too lately.
+   * capture it owes failed too lately. A `worker_change` told again brings no
+   * try forward: the first one stopped the background work already.
    */
   async idleStop(
     run: AgentRun,
@@ -737,6 +788,17 @@ export class OwedCapture {
     const now = performance.now();
     if (!goes && asked === null && now < (this.owed?.idleRetryAt ?? 0)) {
       return null;
+    }
+    if (
+      !goes &&
+      asked === WORKER_CHANGE_REASON &&
+      this.owed?.changeTried === true &&
+      now < (this.owed.idleRetryAt ?? 0)
+    ) {
+      // A poll with a stop in it is answered at once: not asked again at once.
+      const pause = this.outsideTurn.retryBackoffMs[0] ?? 0;
+      await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
+      return "stay";
     }
     const ready = await this.readyToIdleOut(
       run,
@@ -753,13 +815,10 @@ export class OwedCapture {
         kind: "idle",
         cause: "unsaved",
         reason: "Went without its last save, which kept failing",
-        unsaved: {
-          turn_id: owed.turnId,
-          reason: owed.refused ?? "publish_failed",
-        },
       };
     }
     this.retryLater(owed);
+    owed.changeTried = asked === WORKER_CHANGE_REASON;
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -820,6 +879,20 @@ export class OwedCapture {
     return this.owed;
   }
 
+  /**
+   * That turn as the release names it, whatever the worker goes for: the
+   * gateway judges whether the session goes on without it.
+   */
+  leftUnsaved(): ReleaseRequest["unsaved"] {
+    const owed = this.uncoveredTurn();
+    return (
+      owed && {
+        turn_id: owed.turnId,
+        reason: owed.refused ?? "publish_failed",
+      }
+    );
+  }
+
   /** Undefined when the watch cannot say, or did not answer in time. */
   private outsideOf(
     pids: number[],
@@ -860,7 +933,7 @@ export class OwedCapture {
   private async stopBackground(
     run: AgentRun,
     below: number[],
-    reason?: StopAskedFor,
+    reason?: StopAskedFor | typeof TURN_INTERRUPT_REASON,
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
@@ -879,13 +952,13 @@ export class OwedCapture {
     const commands =
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
-    // For a stop the gateway asked for the thread is told the work was
-    // stopped, so the engine must not then answer it as finished. A subagent
-    // is no process a signal reaches, and none may outlive a worker change.
+    // For a stop someone asked for the thread is told the work was stopped,
+    // so the engine must not then answer it as finished. A subagent is no
+    // process a signal reaches; only a seat handover leaves one be.
     let subagents = 0;
     if (reason !== undefined) {
       const told = [run.stopShellTasks?.()];
-      if (reason === WORKER_CHANGE_REASON) {
+      if (reason !== SEAT_HANDOVER_REASON) {
         told.push(
           run.stopSubagents?.().then((count) => {
             subagents = count;
@@ -945,14 +1018,20 @@ export class OwedCapture {
       ];
       return;
     }
-    if (below.length + subagents > 0 && !this.backgroundStopAnnounced) {
-      this.backgroundStopAnnounced = true;
+    // A worker goes once, but may run on after any number of interrupts.
+    const interrupted = reason === TURN_INTERRUPT_REASON;
+    if (
+      below.length + subagents > 0 &&
+      (interrupted || !this.backgroundStopAnnounced)
+    ) {
+      if (interrupted) this.interruptNoticeSent = true;
+      else this.backgroundStopAnnounced = true;
       const named = [...new Set([...this.cutShortCommands, ...commands])];
       this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
-            id: `background-stopped:${this.deps.scope.attempt_id}`,
+            id: `background-stopped:${this.deps.scope.attempt_id}${interrupted ? `:${this.deps.scope.turn_id}` : ""}`,
             event: "system",
             data: {
               type: "system",

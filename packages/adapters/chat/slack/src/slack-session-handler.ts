@@ -74,7 +74,9 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
+  editOf,
   heldSlackBody,
+  heldSlackPost,
   slackBodyOf,
   slackMessageSchema,
   unreadablePlace,
@@ -369,8 +371,8 @@ export function createSlackSessionHandler(
         return null;
       }
       if (beforeApproval(event.ts, live.approvedAt)) return null;
-      const bufferedBody = heldSlackBody(event);
-      if (!messageTextSchema.safeParse(bufferedBody).success) return null;
+      const buffered = heldSlackPost(event);
+      if (!messageTextSchema.safeParse(buffered.body).success) return null;
       // Files alone, put to no one, say nothing to judge.
       if (judged === "buffer_m1" && event.text.trim() === "") return null;
       const unheard = await deps.audience.unheardReason({
@@ -411,10 +413,7 @@ export function createSlackSessionHandler(
         topicId,
         channelId: event.channel,
         ts: event.ts,
-        buffered: {
-          body: bufferedBody,
-          slackUserId: event.user,
-        },
+        buffered,
         ...(judged === "m1" ? { judgment: "m1_engaged" as const } : {}),
       };
     };
@@ -498,6 +497,7 @@ export function createSlackSessionHandler(
         raw: (follower.payload as { event?: unknown }).event,
         text: slackBodyOf(next, agent.botUserId),
         body,
+        edit: editOf(next),
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
         inboundEventId: follower.id,
@@ -562,6 +562,7 @@ export function createSlackSessionHandler(
           topicId,
           ts: reply.ts,
           body: reply.body,
+          ...reply.edit,
           slackUserId: reply.slackUserId,
           rule: reply.rule,
           waitMs,
@@ -863,10 +864,7 @@ export function createSlackSessionHandler(
       );
       const rule = judgeThreadReply(event.text, agent.botUserId);
       // Held as the buffer holds a post: Slack's entities decoded.
-      const buffered = {
-        body: heldSlackBody(event),
-        slackUserId: event.user,
-      };
+      const buffered = heldSlackPost(event);
       if (work === "closed") {
         deps.logger.info("Slack reply of work done held for the judgment", ids);
         return {
@@ -977,17 +975,17 @@ export function createSlackSessionHandler(
       if (closed !== null) {
         if (
           heldFor?.spokeUnanswered === true &&
-          !(await deps.boundReplies.answeredUnasked({
+          !(await deps.boundReplies.answerAgain({
             agentId: agent.agentId,
             teamId: claim.teamId,
             channelId: event.channel,
             ts: event.ts,
           }))
         ) {
-          // M1 spoke, but its unasked turn was not made (the work open as
-          // it was written, or its write lost to a deadlock), and the work
-          // closed before taking the reply: nothing answers it. Said per look;
-          // the metric counts the post once.
+          // M1 spoke, but its unasked turn was not made (the work open as it
+          // was written, or its write lost to a deadlock), and its text went
+          // before the work closed, or a stop or a hide gave it up: nothing
+          // answers it. Said per look; the metric counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,

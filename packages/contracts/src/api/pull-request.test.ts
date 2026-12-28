@@ -112,12 +112,19 @@ describe("update_pull_request input", () => {
   });
 });
 
-test("a merge names the whole id of the commit that was looked at", () => {
-  const merges = (commit_sha: unknown) =>
-    mergePullRequestRequestSchema.safeParse({ commit_sha }).success;
-  expect(merges("a".repeat(40))).toBe(true);
-  expect(merges("a".repeat(7))).toBe(false);
-  expect(merges(undefined)).toBe(false);
+test("a merge names the whole id of the commit that was looked at, the title and who opened it", () => {
+  const whole = {
+    title: "Fix",
+    opened_by: "octocat",
+    commit_sha: "a".repeat(40),
+  };
+  const merges = (asked: object) =>
+    mergePullRequestRequestSchema.safeParse({ ...whole, ...asked }).success;
+  expect(merges({})).toBe(true);
+  expect(merges({ commit_sha: "a".repeat(7) })).toBe(false);
+  for (const left of Object.keys(whole)) {
+    expect([left, merges({ [left]: undefined })]).toEqual([left, false]);
+  }
 });
 
 test("a path takes a pull request's number as GitHub writes one", () => {

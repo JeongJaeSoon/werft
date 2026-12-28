@@ -16,7 +16,7 @@ import {
   channelSharingNow,
   createChannelReadGate,
   createChannelReads,
-  type SecretKey,
+  type SecretBox,
   searchPasses,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -39,6 +39,7 @@ import {
   wireSlackChannelGuests,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
+import { turnClockNotes } from "./slack-time-zone.ts";
 
 /**
  * A turn's reads of its chat's other channels: the gate, and the tools that
@@ -47,13 +48,14 @@ import {
  */
 export function wireChannelReads(
   deps: Parameters<typeof wireChannelReadGate>[0],
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ) {
   const { db, appStore, secrets, logger } = deps;
   const gate = wireChannelReadGate(deps);
   const slack = createSlackBotApi(slackApiOptions(deps));
   const reads = createChannelReads({
     gate,
+    timeZoneOf: turnClockNotes({ ...deps, slack }).zoneOfConversation,
     openPass: searchPasses(secretKey).open,
     store: createPostgresChannelReadStore(db),
     turns: createPostgresConversationReadToolStore(db),
@@ -119,6 +121,7 @@ export function wireOutboxReadChecks(
   const send = deps.fetch ?? fetch;
   const bounded = {
     ...deps,
+    endsReads: true,
     fetch: (async (input, init) => {
       over.throwIfAborted();
       return send(input, init);
@@ -186,7 +189,7 @@ export function slackThreadFiles(
 
 type SlackSharingDeps = {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
 };
 

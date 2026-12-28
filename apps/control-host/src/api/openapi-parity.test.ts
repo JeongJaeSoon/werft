@@ -61,9 +61,10 @@ import type {
   ManagingTeamService,
   MemberService,
   MemoryAccessService,
+  MemoryFileService,
   MemoryRefusalListService,
-  MemoryUnplacedService,
   ModelCallService,
+  OverviewService,
   PendingRequestService,
   PullRequestService,
   RoutineService,
@@ -167,8 +168,8 @@ import { registerInstallationStatusRoutes } from "./routes/limits/installation-s
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
+import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
-import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -186,6 +187,7 @@ import {
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
+import { registerOverviewRoutes } from "./routes/sessions/overview.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -239,9 +241,6 @@ const NON_API_ROUTES = new Set([
   "GET /docs",
   "GET /docs/style-nonce.js",
   "GET /docs/scalar.js",
-  // The former path of POST /v1/agents/{id}/settings, kept for one release for
-  // a console tab opened before the rename. agents.test.ts covers it.
-  "POST /v1/agents/{id}/releases",
 ]);
 
 function apiApp() {
@@ -331,7 +330,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
-      registerMemoryUnplacedRoutes(router, {} as MemoryUnplacedService);
+      registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
@@ -389,6 +388,7 @@ function apiApp() {
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
       registerSessionHandoffRoutes(router, {} as never);
+      registerOverviewRoutes(router, {} as OverviewService);
       registerTimelineRoutes(router, {} as TimelineService);
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
@@ -506,7 +506,7 @@ test("every Hono handler is declared in the OpenAPI route table", () => {
   }
 });
 
-test("only the documentation UI routes and a former path are excluded from OpenAPI", () => {
+test("only the documentation UI routes are excluded from OpenAPI", () => {
   const served = registeredHonoRoutes();
   for (const route of NON_API_ROUTES) {
     expect(served).toContain(route);

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
-import { receiptRowShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   auditExportMarks,
@@ -14,6 +13,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { auditExportProof } from "./audit-export-key.ts";
+import { receiptRowExported } from "./receipt-memory.ts";
 
 /**
  * Audit rows on their way to the bucket. The database stays the record: once
@@ -58,7 +58,7 @@ type AuditSource = {
 function sourceOf(table: AuditExportTable): AuditSource {
   switch (table) {
     case "receipts":
-      return { table: receipts, at: "created_at", row: receiptRowShown() };
+      return { table: receipts, at: "created_at", row: receiptRowExported() };
     case "authz_decisions":
       return authzDecisionsAuditSource();
     case "tool_call_audits":
@@ -141,12 +141,14 @@ export async function pickAuditExportBundle(
     settledForMs: number;
     maxRows: number;
     maxBytes: number;
+    /** Rows passed over, by their ids. */
+    except?: readonly string[];
   },
 ): Promise<AuditExportBundle | null> {
-  const { table } = input;
+  const { table, except = [] } = input;
   const source = sourceOf(table);
   const at = sql`t.${sql.identifier(source.at)}`;
-  const due = sql`m.table_name = ${table} AND m.marked_at <= statement_timestamp() - make_interval(secs => ${input.settledForMs / 1000}::double precision)`;
+  const due = sql`m.table_name = ${table} AND m.marked_at <= statement_timestamp() - make_interval(secs => ${input.settledForMs / 1000}::double precision)${except.length === 0 ? sql`` : sql` AND m.row_id <> ALL(${sql.param([...except])}::uuid[])`}`;
   const rows = rowsOf<AuditExportRow & { workspace_id: string | null }>(
     await db.execute(sql`
       WITH head AS (

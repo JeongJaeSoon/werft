@@ -2,8 +2,8 @@ import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
-  SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -33,6 +33,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
+  createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -91,21 +92,18 @@ import {
   type PendingConversationTask,
   type RoutinePassResult,
   registryCatalog,
-  repositoryView,
   routeConversationTurn,
   runRoutinePass,
-  type SecretKey,
+  type SecretBox,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
-  withConsoleRepositories,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import {
   installedRuntimeKinds,
-  loadSecretKey,
   runtimeVersionsFromEnv,
 } from "../api/catalog-config.ts";
 import {
@@ -143,7 +141,7 @@ import {
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
-  postAgentEphemeral,
+  postWerftEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -151,6 +149,7 @@ import {
   setMentionThreadStatus,
   settleUnsureAnswers,
   slackWerftNoticeEphemeral,
+  withEditedText,
 } from "../wiring/chat-slack.ts";
 import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
@@ -158,9 +157,15 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
+import {
+  type ConfiguredKey,
+  loadSecretKey,
+  openSecretBox,
+} from "../wiring/secret-box.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -207,6 +212,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import { slackRepositoryViews } from "./repository-views.ts";
 import {
   slackFinishTellsStep,
   slackRequestMarksStep,
@@ -394,15 +400,21 @@ export async function slackRoutinesThenOutbox(
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  secretKey: SecretBox,
 ) {
-  return createPostgresSlackInboundEventStore(db, { logger });
+  return createPostgresSlackInboundEventStore(db, {
+    logger,
+    editedTexts: { secretKey, rewrite: withEditedText },
+  });
 }
 
-export function slackRoleStartup(environment: Environment): {
-  secretKey: SecretKey;
-} {
+type OpenedBox = {
+  secretKey: SecretBox;
+};
+
+export function slackRoleStartup(environment: Environment): ConfiguredKey {
   queueDatabaseUrl(environment);
-  return { secretKey: loadSecretKey(environment) };
+  return loadSecretKey(environment);
 }
 
 const slackCatalogRegistry = (db: Database) =>
@@ -438,17 +450,6 @@ export function slackCatalog(
   );
 }
 
-export function slackRepositoryViews(
-  ...args: Parameters<typeof withConsoleRepositories>
-) {
-  return Object.fromEntries(
-    Object.entries(withConsoleRepositories(...args)).map(([id, repository]) => [
-      id,
-      repositoryView(repository),
-    ]),
-  );
-}
-
 // Stands in for every credential in the slack role's settings: never sent.
 const SLACK_ROLE_CREDENTIAL = "slack-role-holds-no-credential";
 
@@ -457,7 +458,7 @@ export function slackSessionHandler(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
@@ -634,8 +635,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const from = { botToken: token, agentId: task.agentId };
-    const sent = await postAgentEphemeral(deps, from, {
+    const from = { botToken: token, agentId: task.agentId, locale };
+    const sent = await postWerftEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -644,7 +645,7 @@ export async function tellSlackRequester(
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
-        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        { ...slackNoticeSaid(locale, { message }), locale, ...link },
         task.thread.channelId,
       ),
     });
@@ -664,7 +665,7 @@ export function slackConversationTasks(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   slack: Pick<SlackOutbound["api"], "postEphemeral"> & SlackAuthorApi;
   botToken: SlackOutbound["botToken"];
@@ -770,7 +771,7 @@ export function slackRoutineRuns(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   /** How long one pass may run, past which its claims are taken over. */
@@ -881,7 +882,7 @@ export const taskProposalOpenForMs =
  */
 export function slackMentionTurnEndings(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Parameters<typeof createConversationCalls>[0]["catalog"];
   slack: Parameters<typeof setMentionThreadStatus>[0]["slack"] &
     Parameters<typeof createMentionRequesterCheck>[0]["slack"];
@@ -1069,8 +1070,13 @@ function openSlackRole(
   );
   const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
   const registry = slackCatalogRegistry(db);
+  let opened: ReturnType<typeof openSecretBox> | undefined;
   return {
     environment,
+    async openedBox(): Promise<OpenedBox> {
+      opened ??= openSecretBox(db, slackRoleStartup(environment));
+      return { secretKey: (await opened).box };
+    },
     logger,
     pool,
     db,
@@ -1126,8 +1132,6 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
   tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = slackSend(otel);
-  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1135,7 +1139,15 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
-    const { secretKey } = slackRoleStartup(environment);
+    const { secretKey } = await role.openedBox();
+    const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
@@ -1148,7 +1160,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       neutralize: eventNeutralizer(logger),
     });
     const drain = await drainSlackInbox({
-      inbox: slackInbox(db, logger),
+      inbox: slackInbox(db, logger, secretKey),
       handler: tracedSlackInbound(
         tracer,
         slackSessionHandler({
@@ -1178,15 +1190,16 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       botToken,
       delivery,
       foot,
-    } = wireSlackOutbound(
-      slackOutboundDeps(otel, {
+    } = wireSlackOutbound({
+      ...slackOutboundDeps(otel, {
         posts: outbox,
-        apiUrl: slackApiUrlFrom(environment),
+        apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,
         logger,
       }),
-    );
+      ...send,
+    });
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       consoleOrigin,
@@ -1236,9 +1249,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     };
     await slackRequestMarksStep(marking);
     await slackFinishTellsStep({ ...marking, outbox });
-    // An approval wait's direct message the reconciler could not place in a
-    // private channel, and a follow-up set there, ask Slack here, where Slack
-    // may be asked.
+    // Here Slack may be asked: for an approval wait's direct message the
+    // reconciler could not place in a private channel, and a follow-up there.
     const reads = {
       db,
       ...calling,
@@ -1249,6 +1261,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const members = wireSlackChannelMembers({
       ...reads,
       store: createPostgresChannelMemberStore(db),
+      checks: createPostgresMemberCheckStore(db),
     });
     const drainOutbox = (
       by: Pick<

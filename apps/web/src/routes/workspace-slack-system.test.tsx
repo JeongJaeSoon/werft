@@ -5,6 +5,8 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   RECEIPT_ID,
@@ -131,7 +133,9 @@ describe("the Werft app in the Slack settings", () => {
     const app = await section();
     expect(await app.findByText("설치 전")).toBeTruthy();
     expect(app.getByText("Slack 워크스페이스 T0MOCK")).toBeTruthy();
-    expect(app.getByText(/chat:write\).*chat:write\.customize/)).toBeTruthy();
+    expect(
+      app.getByText(/요청하는 권한은 메시지 보내기\(chat:write\) 하나입니다/),
+    ).toBeTruthy();
     expect(app.queryByRole("button", { name: "나에게 시험 알림" })).toBeNull();
     expect(screen.queryByRole("button", { name: "알림 연결 해제" })).toBeNull();
 
@@ -318,11 +322,15 @@ describe("the Werft app in the Slack settings", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((row) =>
-          within(row)
-            .getAllByRole("cell")
-            .map((cell) => cell.textContent),
-        ),
+        .map((row) => {
+          const [what, ...rest] = within(row).getAllByRole("cell");
+          // A phone has the other two cells in one line under the first.
+          const phone = what?.querySelector("[data-slot=table-summary]");
+          expect(phone?.textContent).toBe(
+            rest.map((cell) => cell.textContent).join(" · "),
+          );
+          return [what?.firstChild, ...rest].map((part) => part?.textContent);
+        }),
     ).toEqual([
       [
         "어드민이 개인 API 키를 폐기함",
@@ -353,6 +361,11 @@ describe("the Werft app in the Slack settings", () => {
         "부탁한 사람이 아닌 어드민 모두",
         "세션 > 숨긴 대화",
       ],
+      [
+        "새 버전에서 승인할 Slack 앱이 생김",
+        "그 앱을 승인할 수 있는 사람(어드민, 에이전트 관리자)",
+        "에이전트 > Slack 앱 승인",
+      ],
     ]);
   });
 
@@ -380,7 +393,7 @@ describe("the Werft app in the Slack settings", () => {
         api.calls.filter((call) => call.method === "DELETE").length;
       const dialog = within(await screen.findByRole("dialog"));
       expect(deletes()).toBe(0);
-      await user.click(dialog.getByRole("button", { name: "해제" }));
+      await user.click(dialog.getByRole("button", { name: "연결 해제" }));
       expect(await screen.findByText(said)).toBeTruthy();
       expect(deletes()).toBe(1);
       expect(await (await section()).findByText("설치 전")).toBeTruthy();
@@ -452,6 +465,13 @@ describe("back from Slack's approval", () => {
     expect(posts(api, COMPLETE).map((call) => call.body)).toEqual([
       { state: "state1", error: "access_denied" },
     ]);
+  });
+
+  test("an install the key service kept from being stored says so", async () => {
+    back("state=state1&code=abc", () => keyServiceError());
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeTruthy();
   });
 
   test("an address cut short is sent nowhere", async () => {

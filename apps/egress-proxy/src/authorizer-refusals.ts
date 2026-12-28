@@ -15,6 +15,7 @@ import {
   PROVIDER_REQUEST_TOO_LARGE,
   RECEIPT_ID,
   receiptOf,
+  type Undecided,
   type Unreachable,
   unanswerableOf,
 } from "./provider-line-hold.ts";
@@ -85,12 +86,15 @@ function refusedFor(
   return { said: credentialRefused(body) };
 }
 
-/** What the authorizer's answer refuses: any but a 200 and an undecided 503. */
+/**
+ * What the authorizer's answer refuses: any but a 200 and an undecided 503.
+ * An outage's refuses nothing, and is undecided too.
+ */
 export function refusedOf(
   response: Response,
   body: unknown,
   logger: ProxyLogger,
-): Refused {
+): Refused | Undecided {
   const unanswerable = unanswerableOf(response.status, body);
   if (unanswerable) return { kind: "refused", status: 503, unanswerable };
   if (response.status === 401 && hasReasonCode(body, PROXY_TOKEN_REFUSED)) {
@@ -110,7 +114,7 @@ export function refusedOf(
   if (isBudgetRefusal(body)) {
     return { kind: "refused", status, budgetExceeded: true };
   }
-  if (outage) return { kind: "refused", status, unreachable: outage };
+  if (outage) return { kind: "undecided", ...outage };
   return { kind: "refused", status, ...refusedFor(status, body) };
 }
 

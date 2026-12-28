@@ -458,10 +458,10 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       ),
     ).toEqual([
       "읽기만",
-      "모든 요청 · ^/v1/",
+      "모두 · ^/v1/",
       "GET, POST",
-      "모든 요청",
-      "모든 요청",
+      "모두",
+      "모두",
       "GET, PUT, POST",
     ]);
     expect(screen.getByText(NOTE)).toBeDefined();
@@ -612,10 +612,10 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
           next_cursor: null,
         }),
     });
-    const refused = await screen.findByRole("list", { name: "막힌 기록" });
+    const refused = await screen.findByRole("table", { name: "막힌 주소" });
     await waitFor(() => expect(refused.textContent).toContain(GIT_FETCH));
     expect(refused.textContent).toContain("막힌 메서드: POST");
-    const allowed = await screen.findByRole("list", { name: "허용 주소" });
+    const allowed = await screen.findByRole("table", { name: "허용 주소" });
     expect(allowed.textContent).toContain("메서드 GET");
   });
 });

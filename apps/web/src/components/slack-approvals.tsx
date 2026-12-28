@@ -13,7 +13,12 @@ import type {
   SlackMissingFeature,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { type StatusDotStatus, StatusText, Text } from "@werft-ai/ui";
+import {
+  StatusDot,
+  type StatusDotStatus,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { administeredAgentsQuery, queryKeysOf } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
@@ -121,13 +126,18 @@ export function SlackApprovalBanner({
   actions,
 }: {
   readonly status: StatusDotStatus;
-  readonly label: string;
+  /** The state's word, where the sentence does not say it itself. */
+  readonly label?: string;
   readonly children: ReactNode;
   readonly actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--werft-radius-control)] bg-surface-sunken px-3 py-2.5 text-control">
-      <StatusText status={status}>{label}</StatusText>
+    <div className="flex flex-wrap items-center gap-2 rounded-card border bg-card px-3 py-2.5 text-control">
+      {label === undefined ? (
+        <StatusDot status={status} />
+      ) : (
+        <StatusText status={status}>{label}</StatusText>
+      )}
       <Text as="span" variant="sub" className="flex-1 basis-60">
         {children}
       </Text>

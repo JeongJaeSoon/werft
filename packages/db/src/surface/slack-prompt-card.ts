@@ -13,6 +13,7 @@ import type {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import { stopsHandedOn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, users } from "../schema.ts";
 import {
@@ -21,12 +22,7 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  getWait,
-  heldByStop,
-  waitHeldByStop,
-  workWentOn,
-} from "../waits/index.ts";
+import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { nameableIn } from "./post-foot.ts";
 
@@ -68,6 +64,7 @@ export async function promptCardOf(
     display = await createPostgresPendingRequests(db, {
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
+      ...stopsHandedOn,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);
@@ -209,8 +206,6 @@ export const cardReadsOf = (
       expiresAt,
       endReason,
       stopped: heldByStop(wait),
-      atWork:
-        endReason === "cancelled_by_person" && (await workWentOn(db, wait.id)),
     };
   },
 });

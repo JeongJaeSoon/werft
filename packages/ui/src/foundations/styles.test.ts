@@ -469,6 +469,41 @@ describe("tokens.css", () => {
     expect(failures).toEqual([]);
   });
 
+  test("명령과 코드의 네 색, 말풍선의 글자가 제 바탕에서 AA를 넘는다", () => {
+    const channels = (hex: string) =>
+      [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    /** `rgb(r g b / a)` over an opaque hex. */
+    const over = (tint: string, ground: string) => {
+      const [r = 0, g = 0, b = 0, alpha = 0] = (
+        tint.match(/[\d.]+/g) ?? []
+      ).map(Number);
+      return `#${channels(ground)
+        .map((under, index) =>
+          Math.round(([r, g, b][index] ?? 0) * alpha + under * (1 - alpha))
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`;
+    };
+    const themes = [
+      paletteOf((d) => d.selector === ":root" && d.atRules.length === 0),
+      paletteOf((d) => d.selector === ':root[data-theme="dark"]'),
+      paletteOf((d) =>
+        d.atRules.includes("@media (prefers-color-scheme: dark)"),
+      ),
+    ];
+    for (const palette of themes) {
+      const colour = (name: string) =>
+        palette.get(`--werft-color-${name}`) ?? "";
+      const box = over(colour("code-box"), colour("surface"));
+      for (const ink of ["name", "option", "string", "quiet"])
+        expect(contrast(colour(`code-${ink}`), box)).toBeGreaterThan(4.5);
+      expect(
+        contrast(colour("bubble-foreground"), colour("bubble")),
+      ).toBeGreaterThan(4.5);
+    }
+  });
+
   test("테마마다 color-scheme을 선언해 native 컨트롤도 따라간다", () => {
     const schemes = tokenDeclarations
       .filter((d) => d.property === "color-scheme")
@@ -501,13 +536,80 @@ describe("tokens.css", () => {
     );
     const themed = [...light].filter(
       (name) =>
-        /^--werft-(color|tone|shadow|avatar)-/.test(name) && !aliases.has(name),
+        /^--werft-(color|tone|shadow)-/.test(name) && !aliases.has(name),
     );
     expect(themed.length).toBeGreaterThan(0);
     for (const name of themed) {
       expect(systemDark.has(name)).toBe(true);
       expect(manualDark.has(name)).toBe(true);
     }
+  });
+
+  test("글자는 여섯 크기에 숫자 둘이고, 폰에서는 본문까지 한 단계씩 크다", () => {
+    const px = (phone: boolean) => {
+      const found: Record<string, number> = {};
+      for (const { atRules, property, value } of tokenDeclarations) {
+        const name = /^--werft-text-([\w-]+)$/.exec(property)?.[1];
+        if (!name || !value.endsWith("rem")) continue;
+        if (atRules.length > 0 !== phone) continue;
+        found[name] = Number.parseFloat(value) * ROOT_FONT_SIZE_PX;
+      }
+      return found;
+    };
+    expect(px(false)).toEqual({
+      "3xs": 10,
+      xs: 12,
+      note: 13,
+      sm: 14,
+      part: 16,
+      title: 24,
+      number: 24,
+      total: 32,
+    });
+    // The page's title and the figures are large enough in a hand already.
+    expect(px(true)).toEqual({ xs: 13, note: 14, sm: 16, part: 18 });
+  });
+
+  test("폰에서 줄 높이는 글자 크기의 1.5배 이상이다", () => {
+    const phone = new Map(
+      tokenDeclarations
+        .filter((d) => d.atRules.includes("@media (width < 48rem)"))
+        .map((d) => [d.property, Number.parseFloat(d.value)]),
+    );
+    const base = new Map(
+      tokenDeclarations
+        .filter((d) => d.atRules.length === 0)
+        .map((d) => [d.property, Number.parseFloat(d.value)]),
+    );
+    const rem = (name: string) =>
+      phone.get(`--werft-${name}`) ?? base.get(`--werft-${name}`) ?? 0;
+    const close = [
+      ["caption", "note"],
+      ["body", "sm"],
+      ["part", "part"],
+      ["title", "title"],
+      ["number", "number"],
+      ["total", "total"],
+    ].filter(
+      ([leading, text]) =>
+        rem(`leading-${leading}`) / rem(`text-${text}`) < 1.5,
+    );
+    expect(close).toEqual([]);
+  });
+
+  test("시안의 바탕, 선, 글자, 강조 색을 두 테마에서 쓴다", () => {
+    const at = (dark: boolean) => {
+      const palette = paletteOf((d) =>
+        dark
+          ? d.atRules.some((rule) => rule.includes("dark"))
+          : d.atRules.length === 0 && !d.selector.includes("dark"),
+      );
+      return ["canvas", "surface", "accent"].map((name) =>
+        palette.get(`--werft-color-${name}`),
+      );
+    };
+    expect(at(false)).toEqual(["#ffffff", "#ffffff", "#0060d1"]);
+    expect(at(true)).toEqual(["#111113", "#18181b", "#2a6cd6"]);
   });
 
   test("시스템 설정과 수동 전환을 모두 받는다", () => {
@@ -520,10 +622,14 @@ describe("tokens.css", () => {
     const reduced = tokenDeclarations.filter((d) =>
       d.atRules.includes(REDUCED_MOTION),
     );
-    expect(reduced.map((d) => d.property).sort()).toEqual([
-      "--werft-motion-fast",
-      "--werft-motion-normal",
-    ]);
+    // Every length there is, so a new one cannot be left out.
+    const all = tokenDeclarations.filter(
+      (d) => d.atRules.length === 0 && /ms$/.test(d.value),
+    );
+    expect(all.length).toBe(4);
+    expect(reduced.map((d) => d.property).sort()).toEqual(
+      all.map((d) => d.property).sort(),
+    );
     for (const declaration of reduced) {
       expect(declaration.value).toBe("0ms");
     }
@@ -660,7 +766,8 @@ describe("styles.css", () => {
 
   test("모션을 쓰는 선택자마다 reduced-motion 짝이 있다", () => {
     const animated = motionDeclarations(
-      (d) => !d.atRules.includes(REDUCED_MOTION),
+      // `none` stills a window for everyone: it needs no twin.
+      (d) => !d.atRules.includes(REDUCED_MOTION) && d.value !== "none",
     );
     const stilled = motionDeclarations((d) =>
       d.atRules.includes(REDUCED_MOTION),

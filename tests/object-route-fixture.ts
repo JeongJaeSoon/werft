@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
@@ -13,7 +14,7 @@ import {
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
-import { createWorkerGateway } from "@werft-ai/platform";
+import { createWorkerGateway, SecretKey } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { createObjectRouteSigner } from "@werft-ai/storage";
@@ -50,7 +51,7 @@ type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
   /** The last claim's egress trace ID. */
-  reportToken(): string;
+  egressTraceId(): string;
   /**
    * An internal address TEST_OWNER's workspace allows, for every agent, with
    * this session put in that workspace: one accepted without an actor has
@@ -130,6 +131,7 @@ export async function startObjectRouteFixture(options: {
         objectStoreUrl: null,
         tools: openTools,
         github: { sessionGrant: async () => null },
+        secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       },
       createEgressAuthorizer({
         gateway,
@@ -180,7 +182,7 @@ export async function startObjectRouteFixture(options: {
     let report = "";
     return {
       sessionId,
-      reportToken: () => report,
+      egressTraceId: () => report,
       async allowDestination(host, port) {
         await db
           .update(schema.sessions)

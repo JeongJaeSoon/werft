@@ -4,6 +4,7 @@ import type {
   SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { enqueueSlackTurnAnswers } from "./slack-outbox-enqueue.ts";
+import { slackFactsForMembers } from "./slack-turn-facts.ts";
 
 const turn = (
   turnId: number,
@@ -50,30 +51,32 @@ async function textsFor(...args: Parameters<typeof rowsFor>) {
   return (await rowsFor(...args)).map(({ kind, body }) => ({
     kind,
     text:
-      body.for_members === undefined
+      body.facts === undefined
         ? body.text
-        : body.text.replace(body.tail ?? body.text, () =>
-            String(body.for_members),
-          ),
+        : slackFactsForMembers({ ...body, facts: body.facts }).text,
   }));
 }
 
-test("a channel's row has the addresses in its line for members, a direct message's in its text", async () => {
+test("[보안] a channel's thread never has the addresses, the row for whoever asked has them in its line for members, and a direct message's in its text", async () => {
   const egressDenied = [{ host: "db.internal.example", port: 5432 }];
-  const [channel, direct] = await rowsFor([
+  const [channel, asker, direct, ...rest] = await rowsFor([
     turn(1, { egressDenied }),
     turn(2, { egressDenied, channelId: "D0ASKER" }),
   ]);
-  expect(channel?.body.text).not.toContain("db.internal.example");
-  expect(channel?.body.for_members).toContain("db.internal.example");
+  expect(rest).toEqual([]);
+  expect(channel?.surfaceUserId).toBeNull();
+  expect(JSON.stringify(channel?.body)).not.toContain("db.internal.example");
+  expect([asker?.kind, asker?.surfaceUserId]).toEqual(["notice", "U0ASKER"]);
+  expect(asker?.body.text).not.toContain("db.internal.example");
+  expect(asker?.body.facts?.[0]?.for_members).toContain("db.internal.example");
   expect(direct?.body.text).toContain("db.internal.example");
-  expect(direct?.body.for_members).toBeUndefined();
+  expect(direct?.body.facts?.[0]?.for_members).toBeUndefined();
 });
 
 const ACCESS =
   "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=connect#con-addr";
 
-test("a turn the egress refused addresses in says which under its answer, once, with the agent's access page, in the thread's language", async () => {
+test("a turn the egress refused addresses in says so under its answer, and which to whoever asked, once, with the agent's access page, in the thread's language", async () => {
   expect(
     await textsFor([
       turn(1, {}),
@@ -100,11 +103,19 @@ test("a turn the egress refused addresses in says which under its answer, once, 
     { kind: "reply", text: "done" },
     {
       kind: "reply",
-      text: `done\n\n막힌 주소: \`api.example.com:443\`. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
+      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
+    },
+    {
+      kind: "notice",
+      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
     },
     {
       kind: "failure_notice",
-      text: `We couldn't process the request right now. Try again shortly\n\nBlocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace admin can open them; an agent admin can ask for that\n${ACCESS}`,
+      text: "We couldn't process the request right now. Try again shortly\n\nAn address that is not allowed could not be opened",
+    },
+    {
+      kind: "notice",
+      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace admin can open them; an agent admin can ask for that\n${ACCESS}`,
     },
     {
       kind: "reply",
@@ -119,6 +130,7 @@ test("past five addresses the line counts the rest, and with no console it names
     await textsFor(
       [
         turn(1, {
+          channelId: "D0ASKER",
           egressDenied: ["a", "b", "c", "d", "e", "f", "g"].map((name) => ({
             host: `${name}.example`,
             port: 443,
@@ -137,18 +149,18 @@ test("past five addresses the line counts the rest, and with no console it names
 
 test("where someone outside the company may read it, the line names no address and no page", async () => {
   const egressDenied = [{ host: "db.internal.example", port: 5432 }];
-  expect(
-    await textsFor(
-      (["ko", "en", "ja"] as const).map((locale, i) =>
-        turn(i + 1, { locale, egressDenied, egressWithheld: true }),
-      ),
+  const said = await textsFor(
+    (["ko", "en", "ja"] as const).map((locale, i) =>
+      turn(i + 1, { locale, egressDenied, egressWithheld: true }),
     ),
-  ).toEqual(
+  );
+  expect(JSON.stringify(said)).not.toContain("db.internal.example");
+  expect(said.filter(({ kind }) => kind === "notice")).toEqual(
     [
-      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 기록에서 볼 수 있어요.",
-      "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
-    ].map((line) => ({ kind: "reply", text: `done\n\n${line}` })),
+      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
+      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
+    ].map((text) => ({ kind: "notice", text })),
   );
 });
 
@@ -176,6 +188,7 @@ test("a line said to the person who asked alone carries no blocked addresses", a
       }),
     ]),
   ).toEqual([
+    { kind: "failure_notice", text: "이 부탁에는 답하지 못했어요" },
     {
       kind: "notice",
       text: "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",

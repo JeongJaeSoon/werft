@@ -463,14 +463,20 @@ export const RECEIPT_OPERATION_VALUES = [
   "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
-  // in. The file's id, revisions and body hashes, never its text or path.
+  // in. The file's id, revisions and body hashes, never its text or path. A
+  // read gives the hashes to nobody, and the rest of any of these to who reads
+  // the file.
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",
-  // A memory file from before the folders put in one by a person, and taken
-  // out of it again: the file's id, its last revision and the folder.
+  // A memory file put in a folder by a person, and back where it was: the
+  // file's id, its last revision and the folder.
   "move_memory_file",
   "move_memory_file_back",
+  // A memory file's text changed by a person, and lines of it deleted with
+  // every other revision's text: the file's id, revisions and body hashes.
+  "edit_memory_file",
+  "delete_memory_file_lines",
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
@@ -632,7 +638,20 @@ export const receiptReadSchema = receiptSchema.extend({
     description:
       "What the receipt records. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
   }),
-  // The same for a stored error code: an older server's, since removed, or a
+  // The same for the kind of thing the command was on.
+  target_ref: z.union([
+    receiptSessionTargetSchema,
+    receiptResourceTargetSchema.extend({
+      resource: resourceRefSchema.extend({
+        kind: z.string().min(1).meta({
+          description:
+            "What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
+        }),
+      }),
+    }),
+    receiptUserTargetSchema,
+  ]),
+  // And for a stored error code: an older server's, since removed, or a
   // newer one's.
   error: z
     .object({

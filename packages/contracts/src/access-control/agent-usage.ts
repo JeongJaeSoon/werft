@@ -1,13 +1,15 @@
 import { z } from "zod";
 
-import { agentDescriptionSchema, agentSlugSchema } from "../agents/agents.ts";
+import {
+  agentDescriptionSchema,
+  agentSchema,
+  agentSlugSchema,
+} from "../agents/agents.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
-  formerly,
   opaqueCursorSchema,
   receiptIdSchema,
-  withFormerNames,
 } from "../shared/index.ts";
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 
@@ -84,13 +86,12 @@ export const usableAgentSchema = z
     slug: agentSlugSchema,
     name: z.string().min(1).max(120),
     description: agentDescriptionSchema.nullable(),
+    character: agentSchema.shape.character,
     managing_team_name: z.string().min(1),
     /** The settings a session of this agent starts on. */
     active_settings_id: agentReleaseIdSchema,
-    active_release_id: formerly(agentReleaseIdSchema, "active_settings_id"),
   })
-  .strict()
-  .overwrite(withFormerNames({ active_settings_id: "active_release_id" }));
+  .strict();
 
 export const listUsableAgentsQuerySchema = z.object({
   cursor: opaqueCursorSchema.optional(),

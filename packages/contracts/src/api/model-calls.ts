@@ -48,6 +48,10 @@ const periodSchema = z
 // caller. Absent with one there is none of any more.
 const agentHiddenSchema = z.literal(true).optional();
 
+// On an answer to a search by text: some channel's name was not known, so
+// calls made there may be left out. It says nothing of what was looked for.
+const channelsUnconfirmedSchema = z.literal(true).optional();
+
 /** `results` is empty for a value the other filters leave no call of. */
 const choiceSchema = z
   .object({
@@ -99,12 +103,16 @@ export const modelCallSummaryResponseSchema = z
         kinds: z.array(choiceSchema),
       })
       .strict(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 
 /** GET /v1/usage/model-calls/duration, on the summary's query. */
 export const modelCallDurationResponseSchema = z
-  .object({ p50_ms: msSchema.nullable() })
+  .object({
+    p50_ms: msSchema.nullable(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
+  })
   .strict();
 
 /**
@@ -182,6 +190,7 @@ export const modelCallBusyResponseSchema = z
         })
         .strict(),
     ),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 
@@ -199,8 +208,11 @@ export const modelCallSchema = z
     session_id: sessionIdSchema.nullable(),
     conversation_id: z.uuid().nullable(),
     conversation_kind: conversationKindSchema.nullable(),
-    // The session's title, unless withheld, or the channel's name; else null.
+    // The session's title, unless withheld, or its Slack channel's name as the
+    // reader may see it; else null.
     place_label: z.string().nullable(),
+    // True for a private channel the reader is not in: it has no label.
+    place_private: z.literal(true).optional(),
     // The number of its turn and of the call in it, from 1.
     turn_sequence: countSchema.nullable(),
     turn_call: countSchema.nullable(),
@@ -216,6 +228,7 @@ export const modelCallListResponseSchema = z
   .object({
     items: z.array(modelCallSchema),
     next_cursor: opaqueCursorSchema.nullable(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 
@@ -231,8 +244,8 @@ export const MODEL_CALL_NUMBER_VALUES = [
 
 /**
  * GET /v1/usage/model-calls/find: the calls a number names, newest first,
- * whatever the period. A number the caller may see no call of answers as one
- * there is none of.
+ * whatever the period unless one is given. A number the caller may see no call
+ * of answers as one there is none of.
  */
 export const modelCallFindResponseSchema = z
   .object({
@@ -240,6 +253,9 @@ export const modelCallFindResponseSchema = z
     found: z.enum(MODEL_CALL_NUMBER_VALUES).nullable(),
     items: z.array(modelCallSchema),
     next_cursor: opaqueCursorSchema.nullable(),
+    // With nothing found and no `from` and `to` given: the last day (UTC) with
+    // calls in file storage. One of them with no cost is found only by its day.
+    moved_through: z.iso.date().optional(),
   })
   .strict();
 

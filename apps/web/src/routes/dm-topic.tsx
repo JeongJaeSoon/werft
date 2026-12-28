@@ -17,6 +17,7 @@ import type {
 import { sessionQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
   shortSessionId,
@@ -25,18 +26,29 @@ import {
 import {
   Button,
   Card,
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
+  chatLooks,
   EmptyState,
   formatClockTime,
-  formatTableDateTime,
+  formatDay,
   Link,
   Skeleton,
+  type SpokenLine,
   StatusDot,
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
@@ -127,11 +139,17 @@ export function DmConversation({
   agent,
   topicId,
   fresh,
+  head = null,
+  onUnder,
 }: {
   readonly agent: AgentListItem;
   readonly topicId: string | null;
   /** The next message starts a topic of its own. */
   readonly fresh: boolean;
+  /** Scrolls away with the messages, first above them. */
+  readonly head?: ReactNode;
+  /** Whether messages have gone up out of the list. */
+  readonly onUnder?: (under: boolean) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -196,7 +214,11 @@ export function DmConversation({
   // One gone while open reads the same: what was drawn is not kept.
   if (topicId !== null && isApiError(read.error, "NOT_FOUND")) {
     return (
-      <div data-status="not-found" className="flex flex-col items-start gap-1">
+      <div
+        data-status="not-found"
+        className="flex flex-col items-start gap-1 md:pt-6"
+      >
+        {head}
         <MissingTopic
           topicId={topicId}
           notFound={
@@ -212,10 +234,15 @@ export function DmConversation({
   }
   const newest = read.data?.pages[0];
   if (newest === undefined) {
-    return read.isPending ? (
-      <Skeleton lines={4} label={t("status.loading.title")} />
-    ) : (
-      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    return (
+      <div className="flex min-w-0 flex-col md:pt-6">
+        {head}
+        {read.isPending ? (
+          <Skeleton lines={4} label={t("status.loading.title")} />
+        ) : (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        )}
+      </div>
     );
   }
   return (
@@ -233,16 +260,19 @@ export function DmConversation({
           onRetry={() => void read.refetch()}
         />
       ) : null}
-      {topicId === null ? null : <WholeConversation agentId={agentId} />}
       <section
         ref={follow.ref}
+        onScroll={(event) => onUnder?.(event.currentTarget.scrollTop > 0)}
         aria-label={t("dm.messages.title")}
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
-        // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+        // this scroll: out of it they stretch the page past the window. On a
+        // phone it scrolls to the screen's edge, past what ends at the margin.
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none] max-md:-mx-4 max-md:px-4 md:pt-6"
       >
+        {head}
+        {topicId === null ? null : <WholeConversation agentId={agentId} />}
         {read.hasNextPage ? (
           <Button
             type="button"
@@ -265,7 +295,7 @@ export function DmConversation({
           />
         )}
       </section>
-      <div className="sticky bottom-0 bg-surface pb-4">
+      <div className="sticky bottom-0 bg-background pb-4">
         <DmComposer
           agentId={agentId}
           place={topicId ?? (fresh ? "new" : "stream")}
@@ -321,51 +351,47 @@ function useNowFor(outcomes: readonly Outcome[]): number {
   return now;
 }
 
-/** When a message was written: the clock alone today, the date first before that. */
-function Time({ at, now }: { readonly at: string; readonly now: number }) {
+/** When a message was written; the day is a line of its own. */
+function Time({ at }: { readonly at: string }) {
   const { locale } = useI18n();
-  const today = new Date(at).toDateString() === new Date(now).toDateString();
-  return <time dateTime={at}>{formatClockTime(at, locale, !today)}</time>;
+  return <time dateTime={at}>{formatClockTime(at, locale)}</time>;
 }
 
-/** Where a run of one topic's messages begins: when, and the way to it in Slack. */
+/**
+ * Where a run of one topic's messages begins: the way to it in Slack, and to
+ * have it hidden. With nothing to say it is empty, which the list leaves out.
+ */
 function TopicStart({
   topicId,
   other,
   messages,
-  now,
 }: {
   readonly topicId: string;
   /** The messages above are of another topic. */
   readonly other: boolean;
   readonly messages: readonly DmConversationMessage[];
-  readonly now: number;
 }) {
-  const { t, locale } = useI18n();
-  const at = messages[0]?.sent_at;
+  const { t } = useI18n();
   const url = messages.find((message) => message.slack !== null)?.slack?.url;
   return (
-    <li data-slot="dm-topic-start" className="text-center">
-      <Text as="span" variant="meta">
-        {other ? <>{t("dm.topic.other")} · </> : null}
-        {at ? (
-          <time dateTime={at}>{formatTableDateTime(at, locale, { now })}</time>
-        ) : null}
-        {url ? (
-          <>
-            {" · "}
-            <Link
-              href={url}
-              target="_blank"
-              newTabLabel={t("dm.newTab")}
-              underline="always"
-            >
-              {t("dm.slackLink")}
-            </Link>
-          </>
-        ) : null}
-        <TopicHideRequest topicId={topicId} />
-      </Text>
+    <li
+      data-slot="dm-topic-start"
+      className="flex flex-wrap justify-center gap-x-1.5 text-caption text-muted-foreground leading-4 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-['·']"
+    >
+      {other ? <span>{t("dm.topic.other")}</span> : null}
+      {url ? (
+        <span>
+          <Link
+            href={url}
+            target="_blank"
+            newTabLabel={t("dm.newTab")}
+            underline="always"
+          >
+            {t("dm.slackLink")}
+          </Link>
+        </span>
+      ) : null}
+      <TopicHideRequest topicId={topicId} />
     </li>
   );
 }
@@ -380,10 +406,58 @@ function Messages({
   /** Oldest first, each drawn where it began. */
   readonly hiddenTopics: readonly DmHiddenTopic[];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const me = useMe()?.user?.display_name ?? t("members.you");
   const outcomes = messages.map(outcomeOf);
   const now = useNowFor(outcomes);
+  const looks = chatLooks(
+    messages.flatMap((message, index): SpokenLine[] => {
+      const key = message.id ?? `${message.sent_at}-${index}`;
+      const at = message.sent_at;
+      const answer = message.turns.at(-1);
+      return [
+        ...(messages[index - 1]?.topic_id === message.topic_id
+          ? []
+          : [{ id: `t-${key}`, speaker: null, at }]),
+        { id: `m-${key}`, speaker: "self", words: true, own: true, at },
+        outcomes[index]?.kind === "reply"
+          ? {
+              id: `a-${key}`,
+              speaker: "agent",
+              words: true,
+              at: answer?.ended_at ?? at,
+            }
+          : { id: `n-${key}`, speaker: null, at },
+        ...message.session_ids.map((id) => ({
+          id: `s-${id}`,
+          speaker: null,
+          at,
+        })),
+      ];
+    }),
+  );
+  const dayOver = (id: string) => {
+    const day = looks.get(id)?.day;
+    return day ? (
+      <li>
+        <ChatDay>
+          <time dateTime={day}>{formatDay(day, locale, now)}</time>
+        </ChatDay>
+      </li>
+    ) : null;
+  };
+  /** One line of the chat, the day over it where that turned. */
+  const line = (id: string, children: ReactNode, beside = false) => (
+    <Fragment key={id}>
+      {dayOver(id)}
+      <li
+        data-gap={looks.get(id)?.gap}
+        className={beside ? CHAT_INDENT : undefined}
+      >
+        {children}
+      </li>
+    </Fragment>
+  );
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
   /** The hidden topics that began after one message and before another. */
@@ -407,11 +481,12 @@ function Messages({
         const key = message.id ?? `${message.sent_at}-${index}`;
         const answer = message.turns.at(-1);
         const items = [
-          <li key={`m-${key}`}>
+          line(
+            `m-${key}`,
             <ChatMessage
               side="self"
               author={me}
-              time={<Time at={message.sent_at} now={now} />}
+              time={<Time at={message.sent_at} />}
               footer={<MirrorLine agentId={agent.id} message={message} />}
             >
               {message.body === null ? (
@@ -419,34 +494,36 @@ function Messages({
               ) : (
                 <div dir="auto">{message.body}</div>
               )}
-            </ChatMessage>
-          </li>,
+            </ChatMessage>,
+          ),
         ];
         if (messages[index - 1]?.topic_id !== message.topic_id) {
           const end = messages.findIndex(
             (each, at) => at > index && each.topic_id !== message.topic_id,
           );
           items.unshift(
-            <TopicStart
-              key={`t-${key}`}
-              topicId={message.topic_id}
-              other={index > 0}
-              messages={messages.slice(index, end === -1 ? undefined : end)}
-              now={now}
-            />,
+            <Fragment key={`t-${key}`}>
+              {dayOver(`t-${key}`)}
+              <TopicStart
+                topicId={message.topic_id}
+                other={index > 0}
+                messages={messages.slice(index, end === -1 ? undefined : end)}
+              />
+            </Fragment>,
           );
         }
         if (outcome.kind === "reply") {
           replies += 1;
           items.push(
-            <li key={`a-${key}`}>
+            line(
+              `a-${key}`,
               <ChatMessage
                 side="other"
                 author={agent.name}
+                named={looks.get(`a-${key}`)?.named === true}
+                face={<AgentFace agent={agent} size="lg" />}
                 time={
-                  answer?.ended_at ? (
-                    <Time at={answer.ended_at} now={now} />
-                  ) : undefined
+                  answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
                 }
                 footer={
                   answer?.channels_read ? (
@@ -465,21 +542,25 @@ function Messages({
                     />
                   </div>
                 )}
-              </ChatMessage>
-            </li>,
+              </ChatMessage>,
+            ),
           );
-        } else {
+        } else if (outcome.kind !== "none") {
           items.push(
-            <li key={`n-${key}`}>
-              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
-            </li>,
+            line(
+              `n-${key}`,
+              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+              true,
+            ),
           );
         }
         for (const id of message.session_ids) {
           items.push(
-            <li key={`s-${id}`}>
-              <StartedSession id={id} agentName={agent.name} />
-            </li>,
+            line(
+              `s-${id}`,
+              <StartedSession id={id} agentName={agent.name} />,
+              true,
+            ),
           );
         }
         return [

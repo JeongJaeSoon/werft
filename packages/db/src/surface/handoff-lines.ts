@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  handoffLineTells,
   handoffLineTitle,
   isChannelThread,
   type SessionId,
@@ -18,6 +19,7 @@ import {
   type SessionViewer,
   SURFACE_PROGRESS_STOPPED_CODE,
   type SurfaceOutboxStatus,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
@@ -421,6 +423,7 @@ async function queueLook(
 ): Promise<void> {
   const version = line.version + 1;
   const locale = place.locale ?? DEFAULT_USER_LOCALE;
+  const head = handoffLineHead(handoffLineKept(lineShown(content, new Set())));
   const at: LinePlace = {
     workspaceId: place.workspaceId,
     agentId: place.agentId,
@@ -432,17 +435,17 @@ async function queueLook(
   await tx.insert(slackOutbox).values({
     id: randomUUID(),
     ...at,
-    kind: "handoff_line",
+    ...surfaceOutboxSaid({
+      kind: "handoff_line",
+      body: {
+        tells: handoffLineTells(head.standing),
+        text: handoffLineTitle(locale, head),
+        locale,
+      },
+    }),
     slackUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: {
-      text: handoffLineTitle(
-        locale,
-        handoffLineHead(handoffLineKept(lineShown(content, new Set()))),
-      ),
-      locale,
-    },
     dedupeKey: lineKey(line.id, version),
     progressKey: progressKeyOf(line.id),
   });

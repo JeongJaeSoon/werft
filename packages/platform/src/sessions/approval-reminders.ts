@@ -82,14 +82,17 @@ export type ApprovalReminderRecipient = {
   as: "requester" | "agent_admin";
 };
 
+/** Work of one person's own: nobody else is called to it, whoever asks. */
+const isPersonal = (place: ApprovalPlace) => !approverRule(place).agentAdmins;
+
 /**
  * Who the stage is told to, among the people who may answer the request
  * where it was asked (`approversOf`): the park and the expiry to its
- * requester, the first
- * reminder to the agent's admins, each later one to both. Where the
- * approver table names no requester (a scheduled run), the agent's admins
- * take the requester's part; where it names no admins (a DM), the requester
- * takes theirs. A workspace admin who is neither is not reminded.
+ * requester, the first reminder to the agent's admins, each later one to
+ * both. With no requester to tell (a scheduled run, a bot's request, one who
+ * left), the agent's admins take the requester's part; where the work is one
+ * person's own (a DM), that person takes theirs. A workspace admin who is
+ * neither is not reminded.
  */
 export function reminderRecipients(
   stage: ApprovalReminderStage,
@@ -111,16 +114,17 @@ export function reminderRecipients(
           : null,
   }));
   const requesters = people.filter((person) => person.as === "requester");
-  const admins = people.filter((person) => person.as === "agent_admin");
+  const personal = isPersonal(input.place);
+  const admins = personal
+    ? []
+    : people.filter((person) => person.as === "agent_admin");
   const told =
     stage === "parked" || stage === "expired"
-      ? rule.requester
+      ? rule.requester && (personal || requesters.length > 0)
         ? requesters
         : admins
-      : stage === "first"
-        ? rule.agentAdmins
-          ? admins
-          : requesters
+      : stage === "first" && !personal
+        ? admins
         : [...requesters, ...admins];
   return told.map(({ userId, as }) => ({
     userId,
@@ -128,21 +132,73 @@ export function reminderRecipients(
   }));
 }
 
+/**
+ * How a stage is said in the thread its request was asked in. `line`: the
+ * thread is its one person's, or the card there mentioned them already.
+ * `call`: the people it is told to are called by name. With no thread to take
+ * it, each is told in a direct message instead.
+ */
+export function approvalThreadSays(
+  place: ApprovalPlace,
+  stage: ApprovalReminderStage,
+  told: readonly Pick<ApprovalReminderRecipient, "as">[],
+): "line" | "call" {
+  const onlyRequester = told.every(({ as }) => as === "requester");
+  return isPersonal(place) ||
+    ((stage === "parked" || stage === "expired") && onlyRequester)
+    ? "line"
+    : "call";
+}
+
+/**
+ * How one person called in a thread is reached, by whether its channel has
+ * them. Of a private channel (`closed`) nothing is said outside it, so its
+ * people are asked to invite them. While Slack cannot say, a mention is safe:
+ * it reaches no one outside the channel.
+ */
+export function approvalCallReach(
+  membership: "member" | "not_member" | "unconfirmed",
+  closed: boolean,
+): "mention" | "dm" | "invite" {
+  if (membership !== "not_member") return "mention";
+  return closed ? "invite" : "dm";
+}
+
+/**
+ * Whether the channels a session is in keep its work to their people: a
+ * direct message about it then goes only to one of them, asked as it is sent.
+ */
+export const approvalKeptToChannels = (
+  place: ApprovalPlace,
+  privateChannels: readonly unknown[],
+): boolean => !isPersonal(place) && privateChannels.length > 0;
+
 /** The outbox key prefix every approval wait's row carries. */
 export const APPROVAL_WAIT_DEDUPE_PREFIX = "approval_wait:";
 
+/** What the keys of every row of one group's stage start with. */
+export const approvalStageKeyPrefix = (
+  turnRowId: number,
+  stage: ApprovalReminderStage,
+) => `${APPROVAL_WAIT_DEDUPE_PREFIX}${turnRowId}:${stage}:`;
+
 /**
  * One row per group, stage and person, and per thread for a thread's line:
- * the same key twice enqueues once.
+ * the same key twice enqueues once. A line that calls several people names
+ * its thread's link in the person's place.
  */
 export function approvalWaitDedupeKey(input: {
   turnRowId: number;
   stage: ApprovalReminderStage;
-  userId: UserId;
+  userId?: UserId;
   sessionLinkId?: string;
 }): string {
-  const key = `${APPROVAL_WAIT_DEDUPE_PREFIX}${input.turnRowId}:${input.stage}:${input.userId}`;
+  const key = `${approvalStageKeyPrefix(input.turnRowId, input.stage)}${input.userId ?? input.sessionLinkId}`;
   return input.sessionLinkId === undefined
     ? key
     : `${key}:${input.sessionLinkId}`;
 }
+
+/** The key of the direct message to one person the line keyed `lineKey` calls. */
+export const approvalCallDmKey = (lineKey: string, userId: string): string =>
+  [...lineKey.split(":").slice(0, 3), userId].join(":");

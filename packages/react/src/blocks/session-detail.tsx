@@ -14,24 +14,24 @@ import {
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
+  ChatHead,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
   DetailPanelTrigger,
   formatTimestamp,
   PageFrame,
+  PHONE_QUERY,
   PhoneHeaderButton,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   Text,
-  usePageBreadcrumb,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { ArrowDown, Ban, Lock, PanelRight } from "lucide-react";
 import {
@@ -40,16 +40,17 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
   StatusLabel,
   sessionWaitMessage,
   shortSessionId,
+  TalkState,
   withWaitPlace,
 } from "../components/index.ts";
 import {
@@ -79,9 +80,11 @@ import {
   useSessionUsage,
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
+import { ContinueTurn } from "./continue-turn.tsx";
 import { LaunchRecords } from "./launch-records.tsx";
+import { requestKeys } from "./request-keys.ts";
+import { takesTyped } from "./request-row.tsx";
 import {
-  ContinueTurn,
   focusLost,
   PendingAnswers,
   RecoveryDecisions,
@@ -89,6 +92,7 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
+import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
   StreamRestMark,
@@ -102,6 +106,7 @@ import {
   HandedComposer,
   HandedCost,
   HandedTab,
+  handedCost,
   wentOnFrom,
 } from "./session-handoffs.tsx";
 import {
@@ -111,7 +116,7 @@ import {
 } from "./session-info.tsx";
 import {
   blockedReason,
-  SessionInputNeeded,
+  SessionBlocked,
   SessionProgress,
   SessionStepList,
 } from "./session-progress.tsx";
@@ -134,6 +139,12 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly loading: ReactNode;
   /** The host's words for a read that failed, with the way to ask again. */
   readonly renderError: (error: unknown, retry: () => void) => ReactNode;
+  /**
+   * Whether the panel is asked for where it has no column. On a phone it
+   * covers the screen, so a host with addresses keeps this in the address.
+   */
+  readonly panelOpen?: boolean | undefined;
+  readonly onPanelOpenChange?: ((open: boolean) => void) | undefined;
   /**
    * The host's sections of the outputs tab, such as the session's pull
    * requests and `out/` files. The tab's label counts what `report` was
@@ -187,6 +198,15 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly shareAction?: (
     session: SessionDetailData,
     share: SessionShareView,
+  ) => ReactNode;
+  /**
+   * The host's way to go on in a new session: at the `foot`, in the message
+   * box's place for one who may only view this one; at the `tab`, among the
+   * commands of the details tab.
+   */
+  readonly carryOn?: (
+    session: SessionDetailData,
+    at: "foot" | "tab",
   ) => ReactNode;
   /** The host's link to its guide, after the line that a session runs Docker. */
   readonly dockerGuide?: ReactNode;
@@ -261,6 +281,8 @@ export function SessionDetail({
   loading,
   renderError,
   panel: panelSections,
+  panelOpen,
+  onPanelOpenChange,
   tab,
   onTabChange,
   phoneHeaderSlot,
@@ -272,6 +294,7 @@ export function SessionDetail({
   watching,
   noApproverAction,
   shareAction,
+  carryOn,
   dockerGuide,
   routineSchedule,
   budgetLink,
@@ -283,7 +306,6 @@ export function SessionDetail({
   refusal,
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
-  const breadcrumb = usePageBreadcrumb();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -295,7 +317,9 @@ export function SessionDetail({
     readonly tab: SessionDetailTab;
   } | null>(null);
   // Below the wide layout the panel is a sheet, opened by the head's button.
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const sheetOpen = panelOpen ?? ownOpen;
+  const setSheetOpen = onPanelOpenChange ?? setOwnOpen;
   // Kept with the session it came from, so another session's never shows.
   const [reported, setReported] = useState<{
     readonly id: string;
@@ -307,14 +331,15 @@ export function SessionDetail({
   );
   const summary = reported?.id === id ? reported.summary : undefined;
   const [returnFolded, setReturnFolded] = useState(false);
-  // Once the viewer had a request to answer, the requests stay where the
-  // answer was given.
-  const [answersInReturn, setAnswersInReturn] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  // Whether the state under the last message is in sight, and whether the
+  // conversation has gone under the head.
+  const [stateSeen, setStateSeen] = useState(false);
+  const [under, setUnder] = useState(false);
   if (draftFor !== id) {
     setDraftFor(id);
     setDraft("");
     setReturnFolded(false);
-    setAnswersInReturn(false);
   }
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
@@ -372,7 +397,6 @@ export function SessionDetail({
   );
   // The time of a running turn, or of work handed on, moves on its own.
   const now = useMinute(Boolean(detail?.current_turn_id) || goesOn(given));
-  const waitingTitle = useRef<HTMLHeadingElement>(null);
   const lapseNow = useLapseClock(pending.data?.items);
   // The event window keeps its length once full, so the newest event's id
   // tells an arrival, not the count.
@@ -510,34 +534,111 @@ export function SessionDetail({
     longAway && (working || detail.progress?.waits_for)
       ? detail.progress
       : null;
-  if (progress && mine.length > 0 && !answersInReturn) setAnswersInReturn(true);
-  const inReturn = Boolean(progress) && answersInReturn;
+  // What takes the reader's words, if anything does.
+  const onlyViews = detail.view_only === true && detail.controllable === false;
+  const viewer =
+    detail.view_only === true &&
+    !detail.admin_termination &&
+    draft === "" &&
+    // Whoever started it still stops a turn, from the message box.
+    (onlyViews || !working)
+      ? carryOn
+      : undefined;
+  const foot = handedOver
+    ? "handed"
+    : viewer
+      ? "viewer"
+      : stopped && !filled
+        ? null
+        : detail.admission_state === "closed" && draft === ""
+          ? "closed"
+          : "composer";
+  const [only] = mine;
+  // The message box answers the one question that waits, where it takes
+  // words of the reader's own and the box itself is open.
+  const asked =
+    foot === "composer" &&
+    mine.length === 1 &&
+    only?.kind === "question" &&
+    takesTyped(only) &&
+    unavailable?.send === undefined &&
+    (detail.admission_state === "active" ||
+      detail.pause_reason === "awaiting_input")
+      ? only
+      : undefined;
+  const joined = foot === "composer" && !saveNoted && requests.length > 0;
   const waiting = pending.data ? (
     <PendingAnswers
+      layout="composer"
+      typed={asked !== undefined}
+      joined={joined}
       sessionId={id}
       items={pending.data.items}
       answerable={pending.data.answerable}
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
       showEmpty={false}
-      framedQuestions={!inReturn}
       unavailable={unavailable}
       refusal={refusal}
-      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+      title={{ id: WAITING_ID, text: t("session.pending") }}
     />
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  // The requests sit at the conversation's end, or in the panel over the
-  // composer: land on them.
-  const showRequests = () => {
-    setReturnFolded(false);
-    requestAnimationFrame(() => {
-      const title = waitingTitle.current;
-      title?.parentElement?.scrollIntoView?.({ block: "nearest" });
-      title?.focus({ preventScroll: true });
-    });
-  };
+  // Paused for an answer that a denial or a stop made needless: it rests as
+  // any other, and the next message goes on with it. One held on a lapsed
+  // request still lists it.
+  const waitGivenUp =
+    detail.status === "idle" &&
+    detail.pause_reason === "awaiting_input" &&
+    pending.data?.items.length === 0;
+  const standing = (
+    <>
+      <SessionStatusLabel
+        status={state}
+        label={
+          reopening
+            ? t("session.status.reopening")
+            : ending
+              ? t("sessions.admission.stopping")
+              : t(`sessions.status.${state}`)
+        }
+        wait={detail}
+        waitLabel={(reason) => {
+          const key = sessionWaitMessage(reason);
+          return (
+            key &&
+            withWaitPlace(t(key), detail.wait_position, {
+              at: (place) => t("sessions.waitPlace", { place }),
+              past: (counted) => t("sessions.waitPlacePast", { counted }),
+            })
+          );
+        }}
+        axisLabel={t("sessions.column.status")}
+        appearance="dot"
+        // The kit's dot and words sit as close as StatusText's.
+        className="min-w-0 gap-1.5 text-description"
+      />
+      {/* A paused session otherwise reads the same as an idle one; a stopped
+          or waiting one has said it already, and why one is closed has a line
+          of its own. */}
+      {detail.admission_state === "active" ||
+      detail.admission_state === "closed" ||
+      stopped !== null ||
+      fromSave?.waits ||
+      waitGivenUp ||
+      stateSaysAdmission(detail) ? null : (
+        <StatusLabel
+          axis="admission"
+          state={detail.admission_state}
+          label={t(`sessions.admission.${detail.admission_state}`)}
+          axisLabel={t("sessions.column.admission")}
+          appearance="dot"
+          className="shrink-0 gap-1.5 text-description"
+        />
+      )}
+    </>
+  );
   const continueTurn = (turnId: string, label?: string) =>
     cutOff &&
     turnId === lostTurnId &&
@@ -554,31 +655,99 @@ export function SessionDetail({
       />
     ) : null;
 
+  // A fork count in the head opens the details tab, as a sheet where the
+  // panel is not a column; the column drops that ask by itself.
+  const showForks = () => {
+    changeTab("info");
+    setSheetOpen(true);
+  };
+  const title = detail.title ? (
+    <span className="[overflow-wrap:anywhere]">{detail.title}</span>
+  ) : detail.title_deleted_at ? (
+    // A server from before titles sends none at all.
+    <span className="text-muted-foreground">{t("session.sourceDeleted")}</span>
+  ) : (
+    <span className="font-mono">{shortSessionId(id)}</span>
+  );
+  // On a phone it goes up with the conversation, whose header line keeps
+  // the title.
+  const head = (
+    <ChatHead
+      face={
+        detail.agent ? (
+          <AgentFace agent={detail.agent} className="size-10" />
+        ) : null
+      }
+      title={title}
+      state={
+        <span className="flex items-center gap-1.5 text-description">
+          {standing}
+        </span>
+      }
+      stateSaid={stateSeen}
+      tags={
+        <>
+          {detail.preview ? (
+            <Badge variant="gray">{t("session.preview")}</Badge>
+          ) : null}
+          {share.data?.scope === "private" && !shareFailure ? (
+            <Badge variant="gray">
+              <Lock aria-hidden="true" />
+              {t("session.head.private")}
+            </Badge>
+          ) : null}
+        </>
+      }
+      line={
+        <SessionHeadLine
+          session={detail}
+          routineSchedule={routineSchedule}
+          onShowForks={showForks}
+          received={received}
+          share={share.data}
+          shareFailure={shareFailure}
+          // A second press joins the read already going, data or not.
+          retryShare={() => void share.refetch({ cancelRefetch: false })}
+          viewerUserId={viewerUserId}
+        />
+      }
+      under={under && !phone}
+      actions={
+        <>
+          {stopped || onlyViews ? null : (
+            <SessionControls
+              at="head"
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+            />
+          )}
+          {menu}
+          <DetailPanelTrigger
+            asChild={true}
+            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t("session.panel.open")}
+              title={t("session.panel.open")}
+            >
+              <PanelRight strokeWidth={1.5} aria-hidden="true" />
+            </Button>
+          </DetailPanelTrigger>
+        </>
+      }
+    />
+  );
+
   const chat = (
     <div
       className="flex h-full min-h-0 min-w-0 flex-col gap-4"
       // Whoever sends wants to see the reply, wherever they had scrolled.
       onSubmit={follow.toEnd}
     >
-      <SessionProgress
-        session={said}
-        steps={steps}
-        now={now}
-        usage={
-          usage.data ? (
-            <span>
-              <UsageFigures usage={usage.data} />
-              <HandedCost given={given} />
-            </span>
-          ) : null
-        }
-        after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
-      />
-      <SessionInputNeeded
-        // The open panel shows them itself.
-        requests={inReturn && !returnFolded ? [] : mine}
-        onShow={showRequests}
-      />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())
@@ -596,8 +765,30 @@ export function SessionDetail({
             : { tabIndex: -1 })}
           // Scroll anchoring would move a list resized at its end away from
           // it, and the scroll that causes reads as the reader's.
-          className="relative min-h-0 flex-1 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+          className="relative min-h-0 flex-1 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
+          onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
+          {phone ? head : null}
+          <SessionProgress
+            session={said}
+            steps={steps}
+            now={now}
+            usage={
+              // Nothing spent is not worth a figure.
+              usage.data &&
+              (hasCost(usage.data) || handedCost(given) !== null) ? (
+                <span>
+                  <UsageFigures usage={usage.data} />
+                  <HandedCost given={given} />
+                </span>
+              ) : null
+            }
+          />
+          <SessionCarried
+            key={`carried:${detail.id}`}
+            session={detail}
+            renderError={renderError}
+          />
           <SessionChat
             events={events.events}
             state={events.state}
@@ -626,6 +817,8 @@ export function SessionDetail({
               />
             )}
             agentName={detail.agent?.name}
+            agentId={detail.agent?.id}
+            viewerUserId={viewerUserId}
             routine={
               detail.routine_source
                 ? {
@@ -637,7 +830,6 @@ export function SessionDetail({
                   }
                 : undefined
             }
-            working={working}
             cutTold={
               saveNoted
                 ? turns.data?.items
@@ -658,11 +850,11 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
+            settled={pending.data?.settled}
             handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
-                {inReturn ? null : waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
                 {stopped ? (
                   <StoppedBeforeAnswer
@@ -682,6 +874,15 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
+                <TalkState
+                  agent={detail.agent}
+                  state={state}
+                  onSeen={setStateSeen}
+                >
+                  {standing}
+                  <StreamRestMark rest={events.rest} onWake={events.wake} />
+                </TalkState>
+                <SessionBlocked session={said} steps={steps} />
               </>
             }
           />
@@ -727,15 +928,22 @@ export function SessionDetail({
           waiting={detail.status === "needs_input"}
           folded={returnFolded}
           onFoldedChange={setReturnFolded}
-        >
-          {inReturn ? waiting : null}
-        </SessionReturnPanel>
+        />
       ) : null}
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
-      {stopped && !filled ? null : (
-        <div className="sticky bottom-0 bg-surface pb-4">
-          {saveNoted ? (
+      {foot === null && waiting === null ? null : (
+        // biome-ignore lint/a11y/noStaticElementInteractions: the keys only move between the controls in it
+        <div
+          data-slot="chat-foot"
+          className={cn(
+            "sticky bottom-0 bg-background pb-4",
+            joined ? null : "flex flex-col gap-2",
+          )}
+          onKeyDown={requestKeys}
+        >
+          {waiting}
+          {saveNoted && foot !== null ? (
             <FromSaveNote
               from={saveNoted}
               reader={unavailable?.send !== undefined}
@@ -743,12 +951,16 @@ export function SessionDetail({
             />
           ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
-          {handedOver ? (
+          {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
-          ) : detail.admission_state === "closed" && draft === "" ? (
+          ) : foot === "viewer" ? (
+            viewer?.(detail, "foot")
+          ) : foot === "closed" ? (
             <ClosedComposer session={detail} />
           ) : (
             <SessionComposer
+              question={asked}
+              joined={joined}
               // A stop on its way is this session's; the draft is kept here.
               key={detail.id}
               session={detail}
@@ -780,21 +992,6 @@ export function SessionDetail({
     tabIndex: name === current ? 0 : -1,
   });
   const inactiveHidden = "data-[state=inactive]:hidden";
-  // A fork count in the head opens the details tab, as a sheet where the
-  // panel is not a column; the column drops that ask by itself.
-  const showForks = () => {
-    changeTab("info");
-    setSheetOpen(true);
-  };
-  const title = detail.title ? (
-    <span className="[overflow-wrap:anywhere]">{detail.title}</span>
-  ) : detail.title_deleted_at ? (
-    // A server from before titles sends none at all.
-    <span className="text-muted-foreground">{t("session.sourceDeleted")}</span>
-  ) : (
-    <span className="font-mono">{shortSessionId(id)}</span>
-  );
-
   const panel = (
     <Tabs
       value={current}
@@ -906,7 +1103,6 @@ export function SessionDetail({
             session={detail}
             events={events.events}
             turns={turns.data?.items}
-            requests={pending.data?.items}
             egressDenials={egressDenials}
             watching={watched}
             now={now}
@@ -930,7 +1126,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : instructionOf(first)
+                : instructionOf(first, t)
           }
           share={share.data}
           shareFailure={shareFailure}
@@ -947,11 +1143,14 @@ export function SessionDetail({
         {detail.launch_records_readable && current === "info" ? (
           <LaunchRecords sessionId={id} renderError={renderError} />
         ) : null}
-        {/* Pause, start over and end stand apart at the tab's foot; a session
-            stopped before its first answer has its two in the chat. */}
-        {stopped ? null : (
+        {/* Start over and end stand apart at the tab's foot, pause in the
+            head; a session stopped before its first answer has its two in the
+            chat. */}
+        {stopped || onlyViews ? null : (
           <div className="border-t pt-3">
             <SessionControls
+              at="tab"
+              beforeEnd={carryOn?.(detail, "tab")}
               session={detail}
               unavailable={unavailable}
               refusal={refusal}
@@ -976,127 +1175,21 @@ export function SessionDetail({
   return (
     <PageFrame className={CHAT_FRAME}>
       <DetailPanelRoot open={sheetOpen} onOpenChange={setSheetOpen}>
-        <header
-          data-slot="page-header"
-          className="flex min-w-0 items-start justify-between gap-4"
-        >
-          <div className="flex min-w-0 flex-col">
-            {breadcrumb}
-            <h1 className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
-              {/* On a phone the header line already says the title: the
-                  status comes first under it, as the design draws it. */}
-              <span className="flex min-w-0 items-center gap-3 max-md:sr-only">
-                {detail.agent ? (
-                  <Avatar
-                    size="lg"
-                    shape="square"
-                    tone={avatarTone(detail.agent.name)}
-                    initials={avatarInitials(detail.agent.name)}
-                  />
-                ) : null}
-                <span data-page-name="">{title}</span>
-              </span>
-              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-control">
-                <SessionStatusLabel
-                  status={state}
-                  label={
-                    reopening
-                      ? t("session.status.reopening")
-                      : ending
-                        ? t("sessions.admission.stopping")
-                        : t(`sessions.status.${state}`)
-                  }
-                  wait={detail}
-                  waitLabel={(reason) => {
-                    const key = sessionWaitMessage(reason);
-                    return (
-                      key &&
-                      withWaitPlace(t(key), detail.wait_position, {
-                        at: (place) => t("sessions.waitPlace", { place }),
-                        past: (counted) =>
-                          t("sessions.waitPlacePast", { counted }),
-                      })
-                    );
-                  }}
-                  axisLabel={t("sessions.column.status")}
-                  appearance="dot"
-                  // The kit's dot and words sit as close as StatusText's.
-                  className="min-w-0 gap-1.5 text-control"
-                />
-                {/* A paused session otherwise reads the same as an idle one;
-                    a stopped or waiting one has said it already, and why one
-                    is closed has a line of its own. */}
-                {detail.admission_state === "active" ||
-                detail.admission_state === "closed" ||
-                stopped !== null ||
-                fromSave?.waits ||
-                stateSaysAdmission(detail) ? null : (
-                  <StatusLabel
-                    axis="admission"
-                    state={detail.admission_state}
-                    label={t(`sessions.admission.${detail.admission_state}`)}
-                    axisLabel={t("sessions.column.admission")}
-                    appearance="dot"
-                    className="shrink-0 gap-1.5 text-control"
-                  />
-                )}
-                {detail.preview ? (
-                  <Badge variant="violet" className="shrink-0">
-                    {t("session.preview")}
-                  </Badge>
-                ) : null}
-                {share.data?.scope === "private" && !shareFailure ? (
-                  <Badge variant="gray" className="shrink-0">
-                    <Lock aria-hidden="true" />
-                    {t("session.head.private")}
-                  </Badge>
-                ) : null}
-              </span>
-            </h1>
-            <SessionHeadLine
-              session={detail}
-              routineSchedule={routineSchedule}
-              onShowForks={showForks}
-              received={received}
-              share={share.data}
-              shareFailure={shareFailure}
-              // A second press joins the read already going, data or not.
-              retryShare={() => void share.refetch({ cancelRefetch: false })}
-              viewerUserId={viewerUserId}
-            />
-          </div>
-          <div className="flex flex-none items-center gap-2">
-            {menu}
-            <DetailPanelTrigger
-              asChild={true}
-              className={phoneHeaderSlot ? "max-md:hidden" : undefined}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t("session.panel.open")}
-                title={t("session.panel.open")}
-              >
-                <PanelRight strokeWidth={1.5} aria-hidden="true" />
-              </Button>
-            </DetailPanelTrigger>
-          </div>
-          {phoneHeaderSlot
-            ? createPortal(
-                <DetailPanelTrigger asChild={true}>
-                  <PhoneHeaderButton
-                    aria-label={t("session.panel.open")}
-                    title={t("session.panel.open")}
-                  >
-                    <PanelRight aria-hidden="true" />
-                  </PhoneHeaderButton>
-                </DetailPanelTrigger>,
-                phoneHeaderSlot,
-              )
-            : null}
-        </header>
-        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
+        {phone ? null : head}
+        {phoneHeaderSlot
+          ? createPortal(
+              <DetailPanelTrigger asChild={true}>
+                <PhoneHeaderButton
+                  aria-label={t("session.panel.open")}
+                  title={t("session.panel.open")}
+                >
+                  <PanelRight aria-hidden="true" />
+                </PhoneHeaderButton>
+              </DetailPanelTrigger>,
+              phoneHeaderSlot,
+            )
+          : null}
+        <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
           {notice?.(detail)}
         </div>
         <DetailLayout beside="chat" className={CHAT_LAYOUT}>
@@ -1166,7 +1259,7 @@ function ClosedRequests({
   return (
     <ul
       data-slot="closed-requests"
-      className="m-0 flex list-none flex-col gap-2 p-0"
+      className="m-0 ml-11 flex list-none flex-col gap-2 p-0"
     >
       {items.map((request) => (
         <li
@@ -1206,6 +1299,12 @@ function ClosedRequests({
     </ul>
   );
 }
+
+/** Whether the amount says anything: spent, or not known to be nothing. */
+const hasCost = ({ cost, unknown_price }: SessionUsageResponse): boolean =>
+  cost.kind === "unmetered" ||
+  Number(cost.amount_usd) > 0 ||
+  (unknown_price?.call_count ?? 0) > 0;
 
 /** The progress line's last part: what the session cost, its amount alone. */
 function UsageFigures({ usage }: { readonly usage: SessionUsageResponse }) {

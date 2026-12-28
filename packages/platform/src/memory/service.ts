@@ -5,8 +5,9 @@ import type {
   MemoryDropped,
   SessionId,
 } from "@werft-ai/contracts";
+import { breathe } from "@werft-ai/system";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
-import { maskSecrets } from "../text-checks.ts";
+import { maskFileSecrets } from "../text-checks.ts";
 import { memoryIndexOf } from "./folder-index.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
 import {
@@ -101,16 +102,18 @@ export function createMemoryService(
       ({ key }) => MEMORY_FOLDER_DIRECTORIES[key.kind],
     );
     const stored = await store.files(folders.map(({ id }) => id));
+    // Secret shapes found after a body was taken are masked on the way out.
+    const bodies = await maskFileSecrets(stored.map(({ body }) => body));
     const files = folders.flatMap(({ id }, at) =>
-      stored
-        .filter((file) => file.folderId === id)
-        .map((file) => ({
-          ...file,
-          directory: directories[at] as MemoryFolderDirectory,
-          // Secret shapes found after a body was taken are masked on the way
-          // out.
-          body: maskSecrets(file.body),
-        })),
+      stored.flatMap((file, of) =>
+        file.folderId === id
+          ? {
+              ...file,
+              directory: directories[at] as MemoryFolderDirectory,
+              body: bodies[of] as string,
+            }
+          : [],
+      ),
     );
     return {
       directories,
@@ -129,17 +132,19 @@ export function createMemoryService(
     files: readonly MemoryHandedFile[],
     unread: readonly MemoryHandedUnread[] = [],
   ): Promise<MemoryHarvestResult> {
-    const checked = files.map((file): CheckedMemoryFile => {
+    const checked: CheckedMemoryFile[] = [];
+    for (const file of files) {
       const at = placed(file.path);
-      return {
+      checked.push({
         ...file,
         ...at,
         verdict:
           file.body === null
             ? null
             : checkMemoryFile({ path: at.path, body: file.body }),
-      };
-    });
+      });
+      await breathe();
+    }
     const result = await store.harvest(
       turn,
       checked,
@@ -148,20 +153,25 @@ export function createMemoryService(
     if ("refused" in result) return result;
     // A file handed back holds other sessions' lines: masked as a mounted
     // one is.
-    return {
-      files: result.files.map((file) =>
-        file.outcome === "accepted" && file.body !== null
-          ? { ...file, body: maskSecrets(file.body) }
-          : file.outcome === "refused" && file.current !== undefined
-            ? {
-                ...file,
-                current: {
-                  ...file.current,
-                  body: maskSecrets(file.current.body),
-                },
-              }
-            : file,
+    const bodies = await maskFileSecrets(
+      result.files.map(
+        (file) =>
+          (file.outcome === "accepted"
+            ? file.body
+            : file.outcome === "refused"
+              ? file.current?.body
+              : null) ?? "",
       ),
+    );
+    return {
+      files: result.files.map((file, at) => {
+        const body = bodies[at] as string;
+        return file.outcome === "accepted" && file.body !== null
+          ? { ...file, body }
+          : file.outcome === "refused" && file.current !== undefined
+            ? { ...file, current: { ...file.current, body } }
+            : file;
+      }),
     };
   }
 

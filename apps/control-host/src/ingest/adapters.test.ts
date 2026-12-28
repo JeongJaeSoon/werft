@@ -13,6 +13,7 @@ const record = {
   executionId: "exe_1",
   executionGeneration: 2,
   workspaceId: null,
+  agentId: null,
   held: true,
   lostForMs: 0,
 };

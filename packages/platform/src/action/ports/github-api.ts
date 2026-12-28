@@ -132,6 +132,15 @@ export type GitTreeEntry = {
   size: number | null;
 };
 
+/** A pull request as the list of a branch's has it. */
+export type OpenedPullRequest = {
+  number: number;
+  url: string;
+  title: string;
+  base: string;
+  openedAt: Date;
+};
+
 /** REST calls with the one credential a grant holds. */
 export interface GitHubApi {
   /** Longest pull request or comment body GitHub takes. */
@@ -152,10 +161,14 @@ export interface GitHubApi {
   /** The open pull request whose head is the branch. */
   findPullRequestForBranch(branch: string): Promise<ForgePullRequest | null>;
   /**
-   * When each pull request whose head is the branch was opened, closed ones
-   * too, newest first. One request; failures are GitHubCallError.
+   * Each pull request whose head is the branch, closed ones too, newest
+   * first. One request; failures are GitHubCallError.
    */
-  pullRequestsOpenedFrom(branch: string): Promise<Date[]>;
+  pullRequestsOpenedFrom(branch: string): Promise<OpenedPullRequest[]>;
+  /** What the tag's ref holds; null for no such tag. */
+  getTagTarget(tag: string): Promise<string | null>;
+  /** Whether GitHub has the commit, on a branch or not. */
+  hasCommit(sha: string): Promise<boolean>;
   /**
    * True when `descendant` is `ancestor` itself or a commit built on it.
    * One compare request; a failure throws and the caller reads it as "no".
@@ -321,8 +334,14 @@ export interface GitHubApi {
    * it has more than one page of them. One request.
    */
   checkedByActionsAlone(ref: string): Promise<boolean>;
-  /** The head commits of its open pull requests, `atMost` of them. One request. */
-  listOpenPullRequestHeads(atMost: number): Promise<string[]>;
+  /**
+   * The head commits of its open pull requests, `atMost` of them: with `into`,
+   * of those into that branch, `page` by page from 1. One request.
+   */
+  listOpenPullRequestHeads(
+    atMost: number,
+    into?: { base: string; page: number },
+  ): Promise<string[]>;
   /** `sendBefore` as for a dispatch. */
   rerunWorkflow(
     runId: number,

@@ -13,7 +13,6 @@ import {
 } from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
-  formerly,
   opaqueCursorSchema,
   PAGE_LIMIT_MAX,
   pageSchema,
@@ -22,7 +21,6 @@ import {
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
-  withFormerNames,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
 import { auditAuthorKindSchema } from "./authorization.ts";
@@ -70,6 +68,24 @@ export const sessionShareSchema = z
     }),
   })
   .strict();
+
+const targetAccessSchema = z.enum(["continue", "view"]);
+
+export const sessionShareAccessSchema = z
+  .object({
+    users: z.array(
+      z.object({ user_id: userIdSchema, access: targetAccessSchema }).strict(),
+    ),
+    teams: z.array(
+      z.object({ team_id: teamIdSchema, access: targetAccessSchema }).strict(),
+    ),
+    memory_team_ids: z.array(teamIdSchema).meta({
+      description:
+        "The teams whose memory the session has read. People who cannot read that memory only view the session.",
+    }),
+  })
+  .strict();
+export type SessionShareAccess = z.infer<typeof sessionShareAccessSchema>;
 
 export const setSessionShareResponseSchema = z
   .object({
@@ -173,18 +189,13 @@ export const adminSessionSchema = z
     created_by_user_id: userIdSchema.nullable(),
     created_by_api_key_id: apiKeyIdSchema.nullable(),
     agent_settings_id: agentReleaseIdSchema.nullable(),
-    agent_release_id: formerly(
-      agentReleaseIdSchema.nullable(),
-      "agent_settings_id",
-    ),
     status: sessionStatusSchema,
     admission_state: admissionStateSchema,
     share_scope: sessionShareScopeSchema,
     created_at: timestampSchema,
     takeover_required_at: timestampSchema.nullable(),
   })
-  .strict()
-  .overwrite(withFormerNames({ agent_settings_id: "agent_release_id" }));
+  .strict();
 
 export const listAdminSessionsResponseSchema = z
   .object({ items: z.array(adminSessionSchema).max(ADMIN_SESSION_LIST_LIMIT) })
@@ -234,7 +245,7 @@ export const listAuditTargetsResponseSchema = z
   })
   .strict();
 
-/** Numbers and states only: no title and no text of the session. */
+/** Numbers, links and states only: no title and no text of the session. */
 export const adminClosePullRequestsResponseSchema = z
   .object({
     pull_requests: z.array(
@@ -243,7 +254,19 @@ export const adminClosePullRequestsResponseSchema = z
           number: z.number().int().positive(),
           state: z.enum(["closed", "merged", "open"]).meta({
             description:
-              "`open` when it could not be closed. Send the request again to try those.",
+              "`open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again.",
+          }),
+          emergency_stopped: z.literal(true).optional().meta({
+            description:
+              "An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.",
+          }),
+          retryable: z.boolean().optional().meta({
+            description:
+              "With `open`: true when sending the request again may close it, as after GitHub did not answer or its rate limit; false when someone has to change something first, or close it on GitHub. Absent when the session was no longer frozen, and from a server older than the field.",
+          }),
+          url: z.url().optional().meta({
+            description:
+              "Its address on GitHub. Absent from a server older than the field.",
           }),
         })
         .strict(),

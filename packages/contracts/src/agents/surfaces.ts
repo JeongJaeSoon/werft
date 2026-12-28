@@ -6,6 +6,7 @@ import {
   OPAQUE_ID_MAX_LENGTH,
   opaqueIdSchema,
   ownerScopeSchema,
+  photoUrlSchema,
   revisionSchema,
   surfaceBindingIdSchema,
   timestampSchema,
@@ -297,7 +298,11 @@ export const surfaceBindingSchema = z
          * keeps their user row, so it still names them.
          */
         stopped_by: z
-          .object({ user_id: userIdSchema, name: z.string() })
+          .object({
+            user_id: userIdSchema,
+            name: z.string(),
+            photo_url: photoUrlSchema,
+          })
           .strict()
           .nullable(),
         reason: z.string(),
@@ -428,12 +433,6 @@ export const surfaceBindingSchema = z
 
 export const SESSION_LINK_ROLE_VALUES = ["primary", "mirror"] as const;
 export const sessionLinkRoleSchema = z.enum(SESSION_LINK_ROLE_VALUES);
-
-/** How much history a newly linked surface may see; the owner chooses. */
-export const SESSION_LINK_VISIBILITY_VALUES = ["full", "summary"] as const;
-export const sessionLinkVisibilitySchema = z.enum(
-  SESSION_LINK_VISIBILITY_VALUES,
-);
 
 /**
  * `(installation_id, surface_ref)` is the natural key and stays reserved after

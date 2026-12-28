@@ -798,7 +798,7 @@ function ToolBodies({
         if (event.currentTarget.open) setAsked(true);
       }}
     >
-      <summary className="w-fit cursor-pointer rounded-control py-0.5">
+      <summary className="w-fit cursor-pointer rounded-control py-0.5 max-md:py-2.5">
         {t("auditView.toolOpen")}
       </summary>
       <div className="mt-2 flex min-w-0 flex-col gap-3">

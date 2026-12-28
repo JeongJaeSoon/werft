@@ -110,10 +110,14 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "no_approver",
   // A push or a pull request the platform makes after a turn did not happen.
   "github_action_failed",
+  // GitHub, asked later, has the pull request of a call whose answer never
+  // came (pullRequestFoundOf).
+  "pull_request_found",
   // Written by a worker, not the control plane: background work it stopped
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,
-  // `"worker_change"` when it was so that a new worker takes the next turn.
+  // `"worker_change"` when it was so that a new worker takes the next turn,
+  // `"turn_interrupted"` when it went with a turn that was interrupted.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",

@@ -238,8 +238,8 @@ const REPORT_MODES = Object.keys(REPORT_LABEL) as ReportMode[];
 const REPORT_DEFAULT = "default";
 // A flex item and the select's wrapper both default to min-width:auto, so a
 // long option label would push the dialog wider; let the wrapper shrink instead.
-const SELECT_CELL =
-  "flex min-w-0 max-w-full items-center gap-2 [&>[data-slot=native-select-wrapper]]:min-w-0";
+const SELECT_LINE =
+  "mt-1 flex items-center gap-2 [&>[data-slot=native-select-wrapper]]:min-w-0 [&>[data-slot=native-select-wrapper]]:flex-1";
 
 /**
  * A channel that picks none reports as its agent's default, which is the
@@ -310,53 +310,51 @@ function ListenRow({
   const changed = row.listen === "mention" ? row.listen_changed : null;
   return (
     <SettingRow
-      stackOnPhone
       title={t("agentSlack.listen.column")}
       meta={
-        changed ? (
-          <Text as="span" variant="sub">
-            {t(CHANGED[changed.via][changed.by_name === null ? "anon" : "by"], {
-              name: changed.by_name ?? "",
-            })}
-            {" · "}
-            {new Intl.DateTimeFormat(
-              locale,
-              Date.now() - Date.parse(changed.at) < WEEK_MS
-                ? { weekday: "long" }
-                : { month: "short", day: "numeric" },
-            ).format(new Date(changed.at))}
-          </Text>
-        ) : undefined
-      }
-      actions={
-        <span className={SELECT_CELL}>
-          <NativeSelect
-            size="sm"
-            className="w-auto max-w-full"
-            aria-label={t("agentSlack.listen.of", { channel: name })}
-            value={row.listen}
-            aria-disabled={busy}
-            aria-invalid={refusalId !== undefined}
-            aria-describedby={refusalId}
-            onChange={(event) => onChange(event.target.value as Listen)}
-          >
-            <NativeSelectOption value="free">
-              {t(LISTEN_LABEL.free)}
-            </NativeSelectOption>
-            <NativeSelectOption value="mention">
-              {t(LISTEN_LABEL.mention)}
-            </NativeSelectOption>
-            {/* The switch beside it turns a channel off; one saved so reads so. */}
-            {row.listen === "off" ? (
-              <NativeSelectOption value="off">
-                {t(LISTEN_LABEL.off)}
+        <>
+          <span className={SELECT_LINE}>
+            <NativeSelect
+              aria-label={t("agentSlack.listen.of", { channel: name })}
+              value={row.listen}
+              aria-disabled={busy}
+              aria-invalid={refusalId !== undefined}
+              aria-describedby={refusalId}
+              onChange={(event) => onChange(event.target.value as Listen)}
+            >
+              <NativeSelectOption value="free">
+                {t(LISTEN_LABEL.free)}
               </NativeSelectOption>
+              <NativeSelectOption value="mention">
+                {t(LISTEN_LABEL.mention)}
+              </NativeSelectOption>
+              {/* The switch beside it turns a channel off; one saved so reads so. */}
+              {row.listen === "off" ? (
+                <NativeSelectOption value="off">
+                  {t(LISTEN_LABEL.off)}
+                </NativeSelectOption>
+              ) : null}
+            </NativeSelect>
+            {refusalId ? (
+              <Badge variant="red">{t("slack.listenRefused")}</Badge>
             ) : null}
-          </NativeSelect>
-          {refusalId ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
+          </span>
+          {changed ? (
+            <Text as="span" variant="sub">
+              {t(
+                CHANGED[changed.via][changed.by_name === null ? "anon" : "by"],
+                { name: changed.by_name ?? "" },
+              )}
+              {" · "}
+              {new Intl.DateTimeFormat(
+                locale,
+                Date.now() - Date.parse(changed.at) < WEEK_MS
+                  ? { weekday: "long" }
+                  : { month: "short", day: "numeric" },
+              ).format(new Date(changed.at))}
+            </Text>
           ) : null}
-        </span>
+        </>
       }
     />
   );
@@ -385,46 +383,43 @@ function ReportRow({
   const now = row.report_mode ? null : defaultNow;
   return (
     <SettingRow
-      stackOnPhone
       title={t("slack.reportColumn")}
       meta={
-        now ? (
-          <Text as="span" id={nowId} variant="sub">
-            {now}
-          </Text>
-        ) : undefined
-      }
-      actions={
-        <span className={SELECT_CELL}>
-          <NativeSelect
-            size="sm"
-            className="w-auto max-w-full"
-            aria-label={t("slack.reportOf", { channel: name })}
-            value={row.report_mode ?? REPORT_DEFAULT}
-            aria-disabled={busy}
-            aria-invalid={refusalId !== undefined}
-            aria-describedby={refusalId ?? (now ? nowId : undefined)}
-            onChange={(event) =>
-              onChange(
-                event.target.value === REPORT_DEFAULT
-                  ? null
-                  : (event.target.value as ReportMode),
-              )
-            }
-          >
-            <NativeSelectOption value={REPORT_DEFAULT}>
-              {t("slack.report.default")}
-            </NativeSelectOption>
-            {REPORT_MODES.map((value) => (
-              <NativeSelectOption key={value} value={value}>
-                {t(REPORT_LABEL[value])}
+        <>
+          <span className={SELECT_LINE}>
+            <NativeSelect
+              aria-label={t("slack.reportOf", { channel: name })}
+              value={row.report_mode ?? REPORT_DEFAULT}
+              aria-disabled={busy}
+              aria-invalid={refusalId !== undefined}
+              aria-describedby={refusalId ?? (now ? nowId : undefined)}
+              onChange={(event) =>
+                onChange(
+                  event.target.value === REPORT_DEFAULT
+                    ? null
+                    : (event.target.value as ReportMode),
+                )
+              }
+            >
+              <NativeSelectOption value={REPORT_DEFAULT}>
+                {t("slack.report.default")}
               </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {refusalId ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
+              {REPORT_MODES.map((value) => (
+                <NativeSelectOption key={value} value={value}>
+                  {t(REPORT_LABEL[value])}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {refusalId ? (
+              <Badge variant="red">{t("slack.listenRefused")}</Badge>
+            ) : null}
+          </span>
+          {now ? (
+            <Text as="span" id={nowId} variant="sub">
+              {now}
+            </Text>
           ) : null}
-        </span>
+        </>
       }
     />
   );
@@ -728,16 +723,21 @@ export function SlackChannels({
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
-  // Slack's channel list leaves an archived channel out, so its name comes
-  // from a lookup by id.
-  const archivedIds = rows.flatMap((row) =>
-    row.membership?.error === ARCHIVED_ERROR &&
+  // The picker's list is read a page at a time and leaves archived channels
+  // out, so the names it did not bring come from a lookup by id. Slack tells
+  // nothing of a deleted channel.
+  const unnamedIds = rows.flatMap((row) =>
+    row.status !== "gone" &&
     row.external_surface_id &&
     !names[row.external_surface_id]
       ? [row.external_surface_id]
       : [],
   );
-  const archivedNames = useSlackChannelNames(agentId, archivedIds);
+  const lookedUpNames = useSlackChannelNames(
+    agentId,
+    unnamedIds,
+    manages && !channels.isPending,
+  );
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -821,18 +821,17 @@ export function SlackChannels({
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = archivedNames.data?.items.find(
+    const lookedUp = lookedUpNames.data?.items.find(
       (item) => item.id === row.external_surface_id,
     );
-    const archivedName =
-      row.membership?.error === ARCHIVED_ERROR
-        ? (known?.name ??
-          (lookedUp?.state === "known" ? lookedUp.name : undefined))
-        : undefined;
-    if (archivedName) return t("slack.archivedChannel", { name: archivedName });
-    if (known) return `#${known.name}`;
+    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const name =
+      known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
+    if (name)
+      return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
     return t(
-      row.surface_kind === "private_channel" || lookedUp?.state === "unknown"
+      row.surface_kind === "private_channel" ||
+        (archived && lookedUp?.state === "unknown")
         ? "slack.privateChannel"
         : "slack.channelId",
       { id: row.external_surface_id ?? "" },
@@ -1243,6 +1242,7 @@ export function SlackChannels({
       </ChannelSettingsWindow>
       <Dialog open={picking} onOpenChange={setPicking}>
         <DialogContent
+          closeLabel={t("common.close")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             (locked

@@ -1,8 +1,7 @@
 import {
-  isStoredSourceSet,
-  sourceSetOf,
-  storedSourceSet,
+  storedTopicSessionHolds,
   type TopicSessionLedger,
+  topicSessionHoldsOf,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -38,17 +37,14 @@ export function createPostgresTopicSessionLedger(
       const { entry } = row;
       // Of a shape this image does not read, it may name a source that was
       // deleted since.
-      if (entry.sources !== null && !isStoredSourceSet(entry.sources)) {
-        return null;
-      }
-      const set = sourceSetOf(entry.sources);
-      if (set.overflow) return null;
+      const holds = topicSessionHoldsOf(entry.sources);
+      if (holds === null) return null;
       return {
         topicId: entry.topicId,
         turnId: entry.turnId,
         runtimeId: entry.runtimeId,
         handedOutAt: entry.handedOutAt,
-        keys: [...set.direct, ...set.inherited],
+        ...holds,
         basis: entry.basis,
         instructions: {
           digest: entry.instructionsDigest,
@@ -63,11 +59,7 @@ export function createPostgresTopicSessionLedger(
       const row = {
         turnId: entry.turnId,
         runtimeId: entry.runtimeId,
-        sources: storedSourceSet({
-          direct: [...entry.keys],
-          inherited: [],
-          overflow: false,
-        }),
+        sources: storedTopicSessionHolds(entry),
         internal: entry.internal,
         basis: entry.basis,
         instructionsDigest: entry.instructions.digest,

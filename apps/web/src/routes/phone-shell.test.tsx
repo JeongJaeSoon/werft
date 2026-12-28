@@ -9,6 +9,13 @@ import {
   workSessionDetail,
 } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import {
+  detailAt,
+  detailOf,
+  routine,
+  routinePath,
+  TAB,
+} from "./agent-detail/routine-fixtures.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { phoneTabOf } = await import("./layout.tsx");
@@ -104,13 +111,19 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe(title));
   });
 
-  test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트 관리', 다른 항목은 제 이름이다", async () => {
-    renderAt("/agents/new", signedIn);
-    const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
+  test("루틴 한 줄의 쪽은 루틴 이름을 머리에 두고 그 에이전트의 루틴 탭으로 돌아간다", async () => {
+    const line = routine();
+    renderAt(detailAt(line.id), {
+      ...agentServer().routes,
+      ...signedIn,
+      [`GET ${routinePath(line.id)}`]: () => detailOf(line, []),
+    });
+    const head = await header();
+    await waitFor(() => expect(headerTitle(head)).toBe(line.name));
     expect(
-      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/agents");
+      within(head).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe(TAB);
+    expect(main().className).toContain(H1_HIDDEN);
   });
 
   test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {
@@ -218,7 +231,7 @@ describe("the phone's header line", () => {
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
-  test("a session puts its side panel's button on the line before [New conversation], and under the line goes straight to its status", async () => {
+  test("a session puts its side panel's button on the line before [New conversation], and says neither its title nor its state twice", async () => {
     const summary = workSession("결제 오류 살피기", "idle");
     renderAt(`/sessions/${summary.id}`, {
       ...signedIn,
@@ -240,15 +253,15 @@ describe("the phone's header line", () => {
       name: "옆 칸 열기",
     });
     expect(pageOpener.className.split(" ")).toContain("max-md:hidden");
-    // The line says the title: the avatar and the big title stay for screen
-    // readers only, and the status is the first thing seen under the line.
-    const titled = within(heading).getByText("결제 오류 살피기");
-    expect(titled.closest(".max-md\\:sr-only")?.contains(titled) ?? false).toBe(
-      true,
-    );
+    // The line says the title: the big one stays for screen readers only.
+    // The state is under the talk, so the head's own leaves.
+    expect(heading.textContent).toBe("결제 오류 살피기");
+    expect(heading.classList.contains("max-md:sr-only")).toBe(true);
+    const state = pageHead.querySelector("[data-slot=head-state]");
+    expect(state?.classList.contains("max-md:hidden")).toBe(true);
     expect(
-      heading.querySelector("[data-axis]")?.closest(".max-md\\:sr-only"),
-    ).toBeNull();
+      document.querySelector("[data-slot=talk-state] [data-axis]")?.textContent,
+    ).toContain("쉬는 중");
     // The line's button opens the panel as a sheet.
     await (await setupUser()).click(opener);
     expect(
@@ -324,8 +337,11 @@ describe("the phone's header line", () => {
       [`GET /v1/sessions/${untitled.id}`]: () => json(200, untitled),
     });
     const line = await header();
-    // The trail shows once the screen has the session.
-    await screen.findByRole("link", { name: "내 세션" });
+    // Its short id heads the page once the screen has the session.
+    await screen.findByRole("heading", {
+      level: 1,
+      name: untitled.id.slice(0, 8),
+    });
     expect(headerTitle(line)).toBe("내 세션");
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
@@ -413,15 +429,15 @@ describe("the phone's header line", () => {
     expect(main().className).toContain(H1_HIDDEN);
   });
 
-  test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
+  test("the new-agent form has its own title on the line and leads back to the list", async () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("새 에이전트"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/agents");
     // The list above is not the page shown.
     expect(back.getAttribute("aria-current")).toBeNull();
-    expect(main().className).not.toContain(H1_HIDDEN);
+    expect(main().className).toContain(H1_HIDDEN);
   });
 
   // The members page and the usage page keep their title over every tab.

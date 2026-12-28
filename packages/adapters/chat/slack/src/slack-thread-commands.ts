@@ -3,6 +3,7 @@ import {
   type SessionId,
   type SlackNotice,
   type SlackNoticeMessage,
+  type SlackNoticePart,
   slackUserKindOf,
   type WorkspaceId,
 } from "@werft-ai/contracts";
@@ -30,7 +31,11 @@ import {
   type ThreadHandoffsStoppable,
   threadCommandOf,
 } from "@werft-ai/platform";
-import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  slackAiLabelSuffix,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
@@ -529,7 +534,7 @@ async function restartOf(
     ...item,
     target: item.type === "wait" ? item.target : null,
   }));
-  const more: SlackNotice[] = [];
+  const more: SlackNoticePart[] = [];
   if (went.interrupted) more.push({ message: "restartStoppedTurn" });
   // The line of a task it closed says so of them itself.
   if (went.cancelled > 0 && !went.closed) {
@@ -874,12 +879,13 @@ async function continueCutTurn(
       continued: true,
       ...(linkUrl === undefined ? {} : { linkUrl }),
     });
-    const label =
-      (await deps.outbox.aiLabelFor({
+    const label = slackWerftCardLabel(
+      await deps.outbox.aiLabelFor({
         agentId: asked.agentId,
         sessionId,
         turnId: cut.turnId,
-      })) ?? undefined;
+      }),
+    );
     await deps.slack.updateMessage?.(asked.botToken, {
       channelId: asked.channelId,
       ts,

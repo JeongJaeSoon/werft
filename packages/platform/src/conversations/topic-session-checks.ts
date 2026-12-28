@@ -11,6 +11,7 @@ import {
   conversationInstructionsRoom,
 } from "@werft-ai/contracts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
+import { THREAD_ALONE, type TurnProgress } from "./conversation-read-tools.ts";
 import { createMemoryTopicSessionLedger } from "./memory-topic-session-ledger.ts";
 import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
 import type {
@@ -18,6 +19,27 @@ import type {
   TopicSessionLedger,
 } from "./ports/topic-session-ledger.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
+
+/** How far the database's clock may be from this process's. */
+const CLOCKS_APART_MS = 60_000;
+
+/**
+ * Whether everyone the turn answers may see each task the session may hold.
+ * One made after the session's last turn ended is in none of it.
+ */
+function mayBeTold(
+  held: Pick<TopicSessionEntry, "unseen"> & { endedAt: Date },
+  unseen: TurnProgress["unseen"],
+): boolean {
+  if (held.unseen === "all") return true;
+  if (unseen === "all") return false;
+  const unread = new Set(held.unseen.map(({ sessionId }) => sessionId));
+  const madeSince = held.endedAt.getTime() + CLOCKS_APART_MS;
+  return unseen.every(
+    ({ sessionId, createdAt }) =>
+      unread.has(sessionId) || createdAt.getTime() > madeSince,
+  );
+}
 
 /** Logged when a new session could not be given its agent's instructions. */
 export const INSTRUCTIONS_LEFT_OUT_EVENT =
@@ -70,7 +92,8 @@ function instructionsNotice(
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
  * once the channel is no longer known to be, nor one of a turn handed other
- * folders of the agent's memory. A session whose agent's
+ * folders of the agent's memory, nor one that may hold a task by a turn that
+ * answers someone who may not see it. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -105,6 +128,8 @@ export function createTopicSessionChecks(deps: {
    * one string. Absent, such a turn always starts anew.
    */
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
+  /** What of its tasks the turn is told; unread, no more than its thread shows. */
+  progress: (turnId: ConversationTurnId, since: Date) => Promise<TurnProgress>;
   /** What the turn is told of the time now. Absent, or unread, nothing. */
   clockNote?: (turnId: ConversationTurnId) => Promise<string>;
   now?: () => number;
@@ -122,7 +147,9 @@ export function createTopicSessionChecks(deps: {
     runtimeId: ConversationRuntimeId,
     basis: string | null,
     at: number,
-  ): Promise<{ keys: SourceKey[]; internal: boolean } | null> {
+  ): Promise<
+    (TopicSessionEntry & { keys: SourceKey[]; endedAt: Date }) | null
+  > {
     // A turn never reported, or that failed, leaves no session to go on in.
     if (entry === null || entry.endedAt === null) return null;
     if (at - entry.endedAt.getTime() >= idleMs) return null;
@@ -152,7 +179,9 @@ export function createTopicSessionChecks(deps: {
       const deleted = await deps.contexts.anyDeleted(workspaceId, merged.keys);
       // The channel may have been judged internal only while that turn ran.
       const internal = entry.internal || before.readInternal;
-      return deleted ? null : { keys: merged.keys, internal };
+      return deleted
+        ? null
+        : { ...entry, endedAt: entry.endedAt, keys: merged.keys, internal };
     } catch {
       return null;
     }
@@ -191,7 +220,7 @@ export function createTopicSessionChecks(deps: {
      * It carries its memory folder already, if it is handed one.
      */
     async handOut(
-      turn: ConversationRuntimeTurn,
+      leased: ConversationRuntimeTurn,
       runtimeId: ConversationRuntimeId,
       /** The runtime reads `instructions_notice` in a turn. */
       takesInstructionsNotice: boolean,
@@ -199,16 +228,24 @@ export function createTopicSessionChecks(deps: {
       takesInstructionsBytes = false,
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
-      const topicId = turn.scope.topic_id;
+      const topicId = leased.scope.topic_id;
       const topic: TopicRef = {
-        workspaceId: turn.scope.workspace_id,
-        agentId: turn.scope.agent_id,
-        conversationId: turn.scope.conversation_id,
+        workspaceId: leased.scope.workspace_id,
+        agentId: leased.scope.agent_id,
+        conversationId: leased.scope.conversation_id,
         topicId,
       };
       const entry = await ledger
         .read(topicId)
         .catch((error) => failed(topic, error));
+      const since = entry?.since ?? new Date(at);
+      const { threadOnly, leftOut, unseen } = await deps
+        .progress(leased.turn_id, new Date(since.getTime() - CLOCKS_APART_MS))
+        .catch(() => THREAD_ALONE);
+      const turn: ConversationRuntimeTurn = {
+        ...leased,
+        ...(leftOut.length === 0 ? {} : { left_out_tools: [...leftOut] }),
+      };
       const recordsDeletedAt = await deps.contexts
         .recordsDeletedAt(topic)
         .catch(() => Number.NaN);
@@ -272,6 +309,7 @@ export function createTopicSessionChecks(deps: {
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
+          threadOnly,
           room,
           ...(clock === undefined ? {} : { clock }),
           current: {
@@ -290,7 +328,9 @@ export function createTopicSessionChecks(deps: {
         (notice === undefined ||
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
-        (internal || !held.internal);
+        (internal || !held.internal) &&
+        !(threadOnly && held.unposted) &&
+        mayBeTold(held, unseen);
       const merged =
         assembled?.outcome === "assembled"
           ? mergeSources([keep ? held.keys : [], assembled.sources.keys])
@@ -339,6 +379,9 @@ export function createTopicSessionChecks(deps: {
             instructions: { digest: "", sure: true },
             // Not told here, and its tools may still read as in an internal one.
             internal: true,
+            unposted: !threadOnly,
+            unseen,
+            since: new Date(at),
           },
           true,
         );
@@ -365,6 +408,10 @@ export function createTopicSessionChecks(deps: {
               ? { digest: "", sure: true }
               : { digest: digestOf(instructions), sure: without !== "no_room" },
           internal,
+          // One gone on with by a turn told less held no more itself.
+          unposted: !threadOnly,
+          unseen,
+          since: goesOn ? since : new Date(at),
         },
         !overflow,
       );

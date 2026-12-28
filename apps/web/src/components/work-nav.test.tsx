@@ -13,11 +13,12 @@ import {
   countFolded,
   isWorkPath,
   rowsShown,
+  startsConversations,
   workAgents,
   workSessions,
 } from "./work-nav.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
@@ -32,6 +33,7 @@ describe("which side an address is on", () => {
     ["/dm/abc", true],
     ["/sessions/abc", true],
     ["/sessions/abc/", true],
+    ["/sessions/abc/carry", true],
     ["/sessions", false],
     ["/sessions/", false],
     ["/", false],
@@ -41,6 +43,24 @@ describe("which side an address is on", () => {
   ] as const) {
     test(`${path} → ${work ? "work" : "admin"}`, () => {
       expect(isWorkPath(path)).toBe(work);
+    });
+  }
+});
+
+describe("a phone's new-conversation button", () => {
+  for (const [path, shown] of [
+    ["/inbox", true],
+    ["/my-sessions", true],
+    ["/dm/abc", true],
+    ["/sessions/abc", true],
+    ["/account", false],
+    ["/settings/linked-accounts", false],
+    ["/teams", false],
+    ["/teams/abc", false],
+    ["/settings", false],
+  ] as const) {
+    test(`${path} → ${shown ? "shown" : "none"}`, () => {
+      expect(startsConversations(path)).toBe(shown);
     });
   }
 });
@@ -398,9 +418,15 @@ describe("the work side's rows", () => {
       });
       const option = await screen.findByRole("button", { name: "main" });
       expect(option.isConnected).toBe(true);
-      expect(screen.queryAllByRole("button", { name: /^허용/ })).toHaveLength(
-        awaiting.length - 1,
-      );
+      // Several are gone through one at a time.
+      const next = screen.queryByRole("button", { name: "다음 요청" });
+      expect(next !== null).toBe(awaiting.length > 1);
+      if (next !== null) {
+        fireEvent.click(next);
+        expect(
+          (await screen.findByRole("button", { name: /^허용/ })).isConnected,
+        ).toBe(true);
+      }
       expect(
         document.querySelector("main header [data-axis=session]")?.textContent,
       ).toBe(`작업 상태: ${words}`);

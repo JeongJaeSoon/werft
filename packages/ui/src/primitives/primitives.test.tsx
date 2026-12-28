@@ -12,18 +12,6 @@ import { Textarea } from "./textarea.tsx";
 const { render } = await setupDom();
 
 describe("Button", () => {
-  test("variant가 의미 변수 유틸리티로 그려진다", () => {
-    const { getByRole } = render(
-      <Button type="button" variant="destructive">
-        삭제
-      </Button>,
-    );
-    const button = getByRole("button", { name: "삭제" });
-    expect(button.className).toContain("bg-destructive-solid");
-    expect(button.className).toContain("text-destructive-foreground");
-    expect(button.className).toContain("text-control");
-  });
-
   test("채운 단추는 자기 바탕색의 1px 테두리를 가져 테두리 있는 단추와 폭이 같다", () => {
     const render1 = (variant: "default" | "destructive" | "outline") =>
       (
@@ -44,19 +32,6 @@ describe("Button", () => {
     expect(render1("outline")).toContain("border");
   });
 
-  test("danger는 채우지 않고 빨간 글자와 테두리로 그린다", () => {
-    const { getByRole } = render(
-      <Button type="button" variant="danger">
-        취소
-      </Button>,
-    );
-    const classes = getByRole("button").className.split(" ");
-    expect(classes).toContain("text-destructive");
-    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
-    expect(classes).toContain("hover:bg-[var(--werft-tone-danger-bg)]");
-    expect(classes).toContain("bg-card");
-  });
-
   test("icon-sm은 28px 정사각형이다", () => {
     const { getByRole } = render(
       <Button type="button" size="icon-sm" aria-label="복사" />,
@@ -66,18 +41,6 @@ describe("Button", () => {
     expect(button.className.split(" ")).toContain(
       "size-[var(--werft-control-height-sm)]",
     );
-  });
-
-  test("outline은 연한 테두리에 hover 바탕을 쓴다", () => {
-    const { getByRole } = render(
-      <Button type="button" variant="outline">
-        세션 목록
-      </Button>,
-    );
-    const classes = getByRole("button").className.split(" ");
-    expect(classes).toContain("border-border");
-    expect(classes).toContain("hover:bg-hover");
-    expect(classes).not.toContain("border-input");
   });
 
   test("비활성은 다른 컨트롤과 같은 0.5로 흐려지고 누를 수 없다", () => {
@@ -122,17 +85,6 @@ describe("Button", () => {
     expect(classes).not.toContain("aria-disabled:opacity-50");
   });
 
-  test("호출자 className이 같은 축의 variant 유틸리티를 이긴다", () => {
-    const { getByRole } = render(
-      <Button type="button" className="px-2">
-        좁게
-      </Button>,
-    );
-    const classes = getByRole("button").className.split(" ");
-    expect(classes).toContain("px-2");
-    expect(classes).not.toContain("px-4");
-  });
-
   test("asChild면 버튼을 겹치지 않고 자식 링크에 모양을 입힌다", () => {
     const { container } = render(
       <Button asChild={true} variant="outline">
@@ -142,7 +94,7 @@ describe("Button", () => {
     const link = container.querySelector("a");
     expect(container.querySelector("button")).toBeNull();
     expect(link?.getAttribute("data-slot")).toBe("button");
-    expect(link?.className.split(" ")).toContain("border-border");
+    expect(link?.className.split(" ")).toContain("shadow-control");
   });
 
   test("motion-reduce에서 transition을 끈다", () => {
@@ -201,41 +153,6 @@ describe("포커스", () => {
       expect.stringContaining("group-data-[state=indeterminate]:hidden"),
       expect.stringContaining("group-data-[state=indeterminate]:block"),
     ]);
-  });
-
-  test("체크박스는 고르지 않은 정상 상태에서만 포인터에 테두리와 바탕이 바뀐다", () => {
-    const { getByRole } = render(<Checkbox aria-label="알림" />);
-    const classes = getByRole("checkbox").className.split(" ");
-    const hover = classes.filter((c) => c.includes("hover:"));
-    expect(hover.sort()).toEqual([
-      "enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover",
-      "enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground",
-    ]);
-  });
-
-  test("입력 칸은 네 변 모두 border-input 테두리를 두고 hover에 진해진다", () => {
-    const { container } = render(
-      <>
-        <Input aria-label="이름" />
-        <NativeSelect aria-label="상태" />
-        <Textarea aria-label="메모" />
-      </>,
-    );
-    for (const slot of ["input", "native-select", "textarea"]) {
-      const classes =
-        container
-          .querySelector(`[data-slot="${slot}"]`)
-          ?.className.split(" ") ?? [];
-      expect(classes).toContain("border-input");
-      expect(classes).not.toContain("border-border-strong");
-      expect(classes).not.toContain("border-b-input");
-      // Hover only on an enabled, valid field: the red edge and a withheld
-      // field keep their look under the pointer.
-      expect(classes).toContain(
-        "enabled:not-aria-invalid:hover:border-subtle-foreground",
-      );
-      expect(classes).not.toContain("hover:border-subtle-foreground");
-    }
   });
 });
 

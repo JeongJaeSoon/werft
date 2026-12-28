@@ -39,6 +39,11 @@ type Run = {
   /** That manual run was started after this run, so the list names it first. */
   manualIsNewer?: boolean;
   listFails?: boolean;
+  /** Tags of versions CHANGELOG.md does not list. */
+  unlisted?: string[];
+  /** Tags with no published Release: it is absent, or a draft. */
+  unpublished?: string[];
+  releasesFail?: boolean;
   /** How many reads of the run list do not show this run, or the fix, yet. */
   lagging?: number;
   /** This run is a rerun: its attempt, and the attempt the list shows. */
@@ -77,7 +82,18 @@ function ask(tags: Tags, run: Run) {
     const origin = join(directory, "origin");
     mkdirSync(origin);
     git(origin, "init", "-q", "-b", "main");
+    // Each commit's CHANGELOG.md lists the versions tagged on it first, but
+    // for the ones a test names in `unlisted`.
+    let listed = "";
     const commit = (message: string) => {
+      const own = Object.entries(tags)
+        .filter(([tag, at]) => at === message && !run.unlisted?.includes(tag))
+        .map(([tag]) => `## ${tag}\n`);
+      const before = listed;
+      listed = own.join("") + listed;
+      writeFileSync(join(origin, "CHANGELOG.md"), listed);
+      if (message === "side") listed = before;
+      git(origin, "add", ".");
       git(origin, "commit", "-q", "--allow-empty", "-m", message);
       return git(origin, "rev-parse", "HEAD");
     };
@@ -126,9 +142,26 @@ function ask(tags: Tags, run: Run) {
     const bin = join(directory, "bin");
     mkdirSync(bin);
     const calls = join(directory, "calls.log");
+    // Of the unpublished ones the first is a draft, the others are absent.
+    writeFileSync(
+      join(directory, "releases"),
+      JSON.stringify(
+        Object.keys(tags)
+          .filter((tag) => !run.unpublished?.slice(1).includes(tag))
+          .map((tag) => ({
+            tag_name: tag,
+            draft: run.unpublished?.[0] === tag,
+          })),
+      ),
+    );
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env bash
+case "$*" in *"/releases?"*)
+  [ -z "\${FAKE_RELEASES_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+  jq -r "\${!#}" "${directory}/releases"
+  exit 0 ;;
+esac
 printf '%s\\n' "$*" >>"${calls}"
 if [ -n "\${FAKE_LIST_FAILS:-}" ]; then echo "gh: HTTP 502" >&2; exit 1; fi
 # The list shows neither this run nor the fix until it has caught up.
@@ -158,6 +191,7 @@ printf '%s\\n' "\${FAKE_OLD}"
         FAKE_FRESH: fresh.join("\n"),
         FAKE_OLD: old.join("\n"),
         FAKE_LIST_FAILS: run.listFails ? "1" : "",
+        FAKE_RELEASES_FAIL: run.releasesFail ? "1" : "",
         FAKE_PUSH: run.manual === "c5" ? history.c5 : "",
       },
     });
@@ -299,7 +333,54 @@ describe("pages-target.sh", () => {
         { ref: "refs/tags/v9.0.0", at: "side", manual: "side" },
       );
       expect(got).toMatchObject({ exitCode: 0, at: "c2", source: "v1.4.0" });
-      expect(got.stdout).toContain("v9.0.0 is not on main");
+      expect(got.stdout).toMatch(/v9\.0\.0 is not counted .* is not on main/);
+    },
+    SLOW,
+  );
+
+  test(
+    "a tag on main that is no release, or whose Release is not published, changes nothing, and is named",
+    () => {
+      const got = ask(
+        {
+          ...released,
+          "v9.9.9": "c4",
+          "v9.9.8": "c1",
+          "v1.5.0": "c3",
+          "v1.6.0": "c4",
+        },
+        {
+          ref: "refs/tags/v1.4.0",
+          at: "c2",
+          unlisted: ["v9.9.9", "v9.9.8"],
+          unpublished: ["v1.5.0", "v1.6.0"],
+        },
+      );
+      expect(got).toMatchObject({ exitCode: 0, at: "c2", source: "v1.4.0" });
+      for (const tag of ["v9.9.9", "v9.9.8", "v1.5.0", "v1.6.0"]) {
+        expect(got.stdout).toContain(`${tag} is not counted as a release`);
+      }
+    },
+    SLOW,
+  );
+
+  test(
+    "tags of which none is a published release, or an unread list, deploy nothing, a docs fix neither",
+    () => {
+      const run = {
+        ref: "refs/heads/main",
+        event: "workflow_dispatch",
+        at: "c3",
+      } as const;
+      for (const [more, why] of [
+        [{ unlisted: ["v1.3.0", "v1.4.0"] }, "none of the stable v* tags"],
+        [{ releasesFail: true }, "could not read the release v1.4.0"],
+      ] as [Partial<Run>, string][]) {
+        const got = ask(released, { ...run, ...more });
+        expect(got.exitCode).toBe(1);
+        expect(got.stderr).toContain(why);
+        expect(got.at).toBeUndefined();
+      }
     },
     SLOW,
   );

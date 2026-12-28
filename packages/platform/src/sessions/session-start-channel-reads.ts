@@ -1,7 +1,20 @@
 import type { SlackStartChannel } from "@werft-ai/contracts";
-import type { Caller, ChannelNameGate } from "../access-control/index.ts";
 import type {
+  Caller,
+  ChannelNameGate,
+  ConversationChannels,
+  SearchedChannels,
+} from "../access-control/index.ts";
+import {
+  type ChatNamer,
+  readableChatText,
+  withoutChannelLabels,
+} from "../titles/index.ts";
+import { withOwnAccounts } from "./own-accounts-read.ts";
+import type {
+  SearchedStartChannels,
   SessionStartChannels,
+  StartChannelAnswer,
   StartPlace,
 } from "./ports/session-start-channels.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
@@ -18,18 +31,59 @@ export function channelNameGate(namer: SessionStartChannels): ChannelNameGate {
   };
 }
 
+/**
+ * The channels of conversations as a caller may see them, judged as a
+ * session's channel is; null for one Slack could not say anything of.
+ */
+export function conversationChannels(
+  namer: SessionStartChannels,
+): ConversationChannels {
+  const { answersOf } = startChannelReads(namer);
+  return async (caller, places) =>
+    (await answersOf(caller, places)).map((answer) =>
+      answer?.unconfirmed ? null : answer,
+    );
+}
+
+/** As `conversationChannels`, for the many channels a search goes through. */
+export function searchedChannels(
+  namer: SearchedStartChannels,
+): SearchedChannels {
+  return async (caller, places) => {
+    const viewer = {
+      workspaceId: caller.ownerId,
+      viewerUserId: nameViewerOf(caller),
+    };
+    return (await namer.namedInSearch(viewer, places)).map((answer) =>
+      answer.unconfirmed ? null : answer,
+    );
+  };
+}
+
+// A key is no member of any channel, whoever made it.
+const nameViewerOf = ({ actor }: Caller): string | null =>
+  actor?.apiKeyId ? null : (actor?.userId ?? null);
+
 /** Names the Slack channels a read started in, for the caller. */
 export function startChannelReads(namer: SessionStartChannels | undefined) {
-  // One ask per place. A key is no member of any channel, whoever made it.
   async function startChannelsOf(
     actor: Caller,
     places: readonly (StartPlace | null | undefined)[],
   ): Promise<(SlackStartChannel | null)[]> {
+    return (await answersOf(actor, places)).map(
+      (answer) =>
+        answer && { name: answer.name, is_private: answer.is_private },
+    );
+  }
+
+  // One ask per place.
+  async function answersOf(
+    actor: Caller,
+    places: readonly (StartPlace | null | undefined)[],
+  ): Promise<(StartChannelAnswer | null)[]> {
     if (namer === undefined) return places.map(() => null);
-    const viewerUserId = actor.actor?.apiKeyId
-      ? null
-      : (actor.actor?.userId ?? null);
-    const asked = new Map<string, Promise<SlackStartChannel | null>>();
+    const viewerUserId = nameViewerOf(actor);
+    const asked = new Map<string, Promise<StartChannelAnswer | null>>();
     return Promise.all(
       places.map((place) => {
         if (!place) return null;
@@ -43,7 +97,11 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
               channelId: place.channelId,
               viewerUserId,
             })
-            .catch(() => ({ name: null, is_private: true }));
+            .catch(() => ({
+              name: null,
+              is_private: true,
+              unconfirmed: true as const,
+            }));
           asked.set(key, answer);
         }
         return answer;
@@ -77,31 +135,121 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
-  /** The turns as shown: the channel and the bot of each named. */
+  /** The names an agent's Slack texts are read with, each asked once. */
+  function textNamer(
+    workspaceId: string,
+    agentId: string,
+    viewerUserId: string | null,
+  ): ChatNamer {
+    const once = (ask: (id: string) => Promise<string | null>) => {
+      const asked = new Map<string, Promise<string | null>>();
+      return (id: string) => {
+        const answer = asked.get(id) ?? ask(id).catch(() => null);
+        asked.set(id, answer);
+        return answer;
+      };
+    };
+    return {
+      person: once(
+        async (userId) =>
+          (await namer?.personName?.({ workspaceId, agentId, userId })) ?? null,
+      ),
+      channel: once(
+        async (channelId) =>
+          (
+            await namer?.named({
+              workspaceId,
+              agentId,
+              channelId,
+              viewerUserId,
+            })
+          )?.name ?? null,
+      ),
+    };
+  }
+
+  /**
+   * What people wrote in Slack, as they read it there. A name the caller is
+   * not told stays its id, with no label, for the screen to put in words. A
+   * turn that runs a Slack message again has no message of its own there; any
+   * other may quote one, and keeps all but the labels.
+   */
+  async function wordsOf(actor: Caller, turns: readonly TurnRecord[]) {
+    const namers = new Map<string, ChatNamer>();
+    return Promise.all(
+      turns.map(async (turn) => {
+        const { message, person_message, brief } = turn;
+        const agentId = turn.slackPlace?.agentId ?? turn.agentId;
+        let read = async (text: string) => withoutChannelLabels(text);
+        if (agentId && (turn.slackPlace || turn.channel === "slack")) {
+          const names =
+            namers.get(agentId) ??
+            textNamer(actor.ownerId, agentId, nameViewerOf(actor));
+          namers.set(agentId, names);
+          read = (text) =>
+            readableChatText(text, names, (sign, id) => `<${sign}${id}>`);
+        }
+        return {
+          message: await read(message),
+          ...(person_message == null
+            ? {}
+            : { person_message: await read(person_message) }),
+          ...(brief === undefined
+            ? {}
+            : {
+                brief: {
+                  goal: await read(brief.goal),
+                  done_when:
+                    brief.done_when === null
+                      ? null
+                      : await read(brief.done_when),
+                },
+              }),
+        };
+      }),
+    );
+  }
+
+  /**
+   * The turns as shown: the channel and the bot of each named, and why it
+   * left the asker's own accounts unused told to them alone.
+   */
   async function shownTurnsOf<T extends TurnRecord>(
     actor: Caller,
     turns: readonly T[],
   ) {
-    const [channels, bots] = await Promise.all([
+    const [channels, bots, words] = await Promise.all([
       startChannelsOf(
         actor,
         turns.map((turn) => turn.slackPlace),
       ),
       botNamesOf(actor, turns),
+      wordsOf(actor, turns),
     ]);
-    return turns.map(
-      ({ slackPlace: _place, slackBot: _bot, ...turn }, index) => {
-        const name = bots[index];
-        return {
-          ...turn,
-          slack_channel: channels[index] ?? null,
-          ...(turn.requester && name
-            ? { requester: { ...turn.requester, name } }
-            : {}),
-        };
-      },
-    );
+    return turns.map((record, index) => {
+      const {
+        agentId: _agent,
+        slackPlace: _place,
+        slackBot: _bot,
+        ...turn
+      } = withOwnAccounts(record, actor);
+      const name = bots[index];
+      return {
+        ...turn,
+        ...words[index],
+        slack_channel: channels[index] ?? null,
+        ...(turn.requester && name
+          ? { requester: { ...turn.requester, name } }
+          : {}),
+      };
+    });
   }
 
-  return { startChannelsOf, startChannelOf, shownTurnsOf };
+  return {
+    answersOf,
+    startChannelsOf,
+    startChannelOf,
+    shownTurnsOf,
+    textNamer,
+  };
 }

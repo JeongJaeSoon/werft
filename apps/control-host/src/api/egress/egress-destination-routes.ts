@@ -1,6 +1,7 @@
 import {
   createPostgresApiConnectionStore,
   createPostgresEgressAllowRequestStore,
+  createPostgresEgressCaStore,
   createPostgresEgressDestinationStore,
   savedRedirectHosts,
 } from "@werft-ai/db";
@@ -11,27 +12,16 @@ import {
   createEgressCaService,
   createEgressDestinationService,
   type EgressDestinationNetworkCheck,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
-import { monitoringHost } from "../../monitoring/destinations.ts";
+import { monitoringHosts } from "../../monitoring/destinations.ts";
 import type { ApiRouter } from "../app.ts";
-import { loadSecretKey } from "../catalog-config.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
 import { registerApiConnectionRoutes } from "../routes/extensions/api-connections/routes.ts";
 import { registerEgressAllowRequestRoutes } from "../routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "../routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "../routes/workers/egress-destinations.ts";
-import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
-
-/** The process's master key, which server startup already loaded; null when unreadable. */
-function keyOrNull(): SecretKey | null {
-  try {
-    return loadSecretKey(process.env);
-  } catch {
-    return null;
-  }
-}
 
 type EgressDestinationDeps = {
   db: Parameters<typeof createPostgresEgressDestinationStore>[0];
@@ -58,7 +48,7 @@ export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
     redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
-    collectorHost: () => monitoringHost(deps.db),
+    collectorHosts: () => monitoringHosts(deps.db),
   });
 }
 
@@ -69,10 +59,7 @@ export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
  * same way when allowed, and the certificate authority of inspected HTTPS.
  */
 export function egressDestinationRoutes(
-  deps: EgressDestinationDeps & {
-    /** Left out, this process's master key (`egressCaStoreOf`). */
-    secretKey?: SecretKey | undefined;
-  },
+  deps: EgressDestinationDeps & { secretKey: SecretBox },
 ): (router: ApiRouter) => void {
   const service = egressDestinationServiceOf(deps);
   const credential = egressCredentialRoutesOf(deps.db, deps.objectStoreUrl);
@@ -83,7 +70,7 @@ export function egressDestinationRoutes(
   });
   const ca = createEgressCaService({
     authorization: deps.authorization,
-    store: egressCaStoreOf(deps.db, deps.secretKey),
+    store: createPostgresEgressCaStore(deps.db, () => deps.secretKey),
   });
   return (router) => {
     registerApiConnectionRoutes(
@@ -92,7 +79,7 @@ export function egressDestinationRoutes(
         authorization: deps.authorization,
         store: createPostgresApiConnectionStore(
           deps.db,
-          deps.secretKey ?? keyOrNull(),
+          deps.secretKey,
           async (workspaceId) => {
             const [routed, modelEndpoint] = await Promise.all([
               credential.routed(workspaceId),

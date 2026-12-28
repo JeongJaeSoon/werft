@@ -1,0 +1,100 @@
+name: Release PR
+
+# Keeps the one release pull request at what main would release now
+# (.github/scripts/release-pr.ts). Merging it is the release (images.yml).
+#
+# It runs for each push to main, when the Images run of a release ended, and
+# when a person opens or edits the release pull request, whose text holds the
+# number they chose. It always reads main, never the branch, which only this
+# workflow writes.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Images]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, edited]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # What the pull request's size table compares. It installs packages, so it
+  # holds no right to change anything. A size over its total does not stop the
+  # table; the pull request's own check and the release gate refuse it.
+  sizes:
+    if: >-
+      github.event_name == 'workflow_run'
+      && (github.event.workflow_run.event == 'workflow_dispatch'
+        || startsWith(github.event.workflow_run.head_commit.message, 'chore(release): v'))
+      || github.event_name == 'pull_request'
+      && github.head_ref == 'release/next'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      || github.event_name == 'push'
+      || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - name: Measure main and the release before
+        run: |
+          mkdir sizes
+          previous=$(bun .github/scripts/release-pr.ts previous)
+          git worktree add --quiet --detach "$RUNNER_TEMP/previous" "$previous"
+          measure() {
+            (cd "$1" && scripts/bun-install.sh --frozen-lockfile >&2 && bun .github/scripts/bundle-size.ts) >"sizes/$2" \
+              || echo "::warning::bundle-size.ts failed for $2"
+          }
+          measure . main.txt
+          measure "$RUNNER_TEMP/previous" previous.txt
+          cat sizes/main.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bundle-sizes
+          path: sizes
+          if-no-files-found: error
+
+  refresh:
+    needs: sizes
+    if: '!cancelled() && needs.sizes.result != ''skipped'''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One at a time. Of the ones waiting GitHub keeps the newest, and each
+    # reads main and the pull request when it starts.
+    concurrency:
+      group: release-pr
+      cancel-in-progress: false
+    permissions:
+      # Whether a release still runs.
+      actions: read
+      # The branch release/next.
+      contents: write
+      pull-requests: write
+    steps:
+      # Every commit and tag, no old file: the script asks which commit last
+      # changed CHANGELOG.md.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/bun-setup
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          name: bundle-sizes
+          path: ${{ runner.temp }}/sizes
+      - name: Refresh the release pull request
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/release-pr.ts refresh "$RUNNER_TEMP/sizes"

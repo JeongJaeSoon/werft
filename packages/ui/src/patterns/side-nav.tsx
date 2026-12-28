@@ -36,14 +36,16 @@ const WIDE = {
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
-  list: "max-md:hidden md:-m-1 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
+  // The list hangs a row's side padding (10px) out, so its words start on the
+  // page title's edge.
+  list: "max-md:hidden md:-my-1 md:-mr-1 md:-ml-3.5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
 } as const;
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
 const FOLDED_BAR_TOP = "top-0";
-// A jump lands a section below the 40px bar (plus 16), whatever scroll margin
+// A jump lands a section below the 45px bar (plus 15), whatever scroll margin
 // the section sets itself on a wide screen.
-const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-14";
+const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-15";
 // PageFrame's padding, so the folded line runs to the frame's edges.
 const FOLDED_BAR_BLEED = "-mx-4 px-4";
 
@@ -138,7 +140,7 @@ export function SideNav({
       data-slot="side-nav"
       aria-label={label}
       className={cn(
-        "sticky z-10 border-b bg-surface",
+        "sticky z-10 border-b bg-background",
         FOLDED_BAR_TOP,
         FOLDED_BAR_BLEED,
         WIDE.nav,
@@ -151,7 +153,7 @@ export function SideNav({
           <button
             ref={toggle}
             type="button"
-            className="flex h-[calc(var(--spacing)*10-1px)] w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
+            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
           >
             <span className="flex-none text-caption leading-5 text-subtle-foreground">
               {label}
@@ -167,7 +169,7 @@ export function SideNav({
         <SheetContent
           title={label}
           closeLabel={closeLabel}
-          className="[&_[data-slot=side-nav-link]]:h-10"
+          className="[&_[data-slot=side-nav-link]]:min-h-11"
           // Handlers above the sheet in the page do not see its Escape.
           onKeyDown={(event) => {
             if (event.key === "Escape") event.stopPropagation();
@@ -244,8 +246,10 @@ export function SideNavLink({
       asChild
       variant="ghost"
       className={cn(
-        "w-full justify-start border-0 px-2.5 font-normal",
-        current && "bg-hover font-medium text-foreground",
+        // A name longer than the list is wide goes on to a second line.
+        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2.5 py-1.5 text-left font-normal leading-5",
+        current &&
+          "bg-sidebar-selected font-medium text-sidebar-selected-text hover:bg-sidebar-selected hover:text-sidebar-selected-text",
         className,
       )}
       data-slot="side-nav-link"
@@ -270,6 +274,8 @@ export type SideNavSectionGroup = {
     /** The id of the element the page gives this section. */
     readonly id: string;
     readonly label: string;
+    /** How many the section lists, after its label. */
+    readonly count?: number | undefined;
   }[];
 };
 
@@ -317,6 +323,11 @@ export function SideNavSections({
       }}
     >
       {item.label}
+      {item.count === undefined ? null : (
+        <span className="font-normal text-caption text-muted-foreground tabular-nums">
+          {item.count}
+        </span>
+      )}
     </SideNavLink>
   );
   return (

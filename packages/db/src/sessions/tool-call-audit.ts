@@ -8,7 +8,9 @@ import {
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import {
+  REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_DENIED,
   type ToolAuditOutcome,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
@@ -70,7 +72,7 @@ export async function keepToolAudits(
         })
       : undefined;
   await noteSessionSignals(tx, telling, append.session.id, {
-    refused: outcome?.notPermitted ?? 0,
+    refused: outcome?.refused ?? 0,
     masked: fresh.reduce((sum, event) => sum + (event.masked_secrets ?? 0), 0),
   });
   return outcome;
@@ -96,7 +98,7 @@ async function insertToolCallAudits(
     duplicates: 0,
     conflicts: 0,
     unverified: 0,
-    notPermitted: 0,
+    refused: 0,
   };
   if (append.reports.length === 0) return outcome;
   const { session, attemptId, turn } = append;
@@ -151,9 +153,16 @@ async function insertToolCallAudits(
     if (isApprovalBasis(basis)) {
       const request =
         pendingRequestId === null ? undefined : requests.get(pendingRequestId);
+      // The denial stopped the turn, and all its worker saw was the stop.
+      if (
+        basis === "approval_cancelled" &&
+        request?.settledReason === REQUEST_DENIED
+      ) {
+        basis = "approval_denied";
+      }
       if (
         request !== undefined &&
-        verifiesApproval(report, request, {
+        verifiesApproval({ ...report, basis }, request, {
           attemptId,
           turnRowId: turn.id,
           granted: grants.get(request.requestId),
@@ -161,7 +170,8 @@ async function insertToolCallAudits(
           at: append.now,
         })
       ) {
-        answer = answerCopy(request);
+        // An allow dropped with its turn let nothing through.
+        answer = basis === "approval_cancelled" ? null : answerCopy(request);
         if (basis === "approval") approvedElsewhere.add(request.requestId);
       } else if (
         request !== undefined &&
@@ -206,10 +216,16 @@ async function insertToolCallAudits(
     .insert(toolCallAudits)
     .values(rows)
     .onConflictDoNothing()
-    .returning({ basis: toolCallAudits.basis });
+    .returning({
+      basis: toolCallAudits.basis,
+      callKey: toolCallAudits.callKey,
+    });
   outcome.inserted = inserted.length;
-  outcome.notPermitted = inserted.filter(
-    ({ basis }) => basis === "not_permitted",
+  // A blocked call a person was asked about is counted as its request is
+  // registered, and its report carries no `classifierBlocked`.
+  outcome.refused = inserted.filter(
+    ({ basis, callKey }) =>
+      basis === "not_permitted" || fresh.get(callKey)?.classifierBlocked,
   ).length;
   return outcome;
 }
@@ -492,7 +508,12 @@ function basisMatchesRow(
     case "approval_expired":
       return decision === null && endedBy(request, at) === "expired";
     case "approval_cancelled":
-      return decision === null && endedBy(request, at) === "cancelled";
+      // An allow another's denial dropped never reached the call.
+      return (
+        (decision === null ||
+          request.settledReason === REQUEST_CANCELLED_BY_DENIAL) &&
+        endedBy(request, at) === "cancelled"
+      );
     default:
       return false;
   }
@@ -572,7 +593,12 @@ function isResendOf(
 ): boolean {
   const unverified =
     row.basis === "approval_unverified" && isApprovalBasis(report.basis);
-  const basis = row.basis === "session_approval" ? "approval" : row.basis;
+  const basis =
+    row.basis === "session_approval"
+      ? "approval"
+      : row.basis === "approval_denied" && report.basis === "approval_cancelled"
+        ? report.basis
+        : row.basis;
   return (
     row.toolName === report.toolName &&
     row.inputSha256 === report.inputSha256 &&

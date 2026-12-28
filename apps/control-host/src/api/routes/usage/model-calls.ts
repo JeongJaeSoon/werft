@@ -4,6 +4,7 @@ import {
   modelCallBusyResponseSchema,
   modelCallConnectionsQuerySchema,
   modelCallConnectionsResponseSchema,
+  modelCallDetailQuerySchema,
   modelCallDetailResponseSchema,
   modelCallDurationResponseSchema,
   modelCallFileQuerySchema,
@@ -91,7 +92,7 @@ export function registerModelCallRoutes(
       name: "model-calls",
       heading: modelCallsHeading(language),
       chunks,
-      linesOf: (calls) => modelCallsLines(language, calls),
+      linesOf: (chunk) => modelCallsLines(language, chunk),
     });
   });
 
@@ -108,7 +109,8 @@ export function registerModelCallRoutes(
   // After those above: each of their paths would be a call's number here.
   apiRoute(router, "getModelCall", async (context) => {
     const { id } = requireParams(context, modelCallIdParamsSchema);
-    const call = await service.getModelCall(context.get("caller"), id);
+    const query = requireQuery(context, modelCallDetailQuerySchema);
+    const call = await service.getModelCall(context.get("caller"), id, query);
     return jsonWithSchema(context, modelCallDetailResponseSchema, call);
   });
 }

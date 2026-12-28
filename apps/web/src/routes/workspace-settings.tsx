@@ -40,7 +40,7 @@ import { WorkspaceNameRow } from "./workspace-name.tsx";
 // GitHub-style settings: one column of sections, each a title over a rule,
 // labels above their fields and help under them.
 export const SECTIONS =
-  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
+  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]";
 export const SETTINGS_CARD = "flex flex-col gap-4";
 
 export type OnOutcome = (outcome: Outcome | null) => void;
@@ -103,9 +103,16 @@ function Basics() {
         <>
           <WorkspaceNameRow />
           <SettingRow
+            stackOnPhone
             title={t("workspace.id")}
             description={t("workspace.idHint")}
             meta={
+              // Mounted while empty, so the failure put in later is read out.
+              <output className={refused ? "text-description" : "sr-only"}>
+                {refused ? t("apiKeys.copyIdFailed") : null}
+              </output>
+            }
+            actions={
               <>
                 <Code
                   ref={shownId}
@@ -117,23 +124,17 @@ function Basics() {
                 >
                   {workspace?.id}
                 </Code>
-                {/* Mounted while empty, so the failure put in later is read out. */}
-                <output className={refused ? "text-description" : "sr-only"}>
-                  {refused ? t("apiKeys.copyIdFailed") : null}
-                </output>
+                <CopyButton
+                  variant="outline"
+                  size="sm"
+                  value={workspace?.id ?? ""}
+                  label={t("apiKeys.copy")}
+                  description={t("workspace.id")}
+                  copiedMessage={t("workspace.idCopied")}
+                  fallbackField={shownId}
+                  onResult={(ok) => setRefused(!ok)}
+                />
               </>
-            }
-            actions={
-              <CopyButton
-                variant="outline"
-                size="sm"
-                value={workspace?.id ?? ""}
-                label={t("apiKeys.copy")}
-                description={t("workspace.id")}
-                copiedMessage={t("workspace.idCopied")}
-                fallbackField={shownId}
-                onResult={(ok) => setRefused(!ok)}
-              />
             }
           />
         </>
@@ -284,17 +285,20 @@ export function PersonalMcpReview({
   return (
     <SettingsSection
       title={t("workspace.personalReview")}
-      description={t("workspace.personalReviewHint")}
-      descriptionId={hintId}
       rows={
         <SettingRow
           title={t("workspace.personalReviewLabel")}
           meta={
-            reason === undefined ? null : (
-              <Text as="div" variant="meta" id={reasonId}>
-                {reason}
+            <>
+              <Text as="div" variant="meta" id={hintId}>
+                {t("workspace.personalReviewHint")}
               </Text>
-            )
+              {reason === undefined ? null : (
+                <Text as="div" variant="meta" id={reasonId}>
+                  {reason}
+                </Text>
+              )}
+            </>
           }
           status={
             <Text

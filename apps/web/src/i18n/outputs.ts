@@ -21,7 +21,7 @@ export const outputsKo = {
     "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, out/ 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
   "session.achievements.state.auto": "집계됨",
   "session.achievements.state.confirmed": "확인됨",
-  "session.achievements.state.needs_review": "확인 필요",
+  "session.achievements.state.needs_review": "확인 대기",
   "session.achievements.state.rejected": "거절됨",
   "session.achievements.probability": "정의에 맞을 확률 {probability}",
   "session.achievements.probabilityThreshold":
@@ -42,8 +42,8 @@ export const outputsKo = {
   "session.achievements.status.failed": "판정 실패",
   "session.achievements.status.skipped": "판정 건너뜀",
   "session.achievements.trigger.evidence": "근거 바뀜",
-  "session.achievements.trigger.pr_merged": "근거 바뀜(PR 머지)",
-  "session.achievements.rejudgedAfterMerge": "머지 뒤 다시 판정",
+  "session.achievements.trigger.pr_merged": "근거 바뀜(PR 병합)",
+  "session.achievements.rejudgedAfterMerge": "병합 뒤 다시 판정",
   "session.achievements.trigger.turns": "턴 주기",
   "session.achievements.trigger.idle": "세션 멈춤",
   "session.achievements.trigger.manual": "다시 판정 요청",
@@ -65,7 +65,7 @@ export const outputsKo = {
   "session.outcomes.event.COMMENT": "코멘트",
   "session.outcomes.otherSessionPullRequest": "다른 세션이 연 PR",
   "session.outcomes.state.open": "열림",
-  "session.outcomes.state.merged": "머지됨",
+  "session.outcomes.state.merged": "병합됨",
   "session.outcomes.state.closed": "닫힘",
   "session.changes.title": "변경 사항",
   "session.changes.menu": "{name} 메뉴",
@@ -81,7 +81,10 @@ export const outputsKo = {
     "마지막 확인에서 GitHub 요청이 실패했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.github_refused":
     "마지막 확인이 GitHub 설정에서 거절됐습니다. 상태는 그 전에 확인한 값입니다.",
-  "session.refusals.title": "최근 GitHub 거절",
+  "session.refusals.title": "최근 거절된 GitHub 작업",
+  "session.refusals.by.policy": "Werft 설정에서 거절",
+  "session.refusals.by.platform": "Werft에서 거절",
+  "session.refusals.by.github": "GitHub에서 거절",
   "session.github.title": "GitHub 작업",
   "session.github.state.sent": "보냈고 결과는 아직 모름",
   "session.github.state.pushed": "push됨",
@@ -93,6 +96,20 @@ export const outputsKo = {
     "push는 됐지만 업데이트하면서 PR은 열리지 않았습니다. 이어서 말하면 PR을 엽니다.",
   "session.github.reason.pullRequestUnknown":
     "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
+  "session.github.reason.notOnGithub":
+    "보내는 중에 연결이 끊겨 push되지 않았습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.reason.saidByPerson":
+    "사람이 GitHub에서 확인하고 고른 결과입니다.",
+  "session.github.later.pushed":
+    "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.",
+  "session.github.later.openable": "이 커밋으로 PR을 열 수 있습니다.",
+  "session.github.later.refused":
+    "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.unconfirmed": "push됐는지 확인하지 못했습니다.",
+  "session.github.unconfirmed.choose":
+    "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+  "session.github.unconfirmed.pushed": "push됨",
+  "session.github.unconfirmed.refused": "push 안 됨",
   "session.github.showEarlier": "같은 이름의 이전 push {count}건 보기",
   "session.github.hideEarlier": "이전 push 접기",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
@@ -117,7 +134,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、out/ ファイルや会話が根拠の成果は確認すると集計されます。",
   "session.achievements.state.auto": "集計済み",
   "session.achievements.state.confirmed": "確認済み",
-  "session.achievements.state.needs_review": "要確認",
+  "session.achievements.state.needs_review": "確認待ち",
   "session.achievements.state.rejected": "却下",
   "session.achievements.probability": "定義に合う確率 {probability}",
   "session.achievements.probabilityThreshold":
@@ -146,7 +163,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.achievements.trigger.idle": "セッション停止",
   "session.achievements.trigger.manual": "再判定の依頼",
   "session.achievements.count": "判定 {count} 回",
-  "session.achievements.cost": "判定コスト {cost} (セッションのコストとは別)",
+  "session.achievements.cost": "判定費用 {cost} (セッション費用とは別)",
   "session.achievements.rejudge": "再判定",
   "session.achievements.error.judge_unavailable": "判定器なし",
   "session.achievements.error.outputs_unavailable":
@@ -182,7 +199,10 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "前回の確認で GitHub へのリクエストが失敗しました。状態はその前に確認した値です。",
   "session.outcomes.checkError.github_refused":
     "前回の確認は GitHub の設定で拒否されました。状態はその前に確認した値です。",
-  "session.refusals.title": "最近の GitHub 拒否",
+  "session.refusals.title": "最近拒否された GitHub の作業",
+  "session.refusals.by.policy": "Werft の設定で拒否",
+  "session.refusals.by.platform": "Werft が拒否",
+  "session.refusals.by.github": "GitHub が拒否",
   "session.github.title": "GitHub 作業",
   "session.github.state.sent": "送信済み、結果はまだ不明",
   "session.github.state.pushed": "push 済み",
@@ -194,6 +214,20 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "push は済みましたが、アップデートにより PR は作成されませんでした。続けて伝えると、PR を作成します。",
   "session.github.reason.pullRequestUnknown":
     "push は済みましたが、PR が作成されたかは確認できませんでした。GitHub で確認してください。",
+  "session.github.reason.notOnGithub":
+    "送信中に接続が切れ、push されませんでした。続けて伝えると、もう一度 push します。",
+  "session.github.reason.saidByPerson":
+    "人が GitHub で確認して選んだ結果です。",
+  "session.github.later.pushed":
+    "push されていないと記録した後に、GitHub から push 済みとの応答がありました。",
+  "session.github.later.openable": "このコミットで PR を作成できます。",
+  "session.github.later.refused":
+    "push 済みと記録した後に、GitHub から受け付けなかったとの応答がありました。続けて伝えると、もう一度 push します。",
+  "session.github.unconfirmed": "push されたか確認できませんでした。",
+  "session.github.unconfirmed.choose":
+    "push されたか確認できませんでした。GitHub でブランチを見て選んでください。",
+  "session.github.unconfirmed.pushed": "push 済み",
+  "session.github.unconfirmed.refused": "push されていない",
   "session.github.showEarlier": "同じ名前の以前の push を {count} 件表示",
   "session.github.hideEarlier": "以前の push を閉じる",
   "session.attribution.coAuthor": "コミットの共同作成者: {login}",
@@ -284,7 +318,10 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "At the last check the request to GitHub failed. The state shown is from the check before.",
   "session.outcomes.checkError.github_refused":
     "The last check was refused by the GitHub settings. The state shown is from the check before.",
-  "session.refusals.title": "Recent GitHub refusals",
+  "session.refusals.title": "Recently refused GitHub work",
+  "session.refusals.by.policy": "Refused by Werft settings",
+  "session.refusals.by.platform": "Refused by Werft",
+  "session.refusals.by.github": "Refused by GitHub",
   "session.github.title": "GitHub work",
   "session.github.state.sent": "Sent, result not known yet",
   "session.github.state.pushed": "Pushed",
@@ -296,6 +333,20 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The push went through, but an update kept its PR from being opened. Ask again to open it.",
   "session.github.reason.pullRequestUnknown":
     "The push went through, but whether its PR is open could not be checked. Look at it on GitHub.",
+  "session.github.reason.notOnGithub":
+    "The connection dropped while sending, so this was not pushed. Ask again to push it.",
+  "session.github.reason.saidByPerson":
+    "Someone checked GitHub and chose this result.",
+  "session.github.later.pushed":
+    "After this was recorded as not pushed, GitHub answered that it was.",
+  "session.github.later.openable": "A PR can be opened from this commit.",
+  "session.github.later.refused":
+    "After this was recorded as pushed, GitHub answered that it did not take it. Ask again to push it.",
+  "session.github.unconfirmed": "Could not confirm whether this was pushed.",
+  "session.github.unconfirmed.choose":
+    "Could not confirm whether this was pushed. Check the branch on GitHub, then choose.",
+  "session.github.unconfirmed.pushed": "Pushed",
+  "session.github.unconfirmed.refused": "Not pushed",
   "session.github.showEarlier":
     "Show earlier pushes to the same name ({count})",
   "session.github.hideEarlier": "Hide earlier pushes",

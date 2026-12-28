@@ -337,6 +337,9 @@ describe("Slack payload fixtures: cards", () => {
   test("settled cards: each way a request ends", () => {
     expectFixture("settled-card", {
       "permission-allowed": slackSettledCard(permissionCard({})),
+      "permission-denied-in-a-folder": slackSettledCard(
+        permissionCard({ decision: "deny", context: { folder: "payments" } }),
+      ),
       "permission-allowed-session-on-web": slackSettledCard({
         ...permissionCard({ remember: "session" }, "ko"),
         decidedVia: "web",
@@ -568,6 +571,7 @@ describe("Slack payload fixtures: cards", () => {
                 askId: SESSION,
                 requesterSlackUserId: "U0ASKER",
                 serverName: "linear",
+                threadTs: "1700.0001",
                 kind,
                 connectUrl: "https://app.example/linked-accounts",
               }),
@@ -1193,6 +1197,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
           kind: "conversation_reply",
           sessionId: null,
           body: asWerftNotice({
+            tells: "mentionRetrying",
             text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
             locale: "ko",
           }),
@@ -1204,7 +1209,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
         claim({
           kind: "failure_notice",
           body: {
-            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.capacityWait}`,
+            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.startLate}`,
             locale: "ja",
             link_url: LINK,
             mention_user_ids: ["U0ASKER"],

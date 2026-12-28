@@ -3,11 +3,14 @@ import { type ComponentProps, type JSX, useSyncExternalStore } from "react";
 import { cn } from "../foundations/cn.ts";
 import { formatRelativeTime } from "../foundations/format-relative-time.ts";
 import {
+  formatClockTime,
+  formatDay,
   formatTableDateTime,
   readerTimeZone,
   type TimestampLocale,
   zonedDay,
 } from "../foundations/format-timestamp.ts";
+import { TableHead, TableRow } from "./table.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
 const HOUR_MS = 3_600_000;
@@ -56,6 +59,8 @@ export interface TableTimeProps
   readonly now?: number | Date;
   /** Before yesterday the cell shows the date alone, and its Tooltip the clock too. */
   readonly dateAlone?: boolean | undefined;
+  /** The clock alone, under a heading that says the day (TableDay); the Tooltip has both. */
+  readonly clockAlone?: boolean | undefined;
 }
 
 /**
@@ -68,12 +73,15 @@ export function TableTime({
   locale = "ko",
   now,
   dateAlone,
+  clockAlone = false,
   className,
   ...props
 }: TableTimeProps): JSX.Element {
   useSyncExternalStore(subscribeToDay, today, today);
   const at = now ?? Date.now();
-  const shown = formatTableDateTime(value, locale, { now: at, dateAlone });
+  const shown = clockAlone
+    ? formatClockTime(value, locale)
+    : formatTableDateTime(value, locale, { now: at, dateAlone });
   const full = formatTableDateTime(value, locale, { now: at });
   return (
     <Tooltip>
@@ -98,5 +106,36 @@ export function TableTime({
           : full}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+export interface TableDayProps {
+  /** A time of that day, an ISO string from the API. */
+  readonly value: string;
+  readonly locale?: TimestampLocale;
+  /** How many columns the table has. */
+  readonly columns: number;
+}
+
+/**
+ * The row that heads one day's rows, in a TableBody of their own: "오늘",
+ * "어제" or "12월 9일". The rows under it say the clock alone.
+ */
+export function TableDay({
+  value,
+  locale = "ko",
+  columns,
+}: TableDayProps): JSX.Element {
+  useSyncExternalStore(subscribeToDay, today, today);
+  return (
+    <TableRow data-slot="table-day">
+      <TableHead
+        scope="rowgroup"
+        colSpan={columns}
+        className="md:pt-3 max-md:h-auto max-md:border-0 max-md:first:pl-0"
+      >
+        {formatDay(value, locale)}
+      </TableHead>
+    </TableRow>
   );
 }

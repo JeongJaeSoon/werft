@@ -81,6 +81,9 @@ describe("the topic session ledger in the database", () => {
       basis: "a".repeat(64),
       instructions: { digest: "b".repeat(64), sure: false },
       internal: true,
+      unposted: true,
+      unseen: [{ sessionId: randomUUID(), createdAt: later(-1_000) }],
+      since: later(-2_000),
       ...more,
     };
     await ledger().write(entry);
@@ -128,6 +131,7 @@ describe("the topic session ledger in the database", () => {
       },
     } as unknown as ConversationRuntimeTurn;
     const place = { teamId: "T1", channelId: "C1", ts: "1700000000.000009" };
+    const task = randomUUID();
     const checks = createTopicSessionChecks({
       contexts: {
         recordsDeletedAt: async () => null,
@@ -142,6 +146,11 @@ describe("the topic session ledger in the database", () => {
       },
       turns: { previousTurn: async () => null },
       ledger: ledger(),
+      progress: async () => ({
+        threadOnly: false,
+        leftOut: [],
+        unseen: [{ sessionId: task, createdAt: at }],
+      }),
       instructions: async () => said,
       repositoryReads: async () => said,
       clockNote: async () => said,
@@ -161,8 +170,13 @@ describe("the topic session ledger in the database", () => {
       turnId: turn.turn_id,
       runtimeId,
       sources: {
-        direct: [{ team_id: "T1", channel_id: "C1", ts: place.ts }],
-        inherited: [],
+        messages: {
+          direct: [{ team_id: "T1", channel_id: "C1", ts: place.ts }],
+          inherited: [],
+        },
+        unposted: true,
+        unseen: [{ session_id: task, created_at: at.toISOString() }],
+        since: expect.stringMatching(/^[0-9T:.-]+Z$/),
       },
       internal: true,
       basis: digest,

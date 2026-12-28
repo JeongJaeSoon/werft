@@ -10,18 +10,45 @@ export type StartChannelQuestion = {
 };
 
 /**
+ * `unconfirmed`: Slack did not say what the channel is (it is gone, or Slack
+ * did not answer), so it is only held private.
+ */
+export type StartChannelAnswer = SlackStartChannel & {
+  readonly unconfirmed?: true;
+};
+
+/**
  * The channel as the viewer may see it. A private channel's name goes only
  * to a member; whatever cannot be confirmed is held private with no name.
  * Null for a place that is not a channel (a DM).
  */
 export interface SessionStartChannels {
-  named(question: StartChannelQuestion): Promise<SlackStartChannel | null>;
+  named(question: StartChannelQuestion): Promise<StartChannelAnswer | null>;
   /** The Slack bot's name now; null when it is not known in time. */
   botName(question: {
     workspaceId: string;
     agentId: string;
     userId: string;
   }): Promise<string | null>;
+  /** The name of any Slack account a text mentions, as `botName` gives one. */
+  personName?(question: {
+    workspaceId: string;
+    agentId: string;
+    userId: string;
+  }): Promise<string | null>;
+}
+
+export interface SearchedStartChannels {
+  /**
+   * The channels of a search by name, however many, each answered as `named`
+   * answers it. `unconfirmed` too are those Slack is not asked of, to leave it
+   * room for the rest of the app, and a private one the viewer is not known to
+   * be in or not.
+   */
+  namedInSearch(
+    viewer: Pick<StartChannelQuestion, "workspaceId" | "viewerUserId">,
+    places: readonly StartPlace[],
+  ): Promise<StartChannelAnswer[]>;
 }
 
 /** The Slack bot an instruction came from, and the agent it wrote to. */

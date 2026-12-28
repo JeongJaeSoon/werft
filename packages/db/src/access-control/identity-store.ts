@@ -33,6 +33,7 @@ import {
   revokeOtherLoginSessions,
   revokeWebSession,
 } from "./login-sessions.ts";
+import { newAdminsToldTo } from "./new-admins.ts";
 import {
   noticesEndedByOthers,
   primaryOwnerGivenBy,
@@ -72,6 +73,9 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   noticesEndedByOthers(workspaceId: string, userId: string, since: Date) {
     return noticesEndedByOthers(this.db, workspaceId, userId, since);
+  }
+  newAdminsToldTo(workspaceId: string, userId: string, since: Date) {
+    return newAdminsToldTo(this.db, workspaceId, userId, since);
   }
   consumePasswordReset(input: ConsumePasswordResetInput) {
     return consumePasswordReset(this.db, input);

@@ -1,12 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { SecretKey } from "@werft-ai/platform";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import * as schema from "../schema.ts";
 import { deletedSources, editedSources, workspaces } from "../schema.ts";
+import {
+  EDITED_TEXT_RETENTION_MS,
+  purgeLateEditedTexts,
+} from "./edited-texts.ts";
 import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
@@ -63,7 +68,7 @@ const markedMinutesAgo = (
     .where(sql`${table.workspaceId} = ${workspaceId} AND ${table.ts} = ${ts}`);
 
 describe("Slack source marks", () => {
-  test("the tables keep where a message was, when and (for a delete) why, nothing else", async () => {
+  test("[보안] the tables keep where a message was, when and (for a delete) why, and besides that only an edit's text, sealed and for its time", async () => {
     const found = await db.execute<{ table_name: string; column_name: string }>(
       sql`SELECT table_name, column_name FROM information_schema.columns
         WHERE table_name IN ('deleted_sources', 'edited_sources')
@@ -83,7 +88,40 @@ describe("Slack source marks", () => {
       "edited_sources.ts",
       "edited_sources.edited_at",
       "edited_sources.marked_at",
+      "edited_sources.edited_nonce",
+      "edited_sources.edited_ciphertext",
     ]);
+
+    const where = await workspace();
+    const ts = "1792800000.000050";
+    const words = "the plan for Friday";
+    await createPostgresSlackSourceMarkStore(db, "disabled", {
+      secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
+      rewrite: () => {
+        throw new Error("no message waits");
+      },
+    }).markEdited({ ...where, ts, at: AT }, words, {
+      agentId: randomUUID(),
+      text: words,
+      conversationKey: `${randomUUID()}:${where.channelId}:${ts}`,
+      authorUserId: "U0PERSON",
+    });
+    const kept = async () => (await editedOf(where.workspaceId))[0];
+    const row = await kept();
+    expect(row?.editedCiphertext).not.toBeNull();
+    for (const value of Object.values(row ?? {})) {
+      const bytes =
+        value instanceof Uint8Array ? value : Buffer.from(String(value));
+      expect(Buffer.from(bytes).includes(words)).toBe(false);
+    }
+    const minutes = EDITED_TEXT_RETENTION_MS / MINUTE_MS;
+    await markedMinutesAgo(editedSources, where.workspaceId, ts, minutes + 1);
+    await purgeLateEditedTexts(db, { limit: 10, dryRun: false });
+    expect(await kept()).toMatchObject({
+      ts,
+      editedNonce: null,
+      editedCiphertext: null,
+    });
   });
 
   test("the same delete twice is one mark", async () => {

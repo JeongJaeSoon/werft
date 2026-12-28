@@ -4,14 +4,19 @@ export {
   InboxContext,
   type InboxContextProps,
   InboxRequest,
-  type InboxRequestLabels,
   type InboxRequestProps,
+  InboxRowAnswer,
+  RequestTitle,
 } from "./inbox-request.tsx";
 export type {
   ApprovalLayout,
   SessionAction,
   SessionActionProps,
 } from "./session-actions.tsx";
+export {
+  CarriedConversation,
+  type CarriedConversationProps,
+} from "./session-carry.tsx";
 export {
   type ChatItem,
   chatItems,
@@ -25,6 +30,13 @@ export {
   type SessionDetailTab,
   type SessionOutputsSummary,
 } from "./session-detail.tsx";
+export {
+  type SessionGlanceProps,
+  SessionGlanceRecord,
+  SessionGlanceRename,
+  SessionGlanceShare,
+} from "./session-glance.tsx";
+export { CarryingSessionInfo } from "./session-info.tsx";
 export {
   type NamedSessionListProps,
   RecentSessions,

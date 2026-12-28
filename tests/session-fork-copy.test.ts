@@ -38,6 +38,7 @@ import {
   type MemoryCheckpointObjectStore,
 } from "@werft-ai/testkit/checkpoint-objects";
 import { createGitBundle } from "@werft-ai/testkit/git-bundle";
+import { PARTS_NOT_FORKED } from "../packages/db/src/sessions/session-state.ts";
 
 const codec = createCheckpointCodec({ engine: "claude", label: "Claude" });
 const codecs = { claude: codec };
@@ -130,6 +131,7 @@ async function upload(
  */
 async function sourceSession(
   objects = createMemoryCheckpointObjectStore({ versioned: true }),
+  workerState?: CheckpointManifest["workerState"],
 ) {
   const sessionId = randomUUID();
   const prefix = sessionObjectPrefix(sessionId);
@@ -181,6 +183,7 @@ async function sourceSession(
         subagents: {},
       },
       version: 2,
+      ...(workerState === undefined ? {} : { workerState }),
       workspace: {
         bundle,
         gitCommit: workspaceBundle.commit,
@@ -240,6 +243,7 @@ function forkQueue(fork: SessionForkCopy) {
   return {
     outcomes,
     store: {
+      leavesOut: PARTS_NOT_FORKED,
       async nextToCopy() {
         const last = outcomes.at(-1);
         return last === undefined || last.status === "pending" ? fork : null;
@@ -364,6 +368,30 @@ describe("a checkpoint copied for a fork", () => {
     expect(
       await objects.head(ignoredPathsKey(checkpoint.manifestRef)),
     ).toBeDefined();
+  });
+
+  test("leaves out the requests a parked turn waited on", async () => {
+    const source = await sourceSession(undefined, {
+      pendingApprovals: [
+        {
+          input: { command: "make release" },
+          inputHash: sha256(encode("make release")),
+          kind: "permission",
+          requestId: randomUUID(),
+          tool: "Bash",
+          toolCallId: randomUUID(),
+        },
+      ],
+    });
+    const read = async (ref: string) =>
+      codec.decode((await source.objects.get(ref)) as Uint8Array);
+    expect(
+      (await read(source.fork.source.manifestRef)).workerState,
+    ).toBeDefined();
+
+    const copy = await read((await copied(source)).manifestRef);
+
+    expect(copy.workerState).toBeUndefined();
   });
 
   test("holds the manifest and every version it names", async () => {

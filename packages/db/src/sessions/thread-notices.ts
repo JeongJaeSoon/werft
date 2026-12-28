@@ -2,10 +2,12 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SlackNoticeName,
   type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  type UnsavedLeftFor,
   type UserLocale,
   type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
@@ -50,6 +52,7 @@ export type SessionThreadNotices = {
     input: {
       sessionId: string;
       requestId: string;
+      tells: SlackNoticeName;
       text: string;
       locale: UserLocale;
     },
@@ -93,10 +96,6 @@ export type SessionThreadNotices = {
       releaseId: string;
       reason: ReleaseUnappliedReason;
     },
-  ): Promise<number>;
-  enqueueWorkerImageReplacedNotices(
-    tx: Database,
-    input: { sessionId: string; generation: number },
   ): Promise<number>;
   /**
    * The admins of the agent hear in a direct message that its sessions ran
@@ -192,14 +191,14 @@ export type SessionThreadNotices = {
   /**
    * Has the thread told, once a stretch, that its work is not being saved and
    * its worker keeps trying (`tooLarge`: over what a checkpoint holds, which
-   * its own line may have said already).
+   * its own line may have said already; `pushable`: a push can keep it).
    */
   tellNotSaved(
     tx: Database,
     input: FailingSaves & {
       sessionId: string;
       tooLarge: boolean;
-      repository: boolean;
+      pushable: boolean;
     },
   ): Promise<void>;
   /**
@@ -210,12 +209,17 @@ export type SessionThreadNotices = {
    */
   tellSavesFailing(
     tx: Database,
-    input: FailingSaves & { sessionId: string },
+    input: FailingSaves & { sessionId: string; pushable: boolean },
   ): Promise<Date | null | "undelivered">;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,
-    input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+    input: {
+      sessionId: string;
+      turnSequence: number;
+      savedAt: Date | null;
+      leftFor: UnsavedLeftFor;
+    },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

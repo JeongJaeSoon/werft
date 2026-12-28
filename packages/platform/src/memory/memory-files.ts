@@ -1,0 +1,391 @@
+import {
+  type AgentId,
+  type DeleteMemoryFileLinesRequest,
+  type DeleteMemoryFileLinesResponse,
+  type DeleteMemoryFilesRequest,
+  type DeleteMemoryFilesResponse,
+  type EditMemoryFileRequest,
+  type EditMemoryFileResponse,
+  type ListMemoryFilesQuery,
+  type ListMemoryFilesResponse,
+  type ListMemoryUnplacedFilesResponse,
+  MEMORY_FILE_CHANGED,
+  MEMORY_TEAM_CHANGED,
+  type MemoryChannel,
+  type MemoryDocumentId,
+  type MemoryEditRefusal,
+  type MemoryFileResponse,
+  type MemoryUnplacedFileResponse,
+  type MoveMemoryFilesBackRequest,
+  type MoveMemoryFilesBackResponse,
+  type MoveMemoryFilesRequest,
+  type MoveMemoryFilesResponse,
+  type PreviewMemoryFilesRequest,
+  type PreviewMemoryFilesResponse,
+  type UserId,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  type Principal,
+  requirePermitted,
+  SessionServiceError,
+  wouldAllow,
+} from "../access-control/index.ts";
+import type { AgentStore } from "../agents/ports/agent-store.ts";
+import { checkMemoryFile } from "./harvest-checks.ts";
+import type { MemoryHeldReader } from "./memory-refusal-list.ts";
+import type { MemoryReaders } from "./ports/memory-readers.ts";
+
+/**
+ * A person who reads an agent's memory files, and changes them: all they may
+ * read. Who manages the agent has everyone's folder, those of teams and
+ * private channels they are among the readers of, and what is in no folder;
+ * anyone else who talks with the agent has their own folder, and what is in
+ * none from their one-to-one conversations.
+ */
+export type MemoryFileReader = MemoryHeldReader & {
+  principal: Principal;
+  userId: UserId;
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  manages: boolean;
+};
+
+export type MemoryFileEdit =
+  | { outcome: "written"; revision: number }
+  | { outcome: "not_found" }
+  | { outcome: "changed" }
+  | { outcome: "refused"; reason: MemoryEditRefusal };
+
+/**
+ * An agent's memory files. One the reader may not read is not there to them,
+ * by name or by count, and neither is its folder.
+ */
+export interface MemoryFileStore {
+  list(
+    reader: MemoryFileReader,
+    query: ListMemoryFilesQuery,
+  ): Promise<ListMemoryFilesResponse>;
+  read(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+  ): Promise<MemoryFileResponse | null>;
+  /** The files in no folder. */
+  unplaced(
+    reader: MemoryFileReader,
+  ): Promise<ListMemoryUnplacedFilesResponse["files"]>;
+  readUnplaced(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+  ): Promise<MemoryUnplacedFileResponse | null>;
+  /** The text of the revision shown is the file's no more once `edit` is done. */
+  edit(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+    input: EditMemoryFileRequest,
+  ): Promise<MemoryFileEdit>;
+  /**
+   * Writes the file without the lines and erases every other revision's text,
+   * with one deletion record, in one transaction. A file nothing is left of is
+   * deleted: its `revision` is null.
+   */
+  deleteLines(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+    input: DeleteMemoryFileLinesRequest,
+  ): Promise<
+    | Exclude<MemoryFileEdit, { outcome: "written" }>
+    | { outcome: "written"; revision: number | null }
+  >;
+  preview(
+    reader: MemoryFileReader,
+    documentIds: PreviewMemoryFilesRequest["document_ids"],
+    membersAlone: MemoryReaders["membersAlone"],
+  ): Promise<PreviewMemoryFilesResponse>;
+  /** Null when `to` names a team that does not manage the agent now. */
+  move(
+    reader: MemoryFileReader,
+    to: MoveMemoryFilesRequest["to"],
+    files: MoveMemoryFilesRequest["files"],
+  ): Promise<MoveMemoryFilesResponse | null>;
+  /** Puts files back where those moves took them from, untouched since. */
+  moveBack(
+    reader: MemoryFileReader,
+    receiptIds: MoveMemoryFilesBackRequest["receipt_ids"],
+  ): Promise<MoveMemoryFilesBackResponse>;
+  /**
+   * Deletes files with every revision, their receipts and one deletion
+   * record in one transaction: a record that cannot be written is a 503 and
+   * nothing is deleted.
+   */
+  delete(
+    reader: MemoryFileReader,
+    files: DeleteMemoryFilesRequest["files"],
+  ): Promise<DeleteMemoryFilesResponse["files"]>;
+}
+
+const CHANGED = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The file was written since it was read; read it again",
+    undefined,
+    { reason_code: MEMORY_FILE_CHANGED },
+  );
+
+const EDIT_REFUSALS: Record<MemoryEditRefusal, string> = {
+  secret: "The text holds what looks like a secret, so it is not saved",
+  size: "The text is empty or too long for a memory file",
+  folder_size: "The folder has no room for the text",
+  check_failed: "The text could not be checked, so it is not saved",
+  no_such_line: "That is no line of the file's text",
+};
+
+const REFUSED = (reason: MemoryEditRefusal) =>
+  new SessionServiceError("BAD_REQUEST", EDIT_REFUSALS[reason], undefined, {
+    reason_code: reason,
+  });
+
+const written = <R extends { outcome: string }>(
+  result: R,
+): Extract<R, { outcome: "written" }> => {
+  if (result.outcome === "not_found") throw NOT_FOUND();
+  if (result.outcome === "changed") throw CHANGED();
+  if (result.outcome === "refused") {
+    throw REFUSED((result as unknown as { reason: MemoryEditRefusal }).reason);
+  }
+  return result as Extract<R, { outcome: "written" }>;
+};
+
+/** A person's reading, moving, editing and deleting of memory files, never a key's. */
+export function createMemoryFileService(deps: {
+  authorization: AuthorizationPolicy;
+  agents: Pick<AgentStore, "get">;
+  store: MemoryFileStore;
+  readers: MemoryReaders;
+}) {
+  const { authorization, store } = deps;
+  const readerOf = async (
+    caller: Caller,
+    agentId: string,
+  ): Promise<MemoryFileReader> => {
+    const userId = caller.actor?.userId ?? null;
+    const agent = { kind: "agent", id: agentId } as const;
+    if (userId === null || (caller.actor?.apiKeyId ?? null) !== null) {
+      // The policy refuses every key, and records it.
+      await requirePermitted(authorization, caller, "agent.manage", agent);
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only a person reads an agent's memory files",
+      );
+    }
+    const held = await deps.readers.viewerFor(caller);
+    const manages = await wouldAllow(
+      authorization,
+      caller,
+      "agent.manage",
+      agent,
+    );
+    if (manages) {
+      await requirePermitted(authorization, caller, "agent.manage", agent);
+    } else {
+      const id = await deps.readers.dmConversation({
+        workspaceId: caller.ownerId,
+        agentId,
+        personUserId: userId,
+      });
+      if (id !== null) {
+        await requirePermitted(authorization, caller, "conversation.view", {
+          kind: "conversation",
+          id,
+        });
+      } else if (!held.viewer.agentIds?.includes(agentId.toLowerCase())) {
+        await requirePermitted(authorization, caller, "agent.read", agent);
+      }
+    }
+    // A manager is allowed whatever the id names.
+    if ((await deps.agents.get(caller.ownerId, agentId)) === null) {
+      throw NOT_FOUND();
+    }
+    return {
+      principal: caller,
+      userId: userId as UserId,
+      workspaceId: caller.ownerId as WorkspaceId,
+      agentId: agentId as AgentId,
+      manages,
+      ...held,
+    };
+  };
+
+  /**
+   * The same with each channel's name as Slack has it. The reader is in every
+   * private channel they are told of, so none is a name they may not read.
+   */
+  const named = async <T>(reader: MemoryFileReader, value: T): Promise<T> => {
+    const found = new Map<string, Promise<string | null>>();
+    const nameOf = (channelId: string) => {
+      let name = found.get(channelId);
+      if (name === undefined) {
+        name = deps.readers
+          .channelNamed({
+            workspaceId: reader.workspaceId,
+            agentId: reader.agentId,
+            channelId,
+            viewerUserId: reader.userId,
+          })
+          .then((channel) => channel?.name ?? null)
+          .catch(() => null);
+        found.set(channelId, name);
+      }
+      return name;
+    };
+    const walk = async (at: unknown): Promise<unknown> => {
+      if (Array.isArray(at)) return Promise.all(at.map(walk));
+      if (typeof at !== "object" || at === null) return at;
+      const entries = await Promise.all(
+        Object.entries(at).map(async ([key, held]) => {
+          if (key !== "channel" || held === null) {
+            return [key, await walk(held)] as const;
+          }
+          const channel = held as MemoryChannel;
+          const name = (await nameOf(channel.channel_id)) ?? channel.name;
+          return [key, { ...channel, name }] as const;
+        }),
+      );
+      return Object.fromEntries(entries);
+    };
+    return (await walk(value)) as T;
+  };
+
+  return {
+    async listMemoryFiles(
+      caller: Caller,
+      agentId: string,
+      query: ListMemoryFilesQuery,
+    ): Promise<ListMemoryFilesResponse> {
+      const reader = await readerOf(caller, agentId);
+      return named(reader, await store.list(reader, query));
+    },
+
+    async getMemoryFile(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+    ): Promise<MemoryFileResponse> {
+      const reader = await readerOf(caller, agentId);
+      const file = await store.read(reader, documentId);
+      if (file === null) throw NOT_FOUND();
+      return named(reader, file);
+    },
+
+    async listMemoryUnplacedFiles(
+      caller: Caller,
+      agentId: string,
+    ): Promise<ListMemoryUnplacedFilesResponse> {
+      return { files: await store.unplaced(await readerOf(caller, agentId)) };
+    },
+
+    async getMemoryUnplacedFile(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+    ): Promise<MemoryUnplacedFileResponse> {
+      const file = await store.readUnplaced(
+        await readerOf(caller, agentId),
+        documentId,
+      );
+      if (file === null) throw NOT_FOUND();
+      return file;
+    },
+
+    async editMemoryFile(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+      body: () => Promise<EditMemoryFileRequest>,
+    ): Promise<EditMemoryFileResponse> {
+      const reader = await readerOf(caller, agentId);
+      const input = await body();
+      // What reads as an instruction is held back when a session wrote it; a
+      // person who writes it has read it.
+      const verdict = checkMemoryFile({ path: "file.md", body: input.body });
+      if (verdict.kind === "refused") {
+        throw REFUSED(
+          verdict.reason === "secret" || verdict.reason === "size"
+            ? verdict.reason
+            : "check_failed",
+        );
+      }
+      const { revision } = written(await store.edit(reader, documentId, input));
+      return { document_id: documentId, revision };
+    },
+
+    async deleteMemoryFileLines(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+      body: () => Promise<DeleteMemoryFileLinesRequest>,
+    ): Promise<DeleteMemoryFileLinesResponse> {
+      const reader = await readerOf(caller, agentId);
+      const { revision } = written(
+        await store.deleteLines(reader, documentId, await body()),
+      );
+      return { document_id: documentId, revision };
+    },
+
+    async previewMemoryFiles(
+      caller: Caller,
+      agentId: string,
+      body: () => Promise<PreviewMemoryFilesRequest>,
+    ): Promise<PreviewMemoryFilesResponse> {
+      const reader = await readerOf(caller, agentId);
+      const { document_ids } = await body();
+      return named(
+        reader,
+        await store.preview(reader, document_ids, deps.readers.membersAlone),
+      );
+    },
+
+    async moveMemoryFiles(
+      caller: Caller,
+      agentId: string,
+      body: () => Promise<MoveMemoryFilesRequest>,
+    ): Promise<MoveMemoryFilesResponse> {
+      const reader = await readerOf(caller, agentId);
+      const { to, files } = await body();
+      const moved = await store.move(reader, to, files);
+      if (moved === null) {
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "That team does not manage the agent now; read who hears the folder again",
+          undefined,
+          { reason_code: MEMORY_TEAM_CHANGED },
+        );
+      }
+      return named(reader, moved);
+    },
+
+    async moveMemoryFilesBack(
+      caller: Caller,
+      agentId: string,
+      body: () => Promise<MoveMemoryFilesBackRequest>,
+    ): Promise<MoveMemoryFilesBackResponse> {
+      const reader = await readerOf(caller, agentId);
+      const { receipt_ids } = await body();
+      return named(reader, await store.moveBack(reader, receipt_ids));
+    },
+
+    async deleteMemoryFiles(
+      caller: Caller,
+      agentId: string,
+      body: () => Promise<DeleteMemoryFilesRequest>,
+    ): Promise<DeleteMemoryFilesResponse> {
+      const reader = await readerOf(caller, agentId);
+      return { files: await store.delete(reader, (await body()).files) };
+    },
+  };
+}
+
+export type MemoryFileService = ReturnType<typeof createMemoryFileService>;

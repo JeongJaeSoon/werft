@@ -5,7 +5,7 @@
       {
         "elements": [
           {
-            "text": ":white_check_mark: *Allowed* · <@U0DECIDER>",
+            "text": "✅ *Allowed* · <@U0DECIDER>",
             "type": "mrkdwn"
           },
           {
@@ -28,7 +28,7 @@
       {
         "elements": [
           {
-            "text": ":white_check_mark: *웹에서 이 세션 동안 허용됨* · <@U0DECIDER>",
+            "text": "✅ *웹에서 이 세션 동안 허용됨* · <@U0DECIDER>",
             "type": "mrkdwn"
           },
           {
@@ -51,7 +51,7 @@
       {
         "elements": [
           {
-            "text": ":no_entry_sign: *拒否済み* · <@U0DECIDER>",
+            "text": "🚫 *拒否済み* · <@U0DECIDER>",
             "type": "mrkdwn"
           },
           {
@@ -69,12 +69,35 @@
     ],
     "text": "*拒否済み* · <@U0DECIDER>\nコマンド実行: git status\n<https://console.example/sessions/019a0000|Webで開く>"
   },
+  "permission-denied-in-a-folder": {
+    "blocks": [
+      {
+        "elements": [
+          {
+            "text": "🚫 *Denied* · <@U0DECIDER>",
+            "type": "mrkdwn"
+          },
+          {
+            "emoji": false,
+            "text": "Run a command: git status\nFolder · payments/",
+            "type": "plain_text"
+          },
+          {
+            "text": "<https://console.example/sessions/019a0000|Open on the web>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "*Denied* · <@U0DECIDER>\nRun a command: git status\nFolder · payments/\n<https://console.example/sessions/019a0000|Open on the web>"
+  },
   "permission-expired": {
     "blocks": [
       {
         "elements": [
           {
-            "text": ":hourglass: *Expired*",
+            "text": "🛑 *Expired*",
             "type": "mrkdwn"
           },
           {
@@ -97,7 +120,7 @@
       {
         "elements": [
           {
-            "text": ":white_check_mark: *push 승인됨* · <@U0DECIDER>",
+            "text": "✅ *push 승인됨* · <@U0DECIDER>",
             "type": "mrkdwn"
           },
           {
@@ -120,7 +143,7 @@
       {
         "elements": [
           {
-            "text": ":white_circle: *업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요*",
+            "text": "🛑 *업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요*",
             "type": "mrkdwn"
           },
           {
@@ -143,7 +166,7 @@
       {
         "elements": [
           {
-            "text": ":no_entry_sign: *Push rejected* · <@U0DECIDER>",
+            "text": "🚫 *Push rejected* · <@U0DECIDER>",
             "type": "mrkdwn"
           },
           {
@@ -171,10 +194,19 @@
           "verbatim": true
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "text": "✅ “release/2026-11” chosen",
+            "type": "mrkdwn",
+            "verbatim": true
+          }
+        ],
+        "type": "context"
       }
     ],
-    "foot": "“release/2026-11” chosen",
-    "text": "Which branch should I rebase onto?"
+    "text": "Which branch should I rebase onto?\n“release/2026-11” chosen"
   },
   "question-answered-on-web-two": {
     "blocks": [
@@ -214,10 +246,19 @@
           "verbatim": true
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "text": "✅ Answered",
+            "type": "mrkdwn",
+            "verbatim": true
+          }
+        ],
+        "type": "context"
       }
     ],
-    "foot": "Answered",
-    "text": "Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
+    "text": "Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?\nAnswered"
   },
   "question-typed-answer": {
     "blocks": [
@@ -229,9 +270,18 @@
           "verbatim": true
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "text": "✅ Answered in words",
+            "type": "mrkdwn",
+            "verbatim": true
+          }
+        ],
+        "type": "context"
       }
     ],
-    "foot": "Answered in words",
-    "text": "Anything else I should know?"
+    "text": "Anything else I should know?\nAnswered in words"
   }
 }

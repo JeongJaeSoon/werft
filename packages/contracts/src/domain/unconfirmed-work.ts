@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /**
  * Work a session was doing outside Werft as it ended, whose result nobody
@@ -57,6 +58,15 @@ export const ENDING_CAUSE_VALUES = [
 ] as const;
 export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
 
+/** The Slack notice each cause's direct message is. */
+export const ENDING_TELLS = {
+  closed: "ending.closed",
+  wait_expired: "ending.expired",
+  cut_off: "ending.cut_off",
+  handed_cut_off: "ending.cut_off",
+  saves_failing: "ending.failing",
+} as const satisfies Record<EndingCause, SlackNoticeName>;
+
 type EndingNotice = {
   cause: EndingCause;
   as: EndingAskedAs;
@@ -68,6 +78,8 @@ type EndingNotice = {
   /** When it was cut off, as its reader is shown a time. */
   endedAt: string;
   kinds: readonly UnconfirmedWorkKind[];
+  /** False when no push can keep what `saves_failing` tells of. */
+  pushable?: boolean | undefined;
 };
 
 /** What opens the place on GitHub where a person can see for themselves. */
@@ -149,7 +161,7 @@ const COPY: Record<
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
     hidden:
-      "지금은 볼 수 없는 세션이라 내용은 적지 않았어요. 확인이 필요하면 어드민에게 세션 ID {id}를 알려 주세요.",
+      "지금은 볼 수 없는 세션이라 내용은 적지 않았어요. 확인이 필요하면 어드민에게 세션 ID({id})를 알려 주세요.",
     adminHidden: "볼 수 없는 세션이라 다른 내용은 적지 않았어요.",
     time: "시각",
     work: "하던 일",
@@ -281,7 +293,16 @@ const COPY: Record<
  */
 export function endingNoticeText(
   locale: UserLocale,
-  { cause, as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
+  {
+    cause,
+    as,
+    agentName,
+    session,
+    sessionId,
+    endedAt,
+    kinds,
+    pushable = true,
+  }: EndingNotice,
 ): string {
   const copy = COPY[locale];
   const to = as === "requester" ? "requester" : "admin";
@@ -320,7 +341,7 @@ export function endingNoticeText(
   const next =
     cause === "cut_off"
       ? `\n${copy.goesOn}`
-      : cause === "saves_failing"
+      : cause === "saves_failing" && pushable
         ? ` ${copy.keepChanges}`
         : "";
   return `${said(opening[to])}\n${then}${next}`;

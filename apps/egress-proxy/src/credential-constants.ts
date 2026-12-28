@@ -1,3 +1,5 @@
+import type { EgressPurpose } from "./purposes.ts";
+
 export const DEFAULT_CREDENTIAL_PORT = 3129;
 /**
  * On an answer this proxy made because the upstream never answered (a
@@ -60,31 +62,28 @@ export const DEFAULT_REGRANT_GRACE_MS = 90_000;
  * contracts' copy.
  */
 export const EGRESS_EXCHANGES_AT_ONCE = 32;
-/**
- * The built-in MCP server's restart window: connection-stage failures are
- * dialled again, each time from a fresh lookup, until this budget is spent.
- * A dial is cut at the budget's end, so the wait stays under three seconds
- * plus the lookups.
- */
-export const BUILTIN_RETRY_BUDGET_MS = 3_000;
-export const BUILTIN_RETRY_BACKOFF_MS = [200, 400, 800];
+/** How long the API may take to accept a call it serves itself. */
 export const BUILTIN_CONNECT_TIMEOUT_MS = 500;
 export const BUILTIN_RETRY_AFTER_SECONDS = 5;
 /**
- * How long a provider call waits for an authorizer whose store cannot be
- * read, asking again meanwhile. A worker gives its lease up this long after
- * the last heartbeat the same store took (the 30 s lease less its 10 s
- * safety margin), so past it the engine that sent the call is being stopped
- * anyway. Each ask is judged afresh, the attempt's hold on its session
- * included: a call held here is never let through on an earlier answer.
- *
- * Also how long a request may go on sending none of its body: the first
- * byte is due this long after the request arrived, each later one this long
- * after the byte before. Past it the request is answered the same 503: a
- * granted upload would otherwise hold its upstream open on a body that is
- * not coming, until the upstream gave up.
+ * How long a request may go on sending none of its body: the first byte is
+ * due this long after the request arrived, each later one this long after
+ * the byte before. Past it the request is answered 503: a granted upload
+ * would otherwise hold its upstream open on a body that is not coming, until
+ * the upstream gave up.
  */
-export const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
+export const DEFAULT_BODY_STALL_MS = 20_000;
+/**
+ * The routes whose requests wait here for an authorizer that does not answer
+ * or cannot decide. Not the object store's, which the worker itself sends
+ * again, nor a judgment's, whose caller is the API.
+ */
+export const HELD_PURPOSES: ReadonlySet<EgressPurpose> = new Set([
+  "provider",
+  "mcp",
+  "repository",
+  "packages",
+]);
 export const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 export const MAX_ERROR_BODY_BYTES = 64 * 1024;
 export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
@@ -108,7 +107,9 @@ export const PACKAGES_OFF = "packages_off";
 export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
 /**
  * What the agent is told of a refused credential, on every route, by the
- * authorizer's reason_code. Any other refusal names its receipt alone.
+ * authorizer's reason_code. Any other refusal names its receipt alone. The
+ * agent may repeat it in an answer others see: it never names a person or
+ * says that an account of theirs is what ended.
  */
 export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
@@ -118,6 +119,22 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
     "session_outside_requester",
     "connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
+  ],
+  [
+    "credential_unavailable",
+    "this session has no account it can use on this MCP server now; do not call the server again in this turn, and say in your answer that it could not be used, without guessing why",
+  ],
+  [
+    "workspace_account_needs_reauth",
+    "the workspace's account on this MCP server has to be connected again by a workspace admin; do not call the server again in this turn, and say so in your answer",
+  ],
+  [
+    "agent_account_needs_reauth",
+    "the agent's account on this MCP server has to be connected again by an admin of the agent; do not call the server again in this turn, and say so in your answer",
+  ],
+  [
+    "workspace_server_unavailable",
+    "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
   ],
 ]);
 /**

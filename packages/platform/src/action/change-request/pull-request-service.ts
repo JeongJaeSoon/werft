@@ -1,5 +1,7 @@
 import {
   type AuthorizationReason,
+  type CloseOtherPullRequestRequest,
+  type CloseOtherPullRequestResponse,
   type CommentPullRequestRequest,
   type CommentPullRequestResponse,
   hasStructuredFields,
@@ -23,12 +25,14 @@ import {
 } from "../../access-control/index.ts";
 import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
 import {
-  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
-  type GitHubGrant,
   GitHubUnavailableError,
+  type GitHubWork,
+  githubRefusalCode,
+  githubRefusalMessage,
+  leftUnanswered,
 } from "../../github/ports/github-gate.ts";
 import type {
   Commentable,
@@ -54,7 +58,7 @@ import {
   createPullRequestBodyBuilder,
   type PullRequestBodyDeps,
 } from "./pull-request-body.ts";
-import { readRecorded } from "./pull-request-read.ts";
+import { readablePullRequestText, readRecorded } from "./pull-request-read.ts";
 import { withPullRequestTail } from "./pull-request-tail.ts";
 import {
   cleanBody,
@@ -73,6 +77,10 @@ import type { WrittenTextCheck } from "./written-text.ts";
 const isForgeFailure = (error: unknown): boolean =>
   error instanceof ForgeCredentialError || error instanceof GitHubCallError;
 
+/** What a failed write's receipt says of whether it may have been done. */
+const doneOrNot = (error: unknown) =>
+  leftUnanswered(error) ? ({ unanswered: true } as const) : {};
+
 /** What each `mergeable_state` GitHub refuses on says, as fact and without advice. */
 const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
   dirty: "The head branch has merge conflicts with the base branch.",
@@ -84,13 +92,15 @@ const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
   unknown: "GitHub has not computed whether the pull request can merge.",
 };
 
-/** `details` of a `merge_blocked` refusal: GitHub's own state plus the stated reason. */
+/** `details` of a `merge_blocked` refusal: who held it, GitHub's own state and the stated reason. */
 const mergeBlockedDetails = (
   pull: ForgePullRequestDetail,
   reason: string | null,
+  heldBy: "werft" | "github",
 ): Record<string, unknown> => {
   const state = pull.mergeableState ?? null;
   return {
+    held_by: heldBy,
     mergeable_state: state,
     mergeable: pull.mergeable ?? null,
     draft: pull.draft ?? null,
@@ -162,6 +172,21 @@ export function commentMarker(sessionId: string, marker: string): string {
   return `<!-- werft:${sessionId}:${marker} -->`;
 }
 
+/** The gate's refusal, as it issues the token or as a write is to be sent. */
+const refusedByGate = (error: GitHubGateError, refuse: Refuse) =>
+  refuse(
+    "github_refused",
+    {
+      reason_code: error.reasonCode,
+      ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
+    },
+    // An agent is given the details alone, and tells the person this.
+    error.reasonCode === "not_own_pull_request" ||
+      error.reasonCode === "session_stopped"
+      ? { reason: error.message }
+      : undefined,
+  );
+
 const fieldsOf = (recorded: PullRequest): Fields => ({
   repository_id: recorded.repository_id,
   number: recorded.number,
@@ -172,8 +197,9 @@ const fieldsOf = (recorded: PullRequest): Fields => ({
 
 /**
  * Pull requests of the branches a session pushed: opened from one, then
- * changed, commented on and merged by their number. Whoever may submit to
- * the session may, as its agent does. The token comes from the GitHub gate.
+ * changed and commented on by their number; and any of the repository,
+ * closed or merged. Whoever may submit to the session may, as its agent
+ * does. The token comes from the GitHub gate.
  * Every attempt leaves a receipt.
  */
 export function createPullRequestService(
@@ -200,6 +226,20 @@ export function createPullRequestService(
     await refuse(refusal, {}, details);
   }
 
+  /** GitHub's own title and author when they are not what the call was shown with. */
+  function differsFrom(
+    read: ForgePullRequestDetail,
+    shown: { title: string; opened_by: string },
+  ): { title: string; opened_by: string | null } | null {
+    const title = readablePullRequestText(read.title, redact);
+    const openedBy = read.openedBy ?? null;
+    return (shown.title === read.title.trim() ||
+      shown.title === title.trim()) &&
+      shown.opened_by.toLowerCase() === openedBy?.toLowerCase()
+      ? null
+      : { title, opened_by: openedBy };
+  }
+
   async function begin(
     actor: PushActor,
     rawSessionId: string,
@@ -218,17 +258,18 @@ export function createPullRequestService(
         result: { ...EMPTY_RESULT, ...fields, verdict: "refuse", refusal },
       });
       const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+      const gated = code === "GITHUB_REFUSED";
+      const { reason_code: reason } = fields;
       const said =
-        fields.reason_code === "agent_deleted"
-          ? AGENT_DELETED_REFUSAL
+        reason === "agent_deleted" || reason === "session_stopped"
+          ? githubRefusalMessage(reason)
           : message;
-      throw githubWriteNotTaken(code, said, {
+      const answered = gated ? githubRefusalCode(reason) : code;
+      throw githubWriteNotTaken(answered, said, {
         ...details,
         refusal,
         receipt_id: receiptId,
-        ...(code === "GITHUB_REFUSED"
-          ? { reason_code: fields.reason_code ?? refusal }
-          : {}),
+        ...(gated ? { reason_code: fields.reason_code ?? refusal } : {}),
         ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
       });
     };
@@ -322,38 +363,46 @@ export function createPullRequestService(
     );
   }
 
+  /** The forge of one piece of work, or the gate's own error. */
+  async function forgeOf(
+    actor: PushActor,
+    work: GitHubWork & { repositoryId: string },
+    refuse: Refuse,
+  ) {
+    const grant = await gate.grant({ ...work, ...receiptBy(actor) });
+    if (grant === null) return await refuse("no_forge");
+    const { repositoryId } = work;
+    const entry = Object.hasOwn(catalog.repositories, repositoryId)
+      ? catalog.repositories[repositoryId]
+      : undefined;
+    if (entry === undefined) return await refuse("catalog_changed");
+    const forge: PullRequestForge = grant.api;
+    return { forge, base: entry.branch, url: entry.url };
+  }
+
   async function forgeFor(
     actor: PushActor,
     sessionId: string,
     repositoryId: string,
     refuse: Refuse,
     purpose: "pull_request" | "merge" = "pull_request",
-    // The pull request merged or closed, which the gate checks the session
-    // opened.
+    // The session's own closed: the gate checks that it opened it.
     ending?: { url: string },
   ) {
-    let grant: GitHubGrant | null;
     try {
-      grant = await gate.grant({
-        sessionId,
-        purpose,
-        repositoryId,
-        ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
-        ...receiptBy(actor),
-      });
+      return await forgeOf(
+        actor,
+        {
+          sessionId,
+          purpose,
+          repositoryId,
+          ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
+        },
+        refuse,
+      );
     } catch (error) {
       if (error instanceof GitHubGateError) {
-        return await refuse(
-          "github_refused",
-          {
-            reason_code: error.reasonCode,
-            ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
-          },
-          // An agent is given the details alone, and tells the person this.
-          error.reasonCode === "not_own_pull_request"
-            ? { reason: error.message }
-            : undefined,
-        );
+        return await refusedByGate(error, refuse);
       }
       if (error instanceof GitHubUnavailableError) {
         return await refuse("no_forge");
@@ -363,13 +412,6 @@ export function createPullRequestService(
       }
       throw error;
     }
-    if (grant === null) return await refuse("no_forge");
-    const entry = Object.hasOwn(catalog.repositories, repositoryId)
-      ? catalog.repositories[repositoryId]
-      : undefined;
-    if (entry === undefined) return await refuse("catalog_changed");
-    const forge: PullRequestForge = grant.api;
-    return { forge, base: entry.branch, url: entry.url };
   }
 
   /**
@@ -413,14 +455,13 @@ export function createPullRequestService(
     const fields = fieldsOf(recorded);
     const refuse: Refuse = (refusal, extra, details) =>
       call.refuse(refusal, { ...fields, ...extra }, details);
-    const merges = operation === "merge_pull_request";
     const { forge, url } = await forgeFor(
       actor,
       sessionId,
       repositoryId,
       refuse,
-      merges ? "merge" : "pull_request",
-      merges || body.state === "closed" ? recorded : undefined,
+      "pull_request",
+      body.state === "closed" ? recorded : undefined,
     );
     let read: ForgePullRequestDetail | null;
     try {
@@ -489,6 +530,7 @@ export function createPullRequestService(
         refuse,
       );
       const base = body.base ?? registered;
+      let opening = false;
       try {
         const commit = await forge
           .getBranchHead(head)
@@ -539,6 +581,10 @@ export function createPullRequestService(
         // Judged again at the last moment before GitHub is written, not
         // under a lock: no row lock is held across a forge call.
         await recheck();
+        if (found === null) {
+          await store.beginOpening({ sessionId, repositoryId, head, commit });
+          opening = true;
+        }
         const opened =
           found === null
             ? await forge.createPullRequest({
@@ -576,6 +622,7 @@ export function createPullRequestService(
               withPullRequestTail(current, tail),
             )
             .catch((error: unknown) => {
+              if (error instanceof GitHubGateError) throw error;
               logger.warn("Pull request tail not updated", {
                 session_id: sessionId,
                 number: opened.number,
@@ -602,8 +649,17 @@ export function createPullRequestService(
           receipt_id: saved.receiptId,
         };
       } catch (error) {
+        const gated = error instanceof GitHubGateError;
+        const answered =
+          gated ||
+          error instanceof SessionServiceError ||
+          (isForgeFailure(error) && !leftUnanswered(error));
+        if (opening && answered) {
+          await store.endOpening({ sessionId, repositoryId, head });
+        }
+        if (gated) return await refusedByGate(error, refuse);
         if (isForgeFailure(error))
-          return await refuse("forge_failed", { base });
+          return await refuse("forge_failed", { base, ...doneOrNot(error) });
         throw error;
       }
     },
@@ -666,9 +722,13 @@ export function createPullRequestService(
           content === undefined ? undefined : () => content,
         );
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
         // A reopen GitHub refuses (its branch is gone, or the branch has
         // another open pull request) lands here too.
-        if (isForgeFailure(error)) return await refuse("forge_failed");
+        if (isForgeFailure(error))
+          return await refuse("forge_failed", doneOrNot(error));
         throw error;
       }
       const changed = after.state !== read.state;
@@ -697,11 +757,91 @@ export function createPullRequestService(
       };
     },
 
-    closeForAdmin: createAdminClose({ authorization, store, forgeFor }),
+    closeForAdmin: createAdminClose({ authorization, store, forgeOf }),
 
     /**
-     * Merges a pull request of this session on the commit the caller looked
-     * at, which this session pushed. The gate refuses before GitHub is called
+     * Closes a pull request of the repository, the session's or not. The
+     * caller holds an approval for these very arguments, whose title and
+     * author are what was approved: GitHub's own have to be the same.
+     */
+    async closeOther(
+      actor: PushActor,
+      rawSessionId: string,
+      body: CloseOtherPullRequestRequest,
+    ): Promise<CloseOtherPullRequestResponse> {
+      const call = await begin(actor, rawSessionId, "close_pull_request");
+      const { sessionId } = call;
+      const { number } = body;
+      const repositoryId = await repositoryFor(
+        actor,
+        sessionId,
+        body.repository_id,
+        call.refuse,
+      );
+      const named = { repository_id: repositoryId, number };
+      const { forge } = await forgeFor(
+        actor,
+        sessionId,
+        repositoryId,
+        (refusal, extra, details) =>
+          call.refuse(refusal, { ...named, ...extra }, details),
+      );
+      let fields: Fields = named;
+      const refuse: Refuse = (refusal, extra, details) =>
+        call.refuse(refusal, { ...fields, ...extra }, details);
+      let url: string;
+      let state: ForgePullRequest["state"];
+      let changed: boolean;
+      try {
+        const { pullRequest: read } = await forge.getPullRequest(number);
+        url = read.url;
+        fields = { ...named, url, head: read.head, base: read.base };
+        const differs = differsFrom(read, body);
+        if (differs !== null) {
+          return await refuse("pull_request_differs", {}, differs);
+        }
+        if (read.mergedAt !== null) {
+          return await refuse("pull_request_merged", { state: read.state });
+        }
+        changed = read.state === "open";
+        await call.recheck();
+        state = changed
+          ? (await forge.updatePullRequest(number, { state: "closed" })).state
+          : read.state;
+      } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
+        if (!isForgeFailure(error)) throw error;
+        // The read before the close fails as a GitHubCallError.
+        if (error instanceof ForgeCredentialError) {
+          return await refuse("forge_failed", doneOrNot(error));
+        }
+        return await refuse(
+          error instanceof GitHubCallError && error.status === 404
+            ? "no_pull_request"
+            : "forge_failed",
+        );
+      }
+      const receiptId = await store.recordStateChange({
+        ...call.receipt,
+        url,
+        result: {
+          ...EMPTY_RESULT,
+          ...fields,
+          verdict: "allow",
+          refusal: null,
+          created: false,
+          state,
+          changed,
+        },
+      });
+      return { ...named, url, state, changed, receipt_id: receiptId };
+    },
+
+    /**
+     * Merges a pull request of the repository, whoever opened it, on the
+     * commit the caller looked at. The gate refuses before GitHub is called
      * unless the agent's settings and the workspace ceiling both have merging
      * on. GitHub decides the rest, and its reason is what a refusal says:
      * nothing here reads a check, bypasses a rule or sends the merge a second
@@ -713,17 +853,57 @@ export function createPullRequestService(
       number: number,
       input: { readBody: () => Promise<MergePullRequestRequest> },
     ): Promise<MergePullRequestResponse> {
-      const call = await recordedCall(
+      const call = await begin(actor, rawSessionId, "merge_pull_request");
+      const { sessionId } = call;
+      const body = await input.readBody();
+      const repositoryId = await repositoryFor(
         actor,
-        rawSessionId,
-        number,
-        "merge_pull_request",
-        input.readBody,
+        sessionId,
+        body.repository_id,
+        call.refuse,
       );
-      const { recorded, fields, refuse, forge, read: before } = call;
-      const sha = call.body.commit_sha;
+      const named = { repository_id: repositoryId, number };
+      let fields: Fields = named;
+      const refuse: Refuse = (refusal, extra, details) =>
+        call.refuse(refusal, { ...fields, ...extra }, details);
+      const { forge } = await forgeFor(
+        actor,
+        sessionId,
+        repositoryId,
+        refuse,
+        "merge",
+      );
+      let before: ForgePullRequestDetail;
+      try {
+        before = (await forge.getPullRequest(number)).pullRequest;
+      } catch (error) {
+        if (!isForgeFailure(error)) throw error;
+        return await refuse(
+          error instanceof GitHubCallError && error.status === 404
+            ? "no_pull_request"
+            : "forge_failed",
+        );
+      }
+      const { url } = before;
+      fields = { ...named, url, head: before.head, base: before.base };
+      const differs = differsFrom(before, body);
+      if (differs !== null) {
+        return await refuse("pull_request_differs", {}, differs);
+      }
+      const sha = body.commit_sha;
+      /** Held here, before GitHub is asked. */
+      const held = (reason: string) =>
+        refuse(
+          "merge_blocked",
+          {},
+          mergeBlockedDetails(before, reason, "werft"),
+        );
       const blocked = (reason: string | null, pull = before) =>
-        refuse("merge_blocked", {}, mergeBlockedDetails(pull, reason));
+        refuse(
+          "merge_blocked",
+          {},
+          mergeBlockedDetails(pull, reason, "github"),
+        );
       const answer = async (
         merged: { sha: string | null; method: PullRequestMergeMethod | null },
         changed: boolean,
@@ -745,10 +925,11 @@ export function createPullRequestService(
           },
         } as const;
         const receiptId = changed
-          ? await store.recordStateChange({ ...receipt, url: recorded.url })
+          ? await store.recordStateChange({ ...receipt, url })
           : await store.recordReceipt(receipt);
         return {
-          pull_request: recorded,
+          ...named,
+          url,
           merged: true,
           changed,
           head_sha: sha,
@@ -771,39 +952,32 @@ export function createPullRequestService(
         );
       }
       if (before.state === "closed") return await refuse("pull_request_closed");
-      const push = await store.findPush(
-        call.sessionId,
-        call.repositoryId,
-        recorded.head,
-        sha,
-      );
-      if (push === null || push === "another") {
-        return await refuse(
-          "not_pushed",
-          {},
-          { reason: "Another session or a person pushed that commit." },
-        );
-      }
       // GitHub's async merge also merges every open pull request this one is
       // stacked on. The base recorded at open is not proof of no stack (an
       // adopted pull request records the base it had then), so the stack
       // itself is looked for: a base that is another open pull request's head.
-      if (before.base !== recorded.base) {
-        return await blocked(
+      const recorded = await store.findPullRequest(
+        actor.ownerId,
+        sessionId,
+        repositoryId,
+        number,
+      );
+      if (recorded !== null && before.base !== recorded.base) {
+        return await held(
           `The pull request's base is now \`${before.base}\`, not the \`${recorded.base}\` it was opened on.`,
         );
       }
       try {
         if ((await forge.findPullRequestForBranch(before.base)) !== null) {
-          return await blocked(
+          return await held(
             `The base branch \`${before.base}\` is the head of another open pull request, and merging would merge that one too.`,
           );
         }
-        const held = await scanSettingsHold(forge, number, before);
-        if (held !== null) return await blocked(held);
+        const settings = await scanSettingsHold(forge, number, before);
+        if (settings !== null) return await held(settings);
         const { id, defaultBranch, mergeMethods } = await forge.getRepository();
         const method =
-          call.body.method ??
+          body.method ??
           PULL_REQUEST_MERGE_METHOD_VALUES.find(
             (one) => mergeMethods?.includes(one) ?? true,
           ) ??
@@ -815,7 +989,7 @@ export function createPullRequestService(
           kind: before.base === defaultBranch ? "default_branch" : "branch",
         } as const;
         if (!(await branches.startMerge(id, into))) {
-          return await blocked(
+          return await held(
             `A workflow run was just started on \`${before.base}\`, so nothing is merged into it for a minute.`,
           );
         }
@@ -827,7 +1001,9 @@ export function createPullRequestService(
         const merged = await forge
           .mergePullRequest({ number, sha, method })
           .catch(async (error: unknown) => {
-            await ended(!mergeRefused(error));
+            await ended(
+              !mergeRefused(error) && !(error instanceof GitHubGateError),
+            );
             throw error;
           });
         // One found merged counts too: whose merge it was is not known.
@@ -847,6 +1023,9 @@ export function createPullRequestService(
             )
           : await blocked(null, after);
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
         if (mergeRefused(error) && error.retryAt === null) {
           if (error.status === 409) return await refuse("head_moved");
           if (error.status !== 404) {
@@ -878,6 +1057,7 @@ export function createPullRequestService(
             error instanceof GitHubCallError && error.status === 404
               ? "no_pull_request"
               : "forge_failed",
+            doneOrNot(error),
           );
         }
         throw error;
@@ -913,8 +1093,14 @@ export function createPullRequestService(
           ),
         );
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, call.refuse);
+        }
         if (error instanceof ForgeCredentialError) {
-          return await call.refuse("forge_failed", { marker });
+          return await call.refuse("forge_failed", {
+            marker,
+            ...doneOrNot(error),
+          });
         }
         throw error;
       }

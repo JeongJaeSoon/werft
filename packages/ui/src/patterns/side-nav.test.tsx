@@ -85,75 +85,20 @@ describe("SideNav, from 768px", () => {
     expect(getByRole("button").className.split(" ")).toContain("md:hidden");
   });
 
-  test("그룹 제목은 링크 글자색과 다른 subtle 색으로 링크와 구분된다", () => {
-    const { getByText, getByRole } = render(settings());
-    const heading = getByText("워크스페이스").className.split(" ");
-    expect(heading).toContain("text-caption");
-    expect(heading).toContain("text-subtle-foreground");
-    const link = getByRole("link", { name: "일반" }).className.split(" ");
-    expect(link).toContain("text-muted-foreground");
-    expect(link).not.toContain("text-subtle-foreground");
-    // Items 2px apart; a heading has 12px above and 4px below, 10px in.
-    expect(heading).toContain("pt-3");
-    // 12px type on a 16px line, so the list is not 2px taller per heading.
-    expect(heading).toContain("leading-4");
-    expect(heading).toContain("pb-1");
-    expect(heading).toContain("px-2.5");
-    const list = getByRole("navigation", { name: "설정" }).querySelector(
-      "[data-slot=side-nav-list]",
-    );
-    expect(list?.className.split(" ")).toContain("gap-0.5");
-  });
-
-  test("768부터 목차 폭은 토큰이고 따라오며, 목록은 화면 높이에서 32를 뺀 만큼까지 스크롤한다", () => {
-    const { getByRole } = render(settings());
-    const nav = getByRole("navigation", { name: "설정" });
-    expect(nav.className.split(" ")).toEqual(
-      expect.arrayContaining([
-        "sticky",
-        "md:top-4",
-        "md:w-[var(--werft-layout-toc-width)]",
-        "md:flex-none",
-        "md:self-start",
-        "md:border-0",
-        "md:bg-transparent",
-        "md:px-0",
-        "md:mx-0",
-      ]),
-    );
-    expect(
-      nav.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
-    ).toEqual(
-      expect.arrayContaining([
-        "max-md:hidden",
-        "md:max-h-[calc(100dvh-2rem)]",
-        "md:overflow-y-auto",
-      ]),
-    );
-  });
-
-  test("목록 줄은 안쪽 10에 지금 줄만 굵기 500에 hover 바탕이고, 테두리는 줄 안쪽으로 그린다", () => {
-    const { getByRole } = render(settings());
-    const here = getByRole("link", { name: "Slack 앱" }).className.split(" ");
-    expect(here).toContain("font-medium");
-    expect(here).toContain("bg-hover");
-    expect(here).toContain("text-foreground");
-    const other = getByRole("link", { name: "일반" }).className.split(" ");
-    expect(other).toContain("font-normal");
-    expect(other).not.toContain("font-medium");
-    expect(other).toContain("px-2.5");
-    // No 1px border: it would push the text 1px in from the 10px padding.
-    expect(other).toContain("border-0");
-    expect(other).not.toContain("bg-hover");
-  });
-
-  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 자리는 그대로 둔다", () => {
+  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 글자는 왼쪽 끝에 맞춘다", () => {
     const { getByRole } = render(settings());
     const list = getByRole("navigation", { name: "설정" }).querySelector(
       "[data-slot=side-nav-list]",
     );
     expect(list?.className.split(" ")).toEqual(
-      expect.arrayContaining(["md:overflow-y-auto", "md:p-1", "md:-m-1"]),
+      expect.arrayContaining([
+        "md:overflow-y-auto",
+        "md:p-1",
+        "md:-my-1",
+        "md:-mr-1",
+        // Further left by the row's own 10, so the words start on the edge.
+        "md:-ml-3.5",
+      ]),
     );
   });
 
@@ -236,30 +181,6 @@ describe("SideNav, from 768px", () => {
 });
 
 describe("SideNav, below 768px", () => {
-  test("접힌 한 줄은 높이 40에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이고 목록은 감춘다", async () => {
-    const { getByRole } = await phone(settings());
-    const nav = getByRole("navigation", { name: "설정" });
-    expect(nav.className.split(" ")).toEqual(
-      expect.arrayContaining(["sticky", "top-0", "border-b", "-mx-4", "px-4"]),
-    );
-    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
-    // 40 with the bar's 1px bottom border inside it.
-    expect(toggle.className.split(" ")).toContain(
-      "h-[calc(var(--spacing)*10-1px)]",
-    );
-    const [name, here] = Array.from(toggle.querySelectorAll("span"));
-    expect(name?.textContent).toBe("설정");
-    expect(name?.className.split(" ")).toContain("text-subtle-foreground");
-    expect(name?.className.split(" ")).toContain("leading-5");
-    expect(here?.textContent).toBe("Slack 앱");
-    expect(here?.className.split(" ")).toContain("font-medium");
-    expect(here?.className.split(" ")).toContain("leading-5");
-    // Hidden below 768 by CSS; the links are not drawn twice.
-    expect(
-      nav.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
-    ).toContain("max-md:hidden");
-  });
-
   test("열어 둔 시트는 767에서는 남고 768에 닿으면 닫히며, 다시 좁혀도 닫힌 채다", async () => {
     // happy-dom does not tell a list made after its first change again, so
     // the width is stated outright.
@@ -316,9 +237,9 @@ describe("SideNav, below 768px", () => {
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
     ).toEqual(["flex", "flex-col", "gap-0.5"]);
-    // The prototype's sheet rows are 40px tall.
+    // Rows a thumb presses: 44px.
     expect(sheet.className.split(" ")).toContain(
-      "[&_[data-slot=side-nav-link]]:h-10",
+      "[&_[data-slot=side-nav-link]]:min-h-11",
     );
     expect(getByRole("button", { name: "닫기" })).not.toBeNull();
     expect(

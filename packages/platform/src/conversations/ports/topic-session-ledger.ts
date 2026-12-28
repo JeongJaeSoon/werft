@@ -3,6 +3,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
+import type { TurnProgress } from "../conversation-read-tools.ts";
 import type { SourceKey } from "../source-sets.ts";
 
 /**
@@ -27,6 +28,12 @@ export type TopicSessionEntry = {
   instructions: { digest: string; sure: boolean };
   /** The session may hold what only an internal channel's turn is given. */
   internal: boolean;
+  /** The session may hold answers of its agent that its thread was not shown. */
+  unposted: boolean;
+  /** The tasks no turn of the session could read; it may hold any other. */
+  unseen: TurnProgress["unseen"];
+  /** When the session's first turn was handed out. */
+  since: Date;
 };
 
 /**

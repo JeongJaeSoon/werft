@@ -17,6 +17,7 @@ import {
 } from "../apps/worker/src/workspace-capture.ts";
 import {
   MIGRATIONS_FOLDER,
+  readBaseline,
   readMigrations,
 } from "../packages/db/src/migration-journal.ts";
 import {
@@ -36,12 +37,21 @@ import { backupPath } from "../scripts/lib/checkpoint-pins.ts";
 const repoRoot = join(import.meta.dir, "..");
 const lib = join(repoRoot, "scripts/lib/backup-lib.sh");
 
-const checkoutMigrations = async (folder = MIGRATIONS_FOLDER) =>
-  readMigrations(folder).map(({ hash, when, tag }) => ({
-    hash,
-    when: String(when),
-    tag,
-  }));
+/**
+ * What a database that started with the baseline recorded, or with `upgraded`,
+ * one that is older and ran what the baseline replaces.
+ */
+const checkoutMigrations = async (
+  folder = MIGRATIONS_FOLDER,
+  upgraded = false,
+) =>
+  readMigrations(folder)
+    .flatMap((migration) =>
+      upgraded && migration.replaces
+        ? readBaseline(folder).migrations
+        : [migration],
+    )
+    .map(({ hash, when, tag }) => ({ hash, when: String(when), tag }));
 
 async function bash(
   script: string,
@@ -91,31 +101,47 @@ const schemaCheck = (manifest: string) =>
   bash(`source "${lib}"; schema_check "${manifest}"`, repoRoot);
 
 describe("restore schema gate", () => {
-  test("expected_migrations lists what migrate applies, in its order", async () => {
-    // Both kinds, whatever the checkout has: a listed one and two by time.
-    const folder = migrationsWhere(({ idx }) => idx < 3);
-    addMigration(folder, "later", "SELECT 2;", "20270102030405");
-    addMigration(folder, "earlier", "SELECT 1;", "20270102030404");
-    const expected = await checkoutMigrations(folder);
-    expect(expected).toHaveLength(5);
-    const result = await bash(
-      `source "${lib}"; MIGRATIONS_DIR="${folder}"; expected_migrations`,
-      repoRoot,
-    );
-    await rm(folder, { recursive: true });
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim().split("\n")).toEqual(
-      expected.map((entry) => `${entry.hash} ${entry.when} ${entry.tag}`),
-    );
-  });
-
-  test("accepts a backup whose applied list is exactly this checkout's", async () => {
-    await withManifest(await checkoutMigrations(), async (_dir, manifest) => {
-      const result = await schemaCheck(manifest);
+  test.each([
+    ["that started with the baseline", false],
+    ["older than the baseline", true],
+  ])(
+    "expected_migrations lists what ran in a database %s, in its order",
+    async (_, upgraded) => {
+      const folder = migrationsWhere(({ idx }) => idx === 0);
+      addMigration(folder, "later", "SELECT 2;", "20270102030405");
+      addMigration(folder, "earlier", "SELECT 1;", "20270102030404");
+      const expected = await checkoutMigrations(folder, upgraded);
+      expect(expected).toHaveLength(
+        2 + (upgraded ? readBaseline(folder).migrations.length : 1),
+      );
+      const result = await bash(
+        `source "${lib}"; MIGRATIONS_DIR="${folder}"; expected_migrations "$APPLIED"`,
+        repoRoot,
+        { APPLIED: JSON.stringify(expected.slice(0, 1)) },
+      );
+      await rm(folder, { recursive: true });
       expect(result.exitCode).toBe(0);
-      expect(result.stderr).toContain("backup matches checkout head");
-    });
-  });
+      expect(result.stdout.trim().split("\n")).toEqual(
+        expected.map((entry) => `${entry.hash} ${entry.when} ${entry.tag}`),
+      );
+    },
+  );
+
+  test.each([
+    ["the baseline", false],
+    ["what the baseline replaces", true],
+  ])(
+    "accepts a backup whose applied list is exactly this checkout's, with %s",
+    async (_, upgraded) => {
+      const applied = await checkoutMigrations(MIGRATIONS_FOLDER, upgraded);
+      await withManifest(applied, async (_dir, manifest) => {
+        const result = await schemaCheck(manifest);
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).toContain("backup matches checkout head");
+      });
+    },
+    30_000,
+  );
 
   test("refuses a backup with one migration's hash changed", async () => {
     const applied = await checkoutMigrations();
@@ -127,14 +153,16 @@ describe("restore schema gate", () => {
       expect(result.exitCode).toBe(3);
       expect(result.stderr).toContain("differ from this checkout");
     });
-  });
+  }, 30_000);
 
   test("refuses an older backup missing the newest migration", async () => {
-    const applied = (await checkoutMigrations()).slice(0, -1);
-    await withManifest(applied, async (_dir, manifest) => {
-      expect((await schemaCheck(manifest)).exitCode).toBe(3);
-    });
-  });
+    for (const upgraded of [false, true]) {
+      const applied = await checkoutMigrations(MIGRATIONS_FOLDER, upgraded);
+      await withManifest(applied.slice(0, -1), async (_dir, manifest) => {
+        expect((await schemaCheck(manifest)).exitCode).toBe(3);
+      });
+    }
+  }, 30_000);
 
   test("refuses a newer backup carrying a migration this checkout lacks", async () => {
     const applied = await checkoutMigrations();
@@ -142,7 +170,7 @@ describe("restore schema gate", () => {
     await withManifest(applied, async (_dir, manifest) => {
       expect((await schemaCheck(manifest)).exitCode).toBe(3);
     });
-  });
+  }, 30_000);
 
   test("refuses a manifest of another format version", async () => {
     await withManifest(
@@ -317,7 +345,7 @@ describe("restore.sh over fake docker and bun", () => {
 case "$*" in
   ${docker}
   *" up -d --wait "*) touch "${fake}/started" ;;
-  *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
+  *" run --rm -T -e INSTALLATION_PROFILE=test migrate") cat "${fake}/migrate.log" ;;
   *__drizzle_migrations*) cat "${fake}/applied" ;;
   *pg_tables*) echo ${tables} ;;
   *"SELECT count(*)"*) echo 0 ;;
@@ -608,7 +636,7 @@ describe("restore.sh preflight", () => {
       );
       expect(result.exitCode).toBe(3);
     });
-  });
+  }, 30_000);
 
   test("rejects a project name compose could not scope volumes by", async () => {
     await withManifest(await checkoutMigrations(), async (dir) => {

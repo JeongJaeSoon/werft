@@ -180,6 +180,43 @@ export function createTopicSessionsMoved() {
   };
 }
 
+export const DB_CONNECTION_WAIT_METRIC = `${METRIC_PREFIX}_api_db_connection_wait_seconds`;
+
+// Upper bounds in seconds. A line that stands still is given up on at 5 s.
+const DB_CONNECTION_WAIT_BUCKETS = [0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 5];
+
+/** How long the requests of this process waited for a pooled connection. */
+export function createDbConnectionWaits() {
+  const within = DB_CONNECTION_WAIT_BUCKETS.map(() => 0);
+  let count = 0;
+  let sum = 0;
+  return {
+    observe(ms: number) {
+      const seconds = ms / 1_000;
+      count += 1;
+      sum += seconds;
+      DB_CONNECTION_WAIT_BUCKETS.forEach((bound, at) => {
+        if (seconds <= bound) within[at] = (within[at] ?? 0) + 1;
+      });
+    },
+    ...counterOf(() => ({
+      name: "api_db_connection_wait_seconds",
+      type: "histogram",
+      help: "Time each statement or transaction of the request pool waited in line for a database connection, 0 when one was free, since this api process started. One that gave up waiting is in it too.",
+      samples: [
+        ...DB_CONNECTION_WAIT_BUCKETS.map((bound, at) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: within[at] ?? 0,
+        })),
+        { suffix: "_bucket", labels: { le: "+Inf" }, value: count },
+        { suffix: "_sum", labels: {}, value: sum },
+        { suffix: "_count", labels: {}, value: count },
+      ],
+    })),
+  };
+}
+
 /** Counts the status of every answer `fetch` gives. */
 export function countingAnswers<Rest extends unknown[]>(
   counter: Pick<SlackEventResponses, "count">,
@@ -202,27 +239,28 @@ export function countingFront(
 }
 
 /** The counters only this api process holds, served together on /metrics. */
-export function apiCounters(
-  logger: Pick<StructuredLogger, "info">,
-  /** Counted where a turn is handed out. */
-  { topicSessionsMoved }: { topicSessionsMoved: Pick<Counter, "family"> },
-) {
+export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const slackEventResponses = createSlackEventResponses();
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
   const modelCallRecordsDropped = createModelCallRecordsDropped();
   const modelCallDaysUnlike = createModelCallDaysUnlike();
+  const dbConnectionWaits = createDbConnectionWaits();
   const packagesBlocked = createPackagesBlocked();
+  const topicSessionsMoved = createTopicSessionsMoved();
   const families = () =>
     [
       slackEventResponses,
       authorizerRefusals,
       modelCallRecordsDropped,
       modelCallDaysUnlike,
+      dbConnectionWaits,
       packagesBlocked,
       topicSessionsMoved,
     ].map((counter) => counter.family());
   return {
+    dbConnectionWaits,
     packagesBlocked,
+    topicSessionsMoved,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,

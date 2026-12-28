@@ -96,6 +96,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import { newCharacter, redrawCharacter } from "./agent-character.ts";
 import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
@@ -109,11 +110,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
+import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
-type ReleaseRow = typeof agentReleases.$inferSelect;
 
 const newer = alias(agentReleases, "newer");
 
@@ -211,7 +212,7 @@ async function readReleases(
 ): Promise<ReadRelease[]> {
   const rows = await db
     .select({
-      release: agentReleases,
+      release: agentReleaseColumns,
       earlier: earlierInSecond(agentReleases),
     })
     .from(agentReleases)
@@ -430,6 +431,8 @@ export async function lockAgent(
       packagesEnabled: agents.packagesEnabled,
       securityLevel: agents.securityLevel,
       dockerPolicy: agents.dockerPolicy,
+      characterKind: agents.characterKind,
+      characterColor: agents.characterColor,
     })
     .from(agents)
     .where(
@@ -767,6 +770,7 @@ export function createPostgresAgentStore(
             slug: input.slug,
             name: input.name,
             description: input.description ?? null,
+            ...(await newCharacter(tx, input, agentId)),
             managingTeamId: input.managingTeam.id.toLowerCase(),
             packagesEnabled,
             conversationShadowAwaitsInvite: true,
@@ -879,6 +883,8 @@ export function createPostgresAgentStore(
             .returning({ id: agents.id });
           changed ||= described.length > 0;
         }
+        const redrawn = await redrawCharacter(tx, agent, input.character);
+        changed ||= redrawn !== null;
         let packages: boolean | null = null;
         if (input.packagesEnabled !== undefined) {
           const flipped = await tx
@@ -1035,10 +1041,12 @@ export function createPostgresAgentStore(
             ...(packages === null &&
             level === null &&
             docker === null &&
-            account === null
+            account === null &&
+            redrawn === null
               ? {}
               : {
                   result: {
+                    ...redrawn,
                     ...(account === null
                       ? {}
                       : { agent_account_public_channels: account }),
@@ -1132,7 +1140,7 @@ export function createPostgresAgentStore(
           })
           .where(eq(agents.id, agent.id));
         const ended = { workspaceId: input.workspaceId, agentId: agent.id };
-        const routineIds = await later.end(tx, ended);
+        const { routineIds, memoryFiles } = await later.end(tx, ended);
         // Before the identities, which would revoke their installs' bindings
         // without naming them for the receipt.
         const bindings = await tx
@@ -1172,8 +1180,7 @@ export function createPostgresAgentStore(
           .set({ revokedAt: DB_NOW })
           .where(and(eq(apiKeys.agentId, agent.id), isNull(apiKeys.revokedAt)))
           .returning({ id: apiKeys.id });
-        // No route reaches a deleted agent's attachments, and a version they
-        // name could never be archived.
+        // Left, they would keep a version they name from being archived.
         const attachments = await tx
           .delete(extensionAttachments)
           .where(eq(extensionAttachments.agentId, agent.id))
@@ -1188,6 +1195,7 @@ export function createPostgresAgentStore(
             api_key_ids: keys.map((row) => row.id),
             stopped,
             cancelled_requests: cancelledRequests,
+            memory_files: memoryFiles,
             ...(routineIds.length === 0 ? {} : { routine_ids: routineIds }),
             ...(attachments.length === 0
               ? {}

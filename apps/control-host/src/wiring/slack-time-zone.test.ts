@@ -11,6 +11,7 @@ import {
   followUpSession,
 } from "@werft-ai/db/testing/follow-ups";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import {
   followUpComesDue,
   followUpPass,
@@ -69,6 +70,8 @@ describe("turnClockNotes", () => {
     const notes = notesOf(deps);
     const { turnId } = await w.askedTurn(thread.topicId);
     expect(await notes.ofConversation(turnId)).toStartWith(TOKYO);
+    // What the turn's search tells its days in.
+    expect(await notes.zoneOfConversation(turnId)).toBe("Asia/Tokyo");
     await w.answered(turnId);
 
     const followUp = await followUpSet(w, thread);
@@ -81,7 +84,7 @@ describe("turnClockNotes", () => {
     const woken = rows[0]?.woken_turn_id;
     if (woken == null) throw new Error("the reminder woke nothing");
     expect(await notes.ofConversation(woken)).toStartWith(TOKYO);
-    expect(asked).toEqual([w.person.slackUserId, w.person.slackUserId]);
+    expect(asked).toEqual(Array(3).fill(w.person.slackUserId));
   });
 
   test("a turn whose person's zone Slack does not say, refuses to say or is slow to say is told UTC, with the name of it", async () => {
@@ -99,11 +102,31 @@ describe("turnClockNotes", () => {
     await w.answered(turnId);
   });
 
-  test("a turn that cannot be read is told UTC: it is never held back for its day", async () => {
+  test("a turn that cannot be read, or is not there, is told UTC and logged: it is never held back for its day", async () => {
     const { deps } = slack(async () => "Asia/Tokyo");
-    expect(await notesOf(deps).ofSession("not-a-session", "1")).toStartWith(
-      UTC,
-    );
+    const warned: [string, Record<string, unknown>][] = [];
+    const notes = notesOf({
+      ...deps,
+      logger: { warn: (...line) => void warned.push(line) },
+    });
+    const sessionId = crypto.randomUUID();
+    const turnId = crypto.randomUUID();
+    expect(await notes.ofSession("not-a-session", "1")).toStartWith(UTC);
+    expect(await notes.ofSession(sessionId, "7")).toStartWith(UTC);
+    expect(await notes.ofConversation(turnId)).toStartWith(UTC);
+    const notFound = "Turn not found for its time zone: told UTC";
+    expect(warned).toEqual([
+      [
+        "Time zone of a turn not read",
+        {
+          session_id: "not-a-session",
+          turn_id: "1",
+          error: expect.any(String),
+        },
+      ],
+      [notFound, { session_id: sessionId, turn_id: "7" }],
+      [notFound, { turn_id: turnId }],
+    ]);
   });
 
   test("the worker gateway tells a routine's run the time in the routine's zone, and asks Slack nothing", async () => {
@@ -126,24 +149,23 @@ describe("turnClockNotes", () => {
       sources: null,
       nextRunAt: Date.now(),
     });
-    const [turn] = await w.db
-      .insert(schema.turns)
-      .values({
-        sessionId,
-        sequence: 1,
-        message: "what day is it",
-        status: "queued",
-        requesterKind: "routine",
-        requesterId: id,
-      })
-      .returning({ id: schema.turns.id });
+    // The turn's row id is not its sequence.
+    await client.query("SELECT setval('turns_id_seq', 1000)");
+    await w.db.insert(schema.turns).values({
+      sessionId,
+      sequence: 1,
+      message: "what day is it",
+      status: "queued",
+      requesterKind: "routine",
+      requesterId: id,
+    });
     const { deps, asked } = slack(async () => "Asia/Tokyo");
     const { gateway } = wireSlackTurns(
       deps as Parameters<typeof wireSlackTurns>[0],
       { readOutputs: async () => null } as never,
       undefined,
     );
-    expect(await gateway.clockNote(sessionId, String(turn?.id))).toMatch(
+    expect(await gateway.clockNote(sessionId, "1")).toMatch(
       /^It is now .+ \(America\/Los_Angeles\)\. /,
     );
     expect(asked).toEqual([]);
@@ -153,12 +175,15 @@ describe("turnClockNotes", () => {
     const { topicId } = await w.newThread();
     const { turnId } = await w.askedTurn(topicId);
     const { deps } = slack(async () => "Asia/Tokyo");
-    const { topicSessionChecks } = wireConversationReads({
-      ...deps,
-      catalog: { connections: {}, repositories: {} },
-      store: { previousTurn: async () => null },
-      sharing: { sharingOf: async () => "internal" },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const { topicSessionChecks } = wireConversationReads(
+      createTopicSessionsMoved(),
+      {
+        ...deps,
+        catalog: { connections: {}, repositories: {} },
+        store: { previousTurn: async () => null },
+        sharing: { sharingOf: async () => "internal" },
+      } as unknown as Parameters<typeof wireConversationReads>[1],
+    );
     const text = "what day is tomorrow";
     const out = await topicSessionChecks.handOut(
       {

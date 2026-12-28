@@ -162,6 +162,22 @@ describe("session titles (94S-804)", () => {
     });
   });
 
+  test("a later message leaves the first one's title", async () => {
+    const id = await create({ message: "Fix the checkout test" });
+    const added = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      principal: OWNER,
+      sessionId: id,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "and the login one",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(added.outcome).toBe("accepted");
+    expect((await service().getSession(OWNER, id)).title).toBe(
+      "Fix the checkout test",
+    );
+  });
+
   test("a row from before the column reads null", async () => {
     const id = await create({ message: "hello" });
     await db.update(sessions).set({ title: null }).where(eq(sessions.id, id));
@@ -478,6 +494,23 @@ describe("generated titles (94S-1005)", () => {
       });
       expect(issued.outcome).toBe(outcome);
     }
+  });
+
+  test("a title whose Slack names were put in words is replaced as well", async () => {
+    const { sessionId, attemptId } = await firstTurnDone({
+      message: "Ask <@U0MINA> about it",
+    });
+    await db
+      .update(sessions)
+      .set({ title: "Ask @Mina about it" })
+      .where(eq(sessions.id, sessionId));
+    const issued = await titles().issueAtomic({
+      sessionId,
+      attemptId,
+      tokenHash: hash("words"),
+      ttlMs: 60_000,
+    });
+    expect(issued.outcome).toBe("issued");
   });
 
   test("a title the user gave is never asked about", async () => {

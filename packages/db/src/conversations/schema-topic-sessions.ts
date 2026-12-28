@@ -3,7 +3,6 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -31,8 +30,9 @@ export const conversationTopicSessions = pgTable(
     topicId: uuid("topic_id").$type<ConversationTopicId>().primaryKey(),
     turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
     runtimeId: uuid("runtime_id").$type<ConversationRuntimeId>().notNull(),
-    // Every source the session may hold, all direct; null for none.
-    sources: jsonb().$type<StoredSourceSet>(),
+    // Where what the session may hold came from: the messages, and which of
+    // the tasks around it (`storedTopicSessionHolds`).
+    sources: jsonb(),
     // The session may hold what only an internal channel's turn is given.
     internal: boolean().notNull(),
     // Digests: what has to be the same for the session to go on, and the

@@ -63,9 +63,6 @@ describe("the team page's head", () => {
       screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다."),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: "관리 > 구성원 > 팀" }),
-    ).toBeNull();
   });
 
   test("a member is told the admins by name under the note, a team manager is not", async () => {
@@ -93,16 +90,16 @@ describe("the team page's head", () => {
     expect(screen.queryByText(/어드민: Ada/)).toBeNull();
   });
 
-  test("whoever manages teams gets an outlined button and a note that both lead to the admin side", async () => {
+  test("whoever manages teams gets one outlined button to the admin side, and no note", async () => {
     renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
     expect(link.getAttribute("href")).toBe("/members/teams");
-    expect(link.className).toContain("border-border");
-    const place = screen.getByRole("link", { name: "관리 > 구성원 > 팀" });
-    expect(place.getAttribute("href")).toBe("/members/teams");
-    expect(place.parentElement?.textContent).toBe(
-      "구성원 이메일과 팀의 이번 달 사용액은 관리 > 구성원 > 팀에서 봅니다.",
-    );
+    expect(link.dataset.variant).toBe("outline");
+    expect(
+      screen.queryByText(
+        "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
+      ),
+    ).toBeNull();
   });
 
   test("a failed read of the teams says so, and trying again draws them", async () => {
@@ -220,8 +217,6 @@ describe("the team page", () => {
 
   const rowOf = async (name: string) =>
     (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
-  const cells = (row: HTMLElement) =>
-    [...row.querySelectorAll("td")].map((cell) => cell.textContent);
   // An avatar's initials are decoration beside the name.
   const said = (element: Element) => {
     const copy = element.cloneNode(true) as Element;
@@ -229,11 +224,12 @@ describe("the team page", () => {
       avatar.remove();
     return copy.textContent;
   };
+  const cells = (row: HTMLElement) => [...row.querySelectorAll("td")].map(said);
 
   test("my teams come first, then the rest, with lead, people and agents", async () => {
     open("/teams");
     const table = await screen.findByRole("table");
-    await within(table).findByText("박하린, 김도현");
+    await within(table).findByTitle("박하린, 김도현");
     const rows = [...table.querySelectorAll("tbody tr")].map(
       (row) => row.querySelector("a")?.textContent,
     );
@@ -251,7 +247,7 @@ describe("the team page", () => {
     // A phone stacks each row into the name and one line under it.
     expect(table.getAttribute("data-stack")).toBe("true");
     const summary = (row: HTMLElement) =>
-      row.querySelector("[data-slot=table-summary]")?.textContent;
+      said(row.querySelector("[data-slot=table-summary]") as Element);
     expect(summary(await rowOf("플랫폼 팀"))).toBe(
       "리드 박하린, 김도현 · 구성원 4명",
     );
@@ -314,8 +310,9 @@ describe("the team page", () => {
     ]);
     const panel = screen.getByRole("complementary", { name: "팀 정보" });
     expect(said(panel)).toBe(
-      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
+      "문서 팀구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     );
+    expect(within(panel).queryByRole("link", { name: "팀 설정" })).toBeNull();
     const page = document.body.textContent ?? "";
     expect(page).not.toContain("정산 도우미");
     expect(page).not.toContain("문서 지기");
@@ -339,15 +336,23 @@ describe("the team page", () => {
         (person) => person.querySelector("img")?.getAttribute("src") ?? null,
       ),
     ).toEqual(["/photo?v=1", null, null, null]);
+    expect(within(panel).getByText("나는 리드")).toBeDefined();
+    // How many people and agents is told once, by the two headings.
     expect(
-      within(panel).getByText("나는 리드 · 구성원 4명 · 맡은 에이전트 1"),
-    ).toBeDefined();
+      within(panel)
+        .getAllByRole("heading", { level: 3 })
+        .map((head) => head.textContent),
+    ).toEqual(["구성원 4", "맡은 에이전트 1"]);
     expect(within(panel).getByText("내 팀")).toBeDefined();
     const agentLink = within(panel).getByRole("link", { name: "리뷰 도우미" });
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
     expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미게시 전");
+    // Where its people pick the managing channel.
+    expect(
+      within(panel).getByRole("link", { name: "팀 설정" }).getAttribute("href"),
+    ).toBe(`/members/teams/${platform.id}`);
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

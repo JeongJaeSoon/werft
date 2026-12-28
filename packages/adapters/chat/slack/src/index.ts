@@ -32,6 +32,7 @@ export * from "./slack-config-token.ts";
 export * from "./slack-confirmed-person.ts";
 export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
+export { withEditedText } from "./slack-edited-text.ts";
 export * from "./slack-emoji-ask.ts";
 export * from "./slack-emoji-pick.ts";
 export { createSlackEnqueueErrors } from "./slack-enqueue-each.ts";

@@ -56,18 +56,9 @@ async function exchange(port: number, head: string): Promise<string> {
 const noSelf = (): string[] => [];
 
 describe("egressTraceIdOf", () => {
-  test("reads the password of Basic credentials", () => {
-    expect(egressTraceIdOf(basic("werft", TOKEN))).toBe(TOKEN);
-    expect(egressTraceIdOf(`basic  ${btoa(`werft:${TOKEN}`)}`)).toBe(TOKEN);
-  });
-
-  test("reads a trace id as the user name beside none, and as werft's password", () => {
-    const trace = mint("egressTraceId");
-    for (const field of [basic(trace, "none"), basic("werft", trace)]) {
-      expect(egressTraceIdOf(field)).toBe(trace);
-    }
-    const former = trace.replace("egress-trace-", "wed_");
-    expect(egressTraceIdOf(basic("werft", former))).toBe(former);
+  test("reads the user name of Basic credentials whose password is none", () => {
+    expect(egressTraceIdOf(basic(TOKEN, "none"))).toBe(TOKEN);
+    expect(egressTraceIdOf(`basic  ${btoa(`${TOKEN}:none`)}`)).toBe(TOKEN);
   });
 
   test("a value that is not a prefix and 32 random bytes is no trace id", () => {
@@ -82,9 +73,7 @@ describe("egressTraceIdOf", () => {
       trace.slice("egress-trace-".length),
       "egress-trace-",
     ]) {
-      for (const field of [basic(value, "none"), basic("werft", value)]) {
-        expect(egressTraceIdOf(field)).toBeUndefined();
-      }
+      expect(egressTraceIdOf(basic(value, "none"))).toBeUndefined();
     }
   });
 
@@ -94,6 +83,7 @@ describe("egressTraceIdOf", () => {
       basic(trace, ""),
       basic(trace, "operator-password"),
       basic("operator", trace),
+      basic("werft", trace),
       basic("operator", "none"),
       basic(`${trace}${"x".repeat(512)}`, "none"),
       undefined,
@@ -101,11 +91,10 @@ describe("egressTraceIdOf", () => {
       `Bearer ${TOKEN}`,
       "Basic not*base64",
       `Basic ${btoa("no-colon")}`,
-      basic("werft", ""),
-      basic("operator", "wed_not-for-us"),
-      basic("werft", "operator-password"),
-      basic("werft", "x".repeat(513)),
-      basic("werft", "%E0%A4%A"),
+      basic("", "none"),
+      basic("operator", "operator-password"),
+      basic("%E0%A4%A", "none"),
+      basic(trace, "%E0%A4%A"),
     ]) {
       expect(egressTraceIdOf(field)).toBeUndefined();
     }
@@ -161,7 +150,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
@@ -176,7 +165,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `GET http://Blocked.test/private/path?key=hidden HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `GET http://Blocked.test/private/path?key=hidden HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain("(blocked.test:80)");
@@ -204,7 +193,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     await exchange(
       proxy.port,
-      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}\r\nproxy-authorization: ${basic("werft", "other")}`,
+      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}\r\nproxy-authorization: ${basic("other", "none")}`,
     );
     expect(reported).toEqual([]);
   });
@@ -213,7 +202,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `CONNECT open.test:${echo.port} HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `CONNECT open.test:${echo.port} HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 200");
     expect(reported).toEqual([]);
@@ -223,7 +212,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `CONNECT private.test:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `CONNECT private.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain("10.0.0.7 is private");
@@ -238,7 +227,7 @@ describe("the forward port reports what it refused", () => {
     ]) {
       const answer = await exchange(
         proxy.port,
-        `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+        `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
       );
       expect(answer).toStartWith("HTTP/1.1 403");
       expect(answer).toContain("destination is not allowlisted");
@@ -246,7 +235,7 @@ describe("the forward port reports what it refused", () => {
     }
     const portZero = await exchange(
       proxy.port,
-      `GET http://blocked.test:0/ HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `GET http://blocked.test:0/ HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(portZero).toStartWith("HTTP/1.1 403");
     expect(portZero).not.toContain("blocked.test:0");
@@ -260,7 +249,7 @@ describe("the forward port reports what it refused", () => {
     const token = mint("egressTraceId");
     const answer = await exchange(
       proxy.port,
-      `CONNECT ${long}:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", token)}`,
+      `CONNECT ${long}:443 HTTP/1.1\r\nproxy-authorization: ${basic(token, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(reported).toEqual([{ token, host: long, port: 443 }]);
@@ -270,7 +259,7 @@ describe("the forward port reports what it refused", () => {
     reported.length = 0;
     const answer = await exchange(
       proxy.port,
-      `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toContain("([2001:db8::1]:443)");
     expect(reported).toEqual([
@@ -281,7 +270,7 @@ describe("the forward port reports what it refused", () => {
   test("a reporter that throws does not stop the refusal", async () => {
     const answer = await exchange(
       throwing.port,
-      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
+      `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
   });

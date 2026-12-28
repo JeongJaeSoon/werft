@@ -7,7 +7,9 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  LINK_TOUCH_CLASS,
   Skeleton,
+  StatValue,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronUp, TriangleAlert, X } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
@@ -60,7 +62,7 @@ export interface CallDetailProps {
   /** The calls above and below it in the list. */
   readonly above?: (() => void) | undefined;
   readonly below?: (() => void) | undefined;
-  readonly onOpen: (id: string) => void;
+  readonly onOpen: (call: ModelCall) => void;
   /** Lists the calls of its session or its conversation alone. */
   readonly onOnly: (call: ModelCall) => void;
   /** The address that opens this call again. */
@@ -114,10 +116,18 @@ export function CallDetail({
           event.preventDefault();
           step.go();
         }}
-        className="block max-h-[80vh] overflow-y-auto rounded-(--werft-radius-sheet) px-6 pt-0 pb-6 tabular-nums sm:max-w-2xl max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:px-4"
+        phone="page"
+        backLabel={m.close}
+        className="block max-h-[80vh] overflow-y-auto rounded-(--werft-radius-sheet) px-6 pt-0 pb-6 tabular-nums sm:max-w-2xl max-md:px-4"
       >
-        <div className="sticky top-0 z-2 -mx-6 flex h-14 items-center justify-between gap-2 bg-background px-6 max-md:-mx-4 max-md:px-4">
-          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+        {/* On a phone it shares the line of the way back. */}
+        <div className="sticky top-0 z-3 -mx-6 flex h-14 items-center justify-between gap-2 bg-popover px-6 max-md:-mt-18 max-md:ml-8 max-md:-mr-4 max-md:pr-4 max-md:pl-1">
+          <DialogTitle
+            ref={title}
+            tabIndex={-1}
+            inPlace
+            className="outline-none max-md:text-part"
+          >
             {m.detail}
           </DialogTitle>
           <div className="-mr-1.5 flex items-center gap-1">
@@ -146,6 +156,7 @@ export function CallDetail({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="max-md:hidden"
                 aria-label={m.close}
                 title={`${m.close} (Esc)`}
               >
@@ -195,9 +206,9 @@ function whyOf(
     case "busy":
       return m.busyWhy;
     case "refused":
-      return m.refusedWhy(status ?? 401);
+      return m.refusedWhy;
     case "model_error":
-      return status === null ? m.unreachedWhy : m.errorWhy(status);
+      return status === null ? m.unreachedWhy : m.errorWhy;
     case "interrupted":
       return m.interruptedWhy;
     case "stopped":
@@ -278,6 +289,10 @@ function Detail({
   const inSession = call.session_id !== null;
   const helper = m.helpers[call.kind];
   const numbers = numbersOf(detail, m);
+  const ofThem = [
+    wholeNumber(near.call_count),
+    wholeNumber(near.position),
+  ] as const;
   return (
     <>
       <p className="m-0 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-control">
@@ -285,6 +300,10 @@ function Detail({
           <ModelName whole model={call.model} />
         </span>
         <ResultText result={call.result} />
+        {/* The provider's own code, the first thing to look up or report. */}
+        {detail.http_status !== null && detail.http_status >= 400 ? (
+          <span className="tabular-nums">HTTP {detail.http_status}</span>
+        ) : null}
         <span className="text-subtle-foreground">
           {call.connection_id ?? m.noConnection}
         </span>
@@ -312,8 +331,7 @@ function Detail({
           : renderLink({
               to: "session",
               id: call.session_id,
-              className:
-                "whitespace-nowrap text-control text-link no-underline hover:underline",
+              className: `${LINK_TOUCH_CLASS} whitespace-nowrap text-control text-link no-underline hover:underline`,
               children: m.openSession,
             })}
       </div>
@@ -335,7 +353,11 @@ function Detail({
       <Tools tools={detail.tools ?? []} toolLink={toolLink} />
       <Part
         title={inSession ? m.nearInSession : m.nearInConversation}
-        side={m.nth(wholeNumber(near.call_count), wholeNumber(near.position))}
+        side={
+          inSession
+            ? m.nth(...ofThem)
+            : m.nthOn(dateWords(at, locale), ...ofThem)
+        }
       >
         <ol className="m-0 list-none p-0">
           {near.items.map((item) => (
@@ -344,12 +366,13 @@ function Detail({
                 call={item}
                 day={at}
                 current={item.id === call.id}
-                onOpen={() => onOpen(item.id)}
+                onOpen={() => onOpen(item)}
               />
             </li>
           ))}
         </ol>
-        {near.call_count > 1 ? (
+        {/* A conversation's other days are not counted here. */}
+        {near.call_count > 1 || !inSession ? (
           <Button
             type="button"
             variant="outline"
@@ -470,8 +493,8 @@ function Timing({
               {color === undefined ? null : <Swatch color={color} />}
               {name}
             </dt>
-            <dd className="m-0 mt-1 font-medium font-mono text-title">
-              {value}
+            <dd className="m-0 mt-1">
+              <StatValue>{value}</StatValue>
             </dd>
           </div>
         ))}
@@ -593,7 +616,7 @@ function NearCall({
       onClick={onOpen}
       className={cn(
         LINE_BUTTON,
-        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-active aria-[current]:font-medium max-md:min-h-11",
+        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-picked aria-[current]:font-medium max-md:min-h-11",
       )}
     >
       <span className="whitespace-nowrap text-subtle-foreground">

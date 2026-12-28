@@ -4,6 +4,7 @@ import {
   type SlackNoticeMessage,
   slackNoticeText,
 } from "@werft-ai/contracts";
+import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, like, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox, turns, users } from "../schema.ts";
@@ -140,18 +141,21 @@ async function enqueueOutsideStopNotice(
       slackAppId: link.slackAppId,
       installationId: link.installationId,
       // A `notice` is for one person; this line is for the thread.
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: {
+          tells: unnamed,
+          text: inDm ? withName : text,
+          ...(withName !== undefined && !inDm ? { for_members: withName } : {}),
+          locale,
+          ...(stop.kind === "pause_blocked" && { opens_session: true }),
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: stop.sessionId,
       sessionLinkId: link.id,
-      body: {
-        text: inDm ? withName : text,
-        ...(withName !== undefined && !inDm ? { for_members: withName } : {}),
-        locale,
-        ...(stop.kind === "pause_blocked" ? { opens_session: true } : {}),
-      },
       // The key the cut turn's own failure line would take (the adapter's
       // slackTurnDedupeKey): this one stands in its place.
       dedupeKey:

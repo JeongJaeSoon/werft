@@ -8,6 +8,7 @@ import type { Requester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import type { sessions } from "../schema.ts";
 import { leftUnknown } from "./status-sets.ts";
+import { ownTurn } from "./turn-projections.ts";
 
 /**
  * The statuses of the turns a routine asked for in a session, from the turn
@@ -34,7 +35,7 @@ export function routineTurnStatuses(
 export function lastTurnStatus(sessionId: SQL): SQL {
   return sql`(SELECT CASE WHEN t."status" = 'outcome_unknown' AND ${leftUnknown("t")}
       THEN 'failed' ELSE t."status" END FROM "turns" t
-    WHERE t."session_id" = ${sessionId}
+    WHERE t."session_id" = ${sessionId} AND ${ownTurn(sql.raw("t"))}
     ORDER BY t."sequence" DESC LIMIT 1)`;
 }
 

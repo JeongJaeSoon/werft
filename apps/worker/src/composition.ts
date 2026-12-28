@@ -67,6 +67,7 @@ import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { pathRefusal, sentFileCheck } from "./sent-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
+import { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import {
   createIngestTelemetry,
   type TelemetryFactory,
@@ -194,6 +195,7 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        clonedCommit: () => workspace.clonedCommit?.() ?? null,
         // A workspace swapped in by a test has no branch to read.
         ...(overrides.workspace === undefined
           ? {
@@ -303,6 +305,7 @@ export function createWorkerHost(
         workspace,
       ),
     closeCredentialRelay: credentialRelay.stop,
+    engineTelemetry: new EngineTelemetryRelay({ warn }),
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
     ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
       ? {
@@ -464,6 +467,9 @@ export function runtimeStart(
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
+      ...(launch.telemetry === undefined
+        ? {}
+        : { telemetry: launch.telemetry }),
       ...(launch.egressTraceId === undefined
         ? {}
         : { egressTraceId: launch.egressTraceId }),

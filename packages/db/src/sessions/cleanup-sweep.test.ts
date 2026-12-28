@@ -1324,13 +1324,8 @@ describe("putting back a deleted session with a decision still open", () => {
 
 describe("a thread muted, or told of no turns", () => {
   // The fixture's thread: it hears of every turn.
-  const HEARS = { muted: false, reportMode: null, visibility: "full" } as const;
-  const SILENCED = [
-    { muted: true },
-    { reportMode: "none" },
-    // A summary link the start pass has not moved yet.
-    { visibility: "summary" },
-  ] as const;
+  const HEARS = { muted: false, reportMode: null } as const;
+  const SILENCED = [{ muted: true }, { reportMode: "none" }] as const;
 
   type Line = typeof slackOutbox.$inferSelect;
 

@@ -69,7 +69,7 @@ function setup(
   return { asked, handler, lines, started };
 }
 
-const attemptToken = `wed_${crypto.randomUUID()}`;
+const attemptToken = `egress-trace-${crypto.randomUUID()}`;
 const question = {
   token: attemptToken,
   host: "api.example.com",
@@ -183,7 +183,7 @@ describe("refusals", () => {
 
 describe("the proxy's question whose attempt a token is", () => {
   const bearer = randomBytes(24).toString("base64url");
-  const reportToken = `wed_${randomBytes(32).toString("base64url")}`;
+  const reportToken = `egress-trace-${randomBytes(32).toString("base64url")}`;
   const identity = {
     workspace_id: crypto.randomUUID(),
     session_id: crypto.randomUUID(),
@@ -404,7 +404,7 @@ describe("the proxy's question about a destination off its lists", () => {
 });
 
 describe("a worker's bind of its token, sent on by the proxy", () => {
-  const report = `wed_${crypto.randomUUID()}`;
+  const report = `egress-trace-${crypto.randomUUID()}`;
   const bind = { token: report, client: "::ffff:172.18.0.5", start: true };
 
   test("is bound by the token's hash at the peer in one spelling", async () => {

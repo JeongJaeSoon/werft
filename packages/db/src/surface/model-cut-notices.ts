@@ -6,6 +6,7 @@ import {
   type ReleaseUnappliedReason,
   type ReplacedBase,
   SLACK_NOTICE_MESSAGES,
+  type SlackNoticeName,
   type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -42,12 +43,11 @@ import {
   savesFailingNoticeText,
   seatStopDedupeKey,
   seatStopNoticeText,
+  surfaceOutboxSaid,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
   unsavedWorkNoticeText,
-  workerImageReplacedDedupeKey,
-  workerImageReplacedNoticeText,
   workspaceReplacedDedupeKey,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -116,6 +116,7 @@ export function enqueueModelCutNotices(
   input: ModelCut,
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "model.removed",
     text: (locale) =>
       modelCutNoticeText(
         locale,
@@ -134,6 +135,7 @@ export function enqueueRuntimeRetiredNotices(
   input: { sessionId: string; checkpointRevision: number },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "session.runtime_retired",
     text: runtimeRetiredNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       runtimeRetiredDedupeKey(
@@ -158,6 +160,7 @@ export function enqueueReleaseUnappliedNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "session.settings_kept",
     text: (locale, agent) =>
       releaseUnappliedNoticeText(locale, agent, input.reason),
     dedupeKey: (workspaceId, linkId) =>
@@ -165,23 +168,6 @@ export function enqueueReleaseUnappliedNotices(
         workspaceId,
         input.sessionId,
         input.releaseId,
-        linkId,
-      ),
-  });
-}
-
-/** The thread hears that the session's launch moved off a retracted image. */
-export function enqueueWorkerImageReplacedNotices(
-  tx: Database,
-  input: { sessionId: string; generation: number },
-): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
-    text: workerImageReplacedNoticeText,
-    dedupeKey: (workspaceId, linkId) =>
-      workerImageReplacedDedupeKey(
-        workspaceId,
-        input.sessionId,
-        input.generation,
         linkId,
       ),
   });
@@ -201,6 +187,7 @@ export function enqueueCheckpointFallbackNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "save.fell_back",
     text: checkpointFallbackNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       checkpointFallbackDedupeKey(
@@ -228,6 +215,7 @@ export function enqueueCheckpointStorageLimitNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "save.limit",
     text: (locale) =>
       checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
@@ -265,6 +253,7 @@ export async function enqueueCheckpointRefusalNotices(
   ) {
     await enqueueThreadNotice(tx, at.sessionId, {
       throughMute: true,
+      tells: "transcript.full",
       text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
       dedupeKey: (workspaceId, linkId) =>
         checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
@@ -291,6 +280,7 @@ export function enqueueTranscriptNearFullNotices(
   transcriptBytes: number,
 ): Promise<number> {
   return enqueueThreadNotice(tx, sessionId, {
+    tells: "transcript.near_full",
     text: (locale) =>
       checkpointTranscriptNearFullNoticeText(
         locale,
@@ -316,6 +306,7 @@ export function enqueueCheckpointUnrestoredNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "save.not_restored",
     text: (locale) => checkpointUnrestoredNoticeText(locale, input.unrestored),
     dedupeKey: (workspaceId, linkId) =>
       checkpointUnrestoredDedupeKey(
@@ -333,6 +324,7 @@ export function enqueueSeatStopNotices(
   input: { sessionId: string; attemptId: string },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "session.seat_stopped",
     text: seatStopNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
@@ -353,6 +345,7 @@ export function enqueueCheckpointStashNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "save.not_restored",
     text: (locale) => checkpointStashNoticeText(locale, input.stashLeftOut),
     dedupeKey: (workspaceId, linkId) =>
       checkpointStashDedupeKey(
@@ -378,6 +371,7 @@ export function enqueueWorkspaceReplacedNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "save.replaced",
     text: (locale) => workspaceReplacedNoticeText(locale, input.replacedBase),
     dedupeKey: (workspaceId, linkId) =>
       workspaceReplacedDedupeKey(
@@ -403,6 +397,7 @@ export function enqueueRemoteBaseRefusedNotices(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "repository.base_refused",
     text: remoteBaseRefusedNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       remoteBaseRefusedDedupeKey(
@@ -426,7 +421,7 @@ export async function tellNotSaved(
   input: FailingSaves & {
     sessionId: string;
     tooLarge: boolean;
-    repository: boolean;
+    pushable: boolean;
   },
 ): Promise<void> {
   const { sessionId } = input;
@@ -453,7 +448,8 @@ export async function tellNotSaved(
   if (told !== undefined) return;
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
-    text: (locale) => notSavedNoticeText(locale, input.repository),
+    tells: "save.failing",
+    text: (locale) => notSavedNoticeText(locale, input.pushable),
     dedupeKey,
   });
 }
@@ -466,7 +462,7 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string },
+  input: FailingSaves & { sessionId: string; pushable: boolean },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -481,7 +477,8 @@ export async function tellSavesFailing(
   if (told === undefined) {
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
-      text: savesFailingNoticeText,
+      tells: "save.failing",
+      text: (locale) => savesFailingNoticeText(locale, input.pushable),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;
@@ -496,11 +493,13 @@ export async function tellSavesFailing(
 /** The thread hears that a worker went without what it could not save. */
 export function enqueueUnsavedWorkNotice(
   tx: Database,
-  input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+  input: Parameters<SessionThreadNotices["enqueueUnsavedWorkNotice"]>[1],
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
-    text: (locale) => unsavedWorkNoticeText(locale, input.savedAt),
+    tells: "save.dropped",
+    text: (locale) =>
+      unsavedWorkNoticeText(locale, input.savedAt, input.leftFor),
     dedupeKey: (workspaceId, linkId) =>
       unsavedWorkDedupeKey(
         workspaceId,
@@ -518,6 +517,7 @@ export function enqueueMutedUnsavedDrainNotice(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     mutedOnly: true,
+    tells: "save.unsaved_by_shutdown",
     text: unsavedDrainNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       unsavedDrainDedupeKey(
@@ -535,6 +535,7 @@ function enqueueRequestsCancelledNotice(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
+    tells: "requestsCancelledTeamChanged",
     text: (locale) =>
       SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE]
         .requestsCancelledTeamChanged,
@@ -547,6 +548,7 @@ function enqueueRequestsCancelledNotice(
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
     return enqueueThreadNotice(tx, sessionId, {
+      tells: "repository.setup_stopped",
       text: (locale) => repositoryStopText(locale, repository, reason),
       dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
     });
@@ -557,7 +559,6 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   writeModelCut,
   enqueueRuntimeRetiredNotices,
   enqueueReleaseUnappliedNotices,
-  enqueueWorkerImageReplacedNotices,
   enqueueIsolationLoweredDms,
   enqueueSignalDms,
   enqueueCheckpointFallbackNotices,
@@ -584,6 +585,7 @@ export function enqueueDrainHeldNotice(
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     everyReportMode: true,
+    tells: "save.held_by_shutdown",
     text: drainHeldNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       drainHeldDedupeKey(
@@ -604,6 +606,7 @@ export async function enqueueThreadNotice(
     everyReportMode?: true;
     /** A muted thread takes it too (mutedWorkTakes). */
     throughMute?: true;
+    tells: SlackNoticeName;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
@@ -632,16 +635,19 @@ export async function enqueueThreadNotice(
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "model_notice",
+      ...surfaceOutboxSaid({
+        kind: "model_notice",
+        body: {
+          tells: notice.tells,
+          text: notice.text(link.locale, agent.name),
+          ...(link.locale === null ? {} : { locale: link.locale }),
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId,
       sessionLinkId: link.id,
-      body: {
-        text: notice.text(link.locale, agent.name),
-        ...(link.locale === null ? {} : { locale: link.locale }),
-      },
       dedupeKey: notice.dedupeKey(link.workspaceId, link.id),
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })

@@ -74,11 +74,11 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
 | `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
-| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
+| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否。`auto` モードの分類器が人に確認せず止めた呼び出しを含む）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（ルーティンの回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
-| `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなったため（チャンネルをオフ、聞き取りを狭める、緊急停止、チャンネルからの退出・削除・アーカイブ、会話スイッチ off、エージェントのアーカイブ、Slack アプリの削除）、判断を待っていた聞き取った投稿を判断なしで削除した数。全チャンネルの合計。チャンネルごとの数はコンソールの Slack タブの判断表に出ます |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなったため（チャンネルをオフ、聞き取りを狭める、緊急停止、チャンネルからの退出・削除・アーカイブ、API で呼ばれたら答える設定を `off` にした、エージェントの削除、Slack アプリの削除）、判断を待っていた聞き取った投稿を判断なしで削除した数。全チャンネルの合計。チャンネルごとの数はコンソールの Slack タブの判断表に出ます |
 | `werft_conversation_malformed_answers_total` | counter | なし | エージェントが答えるかを判断するため、またはチャンネルを要約するためにモデルを呼んだものの、答えが決めた形ではなく読めなかった数。聞き直して読めたものも数えます。全チャンネルの合計で、人の投稿とモデルの答えは残しません。増え続けるなら、エージェントの判断モデルが JSON で答えるか確認してください |
 | `werft_conversation_repository_reads_total` | counter | `tool`、`outcome` | エージェントが自ら動く会話ターンが提案の前にリポジトリを読んだ数を、読み取りツールごとに。`outcome` は読んだなら `read`、そうでなければ拒否の理由（`private_repository`、`repository_not_allowed`、`blocked_path`、`unavailable` など）。全エージェントの合計（[提案前の準備が読むリポジトリ](/integrations/github)） |
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
@@ -165,6 +165,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
 | `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
 | `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
+| `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエスト用プールで DB 接続を受け取るために並んだ時間。空いている接続をすぐに受け取れば 0 で、待つのをやめたものも数えます。worker の heartbeat 用プールは数えません。この時間が延びたら、リクエストは DB ではなく接続を待っています。プールの大きさは[データベース接続](/run-server/self-hosting/reference/database#api-풀의-크기)にあります |
 | `werft_malicious_packages_blocked_total` | counter | なし | セッションが取得しようとして拒否された、[悪意があると知られているパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)のバージョンの数。セッションの実行試行一つにつき、同じバージョンは一度だけ数えます。どのパッケージかは失敗した `fetch_package` receipt にあります |
 | `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンのエンジンを別の応答サーバーが持っていたため、新しいエンジンで始めたスレッドの次のターンの数。その応答サーバーが再起動した場合も数えます。答えは変わらず、エンジンの起動時間が余分にかかります |
 
@@ -234,6 +235,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
 | `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
+| `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
 | `werft_conversation_topic_sessions_moved_total` | `werft.conversation.topic_sessions.moved` | `{turn}` |
 

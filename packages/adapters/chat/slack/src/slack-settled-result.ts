@@ -1,8 +1,10 @@
+import type { SlackNoticeName } from "@werft-ai/contracts";
 import type { SurfacePromptCard } from "@werft-ai/platform";
 
 const UNDECIDED = [
   "expired",
   "waitEnded",
+  "besideDenied",
   "closed",
   "stopped",
   "workspaceStopped",
@@ -19,6 +21,23 @@ export type SlackPromptResult =
   | "approved"
   | "rejected"
   | (typeof UNDECIDED)[number];
+
+/** What the line of a settled request is, by how it was settled. */
+export const SLACK_SETTLED_TELLS = {
+  allowed: "request.granted",
+  allowedSession: "request.granted",
+  answered: "request.granted",
+  approved: "request.granted",
+  denied: "request.refused",
+  rejected: "request.refused",
+  expired: "request.over",
+  waitEnded: "request.over",
+  besideDenied: "request.over",
+  closed: "request.over",
+  stopped: "request.over",
+  workspaceStopped: "request.over",
+  notPushed: "request.over",
+} as const satisfies Record<SlackPromptResult, SlackNoticeName>;
 
 /** A result a person chose, as opposed to one the request ran out to. */
 export type SlackDecidedResult = Exclude<
@@ -48,6 +67,7 @@ export function slackSettledResult(
   }
   if (display.closedReason === "expired") return "expired";
   if (display.closedReason === "wait_ended") return "waitEnded";
+  if (display.closedReason === "beside_denied") return "besideDenied";
   if (display.state === "closed") return "closed";
   if (display.kind === "question") return "answered";
   if (display.decision !== "allow") return "denied";

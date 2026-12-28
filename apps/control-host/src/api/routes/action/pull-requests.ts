@@ -3,12 +3,14 @@ import {
   adminClosePullRequestsResponseSchema,
   commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
+  endSessionPushRequestSchema,
   listPullRequestsResponseSchema,
   listSessionPushesResponseSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
   pullRequestParamsSchema,
   sessionIdParamsSchema,
+  sessionPushParamsSchema,
   updatePullRequestRequestSchema,
   updatePullRequestResponseSchema,
 } from "@werft-ai/contracts";
@@ -25,12 +27,23 @@ import { actorOf, requireParams } from "../errors.ts";
 export function registerPullRequestRoutes(
   router: ApiRouter,
   service: PullRequestService,
-  listPushes: SessionPushList,
+  pushes: SessionPushList,
 ) {
   apiRoute(router, "listSessionPushes", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const pushes = await listPushes(context.get("caller"), params.id);
-    return jsonWithSchema(context, listSessionPushesResponseSchema, pushes);
+    const listed = await pushes.list(context.get("caller"), params.id);
+    return jsonWithSchema(context, listSessionPushesResponseSchema, listed);
+  });
+
+  apiRoute(router, "endSessionPush", async (context) => {
+    const params = requireParams(context, sessionPushParamsSchema);
+    const body = await parseJsonBody(context, endSessionPushRequestSchema);
+    const listed = await pushes.end(
+      actorOf(context),
+      { sessionId: params.id, pushId: params.push_id },
+      body,
+    );
+    return jsonWithSchema(context, listSessionPushesResponseSchema, listed);
   });
 
   apiRoute(router, "listPullRequests", async (context) => {
@@ -93,6 +106,7 @@ export function registerPullRequestRoutes(
       actorOf(context),
       params.id,
       body.justification,
+      body.urls,
     );
     return jsonWithSchema(
       context,

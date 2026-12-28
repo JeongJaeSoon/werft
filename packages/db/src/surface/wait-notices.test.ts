@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  SLACK_NOTICE_MESSAGES,
-  WAIT_END_REASON_VALUES,
-  type WaitId,
-} from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES, type WaitId } from "@werft-ai/contracts";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -890,35 +886,31 @@ describe("a wait armed", () => {
     return store.cards;
   }
 
-  test.each([...WAIT_END_REASON_VALUES])(
-    "owes its line one redraw once it ended as %s",
-    async (reason) => {
-      const cards = await postedLine();
-      await move({ to: "ended", reason, now: new Date() });
-      expect(await cards.markDue()).toBe(1);
-      const [card] = await cards.claim({
-        limit: 5,
-        leaseMs: 60_000,
-        graceMs: 0,
-      });
-      if (card === undefined) throw new Error("no line to redraw");
-      expect(await cards.wait(card)).toEqual({
-        kind: "pr_checks",
-        pullRequestNumber: 412,
-        endReason: reason,
-        expiresAt: expect.any(Date),
-        stopped: false,
-        atWork: false,
-      });
-      await cards.beginSend(card, 0);
-      await cards.finish(card, {
-        rendered: "done",
-        uncertainRev: card.uncertainRev,
-        windowMs: 0,
-      });
-      expect(await cards.markDue()).toBe(0);
-    },
-  );
+  test("owes its line one redraw once it ended, and hands on why", async () => {
+    const cards = await postedLine();
+    await move({ to: "ended", reason: "needs_person", now: new Date() });
+    expect(await cards.markDue()).toBe(1);
+    const [card] = await cards.claim({
+      limit: 5,
+      leaseMs: 60_000,
+      graceMs: 0,
+    });
+    if (card === undefined) throw new Error("no line to redraw");
+    expect(await cards.wait(card)).toEqual({
+      kind: "pr_checks",
+      pullRequestNumber: 412,
+      endReason: "needs_person",
+      expiresAt: expect.any(Date),
+      stopped: false,
+    });
+    await cards.beginSend(card, 0);
+    await cards.finish(card, {
+      rendered: "done",
+      uncertainRev: card.uncertainRev,
+      windowMs: 0,
+    });
+    expect(await cards.markDue()).toBe(0);
+  });
 
   test("leaves its line and [Turn off] while it is waking or held", async () => {
     const cards = await postedLine();

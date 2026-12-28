@@ -106,6 +106,7 @@ import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
+import { characterEn, characterJa, characterKo } from "./character.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -137,11 +138,6 @@ import {
   hiddenConversationsKo,
 } from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
-import {
-  homeTimelineEn,
-  homeTimelineJa,
-  homeTimelineKo,
-} from "./home-timeline.ts";
 import {
   errorKey,
   initialLocale,
@@ -198,6 +194,11 @@ import {
   runtimePackagesKo,
 } from "./runtime-packages.ts";
 import { secretsEn, secretsJa, secretsKo } from "./secrets.ts";
+import {
+  sessionCarryEn,
+  sessionCarryJa,
+  sessionCarryKo,
+} from "./session-carry.ts";
 import {
   sessionCleanupsEn,
   sessionCleanupsJa,
@@ -274,7 +275,8 @@ import {
 } from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
-const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+const variables = (text: string): string[] =>
+  (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
   test("session states have the same names on every console surface", () => {
@@ -443,9 +445,6 @@ describe("i18n", () => {
   });
 
   test("ja names the workspace role apart from the agent administrator in one sentence", () => {
-    expect(teamsJa["teams.mine.intro"]).toStartWith(
-      "ワークスペースの管理者が追加したチームです。",
-    );
     expect(ja["slack.error.eventsUrl"]).not.toMatch(
       /(?<!ワークスペースの)管理者/,
     );
@@ -509,6 +508,8 @@ describe("i18n", () => {
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
+    "home.todo.keyRefused",
+    "home.todo.modelsRefused",
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
@@ -733,6 +734,16 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("English calls a one-to-one conversation by that name alone", () => {
+    const personal = /\bpersonal (conversation|chat)s?\b/i;
+    expect(catalogs.en["roster.openChatOff"]).toBe(
+      "This agent does not take one-to-one conversations.",
+    );
+    expect(
+      Object.values(catalogs.en).filter((text) => personal.test(String(text))),
+    ).toEqual([]);
+  });
+
   test("roles and save points go by one name in Korean and Japanese", () => {
     const old =
       /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;
@@ -796,13 +807,28 @@ describe("i18n", () => {
   });
 
   test("every message is written and keeps the Korean variables", () => {
+    // English names the person again, where "them" could be either of two.
+    const again: Record<string, string[]> = {
+      "en shell.adminsAdded.role_change": ["{by}"],
+      "en shell.adminsAdded.you_by_role_change": ["{by}"],
+    };
     for (const locale of LOCALES) {
       for (const [key, text] of Object.entries(ko)) {
         const translated = catalogs[locale][key as keyof typeof ko];
         expect(translated.trim()).not.toBe("");
-        expect(variables(translated)).toEqual(variables(text));
+        expect(variables(translated)).toEqual(
+          [...variables(text), ...(again[`${locale} ${key}`] ?? [])].sort(),
+        );
       }
     }
+    expect(
+      translate("en", "shell.adminsAdded.you_by_role_change", {
+        by: "Park",
+        when: "Dec 27",
+      }),
+    ).toBe(
+      "Park made you an admin on Dec 27. If you didn't expect this, ask Park or another admin.",
+    );
   });
 
   test("English sentences are set apart by a space", () => {
@@ -857,12 +883,12 @@ describe("i18n", () => {
     const areas = {
       ko: [
         slackKo,
+        characterKo,
         commonKo,
         conversationRuntimesKo,
         shellKo,
         authKo,
         homeKo,
-        homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -886,6 +912,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionCarryKo,
         sessionListKo,
         flowKo,
         linkedKo,
@@ -945,12 +972,12 @@ describe("i18n", () => {
       ],
       ja: [
         slackJa,
+        characterJa,
         commonJa,
         conversationRuntimesJa,
         shellJa,
         authJa,
         homeJa,
-        homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -974,6 +1001,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionCarryJa,
         sessionListJa,
         flowJa,
         linkedJa,
@@ -1033,12 +1061,12 @@ describe("i18n", () => {
       ],
       en: [
         slackEn,
+        characterEn,
         commonEn,
         conversationRuntimesEn,
         shellEn,
         authEn,
         homeEn,
-        homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,
@@ -1062,6 +1090,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionCarryEn,
         sessionListEn,
         flowEn,
         linkedEn,

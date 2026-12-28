@@ -45,6 +45,7 @@ import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
+import { ownTurn } from "./turn-projections.ts";
 
 /** Who past closes by the removed `admin close-session` command name. */
 const OPERATOR_CLI = "operator_cli";
@@ -183,7 +184,8 @@ const TIME_RULE_MAY_BE_DUE = sql`(
 
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
- * its creation, a turn queued, started or ended, a request of it answered,
+ * its creation, a turn queued, started, ended or decided on by a person
+ * after its execution went (none a rest set aside), a request of it answered,
  * and what its surface counts of its threads of `threads` (threadActivityAt:
  * the open ones for the time rules, any for the cleanup). Turns and
  * answers are written under the session's lock; what comes into a thread is
@@ -198,14 +200,16 @@ export const turnClock = (
   CROSS JOIN LATERAL (
     SELECT
       greatest(s.created_at, s.last_turn_at,
-        max(greatest(t.created_at, t.started_at, t.ended_at)),
+        max(greatest(t.created_at, t.started_at, t.ended_at,
+          CASE WHEN t.terminal_reason IN ('operator_abandoned', 'operator_confirmed')
+            THEN (t.result_json #>> '{operator_decision,decided_at}')::timestamptz END)),
         (SELECT max(p.answered_at) FROM pending_requests p
           WHERE p.session_id = s.id)${sql.join(
             close.threadActivityAt("s", threads).map((at) => sql`, ${at}`),
           )}) AS at,
       count(t.id) AS turns,
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
-    FROM turns t WHERE t.session_id = s.id) a`;
+    FROM turns t WHERE t.session_id = s.id AND ${ownTurn(sql.raw("t"))}) a`;
 
 /**
  * A task left to a recovery decision its time rules, read under its lock,
@@ -512,6 +516,7 @@ export async function readSessionTask(
   const [row] = rowsOf<{
     closing: unknown;
     interpretation: unknown;
+    admission: string;
     reason: string | null;
     closed_at: Date | string | null;
     at: Date | string;
@@ -525,6 +530,7 @@ export async function readSessionTask(
     await db.execute(sql`
       SELECT s.task_closing AS closing,
         s.task_interpretation AS interpretation,
+        s.admission_state AS admission,
         s.task_closed_reason AS reason,
         s.task_closed_at AS closed_at,
         a.at, a.turns,
@@ -572,7 +578,12 @@ export async function readSessionTask(
         ? null
         : asDate(row.dormant_since).toISOString(),
     closed_reason: reason,
-    closed_by: reason === null ? null : await closedBy(db, sessionId),
+    // A person's close through the API gives no reason; who closed it is told
+    // all the same.
+    closed_by:
+      reason === null && row.admission !== "closed"
+        ? null
+        : await closedBy(db, sessionId),
     closed_at:
       row.closed_at === null ? null : asDate(row.closed_at).toISOString(),
   };

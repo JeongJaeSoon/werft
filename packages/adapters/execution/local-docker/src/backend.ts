@@ -53,6 +53,10 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  GATEWAY_MODE,
+  GATEWAY_MODE_MIN_API,
+  GATEWAY_MODE_OPTION,
+  GatewayModeUnsupportedError,
   membersFrom,
   type NetworkReadingLog,
   onlyOnProblem,
@@ -175,18 +179,6 @@ export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
  * worker image's cooperation.
  */
 export const ISOLATION_CONTRACT = 7;
-
-/**
- * Without it even an internal bridge holds an address for the host (the
- * IPAM gateway), and whatever the host serves on that address or on a
- * wildcard is one hop from the worker, proxy or not. `isolated` leaves the
- * host no address on the network at all. Docker 28 (API 1.48) is the first
- * to know the mode.
- */
-export const GATEWAY_MODE_OPTION =
-  "com.docker.network.bridge.gateway_mode_ipv4";
-export const GATEWAY_MODE = "isolated";
-const GATEWAY_MODE_MIN_API = [1, 48] as const;
 
 /**
  * What goes in the label: the contract version and a fingerprint of the
@@ -415,22 +407,8 @@ export class NetworkIsolationError extends CodedError {
   }
 }
 
-/**
- * The daemon predates the gateway mode that keeps the host off a worker's
- * network. Refused rather than warned about: without it every host process
- * on a wildcard address is inside the worker's reach, and nothing here
- * could tell which of those matter. No opt-out yet — no supported target
- * runs Docker older than 28; one that has to is the trigger for adding it.
- */
-export class GatewayModeUnsupportedError extends CodedError {
-  constructor(readonly apiVersion: string) {
-    super(
-      "EXECUTION_UNSUPPORTED",
-      `Docker API ${apiVersion} cannot give a worker network ${GATEWAY_MODE_OPTION}=${GATEWAY_MODE}; ` +
-        `Docker 28 (API ${GATEWAY_MODE_MIN_API.join(".")}) or later is required`,
-    );
-  }
-}
+const NAME_CLASH_WAIT_MS = 10_000;
+const NAME_CLASH_LOOK_MS = 500;
 
 export class LocalDockerBackend implements ExecutionBackend {
   readonly kind = "local_docker" as const;
@@ -450,13 +428,18 @@ export class LocalDockerBackend implements ExecutionBackend {
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
   private readonly debug: NetworkReadingLog | undefined;
+  private readonly nameClashWaitMs: number;
 
   constructor(
     config: LocalDockerBackendConfig,
     client?: DockerClient,
-    options: { debug?: NetworkReadingLog | undefined } = {},
+    options: {
+      debug?: NetworkReadingLog | undefined;
+      nameClashWaitMs?: number;
+    } = {},
   ) {
     this.debug = options.debug;
+    this.nameClashWaitMs = options.nameClashWaitMs ?? NAME_CLASH_WAIT_MS;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -733,6 +716,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         if (!(error instanceof DockerApiError) || error.status !== 409) {
           throw withoutSecrets(error, bootstrapNoncesIn(body));
         }
+        if (attempt === 0) await this.nameHolderAppears(name);
         continue;
       }
       const { Id } = created;
@@ -754,6 +738,19 @@ export class LocalDockerBackend implements ExecutionBackend {
     throw new Error(
       `Container ${name} was taken by another launcher on every attempt`,
     );
+  }
+
+  /**
+   * The daemon reserves a name before the container under it can be
+   * inspected, so right after a refused create there may be nothing to judge
+   * yet. Only looks: another create would mint another credential.
+   */
+  private async nameHolderAppears(name: string): Promise<void> {
+    const until = performance.now() + this.nameClashWaitMs;
+    while ((await this.client.inspectContainer(name)) === null) {
+      if (performance.now() >= until) return;
+      await Bun.sleep(Math.min(NAME_CLASH_LOOK_MS, this.nameClashWaitMs));
+    }
   }
 
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {

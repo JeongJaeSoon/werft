@@ -101,7 +101,11 @@ const lines = (grid: HTMLElement): string[][] =>
         .getAllByRole("cell")
         .map((cell) => {
           const copy = cell.cloneNode(true) as HTMLElement;
-          copy.querySelector("[data-slot=table-summary]")?.remove();
+          // Nor a person's letters, which stand for their photo.
+          for (const extra of copy.querySelectorAll(
+            "[data-slot=table-summary], [data-slot=avatar]",
+          ))
+            extra.remove();
           return copy.textContent ?? "";
         }),
     );
@@ -157,8 +161,33 @@ describe("감사 기록의 표", () => {
     ])
       expect(grid.textContent, hidden).not.toContain(hidden);
     // A phone's one line stands for the hidden cells.
-    expect(grid.querySelector("[data-slot=table-summary]")?.textContent).toBe(
-      "Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기",
+    expect(
+      grid.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toEndWith("Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
+  });
+
+  test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {
+    const person = { ...agentActor, user_id: MEMBER_ID };
+    const grid = await show([
+      receipt({ actor: person }),
+      receipt({
+        actor: person,
+        routine: { id: crypto.randomUUID(), name: "주간 보고" },
+      }),
+      receipt({ actor: agentActor }),
+    ]);
+    await waitFor(() =>
+      expect(
+        within(grid)
+          .getAllByRole("row")
+          .slice(1)
+          .map(
+            (line) =>
+              within(line)
+                .getAllByRole("cell")[1]
+                ?.querySelectorAll("[data-slot=avatar]").length,
+          ),
+      ).toEqual([1, 0, 0]),
     );
   });
 
@@ -318,6 +347,19 @@ describe("감사 기록의 상세", () => {
     expect(facts(beside())["거절한 까닭"]).toContain(
       "하나씩 기록하지 않았습니다",
     );
+  });
+
+  test("push의 결과를 사람이 정한 줄은 그렇게 말하고, 거절한 까닭으로 읽히지 않는다", async () => {
+    await show([
+      receipt({
+        action: "push",
+        outcome: "succeeded",
+        reason_code: "said_by_person",
+      }),
+    ]);
+    const said = facts(beside());
+    expect(said["결과"]).toContain("사람이 GitHub에서 확인하고 고른");
+    expect(Object.keys(said)).not.toContain("거절한 까닭");
   });
 
   test("남긴 사유는 종류와 번호와 글을 적은 그대로, 예전 줄은 글만 보인다", async () => {

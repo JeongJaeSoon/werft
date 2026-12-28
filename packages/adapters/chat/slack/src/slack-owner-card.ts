@@ -4,10 +4,11 @@ import {
   type PendingQuestion,
   type QuestionAnswer,
   SLACK_INTERACTION_ACTIONS,
-  SLACK_NOTICE_MESSAGES,
   type SlackEphemeralBlockActionsPayload,
   type SlackInteractionValue,
   type SlackNoticeMessage,
+  type SlackSaid,
+  slackNoticeSaid,
   slackOwnAccountText,
 } from "@werft-ai/contracts";
 import type {
@@ -15,11 +16,18 @@ import type {
   LinkedAccountStore,
   ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
+import { ownAccountWordAt } from "./slack-account-ask.ts";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
+import {
+  slackAlreadySaid,
+  slackSettledSaid,
+  slackUnavailableSaid,
+} from "./slack-prompt-said.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -104,7 +112,7 @@ export const isOwnerCardAction = (actionId: string) => {
 export function createOwnerCardPresses(h: OwnerCardHelpers) {
   const { admit, tell, pendingQuestions, standing, answer } = h;
   const failed = (pressed: Pressed) =>
-    tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale].failed);
+    tell(pressed, slackNoticeSaid(pressed.locale, { message: "failed" }));
 
   /** Whether a form's session is attached to a thread for its requester. */
   async function owns(sessionId: string): Promise<boolean> {
@@ -125,10 +133,23 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     pressed: Pressed,
     value: SlackInteractionValue,
     threadTs: string | undefined,
-  ): Promise<Allowed | { refused: string }> {
+  ): Promise<(Allowed & { threadTs: string }) | { refused: string }> {
     const request = { pendingRequestId: value.r };
+    const judged = async (
+      threadTs: string,
+      by: Parameters<typeof admit>[4],
+    ) => {
+      const admitted = await admit(
+        pressed,
+        value.s,
+        request,
+        "session.approve",
+        by,
+      );
+      return "refused" in admitted ? admitted : { ...admitted, threadTs };
+    };
     const refuse = () =>
-      admit(pressed, value.s, request, "session.approve", {
+      judged(pressed.threadTs, {
         refuse: "surface_mismatch",
         notice: "noApproveRight",
       });
@@ -158,15 +179,14 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     ) {
       return refuse();
     }
-    return admit(pressed, value.s, request, "session.approve", {
-      channelId: attached.channelId,
-    });
+    return judged(attached.threadTs, { channelId: attached.channelId });
   }
 
   /**
    * The card once its press was taken, or once it was answered before. A post
    * that goes takes its card along; one that does not says so. A refusal or a
-   * failure was told already and leaves the card.
+   * failure was told already and leaves the card. `postTo` is the thread a post
+   * was held from, null for the card of anything else.
    */
   async function closed(
     { caller, pressed }: Allowed,
@@ -174,21 +194,28 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     value: SlackInteractionValue,
     result: string,
     done: SlackPromptResult,
-    post: boolean,
+    postTo: string | null,
   ): Promise<string> {
     if (result !== "answered" && result !== "already") return result;
-    const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
+    const { locale } = pressed;
     const state = result === "answered" ? done : await standing(caller, value);
     const web = h.webUrl(value.s);
-    const text =
-      post && state === "allowed"
+    const said: SlackSaid | null =
+      postTo !== null && state === "allowed"
         ? null
-        : post && state === "denied" && web !== undefined
-          ? slackOwnAccountText(pressed.locale, "dropped", { web })
+        : postTo !== null && state === "denied" && web !== undefined
+          ? {
+              tells: "account.dropped",
+              text: slackOwnAccountText(
+                locale,
+                ownAccountWordAt(postTo, "dropped"),
+                { web },
+              ),
+            }
           : result === "answered"
-            ? copy.settled[done]
-            : copy.already[state === "open" ? "closed" : state];
-    await h.closeCard(pressed, responseUrl, text);
+            ? slackSettledSaid(locale, done)
+            : slackAlreadySaid(locale, state);
+    await h.closeCard(pressed, responseUrl, said);
     return result;
   }
 
@@ -222,7 +249,7 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
             value,
             "already",
             "answered",
-            false,
+            null,
           );
         }
         const result = await answer(
@@ -231,7 +258,7 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
           { kind: "question", answers },
           noRedraw,
         );
-        return closed(admitted, responseUrl, value, result, "answered", false);
+        return closed(admitted, responseUrl, value, result, "answered", null);
       }
       const decision = DECISIONS[kind];
       if (decision === undefined) return "ignored";
@@ -258,7 +285,9 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
             ? "allowed"
             : "allowedSession",
         kind === SLACK_INTERACTION_ACTIONS.threadPostAllow ||
-          kind === SLACK_INTERACTION_ACTIONS.threadPostDeny,
+          kind === SLACK_INTERACTION_ACTIONS.threadPostDeny
+          ? admitted.threadTs
+          : null,
       );
     } catch (error) {
       h.failed(pressed, error, value);
@@ -274,16 +303,16 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     payload: SlackEphemeralBlockActionsPayload,
     value: SlackInteractionValue,
   ): Promise<string> {
-    const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
-    const show = (text: string) =>
+    const { locale } = pressed;
+    const show = (said: SlackSaid) =>
       h.slack
         .updateView(pressed.botToken, {
           viewId,
-          view: slackNoticeView(text, pressed.locale),
+          view: slackNoticeView(said.text, locale),
         })
         .catch((error: unknown) => {
           h.failed(pressed, error, value);
-          return tell(pressed, text);
+          return tell(pressed, said);
         });
     try {
       const admitted = await admitOwner(
@@ -292,36 +321,35 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
         payload.container.thread_ts,
       );
       if ("refused" in admitted) {
-        await show(copy.unavailable);
+        await show(slackUnavailableSaid(locale));
         return `refused:${admitted.refused}`;
       }
       const questions = await pendingQuestions(admitted.caller, value);
       if (questions === null) {
         const state = await standing(admitted.caller, value);
-        await show(copy.already[state === "open" ? "closed" : state]);
+        await show(slackAlreadySaid(locale, state));
         return "already";
       }
-      const view = slackQuestionView(
-        questions,
-        {
-          s: value.s,
-          r: value.r,
-          c: pressed.channelId,
-          m: payload.container.message_ts,
-          t: pressed.threadTs,
-        },
-        pressed.locale,
-        h.cardGuard(pressed),
+      const metadata = {
+        s: value.s,
+        r: value.r,
+        c: pressed.channelId,
+        m: payload.container.message_ts,
+        t: pressed.threadTs,
+      };
+      const guard = h.cardGuard(pressed);
+      const view = await checkedAside(() =>
+        slackQuestionView(questions, metadata, pressed.locale, guard),
       );
       if (view === null) {
-        await show(copy.unavailable);
+        await show(slackUnavailableSaid(locale));
         return "failed";
       }
       await h.slack.updateView(pressed.botToken, { viewId, view });
       return "view_filled";
     } catch (error) {
       h.failed(pressed, error, value);
-      await show(SLACK_NOTICE_MESSAGES[pressed.locale].failed);
+      await show(slackNoticeSaid(locale, { message: "failed" }));
       return "failed";
     }
   }
@@ -373,6 +401,6 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
       allowed: Allowed,
       value: SlackInteractionValue,
       result: string,
-    ) => closed(allowed, undefined, value, result, "answered", false),
+    ) => closed(allowed, undefined, value, result, "answered", null),
   };
 }

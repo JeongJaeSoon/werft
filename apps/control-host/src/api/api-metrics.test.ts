@@ -11,7 +11,7 @@ import {
   countingFront,
   createEgressAuthorizerRefusals,
   createSlackEventResponses,
-  createTopicSessionsMoved,
+  DB_CONNECTION_WAIT_METRIC,
   EGRESS_AUTHORIZER_REFUSALS_METRIC,
   EGRESS_AUTHORIZER_REFUSED_EVENT,
   MODEL_CALL_DAYS_UNLIKE_METRIC,
@@ -187,8 +187,7 @@ describe("the egress authorizer listener's refusals", () => {
   });
 
   test("the guarded listener counts what the handler behind the guard answers, and /metrics serves every counter", async () => {
-    const topicSessionsMoved = createTopicSessionsMoved();
-    const counters = apiCounters(logger, { topicSessionsMoved });
+    const counters = apiCounters(logger);
     const listener = countingFront(
       ambiguousPathGuard({ info: () => undefined }),
       counters.authorizerRefusals,
@@ -199,8 +198,9 @@ describe("the egress authorizer listener's refusals", () => {
     counters.modelCallRecordsDropped.add(2);
     counters.modelCallRecordsDropped.add(3);
     counters.modelCallDaysUnlike.add();
+    for (const ms of [0, 0, 30, 7_000]) counters.dbConnectionWaits.observe(ms);
     counters.packagesBlocked.add();
-    topicSessionsMoved.add();
+    counters.topicSessionsMoved.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
@@ -217,6 +217,23 @@ describe("the egress authorizer listener's refusals", () => {
     expect(sample(text, "429")).toBe("1");
     expect(text).toContain(`\n${MODEL_CALL_RECORDS_DROPPED_METRIC} 5\n`);
     expect(text).toContain(`\n${MODEL_CALL_DAYS_UNLIKE_METRIC} 1\n`);
+    const waits = text
+      .split("\n")
+      .filter((line) => line.startsWith(DB_CONNECTION_WAIT_METRIC))
+      .map((line) => line.slice(DB_CONNECTION_WAIT_METRIC.length));
+    expect(waits).toEqual([
+      '_bucket{le="0.005"} 2',
+      '_bucket{le="0.025"} 2',
+      '_bucket{le="0.1"} 3',
+      '_bucket{le="0.25"} 3',
+      '_bucket{le="0.5"} 3',
+      '_bucket{le="1"} 3',
+      '_bucket{le="2.5"} 3',
+      '_bucket{le="5"} 3',
+      '_bucket{le="+Inf"} 4',
+      "_sum 7.03",
+      "_count 4",
+    ]);
     expect(text).toContain(`\n${PACKAGES_BLOCKED_METRIC} 1\n`);
     expect(text).toContain(`\n${TOPIC_SESSIONS_MOVED_METRIC} 1\n`);
   });

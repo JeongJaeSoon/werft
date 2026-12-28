@@ -418,7 +418,7 @@ export class WorkerHost {
           // The session's: a worker started ahead of it booted under another.
           generation: claim.execution_generation,
         },
-        masker: { mask: (text) => this.scrubber.scrub(text) },
+        masker: { mask: (text) => this.scrubber.forLog(text) },
       });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>
@@ -500,11 +500,11 @@ export class WorkerHost {
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
     });
-    const toolAudit = new ToolAuditCollector({
+    const toolAudit = new ToolAuditCollector(claim.runtime_config, {
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
       requestOf: (localId) => this.pending?.requestOf(localId),
-      enqueue: (report, turnId) => publisher.audit(report, turnId),
+      enqueue: (...audit) => publisher.audit(...audit),
     });
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
@@ -566,7 +566,7 @@ export class WorkerHost {
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
-          const environment = await this.startup.engineEnvironment(claim);
+          const inputs = await this.startup.engineInputs(claim, this.scrubber);
           const engineStartedAt = Date.now();
           run = launcher.start({
             ...plan,
@@ -575,7 +575,7 @@ export class WorkerHost {
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
-            ...environment,
+            ...inputs,
             ...(claim.egress_report === undefined
               ? {}
               : { egressTraceId: claim.egress_report.token }),
@@ -1458,7 +1458,7 @@ export class WorkerHost {
       } finally {
         // Whatever the engine said after the terminal goes out now, as session
         // events, whether or not the turn made it to a finalize.
-        this.publisher?.release();
+        await this.owedCapture.releaseEvents();
       }
     } finally {
       unwatch?.();
@@ -1838,17 +1838,16 @@ export class WorkerHost {
           this.turn?.turnId === turnId ? this.turn.spans : NO_TURN_SPANS
         ).beginCheckpoint();
         checkpointSpan = span;
-        const rawCapturing = (
-          ask?.reason === DRAIN_STOP_REASON && stopped
-            ? this.owedCapture.captureCut(run)
-            : this.owedCapture.capture(
-                run,
-                parked ? { pendingApprovals: parking.approvals } : undefined,
-              )
-        ).catch((error: unknown) => {
-          span.fail(describe(error));
-          throw error;
-        });
+        const rawCapturing = this.owedCapture
+          .captureTurn(run, {
+            cut: ask?.reason === DRAIN_STOP_REASON && stopped,
+            interrupted: interrupted && !stopped,
+            parked: parked ? { pendingApprovals: parking.approvals } : null,
+          })
+          .catch((error: unknown) => {
+            span.fail(describe(error));
+            throw error;
+          });
         const capturing =
           interruptTurn === undefined
             ? rawCapturing
@@ -2983,7 +2982,7 @@ export class WorkerHost {
     // Under the lease still: the server seals nothing for an attempt without.
     // Nor is a disk this attempt did not build anything to vouch for, or one
     // that holds what no checkpoint does.
-    const unsaved = this.stopping?.unsaved;
+    const unsaved = this.owedCapture.leftUnsaved();
     const vouched = !this.startup.leftoverDisk && unsaved === undefined;
     if (releasable && vouched && !this.ownerLost && !this.released) {
       const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);
@@ -3006,7 +3005,7 @@ export class WorkerHost {
       ...this.scope,
       turn_id: null,
       // The session shows it when a restore keeps failing.
-      reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
+      reason: this.scrubber.forReader(this.stopping?.reason ?? "loop ended"),
       ...(unsaved && { unsaved }),
     };
     // A startup a signal cut short is not a failed one.

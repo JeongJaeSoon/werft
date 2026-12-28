@@ -30,6 +30,7 @@ import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
+import { characterEn } from "./character.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
@@ -40,7 +41,6 @@ import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
-import { homeTimelineEn } from "./home-timeline.ts";
 import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
@@ -60,6 +60,7 @@ import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
+import { sessionCarryEn } from "./session-carry.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -95,7 +96,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the address for Slack notifications under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -207,8 +208,7 @@ export const slackEn = {
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",
-  "slack.sectionNav": "Slack sections",
-  "slack.manage": "Manage",
+  "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
@@ -482,12 +482,12 @@ export const slackEn = {
 
 export const en: Record<MessageKey, string> = {
   ...slackEn,
+  ...characterEn,
   ...commonEn,
   ...conversationRuntimesEn,
   ...shellEn,
   ...authEn,
   ...homeEn,
-  ...homeTimelineEn,
   ...inboxEn,
   ...managingTeamChangeEn,
   ...membersEn,
@@ -511,6 +511,7 @@ export const en: Record<MessageKey, string> = {
   ...settingsEn,
   ...secretsEn,
   ...sessionsEn,
+  ...sessionCarryEn,
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,

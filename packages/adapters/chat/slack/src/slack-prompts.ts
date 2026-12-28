@@ -10,26 +10,41 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
+  type SlackSaid,
+  shownCommand,
   slackCutOffWords,
+  spelledOut,
   THREAD_POST_REQUEST_TOOL,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
+import { maskForReader } from "@werft-ai/system";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
-import { summarizeToolRequest, summaryRows } from "./slack-prompt-summary.ts";
+import {
+  namedValue,
+  summarizeToolRequest,
+  summaryRows,
+} from "./slack-prompt-summary.ts";
 import {
   slackQuestionCard,
   slackSettledQuestion,
 } from "./slack-question-card.ts";
 import {
+  sessionRulesNotAsked,
+  sessionRulesText,
+} from "./slack-session-rules.ts";
+import {
   isDecidedResult,
+  SLACK_SETTLED_TELLS,
   type SlackDecidedResult,
   type SlackPromptResult,
   slackSettledResult,
 } from "./slack-settled-result.ts";
+import { slackSigned, slackWerftSaid } from "./slack-werft-said.ts";
 
 /** A request a session waits on that a person can settle in its thread. */
 export type SlackPrompt =
@@ -65,14 +80,11 @@ type PromptCopy = {
   repository: string;
   branch: string;
   commit: string;
-  /** Says what a press lets happen: `{verb}` is the summary's. */
   allow: string;
   /** Keeps the engine's proposed rules until the session ends. */
   allowSession: string;
   /** The confirm dialog's text; `{rule}` is the rules, in plain words. */
   allowSessionConfirm: string;
-  /** Beside the session button: what it gives up. `{rule}` as above. */
-  allowSessionWarning: string;
   /** A call auto mode refused, by its verdict. */
   classifierTitle: Record<PermissionClassifier["verdict"], string>;
   /** `{reason}` is the engine's own words. */
@@ -92,6 +104,8 @@ type PromptCopy = {
   submit: string;
   cancel: string;
   freeTextLabel: string;
+  /** Under a question's buttons: the two ways to answer it. */
+  answerHere: string;
   expires: string;
   link: string;
   answerRequired: string;
@@ -126,12 +140,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     repository: "저장소",
     branch: "브랜치",
     commit: "커밋",
-    allow: "{verb} 허용",
+    allow: "허용",
     allowSession: "이 세션 동안 허용",
     allowSessionConfirm:
       "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: {rule}",
-    allowSessionWarning:
-      "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: {rule}",
     classifierTitle: {
       blocked: "자동 모드가 막은 도구 사용이에요",
       unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
@@ -143,7 +155,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
     toAgent:
       "내 계정으로 본 내용이 들어 있을 수 있어요. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않아요.",
-    deny: "거부",
+    deny: "거절",
     approve: "승인",
     reject: "거절",
     answer: "답하기",
@@ -152,6 +164,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "보내기",
     cancel: "취소",
     freeTextLabel: "직접 입력한 답",
+    answerHere: "버튼을 누르거나 이 스레드에 답을 적어 주세요",
     expires: "답하지 않으면 {time}에 만료돼요",
     link: "웹에서 열기",
     answerRequired: "답을 고르거나 입력해 주세요",
@@ -165,12 +178,13 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settled: {
       allowed: "허용됨",
       allowedSession: "이 세션 동안 허용됨",
-      denied: "거부됨",
+      denied: "거절됨",
       answered: "답함",
       approved: "push 승인됨",
       rejected: "push 거절됨",
       expired: "만료됨",
       waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
+      besideDenied: "함께 기다리던 요청이 거절되어 취소됨",
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
@@ -180,7 +194,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settledOnWeb: {
       allowed: "웹에서 허용됨",
       allowedSession: "웹에서 이 세션 동안 허용됨",
-      denied: "웹에서 거부됨",
+      denied: "웹에서 거절됨",
       answered: "웹에서 답함",
       approved: "웹에서 push 승인됨",
       rejected: "웹에서 push 거절됨",
@@ -191,12 +205,13 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     already: {
       allowed: "이미 허용된 요청이에요",
       allowedSession: "이미 이 세션 동안 허용된 요청이에요",
-      denied: "이미 거부된 요청이에요",
+      denied: "이미 거절된 요청이에요",
       answered: "이미 답한 요청이에요",
       approved: "이미 승인된 push 요청이에요",
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
       waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
+      besideDenied: "함께 기다리던 요청이 거절되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
@@ -211,12 +226,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     repository: "リポジトリ",
     branch: "ブランチ",
     commit: "コミット",
-    allow: "{verb}を許可",
+    allow: "許可",
     allowSession: "このセッション中は許可",
     allowSessionConfirm:
       "このセッションが終わるまで、次を確認せずに許可します: {rule}",
-    allowSessionWarning:
-      "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: {rule}",
     classifierTitle: {
       blocked: "自動モードがブロックしたツールの使用です",
       unavailable: "自動モードが判断できなかったツールの使用です",
@@ -237,6 +250,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "送信",
     cancel: "キャンセル",
     freeTextLabel: "直接入力した回答",
+    answerHere: "ボタンを押すか、このスレッドに回答を書いてください",
     expires: "回答がない場合、{time}に期限切れになります",
     link: "Webで開く",
     answerRequired: "回答を選ぶか入力してください",
@@ -256,6 +270,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push却下済み",
       expired: "期限切れ",
       waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
+      besideDenied: "同時に待っていたリクエストが拒否されたため取り消し",
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
@@ -283,6 +298,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "期限切れのリクエストです",
       waitEnded:
         "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
+      besideDenied:
+        "同時に待っていたリクエストが拒否されたため取り消されたリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
@@ -298,12 +315,10 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     repository: "Repository",
     branch: "Branch",
     commit: "Commit",
-    allow: "Allow: {verb}",
+    allow: "Allow",
     allowSession: "Allow for session",
     allowSessionConfirm:
       "Until this session ends, this is allowed without asking: {rule}",
-    allowSessionWarning:
-      'With "Allow for session", the same command is not asked about again in this session: {rule}',
     classifierTitle: {
       blocked: "Auto mode blocked a tool call",
       unavailable: "Auto mode could not judge a tool call",
@@ -323,6 +338,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "Send",
     cancel: "Cancel",
     freeTextLabel: "Your own answer",
+    answerHere: "Press a button, or write your answer in this thread",
     expires: "Expires at {time} if no one answers",
     link: "Open on the web",
     answerRequired: "Choose or type an answer",
@@ -342,6 +358,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "Push rejected",
       expired: "Expired",
       waitEnded: "Cancelled: another request waiting with it expired",
+      besideDenied: "Cancelled: another request waiting with it was denied",
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
@@ -368,6 +385,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "This request has expired",
       waitEnded:
         "This request was cancelled because another one waiting with it expired",
+      besideDenied:
+        "This request was cancelled because another one waiting with it was denied",
       closed: "This request expired or can no longer be answered",
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
@@ -439,7 +458,7 @@ export function slackOwnershipLostNotice(input: {
   continued?: boolean;
   gaveUp?: boolean;
   reachedOutside?: boolean;
-}): { text: string; blocks: unknown[] } {
+}): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
@@ -472,10 +491,20 @@ export function slackOwnershipLostNotice(input: {
           input.locale === "ja" ? "" : " ",
         );
   const aside = input.continued ? copy.ownershipLostContinued : note;
+  const tells = input.continued
+    ? "ownershipLostContinued"
+    : input.gaveUp
+      ? "cutTurnGaveUp"
+      : own === undefined
+        ? "ownershipLost"
+        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+          ? "storageUnavailable"
+          : "workerGone";
   return {
+    tells,
     text: note === "" ? said : `${said} ${note}`,
     blocks: [
-      { type: "section", text: plain(said) },
+      ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
       ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
     ],
@@ -543,7 +572,7 @@ function inputPreview(input: unknown, max = INPUT_PREVIEW_MAX): string | null {
   } catch {
     return null;
   }
-  return text === "" ? null : clip(text, max);
+  return text === "" ? null : clip(spelledOut(text), max);
 }
 
 /**
@@ -842,7 +871,7 @@ export function slackPromptMessage(
       locale: options.locale,
       mentionUserIds: options.mentionUserIds ?? (asker === null ? [] : [asker]),
       guard: options.guard,
-      ...(options.linkUrl === undefined ? {} : { linkUrl: options.linkUrl }),
+      link: linkOf(options.linkUrl ?? null),
     });
   }
   const prompt = guardedPrompt(asked, options.guard);
@@ -858,7 +887,13 @@ export function slackPromptMessage(
   const blocks: unknown[] = [
     {
       type: "section",
-      text: { type: "mrkdwn", text: `${who ? `${who} ` : ""}*${title}*` },
+      text: {
+        type: "mrkdwn",
+        text: slackSigned(
+          "request.permission",
+          `${who ? `${who} ` : ""}*${title}*`,
+        ),
+      },
     },
   ];
   const value = slackPromptValue(prompt);
@@ -880,8 +915,12 @@ export function slackPromptMessage(
     // is written to an agent says itself how long its allow lasts.
     const offer =
       prompt.classifier === undefined && !toAgent && !post
-        ? prompt.rememberOffer
-        : undefined;
+        ? (prompt.rememberOffer ?? [])
+        : [];
+    const rules = sessionRulesText(offer, options.locale);
+    // Agreeing covers every offered rule, so the dialog must be able to
+    // name all of them; a longer offer gets no button.
+    const offered = rules !== "" && rules.length <= RULE_SENTENCE_MAX;
     const summary = summarizeToolRequest(
       prompt.tool,
       prompt.input,
@@ -889,13 +928,21 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    blocks.push(...summaryRows(summary, line, plain));
     const preview = inputPreview(
       options.guard === undefined
         ? prompt.input
         : guardedStrings(prompt.input, keptBy(options.guard), true),
     );
     const open = options.inWindow === true && preview !== null;
+    // What the allow runs, whole and open: the line it stands for may be cut.
+    // In a window the input lies open below, the command in it.
+    const command = open ? null : shownCommand(prompt.tool, prompt.input);
+    blocks.push(
+      ...summaryRows(summary, command === null ? line : summary.verb, plain),
+    );
+    if (command !== null) {
+      blocks.push(preformatted(clip(command.trim(), INPUT_PREVIEW_MAX)));
+    }
     // What lies open below needs no first lines of it here.
     if (summary.excerpt !== null && !open) {
       blocks.push(preformatted(summary.excerpt));
@@ -940,18 +987,14 @@ export function slackPromptMessage(
         ...(allowable
           ? [
               button(
-                copy.allow.replace("{verb}", () => summary.verb),
+                copy.allow,
                 SLACK_INTERACTION_ACTIONS.permissionAllow,
                 value,
                 "primary",
               ),
             ]
           : []),
-        // Agreeing covers every offered rule, so the dialog must be able to
-        // name all of them; a longer offer gets no button.
-        ...(offer === undefined ||
-        offer.length === 0 ||
-        ruleSentence(offer, options.locale).length > RULE_SENTENCE_MAX
+        ...(!offered
           ? []
           : [
               button(
@@ -964,9 +1007,7 @@ export function slackPromptMessage(
                   text: plain(
                     // A function, so `$'` or `$$` in a rule is not read as a
                     // replacement pattern.
-                    copy.allowSessionConfirm.replace("{rule}", () =>
-                      ruleSentence(offer, options.locale),
-                    ),
+                    copy.allowSessionConfirm.replace("{rule}", () => rules),
                     300,
                   ),
                   confirm: plain(copy.allowSession, 30),
@@ -984,38 +1025,15 @@ export function slackPromptMessage(
     });
     // The rules the session button keeps, in the card itself and not only in
     // the dialog behind the button.
-    if (
-      offer !== undefined &&
-      offer.length > 0 &&
-      ruleSentence(offer, options.locale).length <= RULE_SENTENCE_MAX
-    ) {
+    if (offered) {
       blocks.push({
         type: "context",
-        elements: [
-          plain(
-            copy.allowSessionWarning.replace("{rule}", () =>
-              ruleSentence(offer, options.locale),
-            ),
-            300,
-          ),
-        ],
+        elements: [plain(sessionRulesNotAsked(rules, options.locale), 300)],
       });
     }
   }
 
-  const meta = [
-    ...("expiresAt" in prompt
-      ? [copy.expires.replace("{time}", slackDate(prompt.expiresAt))]
-      : []),
-    ...(link === null ? [] : [`<${link}|${copy.link}>`]),
-  ];
-  if (meta.length > 0) {
-    blocks.push({
-      type: "context",
-      block_id: PROMPT_META_BLOCK,
-      elements: [{ type: "mrkdwn", text: meta.join(" · ") }],
-    });
-  }
+  blocks.push(slackPromptMeta(prompt.expiresAt, link, options.locale));
   return {
     text: slackCardText({
       locale: options.locale,
@@ -1032,37 +1050,22 @@ export function slackPromptMessage(
 /** A link button: Slack opens the URL and sends a press nothing acts on. */
 const SLACK_OPEN_WEB_ACTION = "prompt.open_web";
 
-/**
- * The offered rules in plain words for the confirm dialog, which takes
- * plain_text only. The rules arrive redacted like the card's input, so
- * nothing here needs hiding; the text is cut to fit what is left of the
- * dialog's 300 characters.
- */
-function ruleSentence(
-  rules: readonly { toolName: string; ruleContent?: string }[],
+/** Under an open card: until when it can be answered, and where else. */
+export const slackPromptMeta = (
+  expiresAt: string,
+  link: string | null,
   locale: UserLocale,
-): string {
-  return rules
-    .map(({ toolName, ruleContent }) => {
-      const { verb } = summarizeToolRequest(toolName, {}, {}, locale);
-      return ruleContent === undefined ? verb : `${verb}(${ruleContent})`;
-    })
-    .join(", ");
-}
-
-const SETTLED_MARK: Record<SlackPromptResult, string> = {
-  allowed: ":white_check_mark:",
-  allowedSession: ":white_check_mark:",
-  denied: ":no_entry_sign:",
-  answered: ":speech_balloon:",
-  approved: ":white_check_mark:",
-  rejected: ":no_entry_sign:",
-  expired: ":hourglass:",
-  waitEnded: ":hourglass:",
-  closed: ":white_circle:",
-  stopped: ":octagonal_sign:",
-  workspaceStopped: ":octagonal_sign:",
-  notPushed: ":white_circle:",
+) => {
+  const copy = SLACK_PROMPT_MESSAGES[locale];
+  const text = [
+    copy.expires.replace("{time}", slackDate(expiresAt)),
+    ...(link === null ? [] : [`<${link}|${copy.link}>`]),
+  ].join(" · ");
+  return {
+    type: "context",
+    block_id: PROMPT_META_BLOCK,
+    elements: [{ type: "mrkdwn", text }],
+  };
 };
 
 type DecisionDisplay = Exclude<
@@ -1075,17 +1078,19 @@ function settledSummary(display: DecisionDisplay, locale: UserLocale): string {
   if (display.kind === "push") {
     return `${display.repositoryName ?? display.repositoryId} ← ${shortCommit(display.gitCommit)} · ${shortBranch(display.targetBranch)}`;
   }
-  return summaryLine(
-    summarizeToolRequest(display.tool, display.input, display.context, locale),
+  const summary = summarizeToolRequest(
+    display.tool,
+    display.input,
+    display.context,
+    locale,
   );
+  const line = summaryLine(summary);
+  return summary.folder === undefined
+    ? line
+    : `${line}\n${namedValue(summary.folder)}`;
 }
 
-type SlackCard = {
-  text: string;
-  blocks: unknown[];
-  /** What Werft's line says of it, as escaped mrkdwn. */
-  foot?: string;
-};
+type SlackCard = { text: string; blocks: unknown[] };
 
 export const linkOf = (url: string | null) =>
   url !== null && isSafeLink(url) ? url : null;
@@ -1111,7 +1116,8 @@ export function slackSettledCard(
   card: SurfacePromptCard,
   guard?: SlackTextGuard,
 ): SlackCard | null {
-  const { display } = card;
+  // Stored as it was asked: hidden here, before a part of it is cut.
+  const display = maskForReader(card.display, card.locale);
   if (display.kind === "question") {
     return slackSettledQuestion({ ...card, display }, guard);
   }
@@ -1146,7 +1152,6 @@ function settledCard(
       : copy.settled[result];
   // Platform copy, escaped, with only a checked mention.
   const head = `*${escapeMrkdwn(label)}*${decider === null ? "" : ` · ${mention(decider)}`}`;
-  const mark = SETTLED_MARK[result];
   const link = linkOf(card.linkUrl);
   const summary = settledSummary(card.display, card.locale);
   return {
@@ -1155,7 +1160,10 @@ function settledCard(
       {
         type: "context",
         elements: [
-          { type: "mrkdwn", text: `${mark} ${head}` },
+          {
+            type: "mrkdwn",
+            text: slackSigned(SLACK_SETTLED_TELLS[result], head),
+          },
           ...(summary === "" ? [] : [plain(summary, CONTEXT_TEXT_MAX)]),
           ...linkElements(link, card.locale),
         ],
@@ -1179,7 +1187,10 @@ export function slackDoneCard(
         elements: [
           {
             type: "mrkdwn",
-            text: `:white_circle: *${escapeMrkdwn(copy.done)}*`,
+            text: slackSigned(
+              "request.granted",
+              `*${escapeMrkdwn(copy.done)}*`,
+            ),
           },
           ...linkElements(link, locale),
         ],
@@ -1213,8 +1224,9 @@ export function slackQuestionView(
   locale: UserLocale,
   guard?: SlackTextGuard,
 ): Record<string, unknown> | null {
+  const shown = maskForReader(asked, locale);
   const questions =
-    guard === undefined ? asked : guardedQuestions(asked, keptBy(guard));
+    guard === undefined ? shown : guardedQuestions(shown, keptBy(guard));
   if (questions.length === 0 || questions.length > QUESTIONS_MAX) return null;
   const copy = SLACK_PROMPT_MESSAGES[locale];
   const blocks: unknown[] = [];

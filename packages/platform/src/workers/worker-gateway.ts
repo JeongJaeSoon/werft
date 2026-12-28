@@ -5,7 +5,6 @@ import type {
   AllowCheckResponse,
   AppendEventsRequest,
   AppendEventsResponse,
-  ApprovalPlace,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -14,7 +13,6 @@ import type {
   CheckpointRequestResponse,
   ClaimGit,
   ClaimGitAuthor,
-  ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -44,7 +42,6 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
-  TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -171,8 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { registeredInputHash } from "./approval-input.ts";
-import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -184,6 +180,10 @@ import {
   type ClaimSessionDeps,
   claimSessionFields,
 } from "./claim-session-fields.ts";
+import {
+  type ClaimTelemetrySource,
+  telemetryOnWire,
+} from "./claim-telemetry.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -203,6 +203,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { keptRequestOf } from "./kept-request.ts";
 import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
@@ -263,6 +264,7 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
+import { judgedRequest, type RequestJudges } from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -343,19 +345,6 @@ export type CheckpointProtocol = {
   }): Promise<CheckpointRequestDecision>;
   getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
-
-/**
- * What the gateway needs to say about tracing, owned here so the gateway
- * depends on no tracing package. A workspace's content mode can only lower the
- * installation's ceiling, which is the source's job to enforce.
- */
-export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
-  /** Undefined while tracing is off. */
-  contentMode(
-    workspaceContentMode?: TraceContentMode,
-  ): Promise<TraceContentMode | undefined>;
-}
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -450,7 +439,7 @@ export function createWorkerGateway(
     skillCalling?: SkillCallingOf;
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
-    checkpointProtocol?: CheckpointProtocol;
+    checkpointProtocol?: CheckpointProtocol | undefined;
     // Ends a nextInput's wait when its session is notified (a turn, a drain).
     // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {
@@ -461,14 +450,6 @@ export function createWorkerGateway(
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
-    // Where a request the turn is about to register was asked, when no one
-    // may answer it there; null when someone may. Absent, every request waits
-    // for an answer or its expiry.
-    noApprover?: (turn: {
-      sessionId: string;
-      attemptId: string;
-      turnId: string;
-    }) => Promise<{ place: ApprovalPlace } | null>;
     // Issues the credential of a GitHub repository. Absent, a repository
     // whose credential GitHub issues (`github_app`) is refused.
     github?: GitHubGate;
@@ -507,15 +488,15 @@ export function createWorkerGateway(
       archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
     };
     // Absent, the built-in `github` MCP route is refused.
-    githubMcp?: { store: GitHubMcpStore; grantKey: Uint8Array };
+    githubMcp?: { store: GitHubMcpStore; grantKey: () => Promise<Uint8Array> };
     // The built-in `werft` server: the key its grants are signed with, and
     // the tools it serves, by its own names. Absent, its route is refused and
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
-    werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    werftMcp?: Parameters<typeof builtinMcpServers>[0]["werft"];
     // What the grants of a session's own `git push` are signed with. Absent,
     // a push is refused.
-    gitPushGrantKey?: Uint8Array;
+    gitPushGrantKey?: () => Promise<Uint8Array>;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -615,7 +596,8 @@ export function createWorkerGateway(
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
   } & Parameters<typeof workerReportCalls>[2] &
-    Parameters<typeof workerFolderCalls>[2],
+    Parameters<typeof workerFolderCalls>[2] &
+    RequestJudges,
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
@@ -1252,7 +1234,7 @@ export function createWorkerGateway(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
-      forgeUnavailable();
+      forgeFailed(error);
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
@@ -1890,9 +1872,10 @@ export function createWorkerGateway(
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,
-            ...(deps.telemetry === undefined
-              ? {}
-              : { telemetry: await deps.telemetry.claim() }),
+            ...(await telemetryOnWire(
+              deps.telemetry,
+              binding.spec.runtime.kind,
+            )),
           };
         }
       }
@@ -2238,7 +2221,7 @@ export function createWorkerGateway(
         const { sessionId, attemptId } = result;
         return grant(
           pushUpstream(
-            deps.gitPushGrantKey,
+            await deps.gitPushGrantKey(),
             { sessionId, attemptId },
             pushed,
             now(),
@@ -2290,7 +2273,7 @@ export function createWorkerGateway(
         // gate's) carries the reason for the person reading the session.
         if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
-        forgeUnavailable();
+        forgeFailed(error);
       }
       if (issued === null) {
         forgeUnavailable();
@@ -2706,23 +2689,14 @@ export function createWorkerGateway(
           : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
-      const noApprover =
-        deps.noApprover === undefined
-          ? null
-          : await deps.noApprover({
-              sessionId: fence.sessionId,
-              attemptId: fence.attemptId,
-              turnId: request.turn_id,
-            });
+      const { judged, refusedAsOff } = await judgedRequest(
+        deps,
+        fence,
+        request,
+      );
       const result = await requirePending().registerAtomic({
         fence,
-        turnId: request.turn_id,
-        requestId: request.request_id,
-        inputHash: registeredInputHash(request),
-        request: request.request,
-        ...(request.announce === undefined
-          ? {}
-          : { announce: request.announce }),
+        ...keptRequestOf(request),
         ttlMs: () => {
           if ("error" in ttl) throw ttl.error;
           return ttl.ms;
@@ -2731,9 +2705,10 @@ export function createWorkerGateway(
         ...(request.checkpoint_failure === undefined
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
-        ...(noApprover === null ? {} : { noApprover }),
+        ...judged,
         ...(timedPark === null ? {} : { timedPark }),
       });
+      if (result.outcome === "switched_off") throw refusedAsOff();
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than
         // hold the engine for an answer no one may give.
@@ -3127,9 +3102,7 @@ export function createWorkerGateway(
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
-        ...((await saving.lightWrite()) && {
-          light_checkpoint: true as const,
-        }),
+        leave_out_remote: true,
       };
     },
 
@@ -3348,6 +3321,7 @@ export function createWorkerGateway(
               unsaved: {
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
+                budget: await budgetNow().catch(() => null),
               },
             }),
       });

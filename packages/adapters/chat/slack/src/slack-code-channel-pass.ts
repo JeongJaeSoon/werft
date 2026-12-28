@@ -2,6 +2,7 @@ import {
   CODE_CHANNEL_NAME_MAX,
   CODE_CHANNEL_REFUSAL_NOTICE,
   type CodeChannelRefusal,
+  finalReplyText,
   SLACK_CHANNEL_THREAD_TS,
   type SlackNotice,
   slackMessageUrl,
@@ -29,7 +30,8 @@ import {
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import { sessionUrl, slackWerftNoticeLine } from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** What Slack's own refusals come to; any other it gives is `open_failed`. */
 const REFUSED: Readonly<Record<string, CodeChannelRefusal>> = {
@@ -103,10 +105,33 @@ export function createSlackCodeChannelPass(
   const now = deps.now ?? Date.now;
   const mayTell = createSlackMayTell(deps);
 
-  /** A line of Werft's own: none of the session's words, so no rule holds it. */
+  const withPullRequest = (
+    row: Pick<Row, "locale" | "sessionId">,
+    notice: SlackNotice,
+    {
+      url,
+      repository,
+      number,
+    }: Pick<CodeChannelPullRequest, "url" | "repository" | "number">,
+  ) => {
+    const console = sessionUrl(deps.consoleOrigin, row.sessionId);
+    return `${slackNoticeText(row.locale, notice)} <${url}|${repository}#${number}>${
+      console === undefined ? "" : ` · <${console}|${CONSOLE[row.locale]}>`
+    }`;
+  };
+
+  /**
+   * A line of Werft's own: none of the session's words, so no rule holds it
+   * but where `at` names the session.
+   */
   const line = (
     row: Row,
-    at: { channelId: string; threadTs: string; linkId: string | null },
+    at: {
+      channelId: string;
+      threadTs: string;
+      linkId: string | null;
+      sessionId?: string;
+    },
     dedupeKey: string,
     notice: SlackNotice,
     mrkdwn?: string,
@@ -119,8 +144,8 @@ export function createSlackCodeChannelPass(
     );
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     // Naming a channel or a person that the text guard would take out.
-    const block =
-      mrkdwn === undefined ? null : slackWerftNoticeLine(mrkdwn, locale);
+    const said =
+      mrkdwn === undefined ? null : slackWerftSaid(notice.message, mrkdwn);
     return deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
@@ -130,14 +155,15 @@ export function createSlackCodeChannelPass(
       channelId: at.channelId,
       threadTs: at.threadTs,
       surfaceUserId: null,
-      sessionId: null,
+      sessionId: at.sessionId ?? null,
       sessionLinkId: at.linkId,
       body: {
+        tells: notice.message,
         text,
         locale,
-        ...(block === null
+        ...(said === null
           ? link_url !== undefined && { link_url }
-          : { blocks: [block] }),
+          : { blocks: said }),
       },
       dedupeKey,
     });
@@ -313,6 +339,59 @@ export function createSlackCodeChannelPass(
     await store.told(row.id);
   }
 
+  /** Tells the thread of an end whose result the code channel does not hold. */
+  async function tellEnd(row: CodeChannelToEnd): Promise<void> {
+    const at = inOrigin(row, row.linkId);
+    const key = codeChannelKeys.end(row.id, now());
+    const ended: SlackNotice = { message: ENDED[row.reason] };
+    if (row.reason !== "completed" && row.reason !== "ended_on_web") {
+      await line(row, at, key, ended);
+      return;
+    }
+    const { result, pullRequest } = await store.unsaidOfEnd(row.id);
+    const answer = result === null ? "" : finalReplyText(result.events);
+    if (result !== null && answer !== "") {
+      const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
+      const text =
+        pullRequest === null || answer.includes(pullRequest.url)
+          ? answer
+          : `${answer}\n\n${pullRequest.url}`;
+      await deps.outbox.enqueue({
+        workspaceId: row.workspaceId,
+        agentId: row.agentId,
+        appId: row.slackAppId,
+        installationId: row.installationId,
+        kind: "reply",
+        channelId: at.channelId,
+        threadTs: at.threadTs,
+        surfaceUserId: null,
+        sessionId: row.sessionId,
+        sessionLinkId: row.linkId,
+        body: {
+          text,
+          locale: row.locale,
+          ...(link_url !== undefined && { link_url }),
+        },
+        dedupeKey: key,
+        sources: result.sources,
+        sourcesTurn: result.turnId,
+      });
+      return;
+    }
+    if (pullRequest === null) {
+      await line(row, at, key, ended);
+      return;
+    }
+    // It names what the session made, so it goes by the rule of its answers.
+    await line(
+      row,
+      { ...at, sessionId: row.sessionId },
+      key,
+      ended,
+      withPullRequest(row, ended, pullRequest),
+    );
+  }
+
   // Told first, archived once Slack holds what was told: an archive no one was
   // told of would take the only place the result is read.
   async function end(row: CodeChannelToEnd): Promise<void> {
@@ -322,14 +401,7 @@ export function createSlackCodeChannelPass(
       const queued =
         (row.reason === "completed" || row.reason === "ended_on_web") &&
         (await store.queueResult(row.id));
-      if (!queued) {
-        await line(
-          row,
-          inOrigin(row, row.linkId),
-          codeChannelKeys.end(row.id, now()),
-          { message: ENDED[row.reason] },
-        );
-      }
+      if (!queued) await tellEnd(row);
       return store.retry(
         row.id,
         row.attempts <= 1
@@ -413,7 +485,6 @@ export function createSlackCodeChannelPass(
     // The link is always there: the tab needs Slack's GitHub app, and each
     // person's own GitHub account, to show anything.
     const said: SlackNotice = { message: "codeChannelPullRequest" };
-    const console = sessionUrl(deps.consoleOrigin, row.sessionId);
     await line(
       row,
       {
@@ -423,9 +494,7 @@ export function createSlackCodeChannelPass(
       },
       codeChannelKeys.pullRequest(row.id, row.url),
       said,
-      `${slackNoticeText(row.locale, said)} <${row.url}|${row.repository}#${row.number}>${
-        console === undefined ? "" : ` · <${console}|${CONSOLE[row.locale]}>`
-      }`,
+      withPullRequest(row, said, row),
     );
     if (row.url.startsWith("https://github.com/")) {
       try {

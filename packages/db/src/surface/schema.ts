@@ -36,7 +36,6 @@ import {
   type ReportModeChoice,
   SESSION_LINK_REPORT_MODE_VALUES,
   SESSION_LINK_ROLE_VALUES,
-  SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
@@ -98,7 +97,12 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { sqlList, textArrayLiteral } from "../schema-shared.ts";
+import {
+  bytea,
+  retireColumns,
+  sqlList,
+  textArrayLiteral,
+} from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -541,7 +545,9 @@ export const deletedSources = pgTable(
 );
 
 // A Slack message someone edited, kept like a delete mark; a delete of the
-// same message replaces it. Each edit moves both times on.
+// same message replaces it. Each edit moves both times on. The text of the
+// last edit is held sealed only while the message itself may still come
+// (edited-texts.ts).
 export const editedSources = pgTable(
   "edited_sources",
   {
@@ -555,12 +561,21 @@ export const editedSources = pgTable(
     markedAt: timestamp("marked_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    editedNonce: bytea("edited_nonce"),
+    editedCiphertext: bytea("edited_ciphertext"),
   },
   (table) => [
     primaryKey({
       columns: [table.workspaceId, table.teamId, table.channelId, table.ts],
     }),
     index("edited_sources_marked_idx").on(table.markedAt),
+    index("edited_sources_text_idx")
+      .on(table.markedAt)
+      .where(sql`${table.editedCiphertext} IS NOT NULL`),
+    check(
+      "edited_sources_text_check",
+      sql`(${table.editedNonce} IS NULL) = (${table.editedCiphertext} IS NULL)`,
+    ),
   ],
 );
 
@@ -828,7 +843,7 @@ export const slackChannelLifecycle = pgTable(
 );
 
 /**
- * When the daily check last looked at an agent's channel, so every replica
+ * When the scheduled check last looked at an agent's channel, so every replica
  * takes the one longest unseen next, also after a restart.
  */
 export const slackChannelKindChecks = pgTable(
@@ -1103,10 +1118,7 @@ export const sessionLinks = pgTable(
     agentId: uuid("agent_id").notNull(),
     releaseId: text("release_id").notNull(),
     role: text().$type<"primary" | "mirror">().notNull().default("primary"),
-    /**
-     * Read by hosts from before the three columns below. This release reads it
-     * only to keep a `summary` link the start pass has not moved silent.
-     */
+    /** Retired: v0.6.21 still reads it. The three columns below say it. */
     visibility: text().$type<"full" | "summary">().notNull().default("full"),
     /** Null: the binding's `report_mode`. Gates replies, failures and notices. */
     reportMode: text("report_mode").$type<SessionLinkReportMode>(),
@@ -1195,7 +1207,7 @@ export const sessionLinks = pgTable(
     ),
     check(
       "session_links_visibility_check",
-      sql`${table.visibility} IN (${sqlLiterals(SESSION_LINK_VISIBILITY_VALUES)})`,
+      sql`${table.visibility} IN ('full', 'summary')`,
     ),
     check(
       "session_links_report_mode_check",
@@ -1204,6 +1216,7 @@ export const sessionLinks = pgTable(
     check("session_links_revision_check", sql`${table.revision} >= 1`),
   ],
 );
+retireColumns(sessionLinks, "visibility");
 
 // What the `slack` role sends: a linked turn's answer, its failure or input
 // notice, and refusals. A row whose send was under way when its lease ran out
@@ -1314,7 +1327,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`(${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR ${table.body} ->> 'wait_id' IS NOT NULL OR ${table.body} ->> 'called' IS NOT NULL) AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1381,6 +1394,12 @@ export const slackOutbox = pgTable(
     index("slack_outbox_progress_idx")
       .on(table.installationId, table.progressKey, table.seq)
       .where(sql`${table.progressKey} IS NOT NULL`),
+    // The lines saying a request starts late, to take down (late-starts.ts).
+    index("slack_outbox_start_late_idx")
+      .on(table.seq)
+      .where(
+        sql`${table.kind} = 'progress' AND starts_with(${table.progressKey}, 'start_late:')`,
+      ),
     check(
       "slack_outbox_status_check",
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,

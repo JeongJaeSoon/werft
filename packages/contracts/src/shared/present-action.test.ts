@@ -5,6 +5,7 @@ import {
   CONFIRMED_ANSWER_REQUEST_TOOL,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   presentPendingRequest,
+  shownCommand,
   TOOL_VERB_VALUES,
   writesToAgent,
   writingToAgent,
@@ -31,17 +32,30 @@ describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
     expect(presentPendingRequest("Bash", { command: "ls -la\nrm x" })).toEqual({
       verb: { key: "action.tool.runCommand" },
-      target: "ls -la",
+      target: "ls -la …",
       excerpt: null,
     });
   });
 
-  test("prefers a command's description and clips a long target", () => {
+  test("a command stands for itself: what the agent says of it is a detail beside it", () => {
     const presented = presentPendingRequest("Bash", {
-      description: "x".repeat(500),
-      command: "ls",
+      command: "rm -rf build",
+      description: "List the files",
     });
-    expect(presented.target?.length).toBeLessThanOrEqual(120);
+    expect(presented.target).toBe("rm -rf build");
+    expect(presented.details).toEqual([
+      { name: "reason", value: "List the files" },
+    ]);
+  });
+
+  test("a command's characters nobody could see are spelled out, on its line and in full", () => {
+    const command = "echo a\u202eb\u200b\u00a0c\n\trm\u2028x";
+    expect(presentPendingRequest("Bash", { command }).target).toBe(
+      "echo a\\u{202e}b\\u{200b}\\u{a0}c …",
+    );
+    expect(shownCommand("Bash", { command })).toBe(
+      "echo a\\u{202e}b\\u{200b}\\u{a0}c\n\trm\\u{2028}x",
+    );
   });
 
   test("shows the first lines of what a file tool writes", () => {
@@ -176,12 +190,13 @@ describe("presentPendingRequest", () => {
     };
     expect(line("Bash", { command: "\n  npm test\nnpm run lint" })).toEqual({
       verb: "action.tool.runCommand",
-      target: "npm test",
+      target: "npm test …",
     });
-    expect(line("Bash", { command: "x".repeat(500) }).target).toHaveLength(120);
-    expect(
-      line("Bash", { command: "npm test", description: "Run the tests" }),
-    ).toEqual({ verb: "action.tool.runCommand", target: "Run the tests" });
+    expect(line("Monitor", { command: "tail -f a.log\nsh x" })).toEqual({
+      verb: "action.tool.runCommand",
+      target: "tail -f a.log …",
+    });
+    expect(line("Bash", { command: "x".repeat(500) }).target).toHaveLength(200);
     expect(line("Edit", { file_path: "/w/a.ts" })).toEqual({
       verb: "action.tool.editFile",
       target: "/w/a.ts",
@@ -269,6 +284,9 @@ describe("presentPendingRequest", () => {
       "mergePullRequest",
       "acme/app #7",
     ]);
+    expect(line("close_other_pull_request", { number: 7 }, "acme/app")).toEqual(
+      ["closePullRequest", "acme/app #7"],
+    );
     // A question an earlier version's session still asks.
     expect(line("request_push", {}, "acme/app")).toEqual(["useMcpTool", null]);
   });
@@ -313,9 +331,30 @@ describe("presentPendingRequest", () => {
     expect(
       details("Bash", { command: "ls", description: "List\nbranch: main" }),
     ).toEqual([{ name: "reason", value: "List" }]);
-    expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
-      { name: "change", value: "a branch: main" },
+    expect(details("Monitor", { command: "ls", description: "List" })).toEqual([
+      { name: "reason", value: "List" },
     ]);
+    // A break in a path stands as itself, in its line too: `a branch: main`
+    // is another file.
+    const broken = { file_path: "a\nbranch: main" };
+    expect(details("Write", broken)).toEqual([
+      { name: "change", value: "a\\u{a}branch: main" },
+    ]);
+    expect(presentPendingRequest("Write", broken).target).toBe(
+      "a\\u{a}branch: main",
+    );
+    for (const tool of ["close_other_pull_request", "merge_pull_request"]) {
+      expect(
+        details(`mcp__github__${tool}`, {
+          number: 7,
+          title: "Try it\nOpened by: hubot",
+          opened_by: "octocat",
+        }),
+      ).toEqual([
+        { name: "title", value: "Try it\\u{a}Opened by: hubot" },
+        { name: "openedBy", value: "octocat" },
+      ]);
+    }
     expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
       { name: "change", value: `${"x".repeat(199)}…` },
     ]);

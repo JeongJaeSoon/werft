@@ -3,6 +3,7 @@ import type {
   HiddenConversationReason,
   UserLocale,
 } from "@werft-ai/contracts";
+import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
 
 /**
  * What the workspace's own Slack app tells one person in a direct message.
@@ -25,6 +26,8 @@ export type MemberNotice =
    */
   | { kind: "login_method_linked"; facts: { method: string | null } }
   | { kind: "login_method_unlinked"; facts: { method: string | null } }
+  /** To every admin but the one who changed the role, or joined by an invite. */
+  | { kind: "admin_added"; facts: NewAdminFacts }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -54,6 +57,11 @@ export type MemberNotice =
     }
   /** To the primary owner: booked deletions were let go, all told at once. */
   | { kind: "conversation_deletions_released"; facts: { count: number } }
+  /**
+   * To who may approve agents' apps in Slack: a new version asks for more
+   * permissions. `count`: theirs to approve, counted as it is sent.
+   */
+  | { kind: "slack_apps_to_approve"; facts: { count: number } }
   /** An admin's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -73,6 +81,7 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   primary_owner_given: true,
   login_method_linked: true,
   login_method_unlinked: true,
+  admin_added: true,
   app_disconnected: true,
   conversation_hidden: true,
   conversation_hidden_yours: true,
@@ -80,6 +89,7 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_hide_refused: true,
   conversation_hide_asked: true,
   conversation_deletions_released: true,
+  slack_apps_to_approve: true,
   test: true,
 };
 /**
@@ -118,8 +128,12 @@ export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** Why a notice was not sent, or not known to be. */
 export type MemberNoticeSkip =
   | "not_a_member"
+  /** A new admin's, to a person who is no admin any more. */
+  | "not_an_admin"
   | "not_linked"
-  | "account_changed";
+  | "account_changed"
+  /** No app is left that this person may approve. */
+  | "nothing_to_approve";
 
 /** A notice taken for sending, its person checked in the same transaction. */
 export type MemberNoticeClaim = MemberNotice & {
@@ -144,6 +158,12 @@ export type MemberNoticeSettle =
 export type MemberNoticeStore = {
   /** Queues what the receipts since each app's install still owe; answers how many. */
   collect(limit: number): Promise<number>;
+  /**
+   * Queues, once for the permissions this build is the first to ask Slack
+   * for, a notice to each person who may approve an app that lacks one. Who
+   * cannot be reached then is not told later.
+   */
+  collectScopeAsks(): Promise<void>;
   /**
    * Takes the next notice that is due, or null. Those whose person no longer
    * passes the checks are closed on the way, as are those an install that

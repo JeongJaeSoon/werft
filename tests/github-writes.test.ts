@@ -52,7 +52,9 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
-      checkText: past,
+      checkText: async () => {
+        throw new Reached();
+      },
       redact: (line) => line,
     }),
     pushes: {
@@ -95,13 +97,25 @@ const METHODS: {
     merge: {
       write: ({ pullRequests }, actor) =>
         pullRequests.merge(actor, SESSION, PULL, {
-          readBody: async () => ({ commit_sha: "a".repeat(40) }),
+          readBody: async () => ({
+            commit_sha: "a".repeat(40),
+            title: "Ready",
+            opened_by: "octocat",
+          }),
         }),
     },
     comment: {
       write: ({ pullRequests }, actor) =>
         pullRequests.comment(actor, SESSION, PULL, {
           readBody: async () => ({ body: "Ready" }),
+        }),
+    },
+    closeOther: {
+      write: ({ pullRequests }, actor) =>
+        pullRequests.closeOther(actor, SESSION, {
+          number: PULL,
+          title: "Ready",
+          opened_by: "octocat",
         }),
     },
     closeForAdmin: {
@@ -139,7 +153,9 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   maxBodyLength: "read",
   getRepository: "read",
   getBranchHead: "read",
+  getTagTarget: "read",
   hasBranch: "read",
+  hasCommit: "read",
   history: "read",
   readTree: "read",
   readBlob: "read",
@@ -470,10 +486,11 @@ describe("what a caller writes to GitHub", () => {
       // Reads whether a push an earlier version sent got to GitHub.
       `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Reads what became of the work a session's end cut, and of the pushes
+      // and pull requests whose answer never came.
+      "packages/platform/src/sessions/github-asks.ts",
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
-      // Reads what became of the work a session's end cut.
-      "packages/platform/src/sessions/session-ending-reads.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",

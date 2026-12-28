@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { discover } from "../.github/scripts/test-files.ts";
+import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   DOCS_SLICES,
   docsFiles,
@@ -58,9 +58,9 @@ describe("unit-part.ts", () => {
     expect(partOf("tests/architecture.test.ts")).toBe("tests");
     expect(partOf("tests/dev/hot-restart.test.ts")).toBe("tests");
     for (const slow of [
-      "tests/module-load.slice-1.test.ts",
+      "tests/module-load.test.ts",
       "tests/ci-plan.test.ts",
-      "tests/test-ops.test.ts",
+      "tests/test-ops-bundle.test.ts",
     ]) {
       expect(partOf(slow)).toBe("tests-slow");
     }
@@ -81,9 +81,7 @@ describe("unit-part.ts", () => {
   test("the parts of this repo cover its suite exactly once", async () => {
     const outcomes = await Promise.all(PARTS.map((name) => part([name])));
     const all = outcomes.flatMap((outcome) => outcome.lines);
-    const suite = discover(repo, ["tests", "packages", "apps"]).map(
-      (path) => `./${path}`,
-    );
+    const suite = suiteFiles(repo).map((path) => `./${path}`);
 
     for (const outcome of outcomes) expect(outcome.exitCode).toBe(0);
     expect(new Set(all).size).toBe(all.length);
@@ -103,7 +101,7 @@ describe("unit-part.ts", () => {
     const outcome = await part(["matrix"]);
     expect(outcome.exitCode).toBe(0);
     expect(JSON.parse(outcome.lines.join(""))).toEqual(
-      matrix(discover(repo, ["tests", "packages", "apps"])),
+      matrix(suiteFiles(repo)),
     );
   });
 
@@ -139,7 +137,7 @@ describe("unit-part.ts", () => {
             ? [...PARTS]
             : matrix(
                 withoutSurface(
-                  discover(repo, ["tests", "packages", "apps"]),
+                  suiteFiles(repo),
                   readFileSync(
                     join(repo, ".github/integration-domains.yml"),
                     "utf8",
@@ -161,7 +159,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const files = discover(repo, ["tests", "packages", "apps"]);
+    const files = suiteFiles(repo);
     const surface = assign(files, readJobs(workflow)).get("surface");
     if (!surface) throw new Error("surface domain is required");
     const plan = await part(["matrix", "--exclude-surface"]);
@@ -192,7 +190,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const files = discover(repo, ["tests", "packages", "apps"]);
+    const files = suiteFiles(repo);
     expect(() =>
       withoutSurface([...files, "unknown/new.test.ts"], workflow),
     ).toThrow("belongs to no integration job");
@@ -203,7 +201,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const suite = discover(repo, ["tests", "packages", "apps"]);
+    const suite = suiteFiles(repo);
     const complement = withoutSurface(suite, declaration);
     const unitsOf = (changed: string[]) =>
       matrix(complement, reachedParts(suite, declaration, changed)).map(
@@ -373,7 +371,7 @@ describe("docs-checks", () => {
     expect(outcome.exitCode).toBe(0);
     const all = outcome.lines;
     expect(new Set(all).size).toBe(all.length);
-    const tests = discover(repo, ["tests/"])
+    const tests = suiteFiles(repo)
       .filter((path) => path.startsWith("tests/"))
       .map((path) => `./${path}`);
     expect(all.sort()).toEqual(
@@ -396,7 +394,7 @@ describe("docs-checks", () => {
   });
 
   test("a docs page test that moves fails the plan, not a quiet skip", () => {
-    const suite = discover(repo, ["tests", "packages", "apps"]);
+    const suite = suiteFiles(repo);
     expect(() =>
       docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
     ).toThrow("docs tests missing from the suite");
@@ -467,7 +465,7 @@ describe("docs-checks", () => {
         expect(result.exitCode).toBe(0);
         return result.stdout.toString().split("\n").filter(Boolean);
       };
-      const suite = discover(repo, ["tests", "packages", "apps"]);
+      const suite = suiteFiles(repo);
       for (const slice of DOCS_SLICES) {
         expect(ran("true", slice)).toEqual(
           docsFiles(suite)

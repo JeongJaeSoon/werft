@@ -1,13 +1,17 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  setupDom,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import type {
   ApprovalCardMessages,
   PermissionRequest,
 } from "./approval-card.tsx";
 import type { ComposerMessages } from "./composer.tsx";
 
-const { render, waitFor } = await setupDom();
+const { fireEvent, render, waitFor } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { ApprovalCard } = await import("./approval-card.tsx");
@@ -34,13 +38,13 @@ const APPROVAL: ApprovalCardMessages = {
     tool: "Tool",
     change: "Change",
     reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
-  denyReason: "Reason",
-  denyReasonOpen: "Write a reason",
 };
 
 describe("ApprovalCard", () => {
@@ -117,8 +121,8 @@ describe("ApprovalCard", () => {
         now={now}
       />,
     );
-    // Allow, Deny, the reason toggle and the input toggle.
-    expect(container.querySelectorAll("button").length).toBe(4);
+    // Allow, Deny and the input toggle.
+    expect(container.querySelectorAll("button").length).toBe(3);
     await waitFor(() => expect(container.textContent).toContain("expired"));
     expect(container.querySelectorAll("button")).toHaveLength(0);
   });
@@ -251,6 +255,41 @@ describe("Composer", () => {
     expect(onSend).toHaveBeenCalledWith("one\ntwo");
   });
 
+  test("한글을 조합하는 중의 Enter는 보내지 않고, 조합이 끝난 뒤의 Enter가 보낸다", () => {
+    const onSend = mock((_text: string) => Promise.resolve());
+    const { getByLabelText } = render(
+      <Composer messages={COMPOSER} onSend={onSend} />,
+    );
+    const field = getByLabelText("Message") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "안녕" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    // Safari ends the composition first and tells of the press by its code.
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(onSend).toHaveBeenCalledTimes(0);
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+    expect(onSend).toHaveBeenCalledWith("안녕");
+  });
+
+  test("폰에서 Enter는 줄을 바꾸고, 보내는 것은 단추다", async () => {
+    setViewport({ width: 390, height: 844 });
+    try {
+      const user = await setupUser();
+      const onSend = mock((_text: string) => Promise.resolve());
+      const { getByLabelText, getByRole } = render(
+        <Composer messages={COMPOSER} onSend={onSend} />,
+      );
+      const field = getByLabelText("Message") as HTMLTextAreaElement;
+      await user.click(field);
+      await user.keyboard("one{Enter}two");
+      expect(onSend).toHaveBeenCalledTimes(0);
+      expect(field.value).toBe("one\ntwo");
+      await user.click(getByRole("button", { name: COMPOSER.send }));
+      expect(onSend).toHaveBeenCalledWith("one\ntwo");
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
+  });
+
   test("Ctrl+Enter로 보내고, 거절되면 쓴 글을 남긴다", async () => {
     const user = await setupUser();
     const onSend = mock((_text: string) => Promise.reject(new Error("no")));
@@ -370,19 +409,21 @@ describe("Composer", () => {
     ];
     expect(classes(field.parentElement)).toEqual(
       expect.arrayContaining(
-        "items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken".split(
+        "items-end gap-2 rounded-card border bg-card p-1.75 pl-3.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken".split(
           " ",
         ),
       ),
     );
     expect(classes(field)).toEqual(
       expect.arrayContaining(
-        "min-h-7 py-1 leading-5 focus-visible:outline-0".split(" "),
+        "min-h-8 max-md:min-h-10 py-1 leading-6 focus-visible:outline-0".split(
+          " ",
+        ),
       ),
     );
     expect(classes(getByRole("button", { name: "Send" }))).toEqual(
       expect.arrayContaining(
-        "size-7 disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100".split(
+        "max-md:size-10 disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100".split(
           " ",
         ),
       ),

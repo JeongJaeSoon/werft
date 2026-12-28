@@ -1,5 +1,6 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type { McpRefusal } from "../api/turn.ts";
+import type { SlackNoticeName, SlackSaid } from "./slack-notice-kinds.ts";
 
 type Said = {
   /** Whose account the call went out on, and so who can see to it. */
@@ -90,14 +91,35 @@ const MESSAGES: Readonly<Record<UserLocale, Said>> = {
  * What the person who asked for a turn is told, alone, of an MCP server that
  * did not take a call of it.
  */
-export function slackMcpRefusalText(
+export function slackMcpRefusalSaid(
   locale: UserLocale,
   refusal: McpRefusal,
-): string {
+): SlackSaid {
   const said = MESSAGES[locale];
   const line =
     "account" in refusal
       ? said[refusal.reason][refusal.account]
       : said[refusal.reason];
-  return line.replaceAll("{server}", () => refusal.server);
+  return {
+    tells: tellsOf(refusal),
+    text: line.replaceAll("{server}", () => refusal.server),
+  };
+}
+
+function tellsOf(refusal: McpRefusal): SlackNoticeName {
+  switch (refusal.reason) {
+    case "reconnect":
+      return refusal.account === "own"
+        ? "tool.reconnect_own"
+        : "tool.reconnect";
+    case "forbidden":
+      return refusal.account === "own" ? "tool.refused_own" : "tool.refused";
+    case "not_connected":
+      return "tool.connect_own";
+    case "no_account":
+      return "tool.unconnected";
+    case "blocked":
+    case "unavailable":
+      return "tool.off";
+  }
 }

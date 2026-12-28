@@ -27,13 +27,12 @@ import {
 import { useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
-import { hostsText, useNamed } from "../../components/change-managing-team.tsx";
+import { hostsText } from "../../components/change-managing-team.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
 import { useScreenWrite } from "../../components/screen-write.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { subjectParticle } from "../../i18n/korean-particle.ts";
 import { ENTRY_METHODS } from "../network-access-rules.tsx";
 import { secretKeys } from "../secrets-data.ts";
 import { FormDialog } from "../settings-entries.tsx";
@@ -86,7 +85,6 @@ export function TeamReview({
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const named = useNamed();
   const navigate = useNavigate();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const read = useTeamReview(agentId);
@@ -172,7 +170,7 @@ export function TeamReview({
   return (
     <SettingsSection
       title={t("teamReview.title", {
-        toSubject: named(review.to.name, subjectParticle),
+        to: review.to.name,
       })}
       description={t("teamReview.intro", {
         at: formatTimestamp(review.changed_at, locale),

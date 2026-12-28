@@ -171,6 +171,8 @@ export function useSlackChannelNames(
           params: { path: { id: agentId }, query: { ids: wanted.join(",") } },
         }),
       ),
+    // One id fewer to ask for keeps the other names on screen.
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
   });

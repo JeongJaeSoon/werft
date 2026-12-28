@@ -12,6 +12,8 @@ export interface UsageBasisProps {
   readonly scope: UsageSummaryScope;
   /** The half-open period asked for, on UTC midnights. */
   readonly period: { readonly since: string; readonly until: string };
+  /** Off where the page behind says which day the figures count on. */
+  readonly rule?: boolean | undefined;
   readonly className?: string | undefined;
   readonly messages?: Partial<UsageBasisMessages> | undefined;
 }
@@ -20,6 +22,7 @@ export interface UsageBasisProps {
 export function UsageBasis({
   scope,
   period,
+  rule = true,
   className,
   messages: override,
 }: UsageBasisProps): JSX.Element {
@@ -30,7 +33,7 @@ export function UsageBasis({
     .slice(0, 10);
   return (
     <Text variant="meta" className={className}>
-      {`${messages.scope[scope]} · ${first} – ${last} (UTC) · ${messages.rule}`}
+      {`${messages.scope[scope]} · ${first} – ${last} (UTC)${rule ? ` · ${messages.rule}` : ""}`}
     </Text>
   );
 }

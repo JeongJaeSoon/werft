@@ -33,14 +33,30 @@ export {
   type BarChartSeries,
   ChartXAxis,
   niceMax,
+  SERIES_FILL,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,
   GitHubMark,
-  GoogleDriveMark,
   SlackMark,
 } from "./brand-marks.tsx";
 export {
+  type Character,
+  CharacterFigure,
+  type CharacterFigureProps,
+  CharacterTile,
+  type CharacterTileProps,
+} from "./character.tsx";
+export {
+  CHARACTER_COLORS,
+  CHARACTER_KINDS,
+  type CharacterColor,
+  type CharacterKind,
+  type CharacterState,
+} from "./character-drawings.ts";
+export {
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
   type ChatMessageProps,
@@ -50,6 +66,19 @@ export {
   ChatToolItem,
   type ChatToolItemProps,
 } from "./chat.tsx";
+export { ChatHead, type ChatHeadProps } from "./chat-head.tsx";
+export { chatLooks, type LineLook, type SpokenLine } from "./chat-looks.ts";
+export {
+  CallBox,
+  CodeBox,
+  type CodeBoxProps,
+  type CodeLabels,
+  CodeLabelsProvider,
+  CommandPart,
+  type CommandPartProps,
+  OutputPart,
+  type OutputPartProps,
+} from "./code-parts.tsx";
 export {
   Combobox,
   type ComboboxOption,
@@ -148,7 +177,6 @@ export {
   Pagination,
   type PaginationMessages,
   type PaginationProps,
-  paginationItems,
 } from "./pagination.tsx";
 export {
   PhoneHeader,
@@ -167,6 +195,17 @@ export {
   RequestCard,
   type RequestCardProps,
 } from "./request-card.tsx";
+export {
+  RequestAnswer,
+  RequestAnswers,
+  RequestCommand,
+  RequestLine,
+  type RequestLineProps,
+  RequestMark,
+  RequestPages,
+  RequestSplitAnswer,
+} from "./request-row.tsx";
+export { RequestStack, type RequestStackProps } from "./request-stack.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   focusBack,
@@ -209,3 +248,4 @@ export {
   type StepsItemState,
   type StepsProps,
 } from "./steps.tsx";
+export { UNDRAWN, VisibleText } from "./visible-text.tsx";

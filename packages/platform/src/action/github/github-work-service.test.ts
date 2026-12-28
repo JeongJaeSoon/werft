@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Principal } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit";
-import { SessionServiceError } from "../../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../../access-control/index.ts";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
 import {
   GitHubCallError,
@@ -10,6 +14,7 @@ import {
   type GitHubGateReceipt,
   type GitHubGrant,
   type GitHubWork,
+  SESSION_STOPPED_REFUSAL,
 } from "../../github/ports/github-gate.ts";
 import { inProcessPushScanner } from "../../testing/push-scan.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
@@ -44,7 +49,7 @@ const SEND_BEFORE = 1_700_000_000_000;
 function harness(
   options: {
     refuse?: GitHubGateError | ForgeCredentialError;
-    fail?: GitHubCallError;
+    fail?: GitHubCallError | GitHubGateError;
     run?: { id: number; html_url: string } | null;
     /** Fails the pull request read only; `fail` fails the writes. */
     failRead?: GitHubCallError;
@@ -53,6 +58,7 @@ function harness(
     /** What the check of a review's text takes for a secret, and answers. */
     secret?: string;
     scanAnswer?: () => PushScanResult;
+    authorization?: AuthorizationPolicy;
   } = {},
 ) {
   const works: GitHubWork[] = [];
@@ -74,6 +80,12 @@ function harness(
       throw new Error("not used");
     },
     getBranchHead: async () => {
+      throw new Error("not used");
+    },
+    getTagTarget: async () => {
+      throw new Error("not used");
+    },
+    hasCommit: async () => {
       throw new Error("not used");
     },
     itemState: async () => {
@@ -266,7 +278,7 @@ function harness(
     },
   };
   const service = createGitHubWorkService({
-    authorization: createAuthorizationPolicy(),
+    authorization: options.authorization ?? createAuthorizationPolicy(),
     gate,
     store,
     redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
@@ -341,6 +353,93 @@ describe("dispatching a workflow", () => {
     expect(JSON.stringify(dispatches)).not.toContain("staging");
   });
 
+  test("an input that holds a secret, or whose check did not end, starts no run and is told by its name, and its value is nowhere", async () => {
+    const secret = randomBytes(20).toString("hex");
+    const failing = () => ({ kind: "failed", reason: "tool_failed" }) as const;
+    for (const [options, inputs, code, refusedAs, places] of [
+      [
+        { secret },
+        { env: "staging", token: `one\n${secret}`, note: `x ${secret}` },
+        "BAD_REQUEST",
+        "secret_found",
+        [
+          "inputs.token line 2 (test-secret)",
+          "inputs.note line 1 (test-secret)",
+        ],
+      ],
+      // A name is the caller's text too: it is told by its place.
+      [
+        { secret },
+        { env: "staging", [secret]: secret },
+        "BAD_REQUEST",
+        "secret_found",
+        ["inputs name 2 line 1 (test-secret)"],
+      ],
+      [
+        { scanAnswer: failing },
+        { token: secret },
+        "BACKEND_UNAVAILABLE",
+        "secret_check_unfinished",
+        undefined,
+      ],
+    ] as const) {
+      const { service, works, calls, receipts, dispatches } = harness(options);
+      const answered = await refusal(
+        service.dispatch(actor, SESSION, {
+          workflow: "ci.yml",
+          ref: "main",
+          inputs,
+        }),
+      );
+      expect(answered).toEqual({
+        code,
+        details: {
+          refusal: refusedAs,
+          receipt_id: "receipt-1",
+          ...(places === undefined ? {} : { places: [...places] }),
+        },
+      });
+      expect([works, calls, dispatches]).toEqual([[], [], []]);
+      expect(receipts).toMatchObject([
+        {
+          ownerId: WORKSPACE,
+          sessionId: SESSION,
+          operation: "dispatch_workflow",
+          status: "failed",
+          result: { workflow: "ci.yml", ref: "main", reason_code: refusedAs },
+        },
+      ]);
+      expect(JSON.stringify([answered, receipts])).not.toContain(secret);
+    }
+  });
+
+  test("one who may not write to the session has nothing checked", async () => {
+    let scans = 0;
+    const { service, receipts } = harness({
+      scanAnswer: () => {
+        scans += 1;
+        return { kind: "scanned", findings: [] };
+      },
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "role",
+          effective_scopes: [],
+          policy_version: "test",
+          decision_id: crypto.randomUUID(),
+        }),
+      },
+    });
+    await expect(
+      service.dispatch(actor, SESSION, {
+        workflow: "ci.yml",
+        ref: "main",
+        inputs: { env: "staging" },
+      }),
+    ).rejects.toBeInstanceOf(SessionServiceError);
+    expect([scans, receipts]).toEqual([0, []]);
+  });
+
   test("an agent's tool call names its request id to the gate and on the receipt; the session API names none", async () => {
     const tool = harness();
     await tool.service.dispatch(
@@ -403,6 +502,25 @@ describe("dispatching a workflow", () => {
     });
     expect(JSON.stringify(receipts)).not.toContain(SECRET_INPUT);
   });
+
+  test.each([
+    ["no answer came", null, false, true],
+    ["GitHub failed after it took it", 502, false, true],
+    ["GitHub refused it", 422, false, undefined],
+    ["it was never sent", null, true, undefined],
+  ])(
+    "the receipt of a run where %s says whether it may have started",
+    async (_, status, unsent, unanswered) => {
+      const { service, receipts } = harness({
+        fail: new GitHubCallError("run", status, null, null, null, unsent),
+      });
+      await refusal(
+        service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+      );
+      expect(receipts.at(-1)?.result).toMatchObject({ status });
+      expect(receipts.at(-1)?.result?.unanswered).toBe(unanswered);
+    },
+  );
 
   test.each([
     ["GitHub fails", { fail: new GitHubCallError("run", 502, "req-1") }],
@@ -483,6 +601,36 @@ describe("dispatching a workflow", () => {
         details: { reason_code: reason, receipt_id: "receipt-gate" },
       });
       expect(calls).toEqual([]);
+    }
+  });
+
+  test("[보안] while the session is stopped, a dispatch, a rerun and a review answer as a push does, that it was not done, also when the stop comes before it is sent", async () => {
+    const stopped = new GitHubGateError("session_stopped", "receipt-gate");
+    for (const at of [{ refuse: stopped }, { fail: stopped }]) {
+      const { service, receipts, dispatches, reviews } = harness(at);
+      for (const write of [
+        () =>
+          service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+        () => service.rerun(actor, SESSION, 42, {}),
+        () =>
+          service.review(actor, SESSION, 12, {
+            commit_id: HEAD,
+            event: "COMMENT",
+            body: "read",
+          }),
+      ]) {
+        await expect(write()).rejects.toMatchObject({
+          code: "SESSION_STOPPED",
+          message: SESSION_STOPPED_REFUSAL,
+          details: {
+            reason_code: "session_stopped",
+            receipt_id: "receipt-gate",
+            hint: SESSION_STOPPED_REFUSAL,
+          },
+        });
+      }
+      // The gate wrote the refusal's receipt; nothing says it was done.
+      expect([receipts, dispatches, reviews]).toEqual([[], [], []]);
     }
   });
 

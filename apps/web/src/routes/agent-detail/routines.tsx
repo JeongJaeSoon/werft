@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
@@ -19,6 +23,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -27,25 +32,57 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { lookedUpText } from "../../components/channel-text.ts";
+import { LIST_READ } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { proposalsKey } from "./conversation-turn-detail.tsx";
 import { RoutineFormDialog } from "./routine-form.tsx";
 import { useSlackChannelNames } from "./slack/queries.ts";
 
 type ListRoutines = components["schemas"]["ListRoutinesResponse"];
 export type Routine = ListRoutines["items"][number];
 
-export const RUN_PAGE_SIZE = 20;
+export type RoutineDetail = components["schemas"]["RoutineDetail"];
+
+const RUN_PAGE_SIZE = 20;
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 export const routinesKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-routines", agentId);
 export const runsKey = (client: ApiClient, routineId: string) =>
   scopedKey(client, "routine-runs", routineId);
+
+/** A routine with its runs, newest first. */
+export const routineRunsQuery = (client: ApiClient, routineId: string) =>
+  infiniteQueryOptions({
+    queryKey: runsKey(client, routineId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/routines/{id}", {
+          params: {
+            path: { id: routineId },
+            query: {
+              limit: RUN_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<RoutineDetail>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
+    retry: false,
+  });
 
 export interface StateView {
   readonly label: MessageKey;
@@ -195,6 +232,10 @@ export function RoutinesTab({
     manages,
     rows.map((row) => row.channel_id),
   );
+  const openOf = useOpenProposals(
+    agentId,
+    rows.some((row) => row.kind === "look_around"),
+  );
 
   if (isApiError(list.error, "FORBIDDEN")) {
     return <Text variant="sub">{agentRefusal(t, list.error, role)}</Text>;
@@ -213,7 +254,7 @@ export function RoutinesTab({
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Text variant="sub" className="min-w-0">
-          {t("agent.routines.hint")}
+          {t("agent.routines.intro")}
         </Text>
         {manages ? (
           <Button type="button" onClick={() => setCreating(true)}>
@@ -244,8 +285,9 @@ export function RoutinesTab({
           )}
         />
       ) : (
-        <RoutineTable rows={rows} channelOf={channelOf} />
+        <RoutineTable rows={rows} channelOf={channelOf} openOf={openOf} />
       )}
+      <Text variant="sub">{t("agent.routines.hint")}</Text>
       {creating ? (
         <RoutineFormDialog
           agentId={agentId}
@@ -263,6 +305,47 @@ export function RoutinesTab({
   );
 }
 
+/**
+ * How many proposals of each routine are open, of those the reader may see:
+ * the same ones its own page lists.
+ */
+function useOpenProposals(agentId: string, enabled: boolean) {
+  const { client } = useWerft();
+  const open = useQuery({
+    // Under the agent's, so a [Start] anywhere on it reads these again.
+    queryKey: [...proposalsKey(client, agentId), "by-routine"],
+    queryFn: async () => {
+      const counts = new Map<string, number>();
+      let cursor: string | null = null;
+      do {
+        const page: components["schemas"]["ListTaskProposalsResponse"] =
+          shownOnly(
+            await unwrap(
+              client.GET("/v1/task-proposals", {
+                params: {
+                  query: {
+                    agent_id: agentId,
+                    limit: LIST_READ,
+                    ...(cursor === null ? {} : { cursor }),
+                  },
+                },
+              }),
+            ),
+          );
+        for (const { routine } of page.items) {
+          if (routine !== null)
+            counts.set(routine.id, (counts.get(routine.id) ?? 0) + 1);
+        }
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return counts;
+    },
+    enabled,
+    retry: false,
+  });
+  return (routineId: string) => open.data?.get(routineId) ?? 0;
+}
+
 /** The channel as the reader is told it; its id until then. */
 export function useChannelNames(
   agentId: string,
@@ -275,8 +358,15 @@ export function useChannelNames(
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
-  if (row.kind === "look_around")
-    return t("agent.routines.place.channelTop", { channel });
+  if (row.kind === "look_around") {
+    return t("agent.routines.place.lookAround", {
+      // Its own id is all there is for a reader not told the channel's name.
+      channel:
+        channel === row.channel_id
+          ? t("agent.conversations.place.channel")
+          : channel,
+    });
+  }
   return row.thread_ts === null
     ? t("agent.routines.place.channel", { channel })
     : t("agent.routines.place.thread", { channel });
@@ -308,15 +398,12 @@ export function StateText({ row }: { readonly row: Routine }) {
 }
 
 /** What a routine is: one on a schedule, or one that looks around. */
+const kindText = (t: Translate, kind: Routine["kind"]) =>
+  t(Object.hasOwn(KIND, kind) ? KIND[kind] : "agent.routines.state.unknown");
+
 export function KindBadge({ kind }: { readonly kind: Routine["kind"] }) {
   const { t } = useI18n();
-  return (
-    <Badge>
-      {t(
-        Object.hasOwn(KIND, kind) ? KIND[kind] : "agent.routines.state.unknown",
-      )}
-    </Badge>
-  );
+  return <Badge>{kindText(t, kind)}</Badge>;
 }
 
 // Routine | state | kind | schedule | reports to | next run, in the widths the
@@ -333,9 +420,11 @@ const RATIOS = {
 function RoutineTable({
   rows,
   channelOf,
+  openOf,
 }: {
   readonly rows: readonly Routine[];
   readonly channelOf: (channelId: string) => string;
+  readonly openOf: (routineId: string) => number;
 }) {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
@@ -367,6 +456,11 @@ function RoutineTable({
               row.schedule,
               row.time_zone,
             );
+            const place = placeText(t, channelOf(row.channel_id), row);
+            const next =
+              row.next_run_at === null ? null : (
+                <TableTime value={row.next_run_at} locale={locale} />
+              );
             const params = { id: row.agent_id, routineId: row.id };
             return (
               <TableRow
@@ -387,33 +481,51 @@ function RoutineTable({
                 <TableCell
                   summary={
                     <>
-                      <StateText row={row} /> · {schedule}
+                      <TableFacts
+                        facts={[
+                          <StateText key="state" row={row} />,
+                          kindText(t, row.kind),
+                          schedule,
+                          place,
+                        ]}
+                      />
+                      {next ? (
+                        <>
+                          {column.next} {next}
+                        </>
+                      ) : null}
                     </>
                   }
                 >
-                  <RouterLink
-                    to="/agents/$id/routines/$routineId"
-                    params={params}
-                    aria-label={t("agent.routines.open", { name: row.name })}
-                  >
-                    {row.name}
-                  </RouterLink>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <RouterLink
+                      to="/agents/$id/routines/$routineId"
+                      params={params}
+                      aria-label={t("agent.routines.open", { name: row.name })}
+                      className="truncate"
+                    >
+                      {row.name}
+                    </RouterLink>
+                    {openOf(row.id) > 0 ? (
+                      <Badge variant="amber" className="shrink-0">
+                        {t("agent.routines.openProposals", {
+                          count: openOf(row.id).toLocaleString(locale),
+                        })}
+                      </Badge>
+                    ) : null}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <StateText row={row} />
                 </TableCell>
-                <TableCell>
-                  <KindBadge kind={row.kind} />
-                </TableCell>
+                <TableCell>{kindText(t, row.kind)}</TableCell>
                 <TableCell className="whitespace-normal">{schedule}</TableCell>
                 <TableCell className="whitespace-normal wrap-anywhere">
-                  {placeText(t, channelOf(row.channel_id), row)}
+                  {place}
                 </TableCell>
                 <TableCell>
-                  {row.next_run_at === null ? (
+                  {next ?? (
                     <Text variant="meta">{t("agent.routines.next.none")}</Text>
-                  ) : (
-                    <TableTime value={row.next_run_at} locale={locale} />
                   )}
                 </TableCell>
               </TableRow>

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -32,6 +33,7 @@ import {
   createEgressDestinationService,
   type EgressDestinationService,
   type EgressDestinationServiceDeps,
+  SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -50,6 +52,8 @@ import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
+
+const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
 
 /** All seven methods: the API keeps them as null, every method. */
 const EVERY = {
@@ -492,6 +496,8 @@ describe("addresses on the internal network", () => {
       );
     }
     expect(await rowCount()).toBe(0);
+    const { rows } = await pool.query("SELECT outcome FROM authz_decisions");
+    expect(rows).toEqual([]);
   });
 
   test("acknowledged, it is kept as private and the receipt says so", async () => {
@@ -720,6 +726,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const post = (host: string) =>
@@ -770,6 +777,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: "https://objects.example.com",
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const register = async (host: string) => {
@@ -824,6 +832,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     for (const host of ["0:0::0:0:0.0.0.1", "[0:0::0:0:0.0.0.1]"]) {
@@ -1038,7 +1047,7 @@ describe("what is never an allowed address", () => {
   test("the trace collector's host, on any port", async () => {
     const traced = createEgressDestinationService({
       ...deps,
-      collectorHost: async () => "docs.example.com",
+      collectorHosts: async () => ["docs.example.com"],
     });
     for (const port of [443, 4318]) {
       expect(
@@ -1052,41 +1061,51 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(1);
   });
 
-  test("the host monitoring data goes to, as it is connected now", async () => {
-    await db.insert(monitoringConnections).values({
-      source: "werft",
-      target: {
-        destination: "custom",
-        endpoint: "http://collector.example.com:4318",
-      },
-      signals: ["traces"],
-      hasCredential: false,
-    });
+  test("the hosts monitoring data goes to, as they are connected now", async () => {
+    const hosts = {
+      werft: "collector.example.com",
+      claude_agent_sdk: "engine.example.com",
+    } as const;
+    await db.insert(monitoringConnections).values(
+      (["werft", "claude_agent_sdk"] as const).map((source) => ({
+        source,
+        target: {
+          destination: "custom" as const,
+          endpoint: `http://${hosts[source]}:4318`,
+        },
+        signals: ["traces" as const],
+        hasCredential: false,
+      })),
+    );
     const routes = egressDestinationRoutes({
       db,
       authorization: deps.authorization,
       network: deps.network,
       objectStoreUrl: null,
       redirectHosts: deps.redirectHosts,
+      secretKey,
     });
     const web = fakeWebSessions(ws.a);
-    const response = await createApiApp({
+    const app = createApiApp({
       identity: web.identity,
       keyStore: web.keyStore,
       registerRoutes: routes,
-    }).request("/v1/workspace/egress-destinations", {
-      method: "POST",
-      headers: {
-        Cookie: web.cookieFor("admin", { userId: people.admin }),
-        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ host: "collector.example.com", port: 443 }),
     });
-    expect(response.status).toBe(400);
-    expect((await errorOf(response)).details).toMatchObject({
-      reason_code: "trace_collector_host",
-    });
+    for (const host of Object.values(hosts)) {
+      const response = await app.request("/v1/workspace/egress-destinations", {
+        method: "POST",
+        headers: {
+          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ host, port: 443 }),
+      });
+      expect([host, response.status]).toEqual([host, 400]);
+      expect((await errorOf(response)).details).toMatchObject({
+        reason_code: "trace_collector_host",
+      });
+    }
     expect(await rowCount()).toBe(0);
   });
 
@@ -1443,7 +1462,7 @@ describe("saved allowed addresses the console would refuse now", () => {
         asked.push(host);
         return deps.resolve(host);
       },
-      collectorHost: async () => null,
+      collectorHosts: async () => [],
     });
     return { found, asked };
   }

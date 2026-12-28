@@ -3,16 +3,14 @@ import {
   type RoutineRunOutcome,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  type SlackNoticeName,
   slackClock,
   slackWerftWord,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "@werft-ai/platform";
-import {
-  slackOutboxGuard,
-  slackOutboxText,
-  slackWerftNoticeLine,
-} from "./slack-outbox-render.ts";
-import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import type { SurfaceOutboxBody } from "@werft-ai/platform";
+import { slackOutboxGuard, slackOutboxText } from "./slack-outbox-render.ts";
+import { slackContextLine } from "./slack-sections.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 const ROUTINE_RUN_LINES = {
   ended: "routineRunEnded",
@@ -23,21 +21,25 @@ const ROUTINE_RUN_LINES = {
 
 type RoutineLine = {
   channelId: string;
-  body: SurfaceOutboxEntry["body"];
+  body: SurfaceOutboxBody;
 };
 type DrawnLine = { text: string; blocks: unknown[] };
 
-/** A routine's line as it went up, with `words` where its button was. */
-function lineOver(input: RoutineLine, words: string): DrawnLine {
-  const locale = input.body.locale ?? DEFAULT_USER_LOCALE;
+/**
+ * A routine's line as it went up, now `tells`, with `words` where its button
+ * was.
+ */
+function lineOver(
+  input: RoutineLine,
+  tells: SlackNoticeName,
+  words: string,
+): DrawnLine {
   const { guard } = slackOutboxGuard({
     kind: "routine_notice",
     channelId: input.channelId,
   });
   const text = slackOutboxText(input.body, guard);
-  const line = slackWerftNoticeLine(text, locale, guard);
-  // A routine's name is short enough that its words always fit.
-  const said = line === null ? (slackTextSections(text) ?? []) : [line];
+  const said = slackWerftSaid(tells, text, guard) ?? [];
   return { text, blocks: [...said, slackContextLine(words)] };
 }
 
@@ -50,6 +52,7 @@ export const slackRoutineRunOver = (
 ): DrawnLine =>
   lineOver(
     input,
+    ROUTINE_RUN_LINES[input.outcome],
     SLACK_NOTICE_MESSAGES[input.body.locale ?? DEFAULT_USER_LOCALE][
       ROUTINE_RUN_LINES[input.outcome]
     ],
@@ -65,6 +68,7 @@ export const slackRoutineResumed = (
 ): DrawnLine =>
   lineOver(
     input,
+    "routineResumed",
     slackWerftWord(input.body.locale ?? DEFAULT_USER_LOCALE, "resumed", {
       at: slackClock(input.at.getTime() / 1000),
     }),

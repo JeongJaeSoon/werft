@@ -77,6 +77,7 @@ export const runtimeLinesGrant = ({ id }: { id: string }): IngestGrant => ({
       "service.instance.id": id,
     },
   },
+  engine: null,
   fenced: false,
   ownProcess: false,
 });
@@ -120,6 +121,18 @@ export function conversationTurnLane(deps: {
       rateKey: `turn:${hold.turnId}`,
       traceIds: async () => traceIds,
       identity: conversationTurnIdentity(lease, hold),
+      // No id of the turn: one engine serves the turns of its topic, and what
+      // it sends at once may be of two. Its place is the topic's either way.
+      engine: {
+        ids: {
+          "werft.workspace_id": hold.workspaceId,
+          "werft.agent_id": hold.agentId,
+          "werft.conversation_id": hold.conversationId,
+          "session.id": hold.conversationId,
+          "gen_ai.conversation.id": hold.conversationId,
+        },
+        place: { kind: "turn", id: hold.turnId },
+      },
       fenced: false,
       ownProcess: false,
     };

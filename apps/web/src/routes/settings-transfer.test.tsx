@@ -8,7 +8,14 @@ import {
   WORKSPACE_SETTINGS,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { FILE_MAX_BYTES } from "./settings-transfer.tsx";
 import { NAMED_SETTINGS } from "./settings-transfer-values.ts";
@@ -18,6 +25,7 @@ const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
 
 const PAGE = "/settings/workspace/transfer";
 const EXPORT = "GET /v1/installation/settings/export";
+const COUNTS = `${EXPORT}/counts`;
 const IMPORT = "POST /v1/installation/settings/import";
 const TODO = "GET /v1/installation/settings/todo";
 const CONNECTIONS = "GET /v1/workspace/api-connections";
@@ -179,6 +187,14 @@ function routes(
   return {
     "GET /v1/auth/me": () => json(200, me()),
     [EXPORT]: () => json(200, { document: DOCUMENT, digest: digest("e") }),
+    [COUNTS]: () =>
+      json(200, {
+        connections: 1,
+        repositories: 0,
+        mcp_servers: 0,
+        egress: 1,
+        settings: 1,
+      }),
     [TODO]: () => json(200, { items: [] }),
     [IMPORT]: answer,
     ...over,
@@ -239,11 +255,13 @@ describe("exporting the settings", () => {
     click.mockRestore();
   });
 
-  test("the page says what the file holds, and saves it as the server wrote it", async () => {
-    renderAt(
+  test("the page says how much the file holds, and reads the file itself once, at the button", async () => {
+    const { api } = renderAt(
       PAGE,
       routes(() => json(500, {})),
     );
+    const reads = () =>
+      api.calls.filter(({ path }) => path.endsWith("/settings/export")).length;
     const holds = await screen.findByRole("list", {
       name: "파일에 들어가는 것",
     });
@@ -258,9 +276,11 @@ describe("exporting the settings", () => {
     within(stays).getByText(/가져온 설치에서 다시 넣어야 합니다/);
     within(stays).getByText("MCP 서버 주소의 ? 뒤");
 
+    expect(reads()).toBe(0);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "설정 파일 받기" }));
     await screen.findByText(/^werft-settings-.* 파일을 받았습니다/);
+    expect(reads()).toBe(1);
     expect(names).toEqual([
       expect.stringMatching(/^werft-settings-\d{4}-\d\d-\d\d\.json$/),
     ]);
@@ -282,6 +302,22 @@ describe("exporting the settings", () => {
       expect(screen.getAllByRole("alert").length).toBeGreaterThan(0),
     );
     expect(saved).toHaveLength(0);
+  });
+
+  test("an export the key service stopped says so", async () => {
+    renderAt(
+      PAGE,
+      routes(() => json(500, {}), {
+        [COUNTS]: () => keyServiceError(),
+        [EXPORT]: () => keyServiceError(),
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "설정 파일 받기" }),
+    );
+    // On the page and in the live region.
+    expect(await screen.findAllByText(KEY_SERVICE_SAID)).toHaveLength(2);
   });
 });
 

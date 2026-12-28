@@ -10,7 +10,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.installedAt": "{at}에 설치",
   "slackSystem.install.title": "알림을 Slack으로 보내려면 설치하세요",
   "slackSystem.install.hint":
-    "누르면 Slack의 승인 화면이 열립니다. 이름, 아이콘, 권한은 Werft가 미리 채웁니다. 요청하는 권한은 메시지 보내기(chat:write)와 보내는 이름 정하기(chat:write.customize) 둘입니다. 설치하기 전에는 알림이 콘솔에만 보입니다.",
+    "누르면 Slack의 승인 화면이 열립니다. 이름, 아이콘, 권한은 Werft가 미리 채웁니다. 요청하는 권한은 메시지 보내기(chat:write) 하나입니다. 설치하기 전에는 알림이 콘솔에만 보입니다.",
   "slackSystem.install.action": "Slack에 설치",
   "slackSystem.install.starting": "Slack으로 이동하는 중…",
   "slackSystem.install.noToken":
@@ -38,7 +38,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.off": "알림 연결 해제",
   "slackSystem.off.hint":
     "알림 DM이 멈추고 콘솔에만 남습니다. 구성원의 Slack 계정 연결은 그대로입니다.",
-  "slackSystem.off.action": "해제",
+  "slackSystem.off.action": "연결 해제",
   "slackSystem.off.title": "알림 연결을 해제할까요?",
   "slackSystem.off.done":
     "알림 연결을 해제했습니다. 이제 알림은 콘솔에만 보입니다.",
@@ -46,7 +46,7 @@ export const workspaceSlackSystemKo = {
     "알림 연결을 해제했습니다. 다만 Slack에 봇 토큰을 폐기해 달라고 한 요청을 확인하지 못했습니다. 확실히 하려면 Slack의 앱 관리 화면에서 이 앱을 삭제하세요.",
   "slackSystem.notices": "보내는 알림",
   "slackSystem.notices.hint":
-    "보안 알림이라 구성원이 끌 수 없습니다. 같은 내용이 콘솔에도 늘 남습니다.",
+    "구성원이 끌 수 없는 알림입니다. 같은 내용이 콘솔에도 늘 남습니다.",
   "slackSystem.notices.what": "알림",
   "slackSystem.notices.who": "받는 사람",
   "slackSystem.notices.where": "콘솔에서 보이는 곳",
@@ -77,6 +77,10 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.hideAsked": "대화 숨기기 부탁이 옴",
   "slackSystem.notices.hideAsked.who": "부탁한 사람이 아닌 어드민 모두",
   "slackSystem.notices.hideAsked.where": "세션 > 숨긴 대화",
+  "slackSystem.notices.approve": "새 버전에서 승인할 Slack 앱이 생김",
+  "slackSystem.notices.approve.who":
+    "그 앱을 승인할 수 있는 사람(어드민, 에이전트 관리자)",
+  "slackSystem.notices.approve.where": "에이전트 > Slack 앱 승인",
   "slackSystem.installed":
     "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
   "slackSystem.back": "Slack 설정으로",
@@ -110,7 +114,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.installedAt": "installed on {at}",
   "slackSystem.install.title": "Install it to send notices to Slack",
   "slackSystem.install.hint":
-    "This opens Slack's approval screen. Werft fills in the name, icon and permissions. It asks for two permissions: sending messages (chat:write) and setting the sender's name (chat:write.customize). Until then notices show in the console only.",
+    "This opens Slack's approval screen. Werft fills in the name, icon and permissions. It asks for one permission: sending messages (chat:write). Until then notices show in the console only.",
   "slackSystem.install.action": "Install to Slack",
   "slackSystem.install.starting": "Going to Slack…",
   "slackSystem.install.noToken":
@@ -146,7 +150,7 @@ export const workspaceSlackSystemEn: Record<
     "Disconnected notices, but could not confirm that Slack revoked the bot token. To be sure, delete the app in Slack's app settings.",
   "slackSystem.notices": "Notices it sends",
   "slackSystem.notices.hint":
-    "These are security notices, so members cannot turn them off. The same facts always stay in the console.",
+    "Members cannot turn these notices off. The same facts always stay in the console.",
   "slackSystem.notices.what": "Notice",
   "slackSystem.notices.who": "Sent to",
   "slackSystem.notices.where": "In the console",
@@ -183,6 +187,10 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.hideAsked": "Someone asked to hide a conversation",
   "slackSystem.notices.hideAsked.who": "Every admin but the one who asked",
   "slackSystem.notices.hideAsked.where": "Sessions > Hidden conversations",
+  "slackSystem.notices.approve": "A new version has Slack apps to approve",
+  "slackSystem.notices.approve.who":
+    "People who can approve them (admins, agent admins)",
+  "slackSystem.notices.approve.where": "Agents > Slack app approvals",
   "slackSystem.installed":
     "Installed the Werft app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
@@ -216,7 +224,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.installedAt": "{at} にインストール",
   "slackSystem.install.title": "通知を Slack に送るにはインストールが必要です",
   "slackSystem.install.hint":
-    "押すと Slack の承認画面が開きます。名前・アイコン・権限は Werft が設定済みです。求める権限は、メッセージの送信（chat:write）と送信者名の指定（chat:write.customize）の2つです。インストールするまで、通知はコンソールにのみ表示されます。",
+    "押すと Slack の承認画面が開きます。名前・アイコン・権限は Werft が設定済みです。求める権限は、メッセージの送信（chat:write）の1つだけです。インストールするまで、通知はコンソールにのみ表示されます。",
   "slackSystem.install.action": "Slack にインストール",
   "slackSystem.install.starting": "Slack へ移動しています…",
   "slackSystem.install.noToken":
@@ -244,7 +252,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.off": "通知の接続を解除",
   "slackSystem.off.hint":
     "通知の DM が止まり、コンソールにのみ残ります。メンバーの Slack アカウント連携はそのままです。",
-  "slackSystem.off.action": "解除",
+  "slackSystem.off.action": "接続を解除",
   "slackSystem.off.title": "通知の接続を解除しますか？",
   "slackSystem.off.done":
     "通知の接続を解除しました。通知はコンソールにのみ表示されます。",
@@ -252,7 +260,7 @@ export const workspaceSlackSystemJa: Record<
     "通知の接続を解除しました。ただし、Slack でボットトークンが失効したことを確認できませんでした。確実にするには、Slack のアプリ管理画面でこのアプリを削除してください。",
   "slackSystem.notices": "送信する通知",
   "slackSystem.notices.hint":
-    "セキュリティ通知のため、メンバーはオフにできません。同じ内容は常にコンソールにも残ります。",
+    "メンバーがオフにできない通知です。同じ内容は常にコンソールにも残ります。",
   "slackSystem.notices.what": "通知",
   "slackSystem.notices.who": "送信先",
   "slackSystem.notices.where": "コンソールの表示場所",
@@ -283,6 +291,11 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.hideAsked": "会話を非表示にする依頼が届いた",
   "slackSystem.notices.hideAsked.who": "依頼した人を除くすべての管理者",
   "slackSystem.notices.hideAsked.where": "セッション > 非表示の会話",
+  "slackSystem.notices.approve":
+    "新しいバージョンで承認待ちの Slack アプリが発生",
+  "slackSystem.notices.approve.who":
+    "そのアプリを承認できる人（管理者、エージェント管理者）",
+  "slackSystem.notices.approve.where": "エージェント > Slack アプリの承認",
   "slackSystem.installed":
     "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
   "slackSystem.back": "Slack の設定へ",

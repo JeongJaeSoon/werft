@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { displayNameSchema } from "../access-control/workspaces.ts";
-import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import { personSchema, timestampSchema } from "../shared/index.ts";
 import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -102,11 +101,16 @@ export const egressDestinationSchema = z
      * calls are not counted in its usage or cost. Absent otherwise.
      */
     direct_calls: z.literal(true).optional(),
-    created_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    created_by: personSchema.nullable(),
     created_at: timestampSchema,
+    /**
+     * The UTC date the agent last reached this row's address, null when no
+     * use is recorded. The address's, not the row's: a use counts for every
+     * row the name falls under, exact or wildcard, as which of them let a
+     * request out is not recorded. On an agent's list only; absent on a
+     * block, on the workspace's list and from an api from before this field.
+     */
+    last_used_on: z.iso.date().nullable().optional(),
   })
   .strict();
 export type EgressDestination = z.infer<typeof egressDestinationSchema>;

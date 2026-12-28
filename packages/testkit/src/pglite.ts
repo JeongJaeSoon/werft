@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { messages, PGlite, type Transaction } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
 import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
@@ -53,7 +53,7 @@ export function cacheKey(sources: KeySources = keySources()): string {
       hash.update(name).update(readFileSync(join(migrationsFolder, name)));
     }
   }
-  hash.update(readFileSync(join(migrationsFolder, "meta", "_journal.json")));
+  hash.update(readFileSync(join(migrationsFolder, "baseline.json")));
   for (const file of Object.values(sources)) hash.update(readFileSync(file));
   return hash.digest("hex").slice(0, 16);
 }
@@ -319,11 +319,15 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
   let ended = false;
   let running = 0;
   let spent = false;
+  let stopped = false;
 
   const close = async () => {
     if (ended) throw new Error("PGlite is closed");
     ended = true;
-    if (
+    if (stopped) {
+      // It may not shut down either, which is nothing to the test it served.
+      await client.close().catch(() => {});
+    } else if (
       spent ||
       running > 0 ||
       client.isInTransaction() ||
@@ -335,22 +339,58 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
     }
   };
 
-  /** `client.transaction`, whose handle can add a listener as well. */
-  const transaction = (run: (tx: Transaction) => Promise<unknown>) =>
-    client.transaction((tx) => {
-      const { listen } = tx;
-      tx.listen = (...args) => {
-        spent = true;
-        return listen(...args);
-      };
-      return run(tx);
-    });
+  /**
+   * An engine that stopped halfway (a WebAssembly trap) answers wrongly from
+   * then on, and `putBack` cannot tell or mend it: where its stack stood is in
+   * neither the memory nor the files. All it leaves to see is an error that is
+   * not one of PostgreSQL's answers.
+   */
+  const failed = (error: unknown) => {
+    if (!(error instanceof messages.DatabaseError)) stopped = true;
+  };
+
+  /** `client.transaction`, whose handle runs statements and adds listeners. */
+  const transaction = async (run: (tx: Transaction) => Promise<unknown>) => {
+    // What `run` throws to roll back says nothing of the engine.
+    let thrown: { error: unknown } | undefined;
+    try {
+      return await client.transaction(async (tx) => {
+        const { listen } = tx;
+        tx.listen = (...args) => {
+          spent = true;
+          return listen(...args);
+        };
+        for (const name of ["exec", "query", "sql", "rollback"] as const) {
+          const method = tx[name] as (...args: unknown[]) => Promise<never>;
+          tx[name] = async (...args: unknown[]) => {
+            try {
+              return await method(...args);
+            } catch (error) {
+              failed(error);
+              throw error;
+            }
+          };
+        }
+        try {
+          return await run(tx);
+        } catch (error) {
+          thrown = { error };
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (thrown?.error !== error) failed(error);
+      throw error;
+    }
+  };
 
   const call = (method: (...args: never[]) => unknown, args: unknown[]) => {
     if (ended) return Promise.reject(new Error("PGlite is closed"));
     const result = method.apply(client, args as never[]);
     if (!(result instanceof Promise)) return result;
     running += 1;
+    // A transaction has told its own errors from the engine's.
+    if (method !== transaction) result.catch(failed);
     return result.finally(() => {
       running -= 1;
     });

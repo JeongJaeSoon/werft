@@ -22,7 +22,8 @@ export const achievementsKo = {
   "achievements.byAgent": "에이전트별",
   "achievements.recent": "최근 성과",
   "achievements.recentNote":
-    "확인 필요 성과는 어드민과 그 에이전트의 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
+    "확인 대기 성과는 어드민과 그 에이전트의 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
+  "achievements.ownSessions": "내가 시작한 세션만 셉니다. {how}",
   "achievements.column.category": "구분",
   "achievements.column.rule": "규칙",
   "achievements.column.achievements": "성과",
@@ -40,8 +41,7 @@ export const achievementsKo = {
   "achievements.judge.luna": "Luna",
   "achievements.judge.always": "바로 인정",
   "achievements.state.counted": "집계됨",
-  "achievements.state.needsReview": "확인 필요",
-  "achievements.needsReviewCount": "확인 필요 {count}건",
+  "achievements.state.needsReview": "확인 대기",
   "achievements.state.rejected": "거절됨",
   "achievements.empty": "이 기간에 성과가 없습니다.",
 };
@@ -71,6 +71,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.recent": "Recent achievements",
   "achievements.recentNote":
     "Admins and the agent's admins review what needs review. The totals also include the cost of sessions you can't see.",
+  "achievements.ownSessions": "Counts only sessions you started. {how}",
   "achievements.column.category": "Category",
   "achievements.column.rule": "Rule",
   "achievements.column.achievements": "Achievements",
@@ -89,7 +90,6 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.judge.always": "Automatic",
   "achievements.state.counted": "Counted",
   "achievements.state.needsReview": "Needs review",
-  "achievements.needsReviewCount": "Needs review: {count}",
   "achievements.state.rejected": "Rejected",
   "achievements.empty": "No achievements in this period.",
 };
@@ -118,7 +118,8 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "エージェント別",
   "achievements.recent": "最近の成果",
   "achievements.recentNote":
-    "要確認の成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+    "確認待ちの成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+  "achievements.ownSessions": "自分が開始したセッションだけを数えます。{how}",
   "achievements.column.category": "区分",
   "achievements.column.rule": "ルール",
   "achievements.column.achievements": "成果",
@@ -136,8 +137,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.judge.luna": "Luna",
   "achievements.judge.always": "自動認定",
   "achievements.state.counted": "集計済み",
-  "achievements.state.needsReview": "要確認",
-  "achievements.needsReviewCount": "要確認 {count} 件",
+  "achievements.state.needsReview": "確認待ち",
   "achievements.state.rejected": "却下",
   "achievements.empty": "この期間に成果はありません。",
 };

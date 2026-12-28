@@ -617,8 +617,11 @@ export type ToolAuditOutcome = {
   duplicates: number;
   conflicts: number;
   unverified: number;
-  /** Of `inserted`, the calls refused as none the agent is permitted. */
-  notPermitted: number;
+  /**
+   * Of `inserted`, the calls refused as none the agent is permitted, and
+   * those auto mode blocked with no person asked.
+   */
+  refused: number;
 };
 
 export type CommitEventsInput = {
@@ -830,10 +833,15 @@ export type ReleaseInput = {
   drained?: boolean;
   /**
    * The last turn that ran, whose work the worker could not save and went
-   * without, told to (`leaveUnsaved`), and why. Recorded only as long as
-   * that still holds; the release itself is made either way.
+   * without, and why, with the session's limits as they stand; null when
+   * those could not be read. Recorded only where the worker was sent away
+   * (`leaveUnsaved`); the release itself is made either way.
    */
-  unsaved?: { turnId: string; reason: CheckpointBlockReason };
+  unsaved?: {
+    turnId: string;
+    reason: CheckpointBlockReason;
+    budget: SessionBudget | null;
+  };
 };
 export type ReleaseResult =
   | { released: boolean }

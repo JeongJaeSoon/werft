@@ -958,8 +958,8 @@ integration("worker gateway on PostgreSQL", () => {
     expect(await check("repository")).toBe("invalid_token");
   });
 
-  // The proxy reports a refusal with the attempt's egress_report token. The
-  // token is a lookup key for that report and opens nothing else.
+  // The proxy reports a refusal with the attempt's egress trace ID. The
+  // ID is a lookup key for that report and opens nothing else.
   test("a refusal the proxy reports is one row per turn and host however often it comes, a row for each it has not met, and its token opens no route", async () => {
     const { claimed, session } = await claimAndDeliver(
       partitionFor("egress-denial"),

@@ -4,8 +4,24 @@ export {
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
-export type { ApprovalWaitNotice } from "./approval-reminders.ts";
+export type {
+  ApprovalWaitNotice,
+  ApprovalWaitNotices,
+} from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export {
+  type ArchivedObject,
+  type ArchivedObjectSource,
+  type ArchiveObjectStore,
+  createArchiveCache,
+  readArchiveLines,
+  storeArchiveLines,
+} from "./archive-objects.ts";
+export {
+  askedSlackScopes,
+  lockAskedSlackScopes,
+  saveAskedSlackScopes,
+} from "./asked-slack-scopes.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
@@ -51,6 +67,7 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
+export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -116,11 +133,13 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { lateStarts, stillToStart } from "./late-start.ts";
 export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export { sessionEventArchiveColumns } from "./live-columns.ts";
 export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
@@ -154,6 +173,7 @@ export {
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
+  answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
   sessionNeedsInput,
@@ -195,6 +215,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,
@@ -369,6 +390,7 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
+export { startFailure } from "./start-failures.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,
@@ -387,6 +409,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export { notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -429,7 +452,6 @@ export {
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
-  executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,
@@ -443,6 +465,7 @@ export {
   laterTurnEnded,
   laterTurnLeft,
   nobodyAsked,
+  ownTurn,
   type PassedTurnAlias,
   pendingRequestsJoined,
   previousAfterTurnResult,
@@ -463,6 +486,7 @@ export {
   turnCompleted,
   turnIsRetry,
   turnNoteColumns,
+  turnOnlyMoved,
   turnPlace,
   turnRequester,
   turnsJoined,
@@ -472,7 +496,6 @@ export {
   type WaitingTurnAlias,
   waitingTurnColumns,
   withoutNullNotes,
-  workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
@@ -507,6 +530,7 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
+export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,

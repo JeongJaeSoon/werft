@@ -51,12 +51,26 @@ export const WAITING_LABEL = {
 } as const;
 
 const BODY_STATE_LABEL = {
-  withheld: "agent.conversations.withheld",
   loading: "agent.conversations.detail.body.loading",
   not_loaded: "agent.conversations.detail.body.not_loaded",
   unavailable: "agent.conversations.detail.body.unavailable",
   deleted: "agent.conversations.detail.body.deleted",
-} as const satisfies Record<ConversationTurnBodyState, MessageKey>;
+} as const satisfies Record<
+  Exclude<ConversationTurnBodyState, "withheld">,
+  MessageKey
+>;
+
+/**
+ * Why a turn's words are withheld. The server names no channel for a channel's
+ * turn when it could not confirm the reader may see it, which is all that is
+ * known then.
+ */
+export const withheldLabel = (
+  turn: Pick<ReadConversationTurnResponse["turn"], "place" | "slack_channel">,
+): MessageKey =>
+  turn.place === "channel" && turn.slack_channel === null
+    ? "agent.conversations.withheldUnconfirmed"
+    : "agent.conversations.withheld";
 
 // The server's own words for why a message went unanswered; an engine's word
 // has no line.
@@ -72,6 +86,7 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_turns: "agent.conversations.tool.read_turns",
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
+  scheduled_work: "agent.conversations.tool.scheduled_work",
   list_repositories: "agent.conversations.tool.list_repositories",
   read_repository_tree: "agent.conversations.tool.read_repository_tree",
   read_repository_file: "agent.conversations.tool.read_repository_file",
@@ -293,6 +308,8 @@ export function TurnDetailDialog({
       }}
     >
       <DialogContent
+        phone="page"
+        backLabel={t("agent.conversations.detail.close")}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[40rem]"
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -325,7 +342,7 @@ export function TurnDetailDialog({
         ) : (
           <TurnBody read={turn.data} agentId={agentId} />
         )}
-        <DialogFooter>
+        <DialogFooter closeOnly>
           <DialogClose asChild>
             <Button variant="outline">
               {t("agent.conversations.detail.close")}
@@ -352,11 +369,17 @@ function Part({
   );
 }
 
-function Missing({ state }: { readonly state: ConversationTurnBodyState }) {
+function Missing({
+  state,
+  turn,
+}: {
+  readonly state: ConversationTurnBodyState;
+  readonly turn: ReadConversationTurnResponse["turn"];
+}) {
   const { t } = useI18n();
   return (
     <Text variant="sub" role="note">
-      {t(BODY_STATE_LABEL[state])}
+      {t(state === "withheld" ? withheldLabel(turn) : BODY_STATE_LABEL[state])}
     </Text>
   );
 }
@@ -489,7 +512,7 @@ function TurnBody({
   const places = read.repository_reads;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {turn.withheld ? <Missing state="withheld" /> : null}
+      {turn.withheld ? <Missing state="withheld" turn={turn} /> : null}
       {turn.waiting ? (
         <StatusText status="run">{t(WAITING_LABEL[turn.waiting])}</StatusText>
       ) : null}
@@ -529,7 +552,7 @@ function TurnBody({
                   {message.body}
                 </p>
               ) : message.body_state && !turn.withheld ? (
-                <Missing state={message.body_state} />
+                <Missing state={message.body_state} turn={turn} />
               ) : null}
               {message.slack ? (
                 <Link
@@ -569,7 +592,7 @@ function TurnBody({
       {places === undefined ? null : (
         <Part title={t("agent.conversations.detail.repositoryReads")}>
           {places === null ? (
-            <Missing state="withheld" />
+            <Missing state="withheld" turn={turn} />
           ) : places.length === 0 ? (
             <Text variant="sub">
               {t("agent.conversations.detail.noRepositoryReads")}
@@ -612,7 +635,7 @@ function TurnBody({
           {answer.body !== null ? (
             <Markdown text={answer.body} className="wrap-anywhere" />
           ) : answer.body_state ? (
-            <Missing state={answer.body_state} />
+            <Missing state={answer.body_state} turn={turn} />
           ) : null}
         </Part>
       ) : null}

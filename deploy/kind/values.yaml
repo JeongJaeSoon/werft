@@ -13,3 +13,9 @@ config:
     endpointUrl: http://localstack:4566
   egress:
     credentialPrivateAllowlist: "localstack:4566"
+# What deps.yaml's Postgres requests, taken from roles that ask for more than
+# they use here: two workers already fill a runner-sized node (4 CPUs) to 98%.
+slack: {resources: {requests: {cpu: 50m}}}
+scheduler: {resources: {requests: {cpu: 50m}}}
+reconciler: {resources: {requests: {cpu: 50m}}}
+egressProxy: {resources: {requests: {cpu: 50m}}}

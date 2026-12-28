@@ -1,4 +1,7 @@
-import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type {
+  CheckpointManifest,
+  RuntimeFingerprint,
+} from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
 
 /**
@@ -78,6 +81,8 @@ export type SessionForkCopyOutcome =
   | { detail: string; reason: SessionForkFailure; status: "failed" };
 
 export interface SessionForkCopyStore {
+  /** The parts of a manifest the new session starts without. */
+  readonly leavesOut: readonly (keyof CheckpointManifest)[];
   /** The oldest fork not copied yet; null when none waits. */
   nextToCopy(): Promise<SessionForkCopy | null>;
   /**

@@ -120,7 +120,9 @@ describe("ToolTable", () => {
         describe: (name) => (name === "Bash" ? "셸 명령" : undefined),
       }),
     );
-    expect(getByText("도구별").textContent).toBe(`도구별${TOOLS.length}`);
+    expect(
+      getByText("도구별").closest("[data-slot=card]")?.textContent,
+    ).toStartWith(`도구별 ${TOOLS.length}`);
     expect(
       getAllByRole("columnheader").map((head) => head.textContent),
     ).toEqual([
@@ -208,8 +210,8 @@ describe("Findings", () => {
     );
     expect(cards(container)).toEqual([
       ["시간을 가장 많이 쓴 도구", "Bash", "합친 시간 3시간 42분"],
-      ["자주 실패하는 도구", "Edit", "실패율 1.7%"],
-      ["가장 느린 도구", "WebFetch", "중앙값 12.4초"],
+      ["실패율이 가장 높은 도구", "Edit", "실패율 1.7%"],
+      ["가장 오래 걸리는 도구", "WebFetch", "중앙값 12.4초"],
     ]);
   });
 
@@ -227,8 +229,8 @@ describe("Findings", () => {
     );
     expect(cards(container).map((card) => card.slice(0, 3))).toEqual([
       ["시간을 가장 많이 쓴 도구", "mcp__rare__crawl", "합친 시간 5시간 15분"],
-      ["자주 실패하는 도구", "없음", ""],
-      ["가장 느린 도구", "없음", ""],
+      ["실패율이 가장 높은 도구", "없음", ""],
+      ["가장 오래 걸리는 도구", "없음", ""],
     ]);
     // Only a card with nothing to name is quiet.
     expect(
@@ -534,12 +536,12 @@ describe("UsageFilters", () => {
       <UsageFilters days={30} onDaysChange={(days) => picked.push(days)} />,
     );
     expect(queryByRole("group", { name: "집계 범위" })).toBeNull();
-    expect(queryByRole("button", { name: "설치 전체" })).toBeNull();
+    expect(queryByRole("button", { name: "워크스페이스 전체" })).toBeNull();
     await user.click(getByRole("button", { name: "90일" }));
     expect(picked).toEqual([90]);
   });
 
-  test("scope가 있으면 내 사용량·설치 전체를 고른다", async () => {
+  test("scope가 있으면 내 사용량·워크스페이스 전체를 고른다", async () => {
     const user = await setupUser();
     const picked: string[] = [];
     const { getByRole } = withPlatform(
@@ -550,7 +552,7 @@ describe("UsageFilters", () => {
         onDaysChange={() => {}}
       />,
     );
-    await user.click(getByRole("button", { name: "설치 전체" }));
+    await user.click(getByRole("button", { name: "워크스페이스 전체" }));
     expect(picked).toEqual(["installation"]);
   });
 
@@ -563,9 +565,15 @@ describe("UsageFilters", () => {
         onDaysChange={() => {}}
       />,
     );
-    for (const name of ["내 사용량", "설치 전체", "7일", "30일", "90일"]) {
+    for (const name of [
+      "내 사용량",
+      "워크스페이스 전체",
+      "7일",
+      "30일",
+      "90일",
+    ]) {
       const item = getByRole("button", { name }).className.split(" ");
-      for (const sm of ["h-6", "px-2", "text-caption"]) {
+      for (const sm of ["h-6", "px-2", "text-description"]) {
         expect(item).toContain(sm);
       }
     }
@@ -1254,7 +1262,7 @@ describe("UsageBasis", () => {
       Node.TEXT_NODE,
     ]);
     expect(line?.textContent).toBe(
-      "설치 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
     );
   });
 

@@ -1,9 +1,9 @@
 ---
 title: "Create an agent and its change history"
-description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and archive the agent.
+description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and delete the agent.
 ---
 
-This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and archive the agent.
+This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and delete the agent.
 
 An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
@@ -13,7 +13,7 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Admins and members
 
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
-3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
+3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first. **Choose a character** shows all 20 shapes and 15 colors at once. If you choose none, Werft gives the agent one, and you can change it later in the **Settings** tab.
 4. In **What it does**, select a model connection, model, and response language. If you are an admin, also enter a **Monthly budget (USD)**. Then click **Save and test**. An agent with a budget of $0 does not run. An agent created by someone who is not an admin starts at $0 and runs once an admin [sets its budget](/usage-and-limits). Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Configure model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
@@ -27,7 +27,7 @@ You can change the managing team or add and remove administrators later on the a
 
 ## Save settings and use them as the current settings
 
-Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and archiving are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
+Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and deleting the agent are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
 
 | Refused when | Cause |
 | --- | --- |
@@ -45,7 +45,7 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 ### Use as the current settings [#activate]
 
-Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the detail settings. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
+Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the **Settings** tab. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
 
 Using the settings that are already current again returns `200` and leaves `activation_revision` as it is. This holds when the request's `expected_revision` is the current value or the one just before it, and the settings can still run.
 
@@ -62,14 +62,14 @@ Check **`activation`**, not `status`, to determine whether people can talk to an
 | `activation` value | Meaning |
 | --- | --- |
 | `active` | Has current settings and accepts sessions |
-| `draft` | Not archived, but no current settings yet (unpublished draft) |
-| `inactive` | Paused or archived |
+| `draft` | No current settings yet (unpublished draft) |
+| `inactive` | Paused |
 
 Treat any unrecognized `activation` value as not switched on.
 
 ## Test before you publish [#try-it-before-you-publish]
 
-An agent with no current settings is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
+An agent with no current settings is **not published** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
 2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
@@ -124,7 +124,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
 
 This agent's admins and workspace admins can press it. An API key cannot.
 
@@ -150,6 +150,8 @@ This action is console-only and is not for API keys or scripts.
 - Turning on an agent that is not stopped changes nothing.
 - While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
 
+<a id="에이전트-보관" />
+
 ## Delete an agent [#archive-an-agent]
 
 Delete an agent when it is no longer needed to stop new sessions and disconnect integrations.
@@ -157,6 +159,8 @@ Delete an agent when it is no longer needed to stop new sessions and disconnect 
 Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
 Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
+
+**All of the agent's [memory](/agents/memory) is deleted with it.** That covers every folder, and memory the person deleting the agent cannot see, and none of it can be brought back. If you may use the agent again, pause it instead of deleting it. Past sessions, costs and the audit log stay.
 
 When the agent has a Slack app Werft made, the dialog offers **Delete its Slack app too**. It is off by default.
 

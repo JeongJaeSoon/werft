@@ -4,14 +4,152 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 ## 쓰는 방식
 
-- 절은 두 가지만 쓴다. "보안"(수정한 취약점과 영향받는 버전)과 "운영자가 할 일"(올릴 때 직접 해야 하는 일. 안 하면 조용히 깨지는 변경이 먼저 온다). 해당 없는 절은 쓰지 않는다. 릴리스 절에는 아직 고치지 못한 문제를 "알려진 문제"로 손으로 적을 수 있다(조각에는 두지 않는다).
-- PR은 이 파일을 고치지 않고 항목을 조각 파일 하나(`changelog.d/<티켓>.md`)에 쓴다. 쓰는 법은 [changelog.d/README.md](changelog.d/README.md)에 있다. 아래 "미출시" 절은 조각을 쓰기 전에 쌓인 항목이다. 새 항목을 더하지 않는다.
-- 릴리스 PR은 `bun .github/scripts/changelog-release.ts vX.Y.Z`를 돌린다. 이 스크립트가 조각과 "미출시" 절을 `## vX.Y.Z` 절 하나로 모으고, 업그레이드 문서의 조각([릴리스 조각](docs/ci/release-fragments.md))도 그 문서로 모으고, 조각을 지운다. 형식이 틀린 조각이 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 그다음 그 절 첫머리에 요약 문단을 손으로 쓴다. 모을 항목이 하나도 없으면 스크립트는 아무것도 바꾸지 않으니, 그때는 버전 제목과 요약을 손으로 더한다. 이 PR을 merge한 push가 릴리스를 연다. 그 commit에 조각이 남아 있으면 릴리스 감지가 거절한다. 릴리스 PR에 main을 merge해 새 조각이 들어왔으면 그 항목을 버전 절에 손으로 옮기고 조각을 지운다. 그 거절로 릴리스가 열리지 않았으면, 남은 조각을 버전 절로 옮긴 PR을 merge한 뒤 아래처럼 Images를 손으로 연다. 손으로 연 실행도 조각이 하나라도 남아 있으면 거절한다. 그 실행은 `main`의 지금 commit을 그 버전으로 내므로, 실패한 뒤 merge된 PR의 조각도 그 버전 절로 옮긴다.
-- 제목을 버전으로 바꾼 push의 Images 실행이 실패해 릴리스가 만들어지지 않았으면, 고친 변경을 `main`에 merge한 뒤 Images를 `main`에서 손으로 실행해 다시 연다(`gh workflow run images.yml --ref main`). 실패한 실행을 다시 돌리면 고치기 전 commit을 다시 시험하고, 고친 push는 제목을 더하지 않아 릴리스로 읽히지 않는다. 손으로 연 실행은 맨 위 `## vX.Y.Z` 제목의 태그와 GitHub Release가 둘 다 없을 때만 그 버전을 릴리스하고, 하나라도 있으면 `release tag: none`으로 끝난다. 거치는 검사와 `release` 환경 승인은 merge로 연 릴리스와 같고 태그는 마지막에 만든다. 그 commit의 ci.yml push 실행이 conformance를 돌리지 않았으면 먼저 `gh workflow run ci.yml --ref main -f only=conformance`로 통과시킨다. `k8s-smoke`도 같다(`-f only=k8s-smoke`). 손으로 민 `v*` 태그와 SDK 게시(`sdk-v*` 태그, 손으로 연 sdk-release)도 그 commit의 `k8s-smoke` 통과를 읽고, 없으면 승인 전에 멈춘다. 그때는 그 commit을 가리키는 ref로 `gh workflow run ci.yml --ref <태그 또는 main> -f only=k8s-smoke`를 통과시킨 뒤 멈춘 실행의 "Re-run failed jobs"로 잇는다. 태그 push는 태그가 가리키는 commit의 workflow로 돌므로, 이 확인이 들어오기(JeongJaeSoon/werft#2328) 전 commit에 태그를 밀면 확인 없이 지난다. 그런 commit에는 태그를 밀지 않는다. 릴리스 실행이 승인을 기다리는 동안에는 다시 열지 않는다. 승인 뒤 `vX.Y.Z` 이미지 태그를 올린(promote-release) 다음에 멈춘 릴리스는 이 방법으로 열리지 않는다(새로 빌드한 이미지로 태그를 옮기지 않는다). 그 실행의 "Re-run failed jobs"로 잇는다.
-- 릴리스 태그가 만들어지면 곧바로 worker protocol baseline을 그 태그로 갱신하는 PR을 낸다: `git fetch origin tag vX.Y.Z` 뒤 `bun scripts/worker-protocol-baseline.ts --ref vX.Y.Z`. **태그를 낸 사람이 갱신 PR까지 병합해야 릴리스가 끝난 것이다.** 그때까지 `worker protocol baseline` check(`worker-baseline.yml`)는 main과 worker protocol을 바꾸는 PR에서 실패하고(다른 PR에는 안내만), 갱신 없이 낸 다음 릴리스는 게시 전에 멈춘다.
-- 각 항목은 PR 링크(`JeongJaeSoon/werft#123`)를 붙이고 한국어로 서술한다.
-- 이 파일은 사람이 쓴다. 태그가 있다고 전제하고 쓰지 않는다.
-- `v0.1.1`·`v0.1.0` 절은 이 형식 이전에 쓴 것이라 다른 절(GitHub 작업, 게시 패키지 등)이 남아 있다.
+- 이 파일은 직접 고치지 않는다. PR은 항목을 조각 파일 하나(`changelog.d/<티켓>.md`)에 쓰고, 릴리스 PR이 조각을 `## vX.Y.Z` 절로 모은다. 절의 종류와 쓰는 법은 [changelog.d/README.md](changelog.d/README.md)에, 릴리스를 내는 법은 [릴리스 조각](docs/ci/release-fragments.md#릴리스-내는-법)에 있다.
+- SDK 게시(`sdk-v*` 태그, 손으로 연 sdk-release)는 그 commit의 `k8s-smoke` 통과를 읽고, 없으면 승인 전에 멈춘다. 그때는 그 commit을 가리키는 ref로 `gh workflow run ci.yml --ref <태그 또는 main> -f only=k8s-smoke`를 통과시킨 뒤 멈춘 실행의 "Re-run failed jobs"로 잇는다.
+- `v0.6.21`까지의 절은 "보안"과 "운영자가 할 일"로 나눴고, `v0.1.1`·`v0.1.0`에는 다른 절(GitHub 작업, 게시 패키지 등)도 있다.
+
+## v0.7.0
+
+### 맞지 않는 변경
+
+- **올리기 전: `v0.6.20` 이하인 설치는 `v0.6.21`로 먼저 올린다**(JeongJaeSoon/werft#4202). `v0.6.21`이면 할 일이 없다. 건너뛰면 아무것도 바꾸지 않고 거절하며 무엇을 먼저 할지 적는다. Docker Compose의 `scripts/test-ops.sh upgrade`는 서비스를 멈추기 전에 거절한다.
+  - 되돌릴 때는 `v0.6.21`로만 되돌린다. 이 판으로 새로 설치한 DB에서는 `v0.6.21` 이하를 띄울 수 없다.
+- **올리기 전: Docker Compose 설치에서 DB 소유자 암호(`POSTGRES_PASSWORD`)가 비었거나 기본값이면, 백업을 받은 뒤 암호를 바꾸고 바로 올린다**(JeongJaeSoon/werft#4230, JeongJaeSoon/werft#4202). `init-config`로 만든 설치, 외부 DB를 쓰는 설치, Kubernetes 설치는 할 일이 없다. 바꾸지 않았거나 DB와 설정 가운데 하나만 바꿨으면 `scripts/test-ops.sh upgrade`가 서비스를 멈추기 전에 거절하고 남은 일을 적는다. 데이터는 그대로 남고, 앞선 판으로 되돌릴 때는 암호를 바꾸기 전에 받은 백업을 쓰더라도 새 암호를 그대로 쓴다.
+  - 다른 "올리기 전" 일을 모두 마친 뒤, 올리기 바로 앞에 [이 순서](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#db-소유자-암호의-기본값을-거절하는-릴리스)로 한다. 암호를 바꾼 뒤 올리기를 끝낼 때까지 앞선 판의 checkout에서 백업하지 않는다.
+  - 예약해 둔 백업을 멈추고, 백업을 받는다.
+  - `openssl rand -hex 16`으로 새 값을 만든다. postgres 컨테이너에서 아래를 돌리고, 물으면 새 값을 넣는다.
+  - env 파일의 `POSTGRES_PASSWORD`를 같은 값으로 바꾸고, 백업을 다시 받지 않고 바로 올린다.
+  - worker까지 올린 뒤, 예약해 둔 백업을 새 판의 checkout에서 돌게 바꾸고 다시 켠다.
+  ```sh
+  docker exec -it <postgres-container> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'
+  ```
+- **올리기 전: Werft API를 부르는 프로그램이 있으면 아래를 쓰는지 보고 고친다.** 부르는 프로그램이 없으면 할 일이 없다.
+  - 에이전트 API의 옛 이름(`active_release_id`, `agent_release_id`, `releases` 등)이 응답에서 빠지고, 요청에서도 새 이름만 받는다(JeongJaeSoon/werft#4208). 새 이름은 `v0.6.20`부터 쓸 수 있다. [빠지는 이름](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#api의-옛-이름과-env-두-개를-빼는-릴리스)을 모두 본다.
+  - `GET /v1/receipts/{id}`는 볼 수 없는 receipt에 `403` 대신, 없을 때와 같은 `404`를 답한다(JeongJaeSoon/werft#4205). API 키에 필요한 scope가 없을 때는 전처럼 `403`이다.
+  - 오류의 `message`로 갈라지는 코드는 `code`로 바꾼다(JeongJaeSoon/werft#4253). 작업을 시작하거나 이어 가지 못한 까닭의 `message`가 정해진 문장으로 바뀌었고, `code`는 그대로다.
+  - 세션의 이벤트에서 `[REDACTED]`나 `<redacted>`를 찾는 스크립트는 `[가린 키: AWS]`, `[가린 값]`과 그 영어, 일본어 표시도 찾게 고친다(JeongJaeSoon/werft#4214). 이미 저장된 글, 로그, 감사 기록 내보내기의 `[REDACTED]`는 그대로다.
+- **올리기 전: API 연결이나 저장소 설정 파일에 `OTEL_`로 시작하는 환경 변수를 두었으면 다른 이름으로 바꾼다**(JeongJaeSoon/werft#4248). 이 이름은 이제 Werft가 쓴다. 이미 등록한 것도 세션에 전달되지 않으므로, 그 값을 읽던 명령도 함께 고친다.
+
+### 운영자가 꼭 할 일
+
+- **올리기 전: 전에 삭제한 에이전트의 기억 가운데 남겨 둘 것이 있으면 백업한다**(JeongJaeSoon/werft#4247). 남은 기억은 올릴 때 한 번 지워지고 되돌릴 수 없다. 지금 있는 에이전트의 기억, 지난 세션, 비용, 감사 기록은 그대로다. [지워질 파일 수](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#삭제한-에이전트의-기억을-지우는-릴리스)를 먼저 볼 수 있고, 없으면 할 일이 없다.
+- **올리기 전: PR 병합을 켠 에이전트가 있으면, 사람이 꼭 확인해야 하는 저장소에 GitHub의 필수 리뷰를 켰는지 본다**(JeongJaeSoon/werft#4253). 이 판부터 이 에이전트는 사람이 그 대화에서 부탁한 PR을 누가 열었든 병합한다. 병합을 켠 에이전트가 없으면 할 일이 없다.
+- **올리기 전: 공개 패키지 레지스트리(crates.io, Maven Central, npm 등)를 허용 주소로 열어 쓰던 에이전트는 에이전트의 설정에서 "패키지 레지스트리"를 켠다**(JeongJaeSoon/werft#4215). 이 판부터 레지스트리의 주소는 허용 주소에 있어도 직접 열리지 않는다. 이미 켜져 있으면 아래만 본다.
+  - uv는 `0.13.13` 이상에서 된다. 그보다 옛 uv를 쓰면 이미지나 프로젝트에서 올린다.
+  - yarn 1을 쓰고 있었으면 `npm install`이나 `bun install`로 바꾼다. 둘 다 `yarn.lock`에 적힌 버전을 받는다.
+- **올리기 전: 바깥으로 나가는 주소를 좁혀 둔 설치는 api에서 `raw.githubusercontent.com`의 `443`을 연다**(JeongJaeSoon/werft#4215). 악성 패키지 목록을 6시간마다 여기서 받는다. 열지 않으면 릴리스에 든 목록으로 막는다.
+- **올리기 전: 직접 고친 Compose 파일을 쓰는 설치는 두 곳을 고친다.** 번들의 파일을 그대로 쓰면 할 일이 없다.
+  - `TRACE_INGEST_URL`(기본 Compose는 `http://api:4319`)을 `api`, `slack`, `scheduler`, `reconciler`, `egress-proxy`에 넣는다(JeongJaeSoon/werft#4209). 없으면 그 역할의 로그와 트레이스가 나가지 않는다.
+  - `scheduler`, `reconciler`, `slack`의 `depends_on`에서 `api`의 `condition`을 `service_started`로 바꾼다(JeongJaeSoon/werft#4227). 바꾸지 않으면 api가 뜰 때마다 20초를 다 기다린 뒤에 ready가 된다.
+- **올리기 전: Kubernetes에서 정책이나 권한을 직접 만들어 둔 설치는 두 곳을 맞춘다.** chart가 만든 것만 쓰면 할 일이 없다.
+  - 직접 만든 NetworkPolicy가 있으면 slack, scheduler, reconciler에서 api의 수신 포트(`config.tracing.ingestPort`, 기본 `4319`)로 가는 길을 연다(JeongJaeSoon/werft#4209).
+  - ServiceAccount `<fullname>-workload`에 정책, image pull secret, 클라우드 권한을 이름으로 묶어 두었으면, Slack에 필요한 것을 `<fullname>-slack`에도 묶는다(JeongJaeSoon/werft#4230). Slack Pod가 이제 이 계정을 쓴다. annotation은 `serviceAccounts.slack.annotations`에 넣는다.
+- **올리기 전: 사람이 없는 루틴이 비밀 설정 파일을 열거나 쓰면, 파일 이름을 바꾸거나 그 일을 사람이 맡는다**(JeongJaeSoon/werft#4207). `.env.acme-qa`, `.envrc`, `.env-`나 `.env_`로 시작하는 이름은 사람의 답을 기다리고, `web.env` 같은 이름은 거절된다. `web.env.example`처럼 견본을 뜻하는 말로 끝나는 이름은 거절하지 않는다. 그런 루틴이 없으면 할 일이 없다.
+- **올리기 전: control-host 이미지 안의 `gitleaks`를 부르는 스크립트가 있으면 gitleaks를 따로 설치한다**(JeongJaeSoon/werft#4214). 이미지에 이 실행 파일이 더는 없다.
+- **올리는 순서: Docker Compose는 control-host → egress proxy → worker, Kubernetes는 egress proxy → 제어 영역 → worker다.** 업그레이드 문서의 [Docker Compose 순서](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#v070으로-올리는-순서)나 [Kubernetes 순서](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-kubernetes/#v070으로-올리는-순서)를 그대로 따른다.
+  - 앞의 것이 새 판으로 준비된 것을 본 뒤 다음 것을 바꾼다. worker까지 올려야 루틴의 시간대, 리마인드, Rust와 Java 패키지 받기가 된다.
+  - 이번에 올리는 동안은 도는 턴이 끊길 수 있으니 도는 턴이 적을 때 올린다(JeongJaeSoon/werft#4227).
+  - 콘솔은 api와 같은 이미지에 있어 따로 올리지 않는다. 모든 api가 새 판이 되면 열어 둔 콘솔을 새로 고친다.
+  - Docker Compose에서는 control-host를 바꾸는 첫 단계에서 postgres, `egress-proxy`, 응답 서버의 컨테이너도 다시 만들어진다. 데이터 volume은 그대로 쓴다(JeongJaeSoon/werft#4202). 그동안 밖으로 나가는 요청이 끊기거나 멘션·DM의 답이 늦어질 수 있다.
+- **올린 뒤: 다른 조직과 함께 쓰는 Slack 채널에서 연결한 도구(MCP 서버, API 연결, GitHub)나 파일 올리기를 쓰려면 켠다**(JeongJaeSoon/werft#4198). 저장소를 clone하고 fetch하는 것도 연결한 도구에 들어간다. 이런 채널이 없으면 할 일이 없다.
+  - 워크스페이스 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 **다른 조직과 함께 쓰는 채널**에서 허용하고, 에이전트 관리자가 에이전트 **Slack** 탭의 **채널 설정**에서 채널마다 켠다.
+  - 에이전트를 부르는 것은 켜진 채로 시작하고, 어드민이 같은 곳에서 끌 수 있다. 다른 조직이 새로 들어오면 달라지는 것은 [다른 조직과 함께 쓰는 채널](https://jeongjaesoon.github.io/werft/ko/integrations/slack/#shared-channels)에 있다.
+- **올린 뒤: 기억을 켠 에이전트가 있으면 에이전트의 기억 탭에서 "폴더를 정할 기억"을 옮긴다**(JeongJaeSoon/werft#4211). 기억이 누가 읽을 수 있는지에 따라 폴더로 나뉘고, 배운 곳을 확인하지 못한 기억은 폴더에 넣기 전까지 답에 쓰지 않는다. 지워진 것은 없다. 기억을 켠 에이전트가 없거나 이 자리가 보이지 않으면 할 일이 없다.
+  - 어드민과 에이전트 관리자가 읽어 보고 "모두"나 담당 팀의 폴더로 옮기거나 삭제한다. 남은 수는 api 로그의 `Sorted agents' memory into folders` 줄에 나온다([기억을 폴더로 나누는 릴리스](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#에이전트의-기억을-폴더로-나누는-릴리스)).
+- **올린 뒤: 로그나 트레이스로 만든 경보와 화면이 있으면 바뀐 칸으로 고친다**(JeongJaeSoon/werft#4209, JeongJaeSoon/werft#4248). 없으면 할 일이 없다. `infra/datadog/definitions`를 쓰면 다시 넣는다. 칸의 뜻은 [로그 형식 안내](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/observability/)에 있다.
+  - `error.code`에는 Werft의 오류 코드만 들어간다. `ECONNREFUSED`, SQLSTATE, `not_in_channel`처럼 바깥에서 붙인 이름은 `error.source_code`로 옮겼다.
+  - `fields.error`의 오류 문장은 `error.message`로, 데이터베이스 오류의 `fields.error_code`는 `error.source_code`로, 모델 호출의 `fields.exchange_id`는 `exchange_id`로, `conversation_runtime.exited`의 `fields.code`와 `fields.error`는 `error`의 칸으로 옮겼다.
+  - 로그인 실패, 인증·권한·CSRF 거절, 서명이 틀린 webhook, 거절한 push, `Egress denied`는 `warn`에서 `info`가 되었다. `LOG_LEVEL=warn`이면 나오지 않는다. 실패한 턴의 `worker.turn.finalized`는 `info`에서 `warn`이 되었다.
+  - egress proxy가 api의 답을 쓸 수 없어 막은 503은 `egress token refused`가 아니라 `egress authorization unavailable`로 시작한다. 실제 거절(401, 403, 409)의 문구는 그대로다.
+  - Werft 서버의 트레이스에는 대화와 코드의 글이 없고, DB 쿼리는 100ms 이상 걸리거나 실패한 것만 따로 나온다. 쿼리 span을 세던 화면은 요청과 turn의 span에 있는 `werft.db.query_count`와 `werft.db.duration_ms`로 바꾼다.
+- **올린 뒤: 저장소의 `.gitleaksignore`에 `kubernetes-secret-yaml` 규칙으로 적은 줄이 있으면 번호를 비밀 값이 있는 줄의 것으로 고친다**(JeongJaeSoon/werft#4214). 전에는 그 앞의 `kind: Secret`이나 `data:`가 있는 줄의 번호였다. 다른 규칙으로 적은 줄은 그대로 쓰인다. 비밀 값이 아닌 줄 때문에 push가 새로 막히면, 전처럼 기본 브랜치의 `.gitleaksignore`에 알려 준 `<경로>:<규칙>:<줄>`을 더한다.
+- **올린 뒤: 주소가 `/invite/`로 시작하는 옛 초대 링크를 아직 쓰면 초대를 거두고 새 링크를 만들어 보낸다**(JeongJaeSoon/werft#4206). 옛 링크는 더 열리지 않는다. 콘솔의 **구성원·팀** 화면에서 한다. 콘솔이 지금 만드는 링크는 그대로 열리므로 할 일이 없다.
+
+### 보안
+
+- **Slack 스레드에서 세션의 진행을 물으면 물은 사람이 볼 수 있는 것만으로 답한다.**(JeongJaeSoon/werft#4253). Slack 계정을 연결했고 그 에이전트를 쓸 수 있으며 그 세션을 볼 수 있는 구성원에게는 세션의 진행으로 답하고, 우리 조직의 그 밖의 사람에게는 그 스레드에 이미 올라온 글만으로 답한다.
+- **채널 요약은 Slack에 올라온 글과 답만으로 쓴다.**(JeongJaeSoon/werft#4253). 업데이트하면 요약은 빈 데서 새로 쌓이고, 그 전에 쓴 줄은 에이전트에게 주지 않는다.
+- **PR 병합을 켠 에이전트는 사람이 그 대화에서 부탁한 PR을 병합한다. 누가 연 PR이든 된다.**(JeongJaeSoon/werft#4253). 필요한 검사와 리뷰는 저장소의 규칙이 정하고, 규칙을 우회하지 않는다. `auto` 모드에서는 자동 검사가 사람의 부탁이 있었는지 보고, 그 밖의 모드에서는 병합마다 사람이 승인한다. 승인 카드에는 저장소, 번호, 제목, 연 사람이 나오고 "이 세션 동안 허용"은 없다.
+- **PR 병합이 꺼진 에이전트는 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지 못한다.**(JeongJaeSoon/werft#4253). 내용만 옮겨 새 commit으로 올리는 것까지 막으려면 그 브랜치에 GitHub의 규칙을 켠다.
+- **비밀 값을 찾고 가리는 규칙이 하나로 합쳐졌다**(JeongJaeSoon/werft#4214). 답, 진행 글, 승인 카드, 로그, 감사 기록 내보내기, 텔레메트리, Slack에 올리는 파일, push, PR의 글, 스킬이 모두 같은 규칙을 쓴다. 비밀 값이 있는지 확인하지 못한 글과 파일은 내보내지 않는다.
+- **push, PR의 글, 스킬, Slack에 올리는 파일을 막는 규칙이 늘었다**(JeongJaeSoon/werft#4214).
+- **악성으로 알려진 패키지는 세션에 설치되지 않는다**(JeongJaeSoon/werft#4215). npm, PyPI, RubyGems, Go, crates.io, Maven Central에서 받는 버전을 악성 패키지 목록과 맞춰 본다. 버전 목록에서 빼고 파일은 거절하며, 거절의 글에 권고 번호와 다음에 할 일이 있다. 그 설치만 실패하고 세션은 이어진다.
+  - 새 버전을 기다리는 기간이 `0`이어도 맞춰 본다.
+  - 목록은 릴리스에 들어 있고, api가 6시간마다 새로 받는다. 받지 못하면 앞의 목록을 쓴다.
+- **공개 패키지 레지스트리는 "공개 패키지 받기"로만 받는다**(JeongJaeSoon/werft#4215). 레지스트리의 주소는 허용 주소에 넣거나 공개 웹 읽기를 켜도 직접 열리지 않는다. "외부 사이트 접속" 화면의 그 줄 옆에 켤 설정을 알려 준다.
+- **긴급 정지된 동안에는 Slack에 새 글을 올리지 않는다**(JeongJaeSoon/werft#4189). 채널, 에이전트, 워크스페이스 정지가 모두 같다. 답과 거기에 붙는 파일, 끝났다는 알림과 DM, 맡긴 일의 줄이 여기에 든다. 다시 켠 뒤에도 정지된 동안의 글은 저절로 나가지 않는다.
+  - 이미 올라간 진행 줄, 맡긴 일의 줄, 승인과 질문 카드, 기다리기 안내는 그 자리에서 고친다.
+  - 멈췄다는 안내와 시작하지 못한 부탁이 취소됐다는 한 줄은 그대로 나간다. 에이전트나 워크스페이스를 멈췄을 때는 요청을 받지 못했다는 안내처럼 사람이 방금 한 일에 답하는 한 줄도 나간다. 기본 Werft 앱이 어드민에게 보내는 운영 알림도 그대로 나간다.
+  - 채널을 멈추면 그 채널의 일을 사람에게 알리는 DM도 보내지 않는다. 그 내용은 콘솔의 세션에서 본다. 에이전트 전체에 대한 관리자와 배포한 사람의 DM은 채널 정지와 상관없이 나간다.
+  - 채널을 멈추면 부탁한 글에 붙은 "하는 중" 이모지를 뗀다.
+  - 코드 채널로 옮긴 일은 원래 채널과 코드 채널 가운데 어느 쪽을 멈춰도 두 곳 모두에 같은 규칙이 걸리고, 둘 다 멈췄으면 둘 다 켜야 풀린다. 코드 채널을 멈춰도 원래 채널의 다른 스레드는 그대로다. 그 일을 두고 다른 스레드에 남기는 안내(코드 채널에서 이어 간다, 전하지 않았다)도 이 규칙을 따른다. 멈출 때 아직 열리지 않은 코드 채널은 열지 않는다.
+  - 채널 스레드에서 자기 계정으로 하는 일은 그 스레드의 일과 함께 멈추고 함께 풀린다. 코드 채널로 옮긴 일도 같다. 자기 계정을 쓸지 묻지 못한 것은 다시 켠 뒤에 묻지 않고, 허락했지만 아직 시작하지 않은 일은 시작하지 않는다. 이 일과 이어지지 않은 다른 채널, DM, 웹에서 시작한 자기 세션은 멈추지 않는다.
+  - 채널 긴급 정지로 멈춘 세션을 웹에서 열면 어느 채널의 정지인지 보인다. 지금 그 비공개 채널에 없는 사람에게는 이름 대신 "비공개 채널"로 보인다. 다른 긴급 정지도 걸려 있으면 모두 풀려야 한다고 말한다. API의 세션 상세에는 `emergency_stop_channel`과 `emergency_stop_channel_only`가 생겼다.
+  - 자기 계정으로 한 일의 글이 정지로 스레드에 올라가지 않았으면 웹의 그 세션에 표시가 남고(API의 턴에는 `thread_posts_stopped`), 에이전트도 그 사실을 안다. 다시 켠 뒤 그 세션에서 부탁하면 새로 올린다.
+  - 안 쓰는 세션을 삭제한다는 Slack 스레드의 예고는 다시 켠 뒤에 새로 하고, 7일도 그때부터 센다.
+  - 새 규칙은 새 slack 역할이 지킨다. 새 판과 옛 판이 함께 도는 동안 옛 판이 보내는 글에는 적용되지 않는다.
+- **세션이 정지된 동안에는 Werft를 거치는 GitHub 쓰기를 모두 거절한다.**(JeongJaeSoon/werft#4253). push, PR 만들기·고치기·닫기·병합, 댓글, 리뷰, 워크플로 실행이 같은 규칙을 쓰고, GitHub로 보내기 직전에 한 번 더 확인한다. API는 409 `SESSION_STOPPED`로 답한다. 정지를 푼 뒤에도 필요하면 다시 요청한다. 어드민이 종료한 세션도 같다. 그 세션의 PR은 워크스페이스 어드민이 콘솔에서 사유를 적고 닫을 수 있다. 닫지 못한 PR은 결과 창에서 다시 시도할 수 있다. 다시 해도 닫히지 않는 PR과 긴급 정지로 닫지 않은 PR에는 GitHub 링크가 보인다. 올린 뒤에 할 일은 없다.
+- **콘솔과 API에서 내 계정의 연결 상태는 본인에게만 보인다.**(JeongJaeSoon/werft#4253).
+- **프로그램이 처리하지 못한 오류와 실패한 명령의 오류 출력이 로그와 같은 가리기를 거친다**(JeongJaeSoon/werft#4209). 서버 프로그램에서는 로그와 같은 모양의 한 줄로 stderr에 남는다. 할 일은 없다.
+- **작업을 시작하거나 이어 가지 못한 까닭은 정해진 문장으로만 보인다.**(JeongJaeSoon/werft#4253). 화면, API, 이벤트가 종류마다 같은 문장을 쓰고 자세한 내용은 서버 로그에 남는다. API의 오류 `code`는 그대로다.
+- **비밀 설정 파일의 이름을 셸, Read, Write, Edit이 똑같이 다룬다**(JeongJaeSoon/werft#4207). 환경을 뜻하는 말(`qa`, `uat`, `ci`, `preview` 등)이 점·붙임표·밑줄 뒤에 오거나 대문자여도(`.env.acme-qa`, `.env.ACME_QA`) 사람에게 묻고, `.envrc`와 `.env-`·`.env_`로 시작하는 이름도 묻는다. 비밀 env 이름 앞에 말이 붙은 파일(`web.env`, `web.env.prod`)은 이름으로 가려 거절한다. 견본(`web.env.example`)은 거절하지 않는다. 셸에서 거절하는 비밀 파일의 이름이 늘었다. 파일 이름 때문에 거절되면 에이전트가 그 이름을 함께 받는다.
+- **`auto` 세션의 권한 규칙을 싣지 못하면 세션은 도구를 실행하지 않는다**(JeongJaeSoon/werft#4207). 에이전트가 세션을 시작하지 못했다고 답하고 관리자에게 알리라고 안내한다.
+- **에이전트 관리자에게도 관리의 "현황"이 열린다**(JeongJaeSoon/werft#4239). 자기가 관리하는 에이전트의 볼 일과 오늘 한 일만 보이고, 설치 전체의 비용과 실행 자리는 화면에도 API 답에도 없다. 비용, 실행 자리, 성과의 합계는 전체를 센다. 그 밖의 숫자와 모든 목록에는 보는 사람이 볼 수 있는 세션과 대화만 들어간다. 올릴 때 할 일은 없고, 앞 판으로 되돌릴 수 있다.
+- **일을 부탁한 사람이 권한을 잃거나 부탁한 글이 지워지면 그 일의 백그라운드 명령도 끝난다.**(JeongJaeSoon/werft#4253). 도는 턴은 멈추고, 턴이 끝난 뒤 남은 명령은 worker가 다음 입력을 확인할 때(약 20초 안) 끝난다. 사람이 턴을 멈출 때도 백그라운드 명령을 함께 끝내고, 다음 턴을 시작할 때 에이전트에게 무엇이 끝났는지 알린다. 저장소 설정의 `start` 서버가 끝났으면 다시 띄우라고 알린다. 대화와 파일은 남는다. 올린 뒤에 할 일은 없다.
+- **한 세션에서 막히거나 가려진 일이 10분 안에 10번 있으면 그 에이전트의 관리자에게 Slack DM을 보낸다.**(JeongJaeSoon/werft#4205). 막힌 바깥 접속, 규칙이 거절한 도구 호출, 비밀 값의 모양이라 가린 것을 합쳐 센다. DM에는 에이전트 이름, 수, 시각만 있고, 받는 사람이 볼 수 있다고 보낼 때에도 확인된 때만 세션 링크가 붙는다. 올린 뒤에 할 일은 없다.
+- **승인 요청에 도구를 부른 때의 작업 폴더가 보인다.**(JeongJaeSoon/werft#4205). 웹과 Slack의 카드에 세션의 작업 공간 기준 경로로 적고, 작업 공간 밖이면 그렇다고 적는다. API에서는 요청의 `summary.folder`다. 올리기 전에 시작한 worker의 요청에는 이 줄이 없다.
+- **명령처럼 작업 폴더에 따라 하는 일이 달라지는 호출의 허용은 카드에 보인 폴더에서만 쓰인다.**(JeongJaeSoon/werft#4205). 다른 폴더에서 같은 호출을 하거나 허용에 폴더가 적혀 있지 않으면 지금 폴더가 적힌 카드로 다시 묻는다. "이 세션 동안 허용"은 그대로다. 멈춰 있던 세션에서 올리기 전에 준 허용은 한 번 더 물을 수 있다.
+- **설치 자신의 주소를 API 프로세스끼리 함께 쓴다.**(JeongJaeSoon/werft#4205). 설치의 호스트 이름이 답한 사설 주소를 5분 동안 DB에 두고, 어느 API 프로세스가 판정하든 그 주소로 가는 세션의 접속을 막는다.
+- **대화와 코드의 글이 트레이스로 나가지 않는다**(JeongJaeSoon/werft#4209). 앞선 판은 수집기를 연결하면 프롬프트, 답변, 도구 입출력을 기본으로 실었다. 이제 번호, 상태, 시각, 오류, 비용만 나가고, 글을 싣는 설정은 없앴다.
+
+### 그 밖
+
+- **모델 가격표를 고친다**(JeongJaeSoon/werft#4246). 올릴 때 따로 할 일은 없고, 되돌리면 앞의 가격표로 센다.
+  - `gpt-6-astra-healthcare`, `gpt-6-astra-law`, `gpt-6-rosalind`, `gpt-6.1-sol-healthcare`, `gpt-6.2-astra-healthcare`, `gpt-6.2-astra-law`, `gpt-6.2-sol-healthcare`는 2027-01-01부터도 같은 단가로 센다.
+  - `claude-opus-5-6`의 fast는 6배가 아니라 2배로 센다.
+  - `azure/eu/gpt-5.6-sol`, `-terra`, `-luna`의 12시간 캐시 쓰기는 Azure의 단가로 센다.
+  - `gpt-6.2-cyber`와 `gpt-6.3-astra-law`를 더한다. 이 두 이름에 직접 정해 둔 단가는 더는 쓰지 않는다.
+- **다음 업그레이드부터 api를 다시 띄우는 동안 진행 중인 턴이 끊기지 않는다**(JeongJaeSoon/werft#4227). egress proxy가 나가려던 요청을 붙잡아 두었다가 api가 다시 답하면 보낸다.
+- **에이전트를 삭제하면 그 에이전트의 기억도 바로 완전히 삭제된다**(JeongJaeSoon/werft#4247).
+- **보낼 Slack 글이 수십 개 밀려도 발송이 멈추지 않는다**(JeongJaeSoon/werft#4212). 이 판에서는 할 일이 없다. 글이 밀린 채 PostgreSQL이 통계를 새로 만들면 발송 문장 하나를 컴파일하는 데만 10초를 넘겨 취소되고, 그동안 어느 에이전트의 글도 나가지 않을 수 있었다. `v0.6.20`과 `v0.6.21`에도 같은 문장이 있다. slack 역할의 로그에 `57014`가 되풀이되면 이 문제일 수 있다.
+  - 바로 올리지 못하면 그 데이터베이스의 소유자로 `ALTER DATABASE <데이터베이스 이름> SET jit = off`를 실행하고 slack 역할을 다시 시작한다. 이미 열린 연결에는 이 설정이 적용되지 않으므로 다시 시작해야 한다. 올린 다음에는 `ALTER DATABASE <데이터베이스 이름> RESET jit`으로 되돌린다.
+- **승인이나 답을 기다리는 일은 시작된 자리에서 사람을 부른다**(JeongJaeSoon/werft#4231). 스레드의 일을 4시간 넘게 정하지 않거나 채널에 올리는 루틴이 승인을 기다리면, 에이전트 관리자를 그 스레드에서 멘션한다. DM은 공개 채널에 없는 관리자에게만 간다. 올릴 때 할 일은 없고, 되돌릴 수 있다.
+  - 비공개 채널의 일은 그 채널에 없는 관리자에게 알리지 않고 스레드에서 초대를 부탁한다. 비공개 채널에서 에이전트를 쓰면 에이전트 관리자가 그 채널에 있는지 확인한다.
+  - 자세한 것은 [승인 대기와 재개](https://github.com/JeongJaeSoon/werft/blob/main/apps/docs/content/docs/sessions/waiting-and-resume.mdx)에 있다.
+- **리뷰 승인, 워크플로 실행, PR 병합은 지금처럼 앱 연동 > GitHub와 에이전트의 GitHub 탭 두 곳에서 모두 켜야 한다**(JeongJaeSoon/werft#4253). 켜고 끈 값은 올려도 그대로다.
+- **사람이 읽는 글에서는 키와 비밀 값만 가리고, 가린 자리에 `[가린 키: AWS]`처럼 종류를 적는다**(JeongJaeSoon/werft#4214). 종류를 모르면 `[가린 값]`이다. 글의 언어를 따라 영어나 일본어로도 적는다.
+- **`max_tokens`, `token_count`, `tokenizer`처럼 비밀이 아닌 이름의 워크플로 입력은 승인 카드에 그대로 보인다**(JeongJaeSoon/werft#4214). 이 이름 때문에 거절되던 워크플로를 에이전트가 실행할 수 있다. `access_token`이나 `api-key` 같은 이름은 계속 가린다.
+- **요청 하나의 실패로 egress proxy가 끝나지 않는다**(JeongJaeSoon/werft#4209). 할 일은 없다.
+- **루틴은 자기 시간대로, 사람이 시킨 일은 그 사람의 Slack 프로필 시간대로 "오늘"을 안다**(JeongJaeSoon/werft#4188). 전에는 서버의 UTC 날짜로 알아, 일본 시간 오전 9시 전에 도는 루틴이 하루 전 날짜로 일했다. 시간대를 알 수 없으면 UTC로 알고, 그때는 날짜 옆에 UTC라고 함께 안다.
+- **비밀번호 로그인을 닫은 동안에는 서버의 명령으로만 비밀번호를 재설정한다.**(JeongJaeSoon/werft#4253).
+- **Rust(crates.io)와 Java(Maven Central) 패키지도 "공개 패키지 받기"로 받는다**(JeongJaeSoon/werft#4215). 도구마다 쓰는 설정과 되지 않는 도구는 [실행 격리](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#github-packages사설-npmgem)에 있다.
+- **심각한 취약점을 고친 버전은 새 버전을 기다리는 기간 없이 받는다. 잠금 파일에 적힌 버전은 해시가 맞을 때 기다리지 않는다**(JeongJaeSoon/werft#4215). 켤 것은 없다. 잠금 파일은 팀의 기본 브랜치에 있는 것을 연결한 GitHub App으로 GitHub에서 직접 읽는다.
+- **세션이 설치한 공개 패키지의 버전을 DB에 남긴다**(JeongJaeSoon/werft#4215). 표 셋을 더하고 있는 행은 고치지 않는다. 막은 수와 목록의 나이는 지표 `werft_malicious_packages_blocked_total`과 `werft_package_advisory_list_age_seconds`로 본다.
+- **콘솔의 모니터링 연동에서 Claude Code의 로그, 메트릭, 트레이스도 보낼 수 있다**(JeongJaeSoon/werft#4248). 연결하기 전에는 아무것도 보내지 않는다. 올릴 때 할 일은 없다.
+- **로그의 오류에 분류(`error.category`), 다시 하면 될 수 있는지(`error.retryable`), 앞의 원인(`error.causes`)이 새로 나온다**(JeongJaeSoon/werft#4209). 할 일은 없다.
+- **실패한 명령은 stderr에 로그 한 줄을 남긴다**(JeongJaeSoon/werft#4209). 실패한 명령의 종료 코드는 그대로다. 명령의 오류 출력을 읽는 스크립트가 있으면 확인한다. 터미널에서는 사람이 읽는 모양으로 나오고, 코드의 자리까지 보려면 `LOG_LEVEL=debug`로 다시 돌린다.
+- **서버 프로그램이 처리하지 못한 오류를 만나면 stderr에 한 줄을 남기고 코드 1로 끝난다**(JeongJaeSoon/werft#4209). 할 일은 없다. 전에는 요청을 처리하다 난 이런 오류 뒤에 계속 도는 때가 있었다. Compose와 Kubernetes 설치에서는 다시 뜬다. 줄의 `event`는 `process.uncaught`나 `process.unhandled_rejection`이다.
+- **로그를 사람이 읽는 모양으로 낼 수 있다**(JeongJaeSoon/werft#4209). 할 일은 없다. 새 설정 `LOG_FORMAT`(chart는 `config.logFormat`)의 기본은 지금과 같은 `json`이다. 수집기로 보내는 설치는 그대로 둔다.
+- **실패한 턴에 오류 코드가 남는다**(JeongJaeSoon/werft#4209). 할 일은 없다. API의 턴에 `error_code`, 메트릭에 `werft_turns_failed_total{code}`가 생긴다. 이 판보다 앞선 api가 끝낸 턴은 코드가 비어 있고 메트릭에서 `code="none"`으로 센다. 옛 줄은 채우지 않는다.
+- **에이전트가 Slack 스레드에서 다시 보기로 한 때가 되면 깨어나 스레드를 다시 읽고, 알릴 것이 있으면 답한다(리마인드)**(JeongJaeSoon/werft#4188). 전에는 때가 되었는지 기록만 했다. 깨어난 턴의 비용은 그 에이전트의 예산에 들고, 예산이 0이거나 80%에 닿았으면 깨어나지 않는다. 올릴 때 할 일은 없다.
+  - 올리기 전에 때가 지난 것은 깨우지도 스레드에 알리지도 않고 끝낸다. 서버가 멈췄다 돌아와도 10분 넘게 지난 것은 깨우지 않는다.
+  - 하나를 끄려면 부탁한 사람이 스레드에서 말하거나, Slack 홈 탭이나 웹 콘솔의 **지켜보는 일**에서 끈다. 한 에이전트의 것을 모두 막으려면 에이전트를 긴급 정지한다. 이때 그 에이전트의 다른 일도 모두 멈춘다. 설치 전체를 끄는 설정은 없다.
+  - 코드 채널에 바깥 사람이 있으면 다시 보고 찾은 일을 그 채널로 옮긴 작업에 넘기지 않는다.
+  - Slack에서 "한 번 다시 보기"라고 부르던 것을 웹 콘솔과 같은 "리마인드"로 맞췄다. 끝내는 버튼은 **끄기**다.
+- **`auto` 세션에서 자동 검사가 막은 일은 에이전트가 먼저 다른 방법을 찾는다.** 연속으로 막히면 세 번째부터 하나가 통과할 때까지, 이어지지 않아도 모두 20번째에 사람에게 묻는다. 막힌 호출과 까닭은 콘솔의 대화에서 보이고 도구 감사 기록에 `hook_deny`로 남는다. 한 세션에서 막힌 일이 잦을 때의 알림은 사람에게 물었는지와 상관없이 막힌 호출을 한 번씩 센다. 검사가 판정하지 못한 호출은 지금처럼 바로 사람에게 묻고, 사람이 거절한 똑같은 호출은 지금처럼 다시 실행하지 않는다. `werft_tool_denials_last_10m`의 `hook_deny`에 경보를 걸어 두었다면 수가 늘 수 있다. Claude가 아닌 모델의 세션은 바뀌지 않는다.
+- **에이전트의 기억이 누가 읽을 수 있는지에 따라 폴더로 나뉜다**(JeongJaeSoon/werft#4211). 턴은 답을 보는 사람이 모두 읽어도 되는 폴더만 읽는다. 규칙은 [폴더](https://jeongjaesoon.github.io/werft/ko/agents/memory/#folders)에 있다.
+  - 담당 팀의 폴더나 다른 사람의 "나" 폴더를 읽은 세션은 지금 그 폴더를 볼 수 있는 사람만 이어 간다. 볼 수 없으면 시작한 사람도 보기와 멈추기만 되고, 새 세션을 시작한다.
+  - 되돌리면 앞 판은 이미 있던 기억을 전처럼 읽고, 새로 적은 파일과 이 판에서 고친 파일은 읽지 않는다. 다시 올리면 그 파일도 그대로 쓴다.
+- **새 버전이 Slack 권한을 더 물으면 승인할 수 있는 사람에게 Werft 앱이 DM을 한 통 보낸다**(JeongJaeSoon/werft#4206). 이 판으로 올릴 때 앞 판의 권한을 아직 승인하지 않은 앱이 있으면 어드민과 그 에이전트의 관리자에게 한 번 간다. 받고 싶지 않으면 올리기 전에 콘솔의 **에이전트 > Slack 앱 승인**에서 남은 앱을 승인한다.
+- **외부 접속 추적 번호를 새 모양으로만 읽는다**(JeongJaeSoon/werft#4250). 앞선 판이 이미 새 모양으로 적으므로 할 일이 없다.
+- **`TRACE_CONTENT_MODE`와 `PACKAGES_MIN_RELEASE_AGE_DAYS`를 더 옮기지 않는다**(JeongJaeSoon/werft#4208). 앞선 판의 migrate가 이미 콘솔의 세션 규칙으로 옮겼으니 env에 남아 있으면 지운다.
+- **옛 push 승인과 Slack 연결 설정을 정리한다**(JeongJaeSoon/werft#4250). 예전에 push마다 사람의 승인을 받도록 설정한 에이전트는 앞선 판에서도 push가 막혀 있었고, migrate가 이 상태를 **push 막힘**으로 옮긴다. 다시 push하게 하려면 에이전트의 **GitHub** 탭에서 **막음 풀기**를 누른다. 앞선 판으로 되돌릴 수 있다.
+  - migrate가 `Slack session links still have no report mode`로 멈추면 앞선 판을 다시 시작해 API 로그에 `Summary session links moved`가 남은 것을 보고 다시 올린다. 다시 시작하는 방법은 업그레이드 문서에 있다. 앞선 판을 한 번이라도 정상으로 시작했으면 멈추지 않는다.
+- **chart의 콘솔 Ingress(`ingress.console.enabled`)를 ALB가 아닌 controller에도 만든다**(JeongJaeSoon/werft#4230). `ingress.className`에 controller의 IngressClass 이름을 넣고, 비어 있으면 render를 거부한다. ALB를 쓰는 설치는 만들어지는 Ingress가 그대로라 할 일이 없다. ALB가 아닌 controller에서는 chart의 render까지만 확인했다. 켜기 전에 [접속 안내](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/kubernetes/)의 네 가지를 맞춘다.
+- **서버의 로그, 메트릭, 트레이스를 보낼 곳을 콘솔의 "모니터링 연동"에서 정한다**(JeongJaeSoon/werft#4209). Grafana Cloud, Datadog, Langfuse와 OTLP를 받는 다른 주소에 연결한다. `OTEL_EXPORTER_OTLP_*`로 트레이스를 보내던 설치는 같은 곳으로 계속 보내므로 올릴 때 할 일이 없다. 로그와 메트릭은 콘솔에서 켠다.
+  - 로그를 켜면 저장소 이름, 에이전트가 요청한 주소의 호스트(막힌 요청도 포함), Slack 채널과 사람의 ID도 나간다. 나가는 칸은 [로그에 담기는 내용](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/data-locations/#sent-logs)에 모두 적었다.
+  - `v0.6.21`로 되돌리면 앞선 판이 환경 변수의 주소로 다시 보내고 글도 실을 수 있다. 보내지 않으려면 되돌리기 전에 `OTEL_TRACES_EXPORTER`를 `none`으로 바꾼다.
+  - 환경 변수를 지우거나 바꿀 때와 `TRACE_TENANT_*`를 쓸 때 볼 것은 [모니터링 연동을 콘솔로 옮기는 릴리스](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#모니터링-연동을-콘솔로-옮기는-릴리스)에 있다.
 
 ## v0.6.21
 

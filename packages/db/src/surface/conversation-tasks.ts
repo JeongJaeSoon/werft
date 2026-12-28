@@ -8,7 +8,7 @@ import {
   type ConversationTaskDraft,
   type ConversationTaskStore,
   type PendingConversationTask,
-  type SecretKey,
+  type SecretBox,
   type SettledConversationTask,
   type StoredSourceSet,
   shareScopeOf,
@@ -53,7 +53,7 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
  */
 export function createPostgresConversationTasks(
   db: Database,
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ): ConversationTaskStore {
   return {
     async pending(turnId) {
@@ -301,6 +301,7 @@ async function settleIn(
     sessionLinkId: null,
     sessionId: null,
     body: asWerftNotice({
+      tells: message,
       text: SLACK_NOTICE_MESSAGES[locale][message],
       locale,
       ...link,

@@ -385,16 +385,38 @@ test("CI's two smoke jobs run every step of smoke.sh between them, and install i
     jobs: Record<
       string,
       {
-        strategy?: { "fail-fast"?: boolean; matrix?: { part?: string[] } };
+        if?: string;
+        strategy?: { "fail-fast"?: boolean; matrix?: { part?: string } };
         steps: { env?: Record<string, string> }[];
       }
     >;
   };
   const job = ci.jobs["k8s-smoke"];
-  expect(job?.strategy).toEqual({
-    "fail-fast": false,
-    matrix: { part: ["core", "levels"] },
-  });
+  expect(job?.strategy?.["fail-fast"]).toBe(false);
+  // Its plan and its parts, evaluated as the expressions they are.
+  const given = (text: string | undefined, k8s: string, k8s_levels: string) =>
+    new Function(
+      "needs",
+      "github",
+      "fromJSON",
+      "contains",
+      "cancelled",
+      `return ${text?.replace(/^\$\{\{|\}\}$/g, "")}`,
+    )(
+      { changes: { outputs: { k8s, k8s_levels } } },
+      { event: { inputs: {} } },
+      JSON.parse,
+      (list: string[], one: string) => list.includes(one),
+      () => false,
+    );
+  const parts = (k8s: string, levels: string) =>
+    given(job?.if, k8s, levels)
+      ? given(job?.strategy?.matrix?.part, k8s, levels)
+      : [];
+  expect(parts("true", "true")).toEqual(["core", "levels"]);
+  expect(parts("true", "false")).toEqual(["core"]);
+  expect(parts("false", "true")).toEqual(["levels"]);
+  expect(parts("false", "false")).toEqual([]);
   expect(job?.steps.find((step) => step.env?.SMOKE_PART)?.env?.SMOKE_PART).toBe(
     "${{ matrix.part }}",
   );

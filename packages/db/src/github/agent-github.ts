@@ -4,7 +4,6 @@ import {
   GITHUB_FEATURES_DEFAULT,
   GITHUB_GATE_RECEIPT_OPERATION_VALUES,
   githubEffectiveFeatures,
-  meetPushAttached,
   pinUnderSwitches,
   pushAttachedOf,
   retiredApprovalOf,
@@ -46,6 +45,7 @@ import {
   workspaceFeatureCeiling,
   workspaceRepositoryCeiling,
 } from "./github-settings.ts";
+import { agentGitHubSettingsColumns } from "./live-columns.ts";
 
 const AGENT_OPERATIONS = [
   "set_agent_github",
@@ -63,7 +63,6 @@ const SESSION_OPERATIONS = GITHUB_GATE_RECEIPT_OPERATION_VALUES.filter(
 
 type SettingsValues = {
   repositories: unknown;
-  pushApproval: boolean;
   features: unknown;
   actionsAllow: unknown;
   startRepositoryId: string | null;
@@ -73,7 +72,6 @@ type SettingsValues = {
 /** The columns a person edits, as the receipt records them. */
 const valuesOf = (row: SettingsValues) => ({
   repositories: row.repositories,
-  push_approval: row.pushApproval,
   features: row.features,
   actions_allow: row.actionsAllow,
   start_repository_id: row.startRepositoryId,
@@ -95,25 +93,11 @@ const sorted = (value: unknown): unknown =>
 const canonical = (row: SettingsValues) =>
   JSON.stringify(sorted(valuesOf(row)));
 
-/**
- * The push policy a row applies now: its retired approval switch on, or the
- * retired `ask`, refuses.
- */
-const pushPolicyOfRow = (row: {
-  pushApproval: boolean;
-  pushAttached: string | null;
-}) =>
-  meetPushAttached(
-    pushAttachedOf(row.pushAttached),
-    retiredApprovalOf({ push_approval: row.pushApproval }),
-  );
-
 /** Rolls the transaction back and answers with its value. */
 const refused = new TxSignal<SetAgentGitHubRepositoryResult>("refused");
 
 type RepositorySettings = {
   repositories: string[];
-  pushApproval: boolean;
   features: typeof agentGitHubSettings.$inferInsert.features;
   actionsAllow: unknown[];
   startRepositoryId: string | null;
@@ -125,7 +109,6 @@ const settingsOf = (row: SettingsValues): RepositorySettings => ({
   repositories: Array.isArray(row.repositories)
     ? row.repositories.filter((id): id is string => typeof id === "string")
     : [],
-  pushApproval: row.pushApproval,
   features: row.features as RepositorySettings["features"],
   actionsAllow: Array.isArray(row.actionsAllow) ? row.actionsAllow : [],
   startRepositoryId: row.startRepositoryId,
@@ -155,7 +138,6 @@ async function seedOf(
     release.github === null || release.github === undefined
       ? {
           repositories: [] as string[],
-          push_approval: false,
           features: githubEffectiveFeatures(
             GITHUB_FEATURES_DEFAULT,
             await workspaceFeatureCeiling(tx, workspaceId),
@@ -167,7 +149,6 @@ async function seedOf(
   const { features, actions_allow } = pinUnderSwitches(github);
   return {
     repositories: [...github.repositories],
-    pushApproval: false,
     features,
     actionsAllow: actions_allow,
     startRepositoryId: null,
@@ -198,7 +179,7 @@ async function firstPushAttached(tx: Database, releaseId: string | null) {
 /** The agent's settings row FOR UPDATE; undefined before its first save. */
 async function lockSettings(tx: Database, agentId: string) {
   const [held] = await tx
-    .select()
+    .select(agentGitHubSettingsColumns)
     .from(agentGitHubSettings)
     .where(eq(agentGitHubSettings.agentId, agentId))
     .for("update");
@@ -313,7 +294,7 @@ export async function agentOwnRepositories(
   agent: { workspaceId: string; agentId: string },
 ): Promise<AgentOwnConnections["repositories"]> {
   const [held] = await db
-    .select()
+    .select(agentGitHubSettingsColumns)
     .from(agentGitHubSettings)
     .where(eq(agentGitHubSettings.agentId, agent.agentId));
   return (await repositoriesOf(db, agent, held))?.repositories ?? [];
@@ -342,14 +323,13 @@ export async function cutAgentRepositories(
   const gone = new Set<unknown>(cut.map(({ id }) => id));
   const next = {
     repositories: base.repositories.filter((id) => !gone.has(id)),
-    pushApproval: false,
     features: base.features,
     actionsAllow: base.actionsAllow.filter(
       (entry) =>
         !gone.has((entry as { repository_id?: unknown }).repository_id),
     ),
     startRepositoryId: null,
-    pushAttached: pushPolicyOfRow(base),
+    pushAttached: pushAttachedOf(base.pushAttached),
   };
   const revision = await writeSettings(tx, input.agentId, input, held, next);
   if (revision === undefined) {
@@ -433,22 +413,19 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
         input.check(held ?? null, ceiling);
         const next = {
           repositories: input.settings.repositories,
-          // Retired: no client sets it, and its NOT NULL column holds false
-          // until it is dropped. An image from before reads false as
-          // approval off and the push policy below as it applies.
-          pushApproval: false,
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
           // Read by nothing; the column goes in a later release.
           startRepositoryId: null,
           // Left out: a first save keeps what the active release's pin applies
-          // (`allow` without one), a later one what the row applies now. The retired approval switch or `ask` keeps refusing
-          // as `deny`, never turns into `allow` by a save that did not say so.
+          // (`allow` without one), a later one what the row applies now. The
+          // retired `ask` keeps refusing as `deny`, never turns into `allow`
+          // by a save that did not say so.
           pushAttached:
             input.pushAttached ??
             (held === undefined
               ? await firstPushAttached(tx, locked.agent.activeReleaseId)
-              : pushPolicyOfRow(held)),
+              : pushAttachedOf(held.pushAttached)),
         };
         // A row a migration wrote has no `updated_by`; saving it, even
         // unchanged, is what makes it a person's, so it counts.
@@ -600,11 +577,10 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             : base.repositories.filter((id) => id !== repository.id);
           const next = {
             repositories,
-            pushApproval: false,
             features: base.features,
             actionsAllow: base.actionsAllow,
             startRepositoryId: null,
-            pushAttached: pushPolicyOfRow(base),
+            pushAttached: pushAttachedOf(base.pushAttached),
           };
 
           let revision: number;

@@ -104,7 +104,7 @@ server {
 - コンソール入口は `/internal` と配下を `404` で遮断します。nginx は `/%69nternal/x` と `/x/../internal/x` を正規化してから `location` を選び、バックスラッシュ（`\`、`%5C`）を含むリクエストは `400` で遮断します。
 - `Host` にはポートを保持する `$http_host` を使います（`$host` はポートを落とすため 443 以外のポートで `Origin` 検査に失敗します）。コンソール入口では SSE buffering を無効化し read・send timeout を 1 時間にします。
 
-2. 公開入口の DNS 名がコンソールと異なる場合は、管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「イベント入口アドレス」に `https://<hooks-host>` を保存します（パス prefix なしで host のみ）。保存すると、既存のエージェントアプリすべてに新しいアドレスを送り、結果を表示します。失敗したアプリは **送信失敗したアプリを再送信** で送り直します。
+2. 公開入口の DNS 名がコンソールと異なる場合は、管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」に `https://<hooks-host>` を保存します（パス prefix なしで host のみ）。保存すると、既存のエージェントアプリすべてに新しいアドレスを送り、結果を表示します。失敗したアプリは **送信失敗したアプリを再送信** で送り直します。
 
 Cloudflare Tunnel のようなトンネルを使う場合も同じです。公開 hostname は Slack の二つの経路だけを `http://127.0.0.1:3000` へ渡して残りを `404` とし、コンソールはアクセスを制限した別の hostname に置きます。
 
@@ -135,7 +135,7 @@ helm upgrade --install werft deploy/helm/werft \
 
 Webコンソールは api が 3000 番で配信します。`ingress.console.enabled: true`（既定 `false`）で有効にすると、Ingress が `/`（Prefix）を api Service へ送ります。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため、`/internal` と配下には ALB が `404` を返します。`render-check` がこの規則の順序と api Service `http`（3000）の宛先を検査します。
 
-この遮断は ALB でだけ働きます。そのため、`ingress.className` が `alb` でない場合や、`/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。`alb` IngressClass の `IngressClassParams` がほかの Ingress と同じ group を強制していないかも確認します（**AWS 専用**）。
+この遮断規則は `ingress.className` が `alb` のときだけ作られます。ほかの controller でコンソールを開く方法は [AWS 外クラスタでのコンソール接続](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속) にあります。`ingress.className` が空の場合や、`/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。`alb` IngressClass の `IngressClassParams` がほかの Ingress と同じ group を強制していないかも確認します（**AWS 専用**）。
 
 1. 設置ごとの values ファイルでコンソール Ingress を有効にして適用します（無効にすると `/` と `/internal` の規則が両方外れ、`/v1`・`/docs`・`/healthz`・`/readyz` は残ります）。
 

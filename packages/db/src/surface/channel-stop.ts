@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
-  type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { asWerftNotice, type EmergencyStopCounts } from "@werft-ai/platform";
+import {
+  type EmergencyStopCounts,
+  surfaceOutboxSaid,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { agentIdentityOfInstall, uuidIn } from "../access-control/index.ts";
 import {
@@ -57,7 +59,7 @@ import { noticeLocale } from "./notice-locale.ts";
 import { stopSentFiles } from "./sent-files-hold.ts";
 import { markUnpostedTold } from "./silent-attached-turns.ts";
 import { forgetEndedFinishTells } from "./slack-finish-tells.ts";
-import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { receiptsOfRow, settleUnsent } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -546,7 +548,11 @@ export async function cancelPostsOf(
   covered: SQL,
   why: string,
 ): Promise<number> {
-  const cancelled = rowsOf<{ input_id: string | null; status: string }>(
+  const cancelled = rowsOf<{
+    inputId: string | null;
+    receiptIds: string[] | null;
+    status: string;
+  }>(
     await tx.execute(sql`
       UPDATE slack_outbox
       SET error_code = ${why},
@@ -555,17 +561,9 @@ export async function cancelPostsOf(
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
-      RETURNING input_id::text AS input_id, status`),
+      RETURNING input_id::text AS "inputId", ${receiptsOfRow} AS "receiptIds", status`),
   ).filter((row) => row.status === "failed");
-  // A mirror cancelled here never reached Slack: what it held closes too,
-  // in id order, as every path that takes several inputs does.
-  for (const inputId of [
-    ...new Set(
-      cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
-    ),
-  ].sort()) {
-    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-  }
+  await settleUnsent(tx, cancelled);
   return cancelled.length;
 }
 
@@ -738,15 +736,15 @@ export async function enqueueEmergencyStopNotice(
       )} AS locale`),
   );
   const locale = said?.locale ?? DEFAULT_USER_LOCALE;
-  const body = asWerftNotice({
-    text: SLACK_NOTICE_MESSAGES[locale].emergencyStop,
-    locale,
+  const { kind, body } = surfaceOutboxSaid({
+    kind: "emergency_stop_notice",
+    body: { ...slackNoticeSaid(locale, { message: "emergencyStop" }), locale },
   });
   await tx.execute(sql`
     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at)
     SELECT ${randomUUID()}::uuid, ${place.workspaceId}::uuid,
-      ${place.agentId}::uuid, a.id, i.id, 'emergency_stop_notice',
+      ${place.agentId}::uuid, a.id, i.id, ${kind},
       ${place.channelId}, '', ${JSON.stringify(body)}::jsonb,
       ${`emergency-stop:${place.receiptId}`},
       -- When it is written, not when the stop began: a mention turn that

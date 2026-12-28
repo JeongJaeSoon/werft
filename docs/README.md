@@ -21,12 +21,17 @@
 | --- | --- |
 | [모듈 지도](architecture/modules.md) | 층, import 방향, 이름 규칙, 폴더의 소속 |
 | [권한 판정](architecture/permissions.md) | 권한이 정해지는 순서와 동작을 더하는 법 |
+| [세션이 가진 것](architecture/session-state.md) | 이어 하기, 갈라서 시작, 새로 시작, 맡기기에서 무엇이 따라가는지, 새 상태를 더하는 법 |
+| [대화와 세션을 누가 보나](architecture/view-permissions.md) | 대화와 세션을 볼 수 있는지 정하는 규칙과 그 코드의 자리 |
+| [채널 읽기](architecture/channel-reading.md) | 에이전트가 다른 채널의 글을 읽고 답할 때 지키는 규칙 |
+| [Slack 앱 권한](architecture/slack-app-permissions.md) | 기능과 Slack 권한을 적는 곳, 다시 승인할 앱을 알아내는 법 |
 | [코드 채널](architecture/code-channels.md) | 옮긴 일의 내용이 나갈 수 있는 자리와 자리마다의 판정 |
 | [워크스페이스 설정](architecture/settings.md) | 설정의 정의, 새 설정을 더하는 법, 설정 목록 |
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
 | [기록](architecture/records.md) | 일어난 일을 남기는 표의 목록, 무엇을 찾을 때 어디를 보는지, 새 기록을 더하는 법 |
 | [내부 ID와 token](architecture/wire-values.md) | 부분끼리 주고받는 값의 이름, 모양, 로그에 남겨도 되는지, 새 값을 더하는 규칙 |
 | [로그와 오류](architecture/logging.md) | 레벨 넷의 뜻, 로그 줄의 두 가지 모양, 오류 코드 표, 새 오류를 더하는 법 |
+| [Slack 안내](architecture/slack-notices.md) | Werft가 Slack에 올리는 안내의 네 종류, 누가 보고 어떻게 보이는지, 새 안내를 더하는 법 |
 | [UI 패키지](../packages/ui/README.md) | 화면 구성 원칙, 토큰, 부품 |
 | [코드 규칙](architecture/code-rules.md) | ID 타입(brand ID), 상태 기계를 바꿀 때의 전이 표와 시험 |
 

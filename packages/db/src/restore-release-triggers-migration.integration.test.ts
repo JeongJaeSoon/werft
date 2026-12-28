@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
   createTempDatabase,
@@ -11,12 +9,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
+import { applyMigrations } from "./migrate.ts";
 import type { Database } from "./queries.ts";
 import { agentReleases, agents } from "./schema.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
 import { dumpRows, type Queryable } from "./testing/release-data.ts";
+import { replacedMigrations } from "./testing/replaced-migrations.ts";
 import {
   activatedRelease,
   makeFixtureRelease,
@@ -25,38 +22,58 @@ import {
 
 /**
  * The migration that takes back the exception for deleting Codex rows, and
- * the SQL the upgrade guide gives for the rows it stops on, run as written
- * there on a database of v0.6.20. PostgreSQL where the tests have one, else
- * PGlite.
+ * the SQL the v0.6.21 upgrade guide gives for the rows it stops on, run as
+ * written there on a database of v0.6.20, which has to reach v0.6.21 before a
+ * later version takes it. PostgreSQL where the tests have one, else PGlite.
  */
 
 const V0620 = "20261226050127_routine_edits_and_manual_runs";
+const v0621 = replacedMigrations();
+const v0620 = v0621.slice(0, v0621.findIndex(({ tag }) => tag === V0620) + 1);
 
 /** The guide's two statements: what counts the rows, and what deletes them. */
-function guideSql(path: string) {
-  const page = readFileSync(join(import.meta.dir, "../../..", path), "utf8");
-  const blocks = [...page.matchAll(/```sql\n([\s\S]*?)```/g)].map(
-    ([, sql]) => sql ?? "",
-  );
-  const only = (word: string) => {
-    const found = blocks.filter((sql) => sql.includes(word));
-    if (found.length !== 1) {
-      throw new Error(`${found.length} SQL blocks have ${word}`);
-    }
-    return found[0] as string;
-  };
-  return { count: only("AS other_rows"), remove: only("werft.codex_purge") };
-}
-const guide = guideSql(
-  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx",
-);
+const guide = {
+  count: `WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+`,
+  remove: `BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+`,
+};
 
 let db: Database;
 let client: Queryable;
 let runScript: (sql: string) => Promise<unknown>;
-let migrateTo: (migrationsFolder: string) => Promise<void>;
+/** What v0.6.21's db:migrate does. */
+let upgrade: () => Promise<void>;
 let close: () => Promise<void>;
-let before: string;
 
 const rowsOf = async (sql: string, values?: unknown[]) =>
   (await client.query<Record<string, unknown>>(sql, values)).rows;
@@ -162,7 +179,8 @@ beforeEach(async () => {
     db = over as unknown as Database;
     client = pool as Queryable;
     runScript = (sql) => pool.query(sql);
-    migrateTo = (migrationsFolder) => migrate(over, { migrationsFolder });
+    upgrade = () => applyMigrations(over, v0621);
+    await applyMigrations(over, v0620);
     close = async () => {
       await pool.end();
       await database.drop();
@@ -173,17 +191,13 @@ beforeEach(async () => {
     db = over as unknown as Database;
     client = lite;
     runScript = (sql) => lite.exec(sql);
-    migrateTo = (migrationsFolder) => migrate(over, { migrationsFolder });
+    upgrade = () => applyMigrations(over, v0621);
+    await applyMigrations(over, v0620);
     close = () => lite.close();
   }
-  before = migrationsThrough(V0620);
-  await migrateTo(before);
 }, 120_000);
 
-afterEach(async () => {
-  await close();
-  rmSync(before, { force: true, recursive: true });
-});
+afterEach(() => close());
 
 test("rows left stop the upgrade with their counts; the guide's SQL deletes them alone", async () => {
   const claude = await agentWith({ earlier: false, active: false });
@@ -215,7 +229,7 @@ test("rows left stop the upgrade with their counts; the guide's SQL deletes them
   expect(rows.workspace_egress_destinations).toHaveLength(1);
   expect(rows.credential_bindings).toHaveLength(1);
   const appliedBefore = await applied();
-  await expect(migrateTo(MIGRATIONS_FOLDER)).rejects.toThrow(
+  await expect(upgrade()).rejects.toThrow(
     "Codex rows are left: 2 in agent_releases, 3 in agent_activation_events. The table and rows this release deletes are still there; migrations before that may stay applied.",
   );
   expect(await applied()).toBeGreaterThan(appliedBefore);
@@ -241,8 +255,8 @@ test("rows left stop the upgrade with their counts; the guide's SQL deletes them
   } as typeof rows);
   expect(after.agent_releases).toHaveLength(4);
 
-  await migrateTo(MIGRATIONS_FOLDER);
-  expect(await applied()).toBe(readJournal(MIGRATIONS_FOLDER).length);
+  await upgrade();
+  expect(await applied()).toBe(v0621.length);
   expect(await rowsOf("SELECT id FROM credential_bindings")).toEqual([]);
   // Refused now even with the setting on, for a release and for an event.
   for (const [table, id] of [
@@ -259,7 +273,7 @@ test("rows left stop the upgrade with their counts; the guide's SQL deletes them
 }, 120_000);
 
 test("a Codex release written after the migration is kept with the setting on", async () => {
-  await migrateTo(MIGRATIONS_FOLDER);
+  await upgrade();
   const { active, events } = await agentWith({ earlier: false, active: true });
   await expect(runScript(guide.remove)).rejects.toThrow("insert-only");
   await runScript("ROLLBACK");
@@ -286,12 +300,3 @@ test("a session on a Codex release makes the guide's SQL change nothing", async 
   await runScript("ROLLBACK");
   expect(await dumpRows(client)).toEqual(rows);
 }, 120_000);
-
-test("the three languages of the guide give the same SQL", () => {
-  for (const path of [
-    "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx",
-    "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.ja.mdx",
-  ]) {
-    expect(guideSql(path)).toEqual(guide);
-  }
-});

@@ -40,7 +40,9 @@ export function fixtureKey(url: URL): string {
 
 /**
  * The exact recording, or else the one on the same path sharing the most
- * query parameters: a screen asks for date ranges computed from today.
+ * query parameters: a screen asks for date ranges computed from today. A
+ * parameter with another value counts for less, but tells one range's
+ * recording from an answer to another question.
  */
 function findResponse(
   fixtures: DemoFixtures,
@@ -55,7 +57,8 @@ function findResponse(
     if (recorded.pathname !== url.pathname) continue;
     let score = 0;
     for (const [name, value] of url.searchParams)
-      if (recorded.searchParams.getAll(name).includes(value)) score += 1;
+      if (recorded.searchParams.getAll(name).includes(value)) score += 2;
+      else if (recorded.searchParams.has(name)) score += 1;
     if (score > bestScore) {
       best = response;
       bestScore = score;

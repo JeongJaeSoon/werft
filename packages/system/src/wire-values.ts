@@ -36,12 +36,7 @@ export const WIRE_VALUES = {
   approvalRequestId: { kind: "id", prefix: "req_", masked: false },
   eventCursor: { kind: "id", prefix: "ev_", masked: false },
 
-  egressTraceId: {
-    kind: "trace",
-    prefix: "egress-trace-",
-    reads: ["wed_"],
-    masked: true,
-  },
+  egressTraceId: { kind: "trace", prefix: "egress-trace-", masked: false },
 
   // Held by a person or a customer's program.
   // `csp_` stays read: keys issued with it still work, some with no expiry.
@@ -74,6 +69,13 @@ export const WIRE_VALUES = {
   telemetrySenderToken: { kind: "token", prefix: "wts_", masked: true },
   /** Between a conversation runtime and the engine beside it. */
   conversationRelayKey: {
+    kind: "token",
+    prefix: "",
+    masked: true,
+    encoding: "hex",
+  },
+  /** Between an engine and the listener beside it that hands its data on. */
+  telemetryRelayKey: {
     kind: "token",
     prefix: "",
     masked: true,

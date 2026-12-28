@@ -35,7 +35,6 @@ export type SkillGateProcessOptions = {
  * starts as fast: the kill needs nothing from the engine, what the gate
  * allocates and a crash in it stay out of the API's process, and the content
  * of a public repository is read with none of this process's environment.
- * The same runner as the secret scan (gitleaks.ts).
  */
 export function skillGateProcess(
   options: SkillGateProcessOptions = {},

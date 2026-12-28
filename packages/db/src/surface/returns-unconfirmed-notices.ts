@@ -14,6 +14,7 @@ export const returnsUnconfirmedNotices = {
   tellSession: (tx: Database, sessionId: string): Promise<unknown> =>
     enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
+      tells: message,
       text: (locale) =>
         slackNoticeText(locale ?? DEFAULT_USER_LOCALE, { message }),
       dedupeKey: (_workspaceId, linkId) => `returns_unconfirmed:${linkId}`,

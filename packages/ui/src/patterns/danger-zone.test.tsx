@@ -8,7 +8,7 @@ const { render } = await setupDom();
 const { DangerZone, DangerZoneRow } = await import("../index.ts");
 
 describe("DangerZone", () => {
-  test("빨간 제목이 이름인 구역 하나에 빨간 테두리 목록으로 행을 둔다", () => {
+  test("빨간 제목이 이름인 구역 하나에 다른 카드와 같은 목록으로 행을 둔다", () => {
     const { getByRole } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -23,7 +23,8 @@ describe("DangerZone", () => {
     const heading = getByRole("heading", { level: 2, name: "위험 구역" });
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
-    expect(list?.className).toContain("border-destructive");
+    expect(list?.className).toContain("shadow-card");
+    expect(list?.className).not.toContain("destructive");
     // 64 above the zone, less the gap a flex parent already adds.
     expect(region.className).toContain(
       "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
@@ -31,44 +32,6 @@ describe("DangerZone", () => {
     expect(list?.children[0]?.getAttribute("data-slot")).toBe(
       "danger-zone-row",
     );
-  });
-
-  test("행은 설정 행과 같은 배치다: 제목·설명은 왼쪽 열에만 있고, 버튼은 오른쪽 열에서 행 전체의 세로 가운데에 있으며 폰에서도 내려가지 않는다", () => {
-    const { getByRole, getByText } = render(
-      <DangerZone title="위험 구역">
-        <DangerZoneRow
-          title="팀 삭제"
-          description="팀과 팀 구성원 목록이 지워지고, 이 팀이 관리하던 에이전트는 관리 팀을 잃습니다. 되돌릴 수 없습니다."
-          actionLabel="삭제"
-          onAction={() => {}}
-        />
-      </DangerZone>,
-    );
-    const classes = (element: Element | null | undefined) =>
-      element?.className.split(" ") ?? [];
-    const row = getByRole("listitem");
-    expect(row.getAttribute("data-slot")).toBe("danger-zone-row");
-    for (const name of ["grid", "grid-cols-[minmax(0,1fr)_auto]"]) {
-      expect(classes(row)).toContain(name);
-    }
-    for (const name of ["flex-col", "sm:flex-row", "sm:items-start"]) {
-      expect(classes(row)).not.toContain(name);
-    }
-    const title = getByText("팀 삭제").parentElement;
-    expect(classes(title)).toContain("col-start-1");
-    const lines = getByText(/되돌릴 수 없습니다/).parentElement;
-    expect(classes(lines)).toContain("col-start-1");
-    expect(classes(lines)).not.toContain("col-span-2");
-    const slot = getByRole("button", { name: "팀 삭제" }).parentElement;
-    for (const name of [
-      "col-start-2",
-      "row-start-1",
-      "row-span-2",
-      "self-center",
-    ]) {
-      expect(classes(slot)).toContain(name);
-    }
-    expect(classes(slot)).not.toContain("self-start");
   });
 
   test("actionRef는 행의 버튼을 가리켜, 확인 창이 닫히면 초점을 돌려받을 수 있다", () => {
@@ -112,7 +75,7 @@ describe("DangerZone", () => {
     for (const name of [
       "flex",
       "flex-col",
-      "gap-4",
+      "gap-(--werft-space-heading)",
       "[--werft-row-padding-x:var(--werft-space-4)]",
     ]) {
       expect(inner.className.split(" ")).toContain(name);
@@ -171,24 +134,6 @@ describe("DangerZone", () => {
     expect(row === null).toBe(false);
   });
 
-  test("행 제목은 보통 글씨, 설명은 흐린 글씨다", () => {
-    const { getByText } = render(
-      <DangerZone title="위험 구역">
-        <DangerZoneRow
-          title="팀 삭제"
-          description="되돌릴 수 없습니다."
-          actionLabel="삭제"
-          onAction={() => {}}
-        />
-      </DangerZone>,
-    );
-    const title = getByText("팀 삭제");
-    expect(title.className.split(" ")).not.toContain("text-destructive");
-    const description = getByText("되돌릴 수 없습니다.");
-    expect(description.className).not.toContain("text-destructive");
-    expect(description.className.split(" ")).toContain("text-muted-foreground");
-  });
-
   test("행의 버튼은 빨간 글과 옅은 빨강 테두리이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {
     const user = await setupUser();
     let opened = 0;
@@ -210,7 +155,7 @@ describe("DangerZone", () => {
     expect(button.textContent).toBe("삭제");
     const classes = button.className.split(" ");
     expect(classes).toContain("text-destructive");
-    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).toContain("shadow-control");
     expect(classes).not.toContain("bg-destructive-solid");
     expect(classes).not.toContain("text-destructive-foreground");
     // A RowAction: 28px, width from the label down to the 48px floor.

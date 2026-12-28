@@ -21,19 +21,18 @@ function routes(patches: unknown[] = []) {
   };
 }
 
-describe("에이전트의 패키지 레지스트리 스위치", () => {
+describe("에이전트의 패키지 받기 스위치", () => {
   test("지금 값과 새 에이전트의 기본값을 보이고, 켜면 packages_enabled만 보낸다", async () => {
     const patches: unknown[] = [];
     renderAt(ACCESS, routes(patches));
     const section = (
-      await screen.findByRole("heading", { name: "패키지 레지스트리" })
+      await screen.findByRole("heading", { name: "패키지 받기" })
     ).closest("section");
     if (section === null) throw new Error("no section");
     const toggle = await within(section).findByRole("switch", {
       name: "공개 레지스트리에서 받기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(section.textContent).toContain("꺼짐");
     expect(section.textContent).toContain("새 에이전트 기본: 꺼짐");
     const user = await setupUser();
     await user.click(toggle);
@@ -45,7 +44,6 @@ describe("에이전트의 패키지 레지스트리 스위치", () => {
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
-    expect(section.textContent).toContain("켜짐");
   });
 
   test("어드민이 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {

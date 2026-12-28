@@ -6,7 +6,9 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
+  apiConnectionNote,
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   type ClaimInput,
   type CommandSource,
   type EnvironmentRun,
@@ -15,7 +17,7 @@ import {
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
-  type SecretKey,
+  type SecretBox,
   usableEnv,
   type WorkerBinding,
   type WorkerFence,
@@ -26,6 +28,7 @@ import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
   agentApiConnectionFields,
+  apiConnectionAddresses,
   envNameUnusable,
 } from "../extensions/index.ts";
 import {
@@ -91,14 +94,14 @@ export async function withSessionEnvironment(
   tx: Database,
   input: ClaimInput,
   binding: WorkerBinding,
-  secretKey: SecretKey | null,
+  standInKey: Buffer | null,
 ): Promise<WorkerBinding> {
   const repositoryOnWire = await claimRepositoryEnvironment(
     tx,
     fenceScope(binding),
     input.sessionEnvironment === true,
     input.reportsRepositoryCommands === true,
-    secretKey,
+    standInKey,
     input.attachedEnvironment === true,
     input.checksFiles === true,
   );
@@ -107,20 +110,28 @@ export async function withSessionEnvironment(
 
 /**
  * The message as handed to the worker; the stored one is unchanged. Judged
- * once the turn is this attempt's.
+ * once the turn is this attempt's. Without a secret key the claim made no
+ * stand-in, so there is none to tell of.
  */
 export async function withRepositoryInstructions(
   tx: Database,
   fence: WorkerFence,
   turn: { sequence: number },
-  { message }: { message: string },
+  {
+    message,
+    secretKey = null,
+  }: { message: string; secretKey?: SecretBox | null | undefined },
 ) {
-  const lines = await repositoryTurnInstructions(
-    tx,
-    fenceScope(fence),
-    turn.sequence,
-  );
-  return lines ? `${lines}\n\n${message}` : message;
+  const scope = fenceScope(fence);
+  const told = await turnToTell(tx, scope, turn.sequence);
+  if (!told) return message;
+  return [
+    secretKey === null ? null : await connectionLines(tx, told),
+    await repositoryLines(tx, scope, told),
+    message,
+  ]
+    .filter((part) => part !== null && part !== "")
+    .join("\n\n");
 }
 
 /** A turn whose input never reached the engine says nothing about the commands. */
@@ -186,27 +197,54 @@ export async function sessionStartCommands(db: Database, sessionId: string) {
 }
 
 /**
- * A stand-in under each variable name of the agent's connections. A name
+ * The fields of the agent's connections whose variables a session gets. A name
  * registered before it was blocked is left out here; the connection list says
  * which.
  */
-async function connectionStandIns(
+async function heldConnectionFields(
   db: Database,
-  secretKey: SecretKey,
-  of: { sessionId: string; workspaceId: string; agentId: string },
+  of: { workspaceId: string; agentId: string },
 ) {
   const fields = await agentApiConnectionFields(db, of);
-  return fields
-    .filter((field) => !envNameUnusable(field.envName))
-    .map((field) => ({
-      name: field.envName,
-      value: apiConnectionStandIn(
-        secretKey,
-        { sessionId: of.sessionId, ...field },
-        field,
+  return fields.filter((field) => !envNameUnusable(field.envName));
+}
+
+/** A stand-in under each variable name of the agent's connections. */
+async function connectionStandIns(
+  db: Database,
+  standInKey: Buffer,
+  of: { sessionId: string; workspaceId: string; agentId: string },
+) {
+  const fields = await heldConnectionFields(db, of);
+  return fields.map((field) => ({
+    name: field.envName,
+    value: apiConnectionStandIn(
+      standInKey,
+      { sessionId: of.sessionId, ...field },
+      field,
+    ),
+    source: "api_connection" as const,
+  }));
+}
+
+/** What the turn says of the stand-ins its worker's claim set. */
+async function connectionLines(db: Database, turn: ToldTurn) {
+  const { workspaceId, agentId } = turn;
+  if (agentId === null || !turn.valuesSet || !turn.shell) return null;
+  const fields = await heldConnectionFields(db, { workspaceId, agentId });
+  if (fields.length === 0) return null;
+  const addresses = await apiConnectionAddresses(
+    db,
+    fields.map(({ connectionId }) => connectionId),
+  );
+  return apiConnectionNote(
+    fields.map((field) => ({
+      ...field,
+      addresses: addresses.filter(
+        ({ connectionId }) => connectionId === field.connectionId,
       ),
-      source: "api_connection" as const,
-    }));
+    })),
+  );
 }
 
 /**
@@ -229,16 +267,26 @@ async function isLookAroundTurn(
 }
 
 /**
+ * What a claim's stand-ins are made with; null for one that takes none. Asked
+ * for before the claim's transaction, which holds rows while it runs.
+ */
+export const claimStandInKey = async (
+  box: SecretBox | null | undefined,
+  { sessionEnvironment }: Pick<ClaimInput, "sessionEnvironment">,
+): Promise<Buffer | null> =>
+  box && sessionEnvironment === true ? apiConnectionStandInKey(box) : null;
+
+/**
  * The gate has already refreshed the branches. Keep only capability flags on
  * the attempt. An installation with no secret key stores no connection key,
- * so it has no stand-in to hand out.
+ * so it has no `standInKey` and no stand-in to hand out.
  */
 export async function claimRepositoryEnvironment(
   db: Database,
   scope: AttemptScope,
   acceptsEnvironment: boolean,
   reportsResults: boolean,
-  secretKey: SecretKey | null,
+  standInKey: Buffer | null,
   setsAttached = false,
   checksFiles = false,
 ) {
@@ -264,10 +312,10 @@ export async function claimRepositoryEnvironment(
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
     const github =
-      secretKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
+      standInKey !== null && (await sessionLendsGitHub(tx, scope.session_id))
         ? GITHUB_STAND_IN_NAMES.map((name) => ({
             name,
-            value: githubStandIn(secretKey, scope.session_id),
+            value: githubStandIn(standInKey, scope.session_id),
             source: "api_connection" as const,
           }))
         : [];
@@ -282,9 +330,9 @@ export async function claimRepositoryEnvironment(
     if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
       return github.length ? { session_environment: github } : {};
     const standIns =
-      secretKey === null || session.agentId === null
+      standInKey === null || session.agentId === null
         ? []
-        : await connectionStandIns(tx, secretKey, {
+        : await connectionStandIns(tx, standInKey, {
             sessionId: scope.session_id,
             workspaceId: session.workspaceId,
             agentId: session.agentId,
@@ -621,135 +669,166 @@ export async function repositoryTurnInstructions(
   attachment?: string,
 ) {
   return db.transaction(async (tx) => {
-    const sessionId = scope.session_id;
-    const [current] = await tx
-      .select({
-        workspaceId: sessions.workspaceId,
-        agentId: agentIdOfRelease(sessions.agentReleaseId),
-        checkpoint: sessions.checkpointRevision,
-        spec: sessions.specSource,
-        acceptsEnvironment: attempts.acceptsSessionEnvironment,
-        reportsResults: attempts.reportsRepositoryCommands,
-        setsAttached: attempts.setsAttachedEnvironment,
-        turn: turns.id,
-      })
-      .from(sessions)
-      .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
-      .innerJoin(
-        turns,
-        and(eq(turns.sessionId, sessions.id), eq(turns.attemptId, attempts.id)),
-      )
-      .where(
-        and(
-          currentAttempt(scope),
-          eq(turns.sequence, sequence),
-          isNull(turns.endedAt),
-        ),
-      )
-      .for("update", { of: sessions });
-    if (!current?.workspaceId) return null;
-    const earlier = attachment
-      ? []
-      : await tx
-          .select({ sequence: turns.sequence, reason: turns.terminalReason })
-          .from(turns)
-          .where(
-            and(
-              eq(turns.sessionId, sessionId),
-              eq(turns.attemptId, scope.attempt_id),
-              lt(turns.sequence, sequence),
-            ),
-          )
-          .orderBy(turns.sequence);
-    // The engine has the commands once a turn that carries them reached it: a
-    // look-around run's turn carries none.
-    for (const turn of earlier) {
-      if (
-        !(BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
-          turn.reason,
-        ) &&
-        !(await isLookAroundTurn(tx, sessionId, turn.sequence))
-      )
-        return null;
-    }
-    if (await isLookAroundTurn(tx, sessionId, sequence)) return null;
-    // A claim for a look-around turn set no values, so a person who steps
-    // into that session gets them as text.
-    const [first] = earlier;
-    const lacksValues =
-      first !== undefined &&
-      (await isLookAroundTurn(tx, sessionId, first.sequence));
-    const configs = await sources(tx, sessionId);
-    if (!configs.length) return null;
-    const inputs: CommandSource[] = [];
-    for (const source of configs)
-      inputs.push({
-        ...source,
-        ...(await commandHistory(
-          tx,
-          sessionId,
-          source.repositoryId,
-          current.turn,
-        )),
-      });
-    const connectionNames = await connectionEnvironmentNames(
-      tx,
-      current.workspaceId,
-      current.agentId,
-    );
-    const tools = current.spec?.tools;
-    const result = repositoryHandover(inputs, {
-      connectionNames,
-      destination: attachment
-        ? { kind: "attachment", repositoryId: attachment }
-        : {
-            kind: "worker",
-            attemptId: brandedAttemptIdSchema.parse(scope.attempt_id),
-            previousTurnAttemptId: null,
-            acceptsEnvironment: current.acceptsEnvironment && !lacksValues,
-            sessionHasSavedCopy: current.checkpoint !== null,
-          },
-      shell: Array.isArray(tools) && tools.includes("Bash"),
-      reportsResults: current.reportsResults,
-      workerTakesValues: current.acceptsEnvironment,
-      workerSetsAttached: current.setsAttached,
-    });
-    const now = await dbNow(tx);
-    for (const delivery of result.deliveries) {
-      const { repositoryId, commit, moment, environmentHash, due, said } =
-        delivery;
-      const inserted = await tx
-        .insert(commands)
-        .values({
-          sessionId,
-          repositoryId,
-          turnId: current.turn,
-          attemptId: scope.attempt_id,
-          moment,
-          configCommit: commit,
-          configHash: environmentHash,
-          canReport: current.reportsResults && due,
-        })
-        .onConflictDoNothing()
-        .returning({ id: commands.repositoryId });
-      if (!inserted.length || !said) continue;
-      await recordEvent(tx, {
-        sessionId,
-        turnRowId: current.turn,
-        type: "system",
-        now,
-        payload: {
-          type: "system",
-          subtype: "repository_commands",
-          repository: repositoryId,
-          commit,
-          moment,
-          skipped: result.skippedEnv
-            .filter((item) => item.repositoryId === repositoryId)
-            .map((item) => item.reason),
-        },
-      });
-    }
-    return result.instructions;
+    const turn = await turnToTell(tx, scope, sequence, attachment);
+    return turn ? repositoryLines(tx, scope, turn, attachment) : null;
   });
+}
+
+type ToldTurn = NonNullable<Awaited<ReturnType<typeof turnToTell>>>;
+
+/**
+ * The turn being handed over, until its worker's engine has had one that says
+ * what the session starts with; null after that, and for a look-around run.
+ */
+async function turnToTell(
+  tx: Database,
+  scope: AttemptScope,
+  sequence: number,
+  attachment?: string,
+) {
+  const sessionId = scope.session_id;
+  const [current] = await tx
+    .select({
+      workspaceId: sessions.workspaceId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+      checkpoint: sessions.checkpointRevision,
+      spec: sessions.specSource,
+      acceptsEnvironment: attempts.acceptsSessionEnvironment,
+      reportsResults: attempts.reportsRepositoryCommands,
+      setsAttached: attempts.setsAttachedEnvironment,
+      turn: turns.id,
+    })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .innerJoin(
+      turns,
+      and(eq(turns.sessionId, sessions.id), eq(turns.attemptId, attempts.id)),
+    )
+    .where(
+      and(
+        currentAttempt(scope),
+        eq(turns.sequence, sequence),
+        isNull(turns.endedAt),
+      ),
+    )
+    .for("update", { of: sessions });
+  if (!current?.workspaceId) return null;
+  const earlier = attachment
+    ? []
+    : await tx
+        .select({ sequence: turns.sequence, reason: turns.terminalReason })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, sessionId),
+            eq(turns.attemptId, scope.attempt_id),
+            lt(turns.sequence, sequence),
+          ),
+        )
+        .orderBy(turns.sequence);
+  // The engine has the commands once a turn that carries them reached it: a
+  // look-around run's turn carries none.
+  for (const turn of earlier) {
+    if (
+      !(BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
+        turn.reason,
+      ) &&
+      !(await isLookAroundTurn(tx, sessionId, turn.sequence))
+    )
+      return null;
+  }
+  if (await isLookAroundTurn(tx, sessionId, sequence)) return null;
+  // A claim for a look-around turn set no values, so a person who steps
+  // into that session gets them as text.
+  const [first] = earlier;
+  const lacksValues =
+    first !== undefined &&
+    (await isLookAroundTurn(tx, sessionId, first.sequence));
+  const tools = current.spec?.tools;
+  return {
+    ...current,
+    workspaceId: current.workspaceId,
+    shell: Array.isArray(tools) && tools.includes("Bash"),
+    valuesSet: current.acceptsEnvironment && !lacksValues,
+  };
+}
+
+async function repositoryLines(
+  tx: Database,
+  scope: AttemptScope,
+  current: ToldTurn,
+  attachment?: string,
+) {
+  const sessionId = scope.session_id;
+  const configs = await sources(tx, sessionId);
+  if (!configs.length) return null;
+  const inputs: CommandSource[] = [];
+  for (const source of configs)
+    inputs.push({
+      ...source,
+      ...(await commandHistory(
+        tx,
+        sessionId,
+        source.repositoryId,
+        current.turn,
+      )),
+    });
+  const connectionNames = await connectionEnvironmentNames(
+    tx,
+    current.workspaceId,
+    current.agentId,
+  );
+  const result = repositoryHandover(inputs, {
+    connectionNames,
+    destination: attachment
+      ? { kind: "attachment", repositoryId: attachment }
+      : {
+          kind: "worker",
+          attemptId: brandedAttemptIdSchema.parse(scope.attempt_id),
+          previousTurnAttemptId: null,
+          acceptsEnvironment: current.valuesSet,
+          sessionHasSavedCopy: current.checkpoint !== null,
+        },
+    shell: current.shell,
+    reportsResults: current.reportsResults,
+    workerTakesValues: current.acceptsEnvironment,
+    workerSetsAttached: current.setsAttached,
+  });
+  const now = await dbNow(tx);
+  for (const delivery of result.deliveries) {
+    const { repositoryId, commit, moment, environmentHash, due, said } =
+      delivery;
+    const inserted = await tx
+      .insert(commands)
+      .values({
+        sessionId,
+        repositoryId,
+        turnId: current.turn,
+        attemptId: scope.attempt_id,
+        moment,
+        configCommit: commit,
+        configHash: environmentHash,
+        canReport: current.reportsResults && due,
+      })
+      .onConflictDoNothing()
+      .returning({ id: commands.repositoryId });
+    if (!inserted.length || !said) continue;
+    await recordEvent(tx, {
+      sessionId,
+      turnRowId: current.turn,
+      type: "system",
+      now,
+      payload: {
+        type: "system",
+        subtype: "repository_commands",
+        repository: repositoryId,
+        commit,
+        moment,
+        skipped: result.skippedEnv
+          .filter((item) => item.repositoryId === repositoryId)
+          .map((item) => item.reason),
+      },
+    });
+  }
+  return result.instructions;
 }

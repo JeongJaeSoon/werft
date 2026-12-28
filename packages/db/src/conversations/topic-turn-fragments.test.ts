@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -163,6 +163,7 @@ describe("topic turn fragments", () => {
     );
   const ref = () => ({ workspaceId, agentId, conversationId, topicId });
 
+  afterEach(() => client.close());
   beforeEach(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;
@@ -514,6 +515,7 @@ describe("topic turn fragments", () => {
       store: {
         ...createPostgresConversationReadToolStore(db),
         admit: async () => ({ outcome: "admitted", turn }),
+        askersOf: async () => ({ kind: "none" }),
         addDirectSources: async () => true,
         markInternalRead: async () => true,
       },
@@ -842,6 +844,7 @@ describe("topic turn fragments", () => {
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
     const checks = createTopicSessionChecks({
+      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
       contexts: contexts(),
       turns: {
         async previousTurn() {
@@ -874,7 +877,7 @@ describe("topic turn fragments", () => {
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
-          auth: { kind: "egress_token", token: ["wec", "t"].join("_") },
+          auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
         },
         call: { max_tokens: 1_024 },
         input: { id: randomUUID(), text },

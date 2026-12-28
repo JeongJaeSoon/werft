@@ -11,7 +11,7 @@ import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import type { ApprovalLayout } from "./session-actions.tsx";
 
-const { render, waitFor, act, fireEvent } = await setupDom();
+const { render, waitFor, act } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../provider.tsx");
@@ -347,7 +347,7 @@ describe("ApprovalInbox", () => {
     expect(document.activeElement?.tagName).toBe("H2");
   });
 
-  test("행에서 거부하면 까닭 칸 없이 까닭 없는 거부를 보낸다", async () => {
+  test("행에서 거절하면 한 번에 거절만 보낸다", async () => {
     const user = await setupUser();
     const view = renderInbox({
       open: [permission("req_1", "Bash")],
@@ -356,7 +356,6 @@ describe("ApprovalInbox", () => {
     const { posted } = view;
     await view.findByRole("button", { name: `Deny: Bash · ${SHORT}` });
     expect(view.queryByRole("textbox")).toBeNull();
-    expect(view.queryByRole("button", { name: "Add a reason" })).toBeNull();
     await user.click(
       view.getByRole("button", { name: `Deny: Bash · ${SHORT}` }),
     );
@@ -387,63 +386,24 @@ describe("ApprovalInbox", () => {
     });
   }
 
-  test.each([
-    ["Enter로", "{Enter}"],
-    ["Space로", "[Space]"],
-    ["클릭으로", ""],
-  ])("수신함에서 %s 펼치면 까닭 칸에 초점이 간다", async (_, press) => {
-    const user = await setupUser();
-    const initialFocus = document.activeElement;
-    const view = renderInbox({
-      open: [],
-      body: (
-        <InboxRequest
-          sessionId={SESSION_ID}
-          request={permission("req_1", "Bash")}
-          labels={{ allow: "Allow", deny: "Deny", showInput: "Show input" }}
-        />
-      ),
-    });
-    const toggle = view.getByRole("button", { name: "Add a reason" });
-    expect(document.activeElement === initialFocus).toBe(true);
-
-    if (press) {
-      toggle.focus();
-      await user.keyboard(press);
-    } else {
-      await user.click(toggle);
-    }
-    const field = view.getByRole("textbox", { name: "Why deny? (optional)" });
-    expect(document.activeElement === field).toBe(true);
-
-    fireEvent.click(toggle);
-    expect(
-      view.queryByRole("textbox", { name: "Why deny? (optional)" }),
-    ).toBeNull();
-    expect(document.activeElement === toggle).toBe(true);
-  });
-
-  test("받은 요청이 다른 에이전트에게 보내거나 스레드에 올릴 글이면 그 글을 접지 않고 줄 바꿈째 보이고, 다른 도구의 입력은 접는다", () => {
+  test("받은 요청은 보낼 글도 명령도 접지 않고 줄 바꿈째 모두 보인다", () => {
     const drawn = (request: PendingRequest) =>
       renderInbox({
         open: [],
-        body: (
-          <InboxRequest
-            sessionId={SESSION_ID}
-            request={request}
-            labels={{ allow: "Allow", deny: "Deny", showInput: "Show input" }}
-          />
-        ),
+        body: <InboxRequest sessionId={SESSION_ID} request={request} />,
       }).container;
+    const words = (root: Element) =>
+      root.querySelector('[data-slot="call-words"]');
     const text = `First.\n${"Next.\n".repeat(300)}Last.`;
     const written = drawn({
       ...permission("req_1", CONFIRMED_HAND_OFF_REQUEST_TOOL),
       input: { agent_id: "019a", title: "Sales", request: text },
     } as PendingRequest);
     expect(written.querySelector("details")).toBeNull();
-    expect(
-      written.querySelector('[data-slot="inbox-input"] pre')?.textContent,
-    ).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${text}`);
+    expect(words(written)?.textContent).toBe(`request${text}`);
+    expect(words(written)?.innerHTML).not.toContain("max-h-");
+    expect(written.textContent).toContain("agent_id019a");
+    expect(written.textContent).toContain("titleSales");
     expect(
       written.querySelectorAll('[data-slot="to-agent-note"]'),
     ).toHaveLength(1);
@@ -454,52 +414,55 @@ describe("ApprovalInbox", () => {
       input: { text },
     } as PendingRequest);
     expect(post.querySelector("details")).toBeNull();
-    expect(
-      post.querySelector('[data-slot="inbox-input"] pre')?.textContent,
-    ).toBe(`text:\n${text}`);
+    expect(words(post)?.textContent).toBe(`text${text}`);
     expect(post.querySelector('[data-slot="to-agent-note"]')).toBeNull();
 
-    const other = drawn(permission("req_2", "Bash"));
-    expect(other.querySelector("details")).not.toBeNull();
+    const command = `echo start\n${"echo next\n".repeat(300)}echo last`;
+    const other = drawn({
+      ...permission("req_2", "Bash"),
+      input: { command },
+    } as PendingRequest);
+    expect(other.querySelector("details")).toBeNull();
+    expect(other.querySelector('[data-slot="command-text"]')?.textContent).toBe(
+      command,
+    );
     expect(other.querySelector('[data-slot="to-agent-note"]')).toBeNull();
   });
 
-  const TEXT_REFUSALS = [
-    {
-      reason_code: "answer_too_long",
-      text: "With this text the answers to the agent would be too long, so it was not taken. The request is still open: shorten the text and send again.",
-    },
-    { reason_code: "something_else", text: "The request was refused." },
-  ];
-  for (const refusal of TEXT_REFUSALS) {
-    test(`거부 이유가 ${refusal.reason_code}로 거절되면 그 까닭을 보이고 이유는 칸에 남는다`, async () => {
+  test.each([
+    [
+      400,
+      "answer_too_long",
+      "With this text the answers to the agent would be too long, so it was not taken. The request is still open: shorten the text and send again.",
+    ],
+    [400, "something_else", "The request was refused."],
+    [409, "already_allowed", "This request was already allowed."],
+    [
+      409,
+      "already_allowed_session",
+      "This request was already allowed for the session.",
+    ],
+    [409, "already_denied", "This request was already denied."],
+    [409, "already_answered", "This request was already answered."],
+  ])(
+    "답이 %d %s로 받아지지 않으면 까닭을 말한다",
+    async (status, reason_code, text) => {
       const user = await setupUser();
       const view = renderInbox({
         open: [permission("req_1", "Bash")],
         refuse: {
-          status: 400,
+          status,
           error: {
-            code: "BAD_REQUEST",
+            code: status === 409 ? "REQUEST_EXPIRED" : "BAD_REQUEST",
             message: "refused",
-            details: { reason_code: refusal.reason_code },
+            details: { reason_code },
           },
         },
       });
-      await user.click(
-        await view.findByRole("button", { name: "Add a reason" }),
-      );
-      await user.type(
-        view.getByRole("textbox", { name: "Why deny? (optional)" }),
-        "not this file",
-      );
-      await user.click(view.getByRole("button", { name: "Deny" }));
-      await view.findByText(refusal.text);
-      const reason = view.getByRole("textbox", {
-        name: "Why deny? (optional)",
-      }) as HTMLInputElement;
-      expect(reason.value).toBe("not this file");
-    });
-  }
+      await user.click(await view.findByRole("button", { name: "Deny" }));
+      expect(await view.findByText(text)).toBeTruthy();
+    },
+  );
 
   test("답할 수 없는 사람에게는 행의 버튼이 막히고 이유가 보인다", async () => {
     const view = renderInbox({

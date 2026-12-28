@@ -22,6 +22,7 @@ import {
   answerAs,
   askingSession,
   askingWorld,
+  PERMISSION,
   QUESTION,
   toldPerson,
 } from "../testing/asking-session.ts";
@@ -120,9 +121,9 @@ function entry(kind: "reply" | "input_notice", dedupeKey: string, text = "x") {
     surfaceUserId: null,
     sessionLinkId: LINK,
     sessionId,
-    body: { text },
+    body: { text, ...(kind === "input_notice" && { from: "agent" }) },
     dedupeKey,
-  } satisfies SurfaceOutboxEntry;
+  } as SurfaceOutboxEntry;
 }
 
 /** Enqueues a post and marks it as Slack took it; its row's id. */
@@ -543,6 +544,85 @@ test("the web says what the agent does now, whom it waits on and where its messa
     slack_url: url,
   });
 });
+
+test.each([
+  ["deny", "denied", /^idle:1:cut/],
+  ["allow", "allowed", /^running:1/],
+] as const)(
+  "a permission decided on the web, %s, has its card drawn once more and for good, and nothing posted beside it",
+  async (decision, rendered, standing) => {
+    await ownApp();
+    await client.query(
+      `UPDATE agents SET conversation_rollout = 'on' WHERE id = $1`,
+      [agentId],
+    );
+    await client.query("SET session_replication_role = origin");
+    ({ sessionId, requestId } = await askingSession(
+      db,
+      world,
+      asker,
+      PERMISSION,
+    ));
+    await client.query("SET session_replication_role = replica");
+    await client.query(
+      "UPDATE session_links SET session_id = $1 WHERE id = $2",
+      [sessionId, LINK],
+    );
+    const prompt = cardKey(requestId);
+    const card = await posted("input_notice", prompt);
+    const line = await posted("reply", "progress:one");
+    await client.query(
+      "UPDATE slack_outbox SET kind = 'progress', progress_key = $2 WHERE id = $1",
+      [line.id, `progress:${LINK}`],
+    );
+    expect(await cards().markDue()).toBe(0);
+
+    expect(
+      await answerAs(db, asker, sessionId, {
+        request_id: requestId,
+        kind: "permission",
+        decision,
+      }),
+    ).toBe("ok");
+    expect(await cards().markDue()).toBe(1);
+    const lease = { limit: 5, leaseMs: 60_000, graceMs: 30_000 };
+    const [claim] = await cards().claim(lease);
+    if (claim === undefined) throw new Error("nothing due");
+    expect(claim.id).toBe(card.id);
+    expect(await cards().card(claim)).toMatchObject({
+      display: { state: "answered", decision },
+    });
+    expect(await cards().beginSend(claim, 1_000)).not.toBeNull();
+    expect(
+      await cards().finish(claim, { rendered, uncertainRev: 0, windowMs: 1 }),
+    ).toBe(true);
+
+    if (decision === "deny") {
+      await client.query(
+        `UPDATE turns SET status = 'interrupted', ended_at = now(),
+         terminal_reason = 'request_denied' WHERE session_id = $1`,
+        [sessionId],
+      );
+      await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
+        sessionId,
+      ]);
+    }
+    // A late pass, and the same card sent again, change nothing.
+    expect(await cards().markDue()).toBe(0);
+    expect(await cards().claim(lease)).toEqual([]);
+    expect(await store().enqueue(entry("input_notice", prompt))).toBe(
+      "duplicate",
+    );
+    const [told] = (await store().progressDue?.(10, 0)) ?? [];
+    expect(told?.state).toMatch(standing);
+    const rows = await db
+      .select({ dedupeKey: schema.slackOutbox.dedupeKey })
+      .from(schema.slackOutbox);
+    expect(rows.map(({ dedupeKey }) => dedupeKey).sort()).toEqual(
+      [prompt, "progress:one"].sort(),
+    );
+  },
+);
 
 test("the web shows nothing said in a turn whose message was deleted", async () => {
   await noted("Only the last choice is left.", null);

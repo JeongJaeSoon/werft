@@ -78,10 +78,10 @@ describe("에이전트 상세의 루틴 탭", () => {
     // badge. The table carries the prototype's slot names for the design check.
     expect(stateOf(first)).toEqual({ text: "켜짐", dot: "done" });
     expect(stateOf(second)).toEqual({ text: "멈춤", dot: "idle" });
-    expect(first.querySelector("[data-slot=badge]")?.textContent).toBe("일정");
-    expect(second.querySelector("[data-slot=badge]")?.textContent).toBe(
-      "둘러보기",
-    );
+    const kindOf = (row: HTMLElement) =>
+      within(row).getAllByRole("cell")[2]?.textContent;
+    expect([first, second].map(kindOf)).toEqual(["일정", "둘러보기"]);
+    expect(list.querySelector("[data-slot=badge]")).toBeNull();
     expect(list.getAttribute("data-slot")).toBe("table");
     expect(list.querySelectorAll("[data-slot=table-head]").length).toBe(6);
     expect(list.querySelectorAll("tbody [data-slot=table-row]").length).toBe(2);
@@ -124,8 +124,16 @@ describe("에이전트 상세의 루틴 탭", () => {
     const [name, ...rest] = within(row).getAllByRole("cell");
     expect(rest.filter((cell) => cell.hasAttribute("data-keep"))).toEqual([]);
     const summary = name?.querySelector("[data-slot=table-summary]");
+    for (const [cell, fact] of [
+      ["kind", rest[0]],
+      ["schedule", rest[1]],
+      ["place", rest[2]],
+      ["next", rest[3]],
+    ] as const) {
+      expect([cell, fact?.textContent]).not.toEqual([cell, ""]);
+      expect(summary?.textContent).toContain(fact?.textContent as string);
+    }
     expect(summary?.textContent).toContain("켜짐");
-    expect(summary?.textContent).toContain("평일 09:00 (Asia/Seoul)");
   });
 
   test("a row is one link to the routine's page and holds no button, so Enter on it opens the page", async () => {
@@ -224,6 +232,71 @@ describe("에이전트 상세의 루틴 탭", () => {
     expect(screen.getByRole("button", { name: "새 루틴" })).toBeDefined();
   });
 
+  for (const [locale, name, said] of [
+    ["ko", "루틴", "열린 제안 2"],
+    ["en", "Routines", "Open proposals 2"],
+    ["ja", "ルーティン", "未対応の提案 2"],
+  ] as const) {
+    test(`a row says how many proposals of its own are open, over every page of them, and the others say nothing (${locale})`, async () => {
+      const looks = routine({ name: "A", kind: "look_around", sources: [] });
+      const quiet = routine({ name: "B", kind: "look_around", sources: [] });
+      const proposal = (of: Routine | null, withheld = false) => ({
+        id: crypto.randomUUID(),
+        agent_id: AGENT_ID,
+        agent_name: "A",
+        routine:
+          of === null
+            ? null
+            : { id: of.id, name: of.name, run_id: crypto.randomUUID() },
+        opened_at: "2026-12-17T02:02:00.000Z",
+        expires_at: "2026-12-18T02:02:00.000Z",
+        title: withheld ? null : "T",
+        goal: withheld ? null : "T",
+        done_when: null,
+        words: null,
+        reason: null,
+        repository_reads: null,
+        slack_thread: null,
+        withheld,
+      });
+      const { api } = renderAt(
+        TAB,
+        {
+          ...agentServer().routes,
+          ...managerRoutes,
+          [`GET ${LIST}`]: () => listed([looks, quiet]),
+          "GET /v1/task-proposals": (request) =>
+            new URL(request.url).searchParams.has("cursor")
+              ? json(200, { items: [proposal(looks)], next_cursor: null })
+              : json(200, {
+                  items: [
+                    proposal(looks),
+                    proposal(null),
+                    proposal(quiet, true),
+                  ],
+                  next_cursor: "next",
+                }),
+        },
+        locale,
+      );
+      const list = await screen.findByRole("table", { name });
+      const [first, second] = (await bodyRows(list, 2)) as [
+        HTMLElement,
+        HTMLElement,
+      ];
+      await within(first).findByText(said);
+      expect(second.querySelector("[data-slot=badge]")).toBeNull();
+      expect(
+        api.calls
+          .filter((call) => call.path === "/v1/task-proposals")
+          .map((call) => call.search),
+      ).toEqual([
+        `?agent_id=${AGENT_ID}&limit=50`,
+        `?agent_id=${AGENT_ID}&limit=50&cursor=next`,
+      ]);
+    });
+  }
+
   test("a reader sees every routine and where it reports by channel id, and no way to make one", async () => {
     const mine = routine({ name: "내 것", created_by_user_id: USER_ID });
     const theirs = routine({ name: "남의 것" });
@@ -275,9 +348,9 @@ describe("에이전트 상세의 루틴 탭", () => {
       dot: "idle",
     });
     expect(rows[0]?.textContent).toContain("알 수 없는 일정 (Asia/Seoul)");
-    expect(rows[0]?.querySelector("[data-slot=badge]")?.textContent).toBe(
-      "알 수 없음",
-    );
+    expect(
+      within(rows[0] as HTMLElement).getAllByRole("cell")[2]?.textContent,
+    ).toBe("알 수 없음");
     expect(stateOf(rows[1] as HTMLElement)).toEqual({
       text: "알 수 없음",
       dot: "idle",
@@ -588,7 +661,7 @@ describe("에이전트 상세의 루틴 탭", () => {
         },
         locale,
       );
-      expect(await screen.findByText(schedule)).toBeDefined();
+      expect(await screen.findByRole("cell", { name: schedule })).toBeDefined();
       expect(screen.getByRole("tab", { name: title })).toBeDefined();
     });
   }

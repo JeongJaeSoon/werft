@@ -10,11 +10,17 @@ import { createPostgresConversationStore } from "../conversations/index.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, memberTeamMembers, sessions } from "../schema.ts";
+import { agents, agentUsage, memberTeamMembers, sessions } from "../schema.ts";
 import { renameAtomic } from "../sessions/rename-control.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
-import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import {
+  idOf,
+  joinTeam,
+  newTeam,
+  newWorkspaceAdmin,
+  person,
+} from "../testing/people.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -22,6 +28,7 @@ import {
 } from "../testing/spec-pins.ts";
 import {
   memoryFolderToldTo,
+  sessionAccessOf,
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
 import { lockRequester } from "./requester-locks.ts";
@@ -196,6 +203,67 @@ describe("a session that was handed a folder of the agent's memory", () => {
         ]);
       }
     }
+  });
+
+  test("before it is shared, whom it would let go on is what it lets them do then, and a team goes on when all of it does", async () => {
+    const team = await fixtureTeam(db, workspaceId);
+    const empty = await newTeam(db, people.admin);
+    await db
+      .update(memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(eq(memberTeamMembers.teamId, empty));
+    const names = ["maker", "mate", "newcomer", "admin", "outsider"] as const;
+    const foreign = await newWorkspaceAdmin(db);
+    const ask = async (id: string, ownerId = workspaceId) => {
+      const answer = await sessionAccessOf(db, ownerId, id, {
+        userIds: [...names.map((name) => idOf(people[name])), idOf(foreign)],
+        teamIds: [team, next, empty, await newTeam(db, foreign)],
+      });
+      const of = new Map<string, string>([
+        ...answer.users.map((u) => [u.user_id, u.access] as const),
+        ...answer.teams.map((t) => [t.team_id, t.access] as const),
+      ]);
+      return {
+        named: of.size,
+        view: names.filter((name) => of.get(idOf(people[name])) === "view"),
+        teams: [team, next, empty].map((id) => of.get(id)),
+        read: answer.memory_team_ids,
+      };
+    };
+    for (const folder of FOLDERS) {
+      const id = await session([folder]);
+      const held = OWNED.includes(folder);
+      const reads = (name: (typeof names)[number]) =>
+        !held || (READERS[name] as readonly Folder[]).includes(folder);
+      const says = (yes: boolean) => (yes ? "continue" : "view");
+      expect([folder, await ask(id)]).toEqual([
+        folder,
+        {
+          named: 8,
+          view: names.filter((name) => !reads(name)),
+          teams: [
+            says(reads("maker") && reads("mate")),
+            // The admin who made it leads it.
+            says(reads("newcomer") && reads("admin")),
+            says(!held),
+          ],
+          read:
+            folder === "team" ? [team] : folder === "nextTeam" ? [next] : [],
+        },
+      ]);
+      expect(await ask(await session([], id))).toEqual(await ask(id));
+      expect((await ask(id, idOf(foreign))).named).toBe(0);
+    }
+    // One who may not use its agent sends it nothing, whatever it has read.
+    const open = await session([]);
+    await db
+      .insert(agentUsage)
+      .values({ agentId, workspaceId, scope: "private" });
+    expect(await ask(open)).toMatchObject({
+      view: ["newcomer", "outsider"],
+      teams: ["continue", "view", "continue"],
+    });
+    await db.delete(agentUsage).where(eq(agentUsage.agentId, agentId));
   });
 
   const ACTS: Pick<SessionWrite, "action" | "act">[] = [

@@ -243,6 +243,8 @@ export const slackBlockActionsPayloadSchema = z.looseObject({
   channel: z.looseObject({ id: slackId }),
   message: z.looseObject({ ts: slackTs, thread_ts: slackTs.optional() }),
   trigger_id: z.string().min(1).max(256),
+  /** Where Slack takes a change to the message. */
+  response_url: z.string().max(512).optional(),
   actions: z
     .array(
       z.looseObject({
@@ -273,8 +275,7 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
   actions: slackBlockActionsPayloadSchema.shape.actions,
   /** What a form is opened with. */
   trigger_id: slackBlockActionsPayloadSchema.shape.trigger_id.optional(),
-  /** Where Slack takes a change to the message, which has no ts to edit. */
-  response_url: z.string().max(512).optional(),
+  response_url: slackBlockActionsPayloadSchema.shape.response_url,
   state: z
     .looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),

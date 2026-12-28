@@ -1362,15 +1362,15 @@ describe("a launch that moves off a retracted worker image", () => {
       .onConflictDoNothing();
   };
 
-  test("records the move on the session and tells its thread, in the language of whoever started it", async () => {
+  test("records the move on the session, and its thread is not told: nothing stopped and there is nothing to do", async () => {
     const w = await world();
-    const creator = await w.person("creator", { locale: "ko" });
+    const creator = await w.person("creator");
     await w.startSession(creator);
-    const link = await w.thread(creator);
+    await w.thread(creator);
     await signalled(w.sessionId);
     await launch(w.sessionId, RETRACTED);
     await signalled(w.sessionId);
-    const moved = await launch(w.sessionId, FIXED, [RETRACTED]);
+    await launch(w.sessionId, FIXED, [RETRACTED]);
 
     expect(await replaced(w.sessionId)).toEqual([
       {
@@ -1381,22 +1381,10 @@ describe("a launch that moves off a retracted worker image", () => {
         reason: "retracted",
       },
     ]);
-    const rows = await w.outbox();
-    expect(posts(rows)).toEqual([
-      {
-        kind: "model_notice",
-        channelId: CHANNEL,
-        threadTs: THREAD,
-        sessionLinkId: link,
-        slackUserId: null,
-      },
-    ]);
-    expect(rows[0]?.body.text).toContain("worker 이미지가 철회되어");
-    expect(rows[0]?.body.locale).toBe("ko");
-    expect(rows[0]?.dedupeKey).toContain(`:${moved.generation}:`);
+    expect(await w.outbox()).toEqual([]);
   });
 
-  test("a launch that is no move off a retracted image records and tells nothing", async () => {
+  test("a launch that is no move off a retracted image records nothing", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
@@ -1443,19 +1431,6 @@ describe("a launch that moves off a retracted worker image", () => {
         to: FIXED,
       }),
     ]);
-    expect(await w.outbox()).toHaveLength(1);
-  });
-
-  test("a session with no thread still records the move and writes no row", async () => {
-    const w = await world();
-    await w.startSession(null);
-    await signalled(w.sessionId);
-    await launch(w.sessionId, RETRACTED);
-    await signalled(w.sessionId);
-    await launch(w.sessionId, FIXED, [RETRACTED]);
-
-    expect(await replaced(w.sessionId)).toHaveLength(1);
-    expect(await w.outbox()).toEqual([]);
   });
 });
 
@@ -1541,8 +1516,13 @@ describe("a session stopped at a claim because its model left the list", () => {
 });
 
 describe("a session whose saves keep failing", () => {
-  const failing = (sessionId: string) =>
-    tellSavesFailing(db, { sessionId, pointerRevision: 1, unsavedTurn: null });
+  const failing = (sessionId: string, pushable = true) =>
+    tellSavesFailing(db, {
+      sessionId,
+      pointerRevision: 1,
+      unsavedTurn: null,
+      pushable,
+    });
   const notSaved = (
     sessionId: string,
     more: Partial<Parameters<typeof tellNotSaved>[1]> = {},
@@ -1552,7 +1532,7 @@ describe("a session whose saves keep failing", () => {
       pointerRevision: 1,
       unsavedTurn: null,
       tooLarge: false,
-      repository: true,
+      pushable: true,
       ...more,
     });
   /** Starts sending every queued post, and gives those that may go. */
@@ -1584,7 +1564,7 @@ describe("a session whose saves keep failing", () => {
       expect(await failing(w.sessionId)).toBeNull();
       expect(await failing(w.sessionId)).toBeNull();
       const post = await sending();
-      expect(post.texts).toEqual([savesFailingNoticeText("en")]);
+      expect(post.texts).toEqual([savesFailingNoticeText("en", true)]);
       // On its way: not known to have arrived.
       expect(await failing(w.sessionId)).toBeNull();
 
@@ -1651,21 +1631,21 @@ describe("a session whose saves keep failing", () => {
       "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
     ],
   ] as const)(
-    "says once a stretch that nothing is saved, in a muted thread too (%s, repository: %p)",
-    async (locale, repository, text) => {
+    "says once a stretch that nothing is saved, in a muted thread too (%s, pushable: %p)",
+    async (locale, pushable, text) => {
       const w = await world();
       const creator = await w.person("creator", { locale });
       await w.startSession(creator);
       await w.thread(creator, { muted: true });
-      await notSaved(w.sessionId, { repository });
+      await notSaved(w.sessionId, { pushable });
       const post = await sending();
       expect(post.texts).toEqual([text]);
       await post.taken("1762650000.000100");
-      await notSaved(w.sessionId, { repository });
+      await notSaved(w.sessionId, { pushable });
       expect(await w.outbox()).toHaveLength(1);
 
       // Saved since, and failing again.
-      await notSaved(w.sessionId, { repository, pointerRevision: 2 });
+      await notSaved(w.sessionId, { pushable, pointerRevision: 2 });
       expect((await sending()).texts).toEqual([text]);
     },
   );
@@ -1686,8 +1666,26 @@ describe("a session whose saves keep failing", () => {
     await earlier.taken("1762650000.000100");
 
     expect(await failing(w.sessionId)).toBeNull();
-    expect((await sending()).texts).toEqual([savesFailingNoticeText("en")]);
+    expect((await sending()).texts).toEqual([
+      savesFailingNoticeText("en", true),
+    ]);
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "asks for no push to GitHub where one would not help (%s)",
+    async (locale) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator);
+      await notSaved(w.sessionId, { pushable: false });
+      await failing(w.sessionId, false);
+      const { texts } = await sending();
+      expect(texts).toHaveLength(2);
+      for (const text of texts) expect(text).not.toContain("GitHub");
+      expect(savesFailingNoticeText(locale, true)).toContain("GitHub");
+    },
+  );
 
   test("a workspace over its limit has said so by its own line, for that reason only", async () => {
     const w = await world();
@@ -1721,10 +1719,17 @@ describe("a session whose saves keep failing", () => {
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
     await w.thread(creator, { muted: true });
-    const input = { sessionId: w.sessionId, turnSequence: 4, savedAt: NOW };
+    const input = {
+      sessionId: w.sessionId,
+      turnSequence: 4,
+      savedAt: NOW,
+      leftFor: "worker_replaced" as const,
+    };
     await enqueueUnsavedWorkNotice(db, input);
     await enqueueUnsavedWorkNotice(db, input);
-    expect((await sending()).texts).toEqual([unsavedWorkNoticeText("ko", NOW)]);
+    expect((await sending()).texts).toEqual([
+      unsavedWorkNoticeText("ko", NOW, "worker_replaced"),
+    ]);
   });
 });
 

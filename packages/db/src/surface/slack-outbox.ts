@@ -32,6 +32,7 @@ import type {
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
+  CHANNEL_SHARED_CODE,
   PROGRESS_STATE_TAIL,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
@@ -49,7 +50,6 @@ import {
   gte,
   inArray,
   isNull,
-  lte,
   ne,
   type SQL,
   sql,
@@ -96,9 +96,9 @@ import {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  countUntold,
   cutTurnAtSave,
   endedByPerson,
-  executionsJoined,
   expression,
   firstAnswerableTurnRow,
   firstTurnActor,
@@ -137,12 +137,11 @@ import {
   waitsAtSave,
   withHowItGoesOn,
   withoutNullNotes,
-  workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
-import { approvalWaits } from "./approval-wait-notices.ts";
+import { approvalRowHolds } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -169,9 +168,9 @@ import {
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
 import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
+import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
-  closingReportMode,
   completedPassed,
   completedWaits,
   endsProgressMessage,
@@ -180,6 +179,7 @@ import {
   mirrorsInstructions,
   owesInstruction,
   postsPrompts,
+  reportModeOf,
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
@@ -206,8 +206,11 @@ import {
   closeHeldOfFailedMirror,
   heldRowPlace,
   mirrorPosted,
+  receiptsOfRow,
+  settleUnsent,
 } from "./slack-input-holds.ts";
 import {
+  blockRate,
   claimedForThrows,
   nothingHoldsBack,
   outboxRowDue,
@@ -285,8 +288,6 @@ const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();
 const joinedRequests = pendingRequestsJoined();
 const joinedAttempts = attemptsJoined();
-const joinedLaunches = workerLaunchesJoined();
-const joinedExecutions = executionsJoined();
 // A turn that ended with something to post: its reply, its failure, or an
 // outcome an operator may yet confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
@@ -415,7 +416,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalRowHolds(db, row, alias === "o")}
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
@@ -1043,7 +1044,7 @@ export function createPostgresSlackOutboxStore(
         return rowsOf<unknown>(
           await tx.execute(sql`
         UPDATE session_links l SET closed_at = now(), closed_reason = c.reason,
-          report_mode = ${closingReportMode(sql.raw("l"))}
+          report_mode = ${reportModeOf(sql.raw("l"))}
         FROM (${closable(sql`AND l2.id IN (${ids})`)}) c
         WHERE l.id = c.id
         RETURNING l.id
@@ -1542,63 +1543,7 @@ export function createPostgresSlackOutboxStore(
       unnoticedSlackChannels(db, { limit, versions: noticeVersions }),
     untoldBudgetAlerts: (limit) => untoldBudgetAlerts(db, limit),
 
-    async capacityWaits(limit, waitedMs) {
-      // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.
-      const key = sql`'capacity_wait:' || ${sessionLinks.id} || ':' || ${joinedLaunches.executionId} || ':' || ${joinedLaunches.generation}`;
-      return db
-        .select({
-          sessionLinkId: sessionLinks.id,
-          sessionId: joinedSessions.id,
-          workspaceId: sessionLinks.workspaceId,
-          agentId: sessionLinks.agentId,
-          slackAppId: slackApps.id,
-          installationId: sessionLinks.installationId,
-          channelId: sessionLinks.channelId,
-          threadTs: sessionLinks.threadId,
-          locale: workLocale,
-          executionId: joinedLaunches.executionId,
-          generation: joinedLaunches.generation,
-        })
-        .from(joinedLaunches.table)
-        .innerJoin(
-          joinedExecutions.table,
-          eq(joinedExecutions.id, joinedLaunches.executionId),
-        )
-        .innerJoin(
-          joinedSessions.table,
-          eq(joinedSessions.id, joinedLaunches.sessionId),
-        )
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, joinedSessions.id))
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, sessionLinks.installationId),
-        )
-        .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .where(
-          and(
-            isNull(joinedLaunches.slotReleasedAt),
-            // Claimed before the pass cleared the wait: it runs already.
-            isNull(joinedLaunches.claimedAttemptId),
-            eq(joinedExecutions.desiredState, "running"),
-            lte(
-              joinedLaunches.capacityWaitSince,
-              sql`clock_timestamp() - make_interval(secs => ${waitedMs / 1_000})`,
-            ),
-            // The threads that hear of a turn's failure hear of its wait.
-            isNull(sessionLinks.revokedAt),
-            eq(sessionLinks.muted, false),
-            reportsTurns(sql.raw('"session_links"')),
-            // A progress link's message says so in place (progressDue).
-            sql`NOT ${keepsProgressMessage(sql.raw('"session_links"'))}`,
-            isNull(sessionLinks.closedAt),
-            ne(slackInstallations.status, "revoked"),
-            sql`NOT EXISTS (SELECT 1 FROM ${t} o WHERE o.dedupe_key = ${key})`,
-          ),
-        )
-        .orderBy(asc(joinedLaunches.capacityWaitSince))
-        .limit(limit);
-    },
-
+    lateStarts: (limit) => lateStartsDue(db, limit),
     progressDue: (limit, waitedMs) => progressDue(db, limit, waitedMs),
 
     async workReportsDue(limit) {
@@ -2027,20 +1972,13 @@ export function createPostgresSlackOutboxStore(
             inputId: t.inputId,
             errorCode: t.errorCode,
             attempts: t.attempts,
+            receiptIds: receiptsOfRow,
           });
-        // A mirror closed here never reached Slack: what it held closes too.
-        // In id order, as every path that takes several inputs does.
-        for (const inputId of [
-          ...new Set(
-            closed.flatMap((row) =>
-              row.inputId === null ? [] : [row.inputId],
-            ),
-          ),
-        ].sort()) {
-          await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-        }
-        return closed.map(({ errorCode, attempts, inputId: _, ...row }) => ({
-          ...row,
+        await settleUnsent(tx, closed);
+        return closed.map(({ id, kind, channelId, errorCode, attempts }) => ({
+          id,
+          kind,
+          channelId,
           ...(errorCode === ANSWER_LATE_CODE && lateTried(attempts)),
         }));
       });
@@ -2236,12 +2174,8 @@ export function createPostgresSlackOutboxStore(
               ...released,
             })
             .where(and(fenced(fence), eq(t.status, "pending")))
-            .returning({ inputId: t.inputId });
-          for (const { inputId } of ended) {
-            if (inputId !== null) {
-              await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-            }
-          }
+            .returning({ inputId: t.inputId, receiptIds: receiptsOfRow });
+          await settleUnsent(tx, ended);
           return false as const;
         };
         // The channel's bindings before the row, as a stop of it takes them.
@@ -2602,32 +2536,25 @@ export function createPostgresSlackOutboxStore(
             threadTs: t.threadTs,
             progressTs: t.progressTs,
             kind: t.kind,
+            receiptIds: receiptsOfRow,
           });
         if (row === undefined) return false;
+        if (outcome.status === "failed" && row.receiptIds !== null) {
+          const off = outcome.errorCode === CHANNEL_SHARED_CODE;
+          await countUntold(tx, row.receiptIds, off);
+        }
         // The limit holds the install's other rows it covers too (claim,
         // beginSend): an edit's is chat.update's, a post's its channel's,
         // a progress update's post where its edit found none included.
         if (limitedMs !== null) {
-          const blocks = slackOutboxRateBlocks;
-          await tx
-            .insert(blocks)
-            .values({
-              installationId: row.installationId,
-              scope:
-                row.kind === "reaction"
-                  ? "reactions.add"
-                  : outcome.status === "pending" &&
-                      outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
-                    ? "chat.update"
-                    : `channel:${row.channelId}`,
-              blockedUntil: sql`now() + ${ms(limitedMs)}`,
-            })
-            .onConflictDoUpdate({
-              target: [blocks.installationId, blocks.scope],
-              set: {
-                blockedUntil: sql`greatest(${blocks.blockedUntil}, excluded.blocked_until)`,
-              },
-            });
+          const scope =
+            row.kind === "reaction"
+              ? "reactions.add"
+              : outcome.status === "pending" &&
+                  outcome.errorCode === SURFACE_EDIT_RATE_LIMITED_CODE
+                ? "chat.update"
+                : `channel:${row.channelId}`;
+          await blockRate(tx, row.installationId, scope, limitedMs);
         }
         // A post into the thread is a moment to show its status again soon;
         // an edit of one, or a reaction, is not.

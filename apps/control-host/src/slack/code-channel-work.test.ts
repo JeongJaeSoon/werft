@@ -414,6 +414,25 @@ const OUTSIDE = {
   },
 };
 
+const GUEST = "a guest is in the code channel";
+const SILENT = "Slack does not say who is in the code channel";
+
+/**
+ * Who else is there when `way` asks. Who keeps work from being given out is
+ * one rule's answer, tested where it is made (slack-code-channel-gate.test.ts);
+ * here every way meets a guest, and each place that asks the rule (a
+ * conversation's turn, a proposal's press, a routine's pass) meets no answer.
+ */
+const whoElse = (way: string, origin: Origin): (keyof typeof OUTSIDE)[] => {
+  if (origin === "private_channel") return [GUEST];
+  if (way === "a mention in another thread") {
+    return Object.keys(OUTSIDE) as (keyof typeof OUTSIDE)[];
+  }
+  return way === "a proposal's [Start]" || way === "a routine's run"
+    ? [GUEST, SILENT]
+    : [GUEST];
+};
+
 describe.each(["public_channel", "private_channel"] as const)(
   "work of a %s in a code channel",
   (origin) => {
@@ -434,7 +453,7 @@ describe.each(["public_channel", "private_channel"] as const)(
         expect(out.alone).toEqual([]);
       });
 
-      test.each(Object.keys(OUTSIDE) as (keyof typeof OUTSIDE)[])(
+      test.each(whoElse(name, origin))(
         "is not given it when %s",
         async (who) => {
           const work = await movedWork(origin);
@@ -526,17 +545,26 @@ const STOPS = {
   },
 };
 
-describe.each(Object.keys(STOPS) as (keyof typeof STOPS)[])(
+const STOPPED = Object.keys(STOPS) as (keyof typeof STOPS)[];
+
+// Every way meets every stop once, half of them before the stop and half
+// after it. That each stop ends every kind of post at both times is
+// emergency-stop-posts.test.ts.
+describe.each(STOPPED)(
   "[보안] with a guest in the code channel and an emergency stop of the %s",
   (whose) => {
     const { stop, turnOn } = STOPS[whose];
+    const half = (rest: number) =>
+      Object.keys(WAYS).filter(
+        (_, at) => (at + STOPPED.indexOf(whose)) % 2 === rest,
+      );
     /** The new posts of a pass, the stop's own line aside. */
     const newPosts = async () =>
       (await c.pass()).filter(
         ({ kind, edits }) => edits === null && kind !== "emergency_stop_notice",
       );
 
-    test.each(Object.keys(WAYS))(
+    test.each(half(0))(
       "%s says nothing in either place, nor once the stop is over",
       async (name) => {
         const work = await movedWork("public_channel");
@@ -554,7 +582,7 @@ describe.each(Object.keys(STOPS) as (keyof typeof STOPS)[])(
       },
     );
 
-    test.each(Object.keys(WAYS))(
+    test.each(half(1))(
       "%s says nothing in either place when it comes to the work after the stop",
       async (name) => {
         const work = await movedWork("public_channel");

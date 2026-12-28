@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { SecretKey } from "@werft-ai/platform";
+import { SecretKey, wrappedKeyBox } from "@werft-ai/platform";
+import { fakeKeyWrapper } from "@werft-ai/platform/testing/key-wrapper";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -23,6 +24,7 @@ import {
 import {
   createPostgresMonitoringStore,
   type MonitoringStore,
+  readMonitoringTargets,
 } from "./store.ts";
 
 let client: PGlite;
@@ -47,6 +49,7 @@ const save = (change: Partial<Parameters<MonitoringStore["save"]>[0]> = {}) =>
   store.save({
     target: target(),
     signals: ["traces", "logs"],
+    includeContent: false,
     credential: { value: newToken() },
     ifRevision: null,
     audit: audit(),
@@ -260,6 +263,18 @@ test("a credential sealed under another master key reads as unreadable", async (
   expect((await other.open())?.credential).toBe("unreadable");
 });
 
+test("under a key service a credential opens, and while the service is away reading it fails instead of saying it is unreadable", async () => {
+  const kms = fakeKeyWrapper();
+  const started = () =>
+    createPostgresMonitoringStore(db, () => wrappedKeyBox(kms, ""));
+  store = started();
+  const value = newToken();
+  await save({ credential: { value } });
+  expect((await started().open())?.credential).toEqual({ value });
+  kms.failing = "no_answer";
+  await expect(started().open()).rejects.toMatchObject({ reason: "no_answer" });
+});
+
 test("an outcome is kept for the connection it was sent through, and a failure keeps when it last went", async () => {
   await save();
   const now = (await revision()) ?? 0;
@@ -331,4 +346,94 @@ test("a sender's token names its service until it runs out, and is stored by has
   expect(
     (await db.select().from(telemetrySenderTokens)).map((row) => row.service),
   ).toEqual(["werft-scheduler"]);
+});
+
+test("an engine's connection and the server's are apart, credential and all", async () => {
+  const key = newKey();
+  const server = createPostgresMonitoringStore(db, () => key);
+  const engine = createPostgresMonitoringStore(
+    db,
+    () => key,
+    "claude_agent_sdk",
+  );
+  const [serverValue, engineValue] = [newToken(), newToken()];
+  const change = {
+    signals: ["traces"] as const,
+    ifRevision: null,
+  };
+  await server.save({
+    ...change,
+    target: target(),
+    includeContent: false,
+    credential: { value: serverValue },
+    audit: audit(),
+  });
+  expect(await engine.read()).toBeNull();
+  await engine.save({
+    ...change,
+    target: target("https://engine.example.invalid/otlp"),
+    includeContent: true,
+    credential: { value: engineValue },
+    audit: audit(),
+  });
+
+  expect(await server.open()).toMatchObject({
+    includeContent: false,
+    credential: { value: serverValue },
+  });
+  expect(await engine.open()).toMatchObject({
+    includeContent: true,
+    credential: { value: engineValue },
+  });
+  expect(
+    (await readMonitoringTargets(db)).map((one) =>
+      "endpoint" in one ? one.endpoint : null,
+    ),
+  ).toEqual(
+    expect.arrayContaining([
+      "https://otlp.example.invalid/otlp",
+      "https://engine.example.invalid/otlp",
+    ]),
+  );
+
+  // At one revision and in one turn, so that only the source tells them apart.
+  const failure = { reason: "credential_refused" as const, status: 401 };
+  await server.recordOutcome({ revision: 1, signal: "traces", failure });
+  const failures = async () =>
+    [await server.read(), await engine.read()].map((one) => [
+      one?.revision,
+      one?.signals[0]?.failure?.reason,
+    ]);
+  expect(await failures()).toEqual([
+    [1, "credential_refused"],
+    [1, undefined],
+  ]);
+  for (const one of [server, engine])
+    expect(await one.claimMetricTurn(1, 0)).toEqual({ turn: 1, told: null });
+  await server.keepTold(1, { total: 5 });
+  expect(await engine.claimMetricTurn(1, 0)).toEqual({ turn: 2, told: null });
+
+  await engine.save({
+    ...change,
+    ifRevision: 1,
+    target: target("https://engine.example.invalid/otlp"),
+    includeContent: true,
+    credential: "keep",
+    audit: audit(),
+  });
+  expect(await failures()).toEqual([
+    [1, "credential_refused"],
+    [2, undefined],
+  ]);
+
+  await engine.disconnect(audit());
+  expect(await engine.read()).toBeNull();
+  expect(await server.open()).toMatchObject({
+    credential: { value: serverValue },
+  });
+});
+
+test("the server's own data is never set to carry words", async () => {
+  await expect(save({ includeContent: true })).rejects.toThrow();
+  expect(await store.read()).toBeNull();
 });

@@ -1,4 +1,5 @@
 import type {
+  ClaimEngineTelemetry,
   HideAsk,
   PermissionMode,
   RuntimeConfig,
@@ -45,8 +46,8 @@ export type CarriedAnswers = {
   }[];
   /**
    * Denied, not answered in time, or allowed by someone who may no longer
-   * approve: refused, asking neither auto mode nor the host, until an input
-   * brings none. Those the run holds itself stand beside them. Counts over
+   * approve: refused, whichever agent makes the call, asking neither auto
+   * mode nor the host, until an input brings none. Those the run holds itself stand beside them. Counts over
    * an allow for the same call.
    */
   refusedCalls?: readonly {
@@ -79,6 +80,19 @@ export type RuntimeMode =
       instructionsChanged?: true;
     };
 
+/**
+ * What the engine writes about itself and the OTLP address it writes to, on
+ * this host. The address holds no credential.
+ */
+export type TelemetryExport = {
+  endpoint: string;
+  signals: ClaimEngineTelemetry["signals"];
+  /** The words of the conversation, code and tools too. */
+  includeContent: boolean;
+  /** How counters are counted; null where no metric is taken. */
+  metrics: ClaimEngineTelemetry["metrics"];
+};
+
 export type RuntimeStartConfig = RuntimeMode & {
   correlationId: string;
   cwd: string;
@@ -107,6 +121,12 @@ export type RuntimeStartConfig = RuntimeMode & {
    * claim at every start, so never part of a checkpoint's fingerprint.
    */
   egressTrust?: { authorities: string; bundle: string };
+  /**
+   * Absent, the engine is told nothing of it and writes nothing. Turned on
+   * and off between two starts of one session, so never part of a
+   * checkpoint's fingerprint.
+   */
+  telemetry?: TelemetryExport;
   home: string;
   /**
    * The most this run may spend, in USD, as the engine estimates it. The

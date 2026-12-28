@@ -19,6 +19,8 @@ export interface ModelCallsMessages {
   readonly everyone: string;
   readonly managed: string;
   readonly period: string;
+  readonly oneDay: string;
+  readonly oneDayOnly: string;
   readonly periods: Readonly<Record<ModelCallPeriodName, string>>;
   readonly asOf: (at: string) => string;
   readonly results: Readonly<Record<ModelCallResult, string>>;
@@ -40,6 +42,8 @@ export interface ModelCallsMessages {
   readonly hiddenAgent: string;
   readonly noConnection: string;
   readonly noTitle: string;
+  /** A private channel the reader is not in. */
+  readonly privateChannel: string;
   readonly views: Readonly<Record<CallsView, string>>;
   readonly graph: string;
   readonly graphShows: string;
@@ -59,19 +63,22 @@ export interface ModelCallsMessages {
   readonly within95: string;
   readonly tookMedian: string;
   readonly unmatched: string;
+  /** Beside what a search found, when some channel could not be named. */
+  readonly channelsUnconfirmed: string;
   readonly nonePeriod: string;
   readonly before: string;
   readonly loading: string;
   readonly successRate: string;
   readonly seeInGraph: string;
   readonly seeFailed: (count: string) => string;
-  readonly seeSlow: (count: string) => string;
+  /** Opens and folds what the three figures are made of. */
+  readonly more: string;
+  readonly less: string;
   readonly tokens: (count: string) => string;
   readonly connections: string;
   readonly connectionsHelp: string;
   readonly firstResponseOf: (time: string) => string;
   readonly failedOf: (all: string, failed: string) => string;
-  readonly allSucceeded: (count: string) => string;
   readonly picked: (count: number) => string;
   readonly moreProblems: (count: number) => string;
   readonly normal: (count: number) => string;
@@ -116,11 +123,13 @@ export interface ModelCallsMessages {
   readonly csvOf: (count: string) => string;
   readonly noneWithNumber: string;
   readonly noneWithNumberNote: string;
+  readonly numberNeedsDay: (day: string) => string;
   readonly notByTrace: string;
   readonly clearNumber: string;
   readonly idle: (period: string) => string;
   readonly seePeriod: (period: string) => string;
   readonly foundBy: (what: string) => string;
+  readonly foundOn: (day: string, what: string) => string;
   readonly ofAll: (count: string) => string;
   readonly since: (at: string) => string;
   readonly toFirst: string;
@@ -149,8 +158,8 @@ export interface ModelCallsMessages {
   readonly inLog: string;
   readonly checkConnection: string;
   readonly busyWhy: string;
-  readonly refusedWhy: (status: number) => string;
-  readonly errorWhy: (status: number) => string;
+  readonly refusedWhy: string;
+  readonly errorWhy: string;
   readonly unreachedWhy: string;
   readonly interruptedWhy: string;
   readonly stoppedWhy: string;
@@ -166,6 +175,7 @@ export interface ModelCallsMessages {
   readonly nearInSession: string;
   readonly nearInConversation: string;
   readonly nth: (all: string, nth: string) => string;
+  readonly nthOn: (day: string, all: string, nth: string) => string;
   readonly onlySession: string;
   readonly onlyConversation: string;
   readonly tokensAndCost: string;
@@ -196,6 +206,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "워크스페이스 전체",
     managed: "관리하는 에이전트",
     period: "기간",
+    oneDay: "하루 고르기 (UTC)",
+    oneDayOnly:
+      "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
     periods: {
       "1h": "1시간",
       "6h": "6시간",
@@ -257,6 +270,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "볼 수 없는 에이전트",
     noConnection: "모르는 연결",
     noTitle: "제목 없는 세션",
+    privateChannel: "비공개 채널",
     views: {
       calls: "호출과 첫 응답",
       tokens: "토큰과 캐시",
@@ -281,19 +295,21 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     within95: "95%가 이 안에",
     tookMedian: "걸린 시간 중앙값",
     unmatched: "조건에 맞는 호출이 없습니다",
+    channelsUnconfirmed:
+      "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.",
     nonePeriod: "이 기간에는 호출이 없습니다",
     before: "기록하기 전입니다",
     loading: "불러오는 중입니다",
     successRate: "성공한 호출",
     seeInGraph: "그래프에서 보기",
     seeFailed: (count) => `실패 ${count}개 보기`,
-    seeSlow: (count) => `10초 넘게 걸린 ${count}개 보기`,
+    more: "자세히",
+    less: "간단히",
     tokens: (count) => `토큰 ${count}`,
     connections: "연결 상태",
     connectionsHelp: "연결 상태 설명",
     firstResponseOf: (time) => `첫 응답 ${time}`,
     failedOf: (all, failed) => `${all}개 중 ${failed}개 실패`,
-    allSucceeded: (count) => `${count}개 모두 성공`,
     picked: (count) => `${count}개 고름`,
     moreProblems: (count) => `문제 ${count}개 더`,
     normal: (count) => `정상 ${count}개`,
@@ -344,7 +360,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "번호 지우기",
     idle: (period) => `지난 ${period} 동안 모델을 부른 일이 없습니다.`,
     seePeriod: (period) => `${period} 보기`,
+    numberNeedsDay: (day) =>
+      `${day}까지의 호출이라면 맨 위 날짜 칸에서 호출한 날(UTC)을 고르세요.`,
     foundBy: (what) => `기간과 필터에 상관없이 찾았습니다. 찾은 것: ${what}`,
+    foundOn: (day, what) => `${day}의 호출에서 찾았습니다. 찾은 것: ${what}`,
     ofAll: (count) => `전체 ${count}개 가운데`,
     since: (at) =>
       `${at}부터 기록했습니다. 그 전의 호출은 숫자와 목록에 없습니다.`,
@@ -376,10 +395,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "연결 확인",
     busyWhy:
       "모델 회사가 요청을 더 받지 않았습니다. 잠시 뒤 자동으로 다시 보냅니다. 오래 이어지면 다른 모델로 바꾸세요.",
-    refusedWhy: (status) =>
-      `모델 회사가 이 연결의 키를 받지 않았습니다 (${status}). 연결의 키를 확인하세요.`,
-    errorWhy: (status) =>
-      `모델 회사가 오류로 답했습니다 (${status}). 첫 응답을 받기 전에 끝났습니다.`,
+    refusedWhy:
+      "모델 회사가 이 연결의 키를 받지 않았습니다. 연결의 키를 확인하세요.",
+    errorWhy: "모델 회사가 오류로 답했습니다. 첫 응답을 받기 전에 끝났습니다.",
     unreachedWhy:
       "모델 회사에서 아무 답도 받지 못했습니다. 연결의 주소와 네트워크를 확인하세요.",
     interruptedWhy:
@@ -400,6 +418,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "같은 세션의 앞뒤 호출",
     nearInConversation: "같은 대화의 앞뒤 호출",
     nth: (all, nth) => `${all}개 가운데 ${nth}번째`,
+    nthOn: (day, all, nth) => `${day} ${all}개 가운데 ${nth}번째`,
     onlySession: "이 세션의 호출만 보기",
     onlyConversation: "이 대화의 호출만 보기",
     tokensAndCost: "토큰과 비용",
@@ -433,6 +452,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "Whole workspace",
     managed: "Agents I manage",
     period: "Period",
+    oneDay: "Pick a day (UTC)",
+    oneDayOnly:
+      "Older calls are shown one day at a time. Pick a day in the date field at the top.",
     periods: {
       "1h": "1 hour",
       "6h": "6 hours",
@@ -494,6 +516,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "Agent you can't view",
     noConnection: "Unknown connection",
     noTitle: "Untitled session",
+    privateChannel: "Private channel",
     views: { calls: "Calls", tokens: "Tokens", speed: "First response" },
     graph: "Over time",
     graphShows: "What the graph shows",
@@ -514,19 +537,21 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     within95: "95% within",
     tookMedian: "Median time taken",
     unmatched: "No calls match",
+    channelsUnconfirmed:
+      "Some Slack channel names could not be checked, so some calls may be missing.",
     nonePeriod: "No calls in this period",
     before: "Before records began",
     loading: "Loading",
     successRate: "Successful calls",
     seeInGraph: "See it in the graph",
     seeFailed: (count) => `${count} failed`,
-    seeSlow: (count) => `${count} over 10 s`,
+    more: "Details",
+    less: "Less",
     tokens: (count) => `${count} tokens`,
     connections: "Connections",
     connectionsHelp: "What the connection states mean",
     firstResponseOf: (time) => `first response ${time}`,
     failedOf: (all, failed) => `${failed} of ${all} failed`,
-    allSucceeded: (count) => `all ${count} succeeded`,
     picked: (count) => `${count} picked`,
     moreProblems: (count) => `${count} more with problems`,
     normal: (count) => `${count} normal`,
@@ -580,7 +605,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "Clear the number",
     idle: (period) => `No model was called in the last ${period}.`,
     seePeriod: (period) => `See ${period}`,
+    numberNeedsDay: (day) =>
+      `If the call was made on ${day} or earlier, pick its day (UTC) in the date field at the top.`,
     foundBy: (what) => `Found whatever the period and filters are, by: ${what}`,
+    foundOn: (day, what) => `Found among the calls of ${day}, by: ${what}`,
     ofAll: (count) => `of ${count}`,
     since: (at) =>
       `Recorded since ${at}. Earlier calls are in neither the figures nor the list.`,
@@ -612,10 +640,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "Check the connection",
     busyWhy:
       "The provider took no more requests. It is sent again automatically after a moment. If this goes on, switch the model.",
-    refusedWhy: (status) =>
-      `The provider did not accept this connection's key (${status}). Check the connection's key.`,
-    errorWhy: (status) =>
-      `The provider answered with an error (${status}). The call ended before the first response.`,
+    refusedWhy:
+      "The provider did not accept this connection's key. Check the connection's key.",
+    errorWhy:
+      "The provider answered with an error. The call ended before the first response.",
     unreachedWhy:
       "No answer came from the provider. Check the connection's address and the network.",
     interruptedWhy:
@@ -636,6 +664,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "Calls before and after in this session",
     nearInConversation: "Calls before and after in this conversation",
     nth: (all, nth) => `${nth} of ${all}`,
+    nthOn: (day, all, nth) => `${nth} of ${all} on ${day}`,
     onlySession: "Only this session's calls",
     onlyConversation: "Only this conversation's calls",
     tokensAndCost: "Tokens and cost",
@@ -670,6 +699,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     everyone: "ワークスペース全体",
     managed: "管理するエージェント",
     period: "期間",
+    oneDay: "1日を選ぶ (UTC)",
+    oneDayOnly:
+      "古い呼び出しは1日ずつ表示します。いちばん上の日付欄で日付を選んでください。",
     periods: {
       "1h": "1時間",
       "6h": "6時間",
@@ -731,6 +763,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "表示できないエージェント",
     noConnection: "不明な接続",
     noTitle: "タイトルのないセッション",
+    privateChannel: "非公開チャンネル",
     views: { calls: "呼び出し", tokens: "トークン", speed: "初回応答" },
     graph: "時間ごとの変化",
     graphShows: "グラフに表示するもの",
@@ -751,19 +784,21 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     within95: "95%がこの時間以内",
     tookMedian: "所要時間の中央値",
     unmatched: "条件に合う呼び出しはありません",
+    channelsUnconfirmed:
+      "名前を確認できない Slack チャンネルがあるため、一部の呼び出しが含まれていない可能性があります。",
     nonePeriod: "この期間に呼び出しはありません",
     before: "記録を始める前です",
     loading: "読み込み中です",
     successRate: "成功した呼び出し",
     seeInGraph: "グラフで見る",
     seeFailed: (count) => `失敗 ${count}件`,
-    seeSlow: (count) => `10秒超 ${count}件`,
+    more: "詳しく",
+    less: "簡単に",
     tokens: (count) => `トークン ${count}`,
     connections: "接続の状態",
     connectionsHelp: "接続の状態の説明",
     firstResponseOf: (time) => `初回応答 ${time}`,
     failedOf: (all, failed) => `${all}件中${failed}件失敗`,
-    allSucceeded: (count) => `${count}件すべて成功`,
     picked: (count) => `${count}件選択`,
     moreProblems: (count) => `問題あり ほか${count}件`,
     normal: (count) => `正常 ${count}件`,
@@ -815,8 +850,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     clearNumber: "番号をクリア",
     idle: (period) => `過去${period}にモデルの呼び出しはありません。`,
     seePeriod: (period) => `${period}を見る`,
+    numberNeedsDay: (day) =>
+      `${day}以前の呼び出しなら、いちばん上の日付欄で呼び出した日（UTC）を選んでください。`,
     foundBy: (what) =>
       `期間とフィルターに関係なく見つけました。検索対象: ${what}`,
+    foundOn: (day, what) =>
+      `${day}の呼び出しから見つけました。検索対象: ${what}`,
     ofAll: (count) => `全${count}件のうち`,
     since: (at) =>
       `${at}から記録しています。それより前の呼び出しは数字にも一覧にもありません。`,
@@ -848,10 +887,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "接続を確認",
     busyWhy:
       "モデル提供会社がこれ以上リクエストを受け付けませんでした。少し後に自動で再送します。長く続く場合は別のモデルに変えてください。",
-    refusedWhy: (status) =>
-      `モデル提供会社がこの接続のキーを受け付けませんでした (${status})。接続のキーを確認してください。`,
-    errorWhy: (status) =>
-      `モデル提供会社がエラーを返しました (${status})。初回応答を受け取る前に終わりました。`,
+    refusedWhy:
+      "モデル提供会社がこの接続のキーを受け付けませんでした。接続のキーを確認してください。",
+    errorWhy:
+      "モデル提供会社がエラーを返しました。初回応答を受け取る前に終わりました。",
     unreachedWhy:
       "モデル提供会社から何も応答がありませんでした。接続のアドレスとネットワークを確認してください。",
     interruptedWhy:
@@ -873,6 +912,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nearInSession: "同じセッションの前後の呼び出し",
     nearInConversation: "同じ会話の前後の呼び出し",
     nth: (all, nth) => `${all}件中${nth}番目`,
+    nthOn: (day, all, nth) => `${day}の${all}件中${nth}番目`,
     onlySession: "このセッションの呼び出しだけを見る",
     onlyConversation: "この会話の呼び出しだけを見る",
     tokensAndCost: "トークンと費用",

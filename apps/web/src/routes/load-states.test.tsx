@@ -10,11 +10,8 @@ import {
   memberMe,
   memberPage,
 } from "../test-support/fake-api.ts";
-import {
-  appHarness,
-  type Routes,
-  WAITING_SESSIONS,
-} from "../test-support/render-app.tsx";
+import { overview, settledAdmin } from "../test-support/fake-overview.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -237,54 +234,15 @@ const RETRY_CASES: ReadonlyArray<{
           },
         ],
       }),
-    after: /^api\.example\.com:443$/,
+    after: /^api\.example\.com$/,
   },
   {
-    name: "홈의 지금 세션 수",
+    name: "현황의 오늘",
     path: "/",
-    routes: {
-      ...meOk,
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-    },
-    failingKey: "GET /v1/sessions/counts",
-    answer: () =>
-      json(200, {
-        counts: {
-          queued: 0,
-          running: 4321,
-          needs_input: 0,
-          idle: 0,
-          failed: 0,
-          stopped: 0,
-        },
-        total: 4321,
-      }),
+    routes: settledAdmin,
+    failingKey: "GET /v1/overview",
+    answer: () => json(200, overview({ day: { running: 4321 } })),
     after: /^4,321$/,
-  },
-  {
-    name: "홈의 내가 속한 팀",
-    path: "/",
-    routes: {
-      // Home lists a member's teams; an admin reaches them from the menu.
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-    },
-    failingKey: "GET /v1/my-teams",
-    answer: () =>
-      json(200, {
-        items: [
-          {
-            id: "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
-            name: "결제팀",
-            role: "member",
-          },
-        ],
-        next_cursor: null,
-      }),
-    after: /^결제팀$/,
   },
 ];
 
@@ -313,40 +271,6 @@ describe("불러오기 실패", () => {
         await within(screen.getByRole("main")).findByText(item.after),
       ).toBeTruthy();
       expect(source.calls).toBe(2);
-    });
-  }
-
-  for (const status of ["running", "needs_input"]) {
-    test(`현황: ${status} 세션 읽기만 실패해도 알린다`, async () => {
-      const routes: Routes = {
-        ...meOk,
-        "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/sessions/counts": () =>
-          json(200, {
-            counts: {
-              queued: 0,
-              running: 0,
-              needs_input: 0,
-              idle: 0,
-              failed: 0,
-              stopped: 0,
-            },
-            total: 0,
-          }),
-        "GET /v1/sessions": (request: Request) =>
-          new URL(request.url).searchParams.get("status") === status
-            ? failing()
-            : json(200, { items: [], next_cursor: null }),
-      };
-      // The harness answers the waiting list under its own key.
-      renderAt("/", {
-        ...routes,
-        ...(status === "needs_input" ? { [WAITING_SESSIONS]: failing } : {}),
-      });
-      const now = await screen.findByRole("region", { name: "지금" });
-      expect((await within(now).findByRole("alert")).textContent).toContain(
-        "서버가 응답하지 않습니다",
-      );
     });
   }
 

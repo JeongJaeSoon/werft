@@ -1,6 +1,7 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { UsingAgent } from "@werft-ai/contracts";
-import { Link, SettingRow, SettingsSection, Text } from "@werft-ai/ui";
+import { Link, SettingRow, SettingsSection } from "@werft-ai/ui";
+import { Fragment } from "react";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
 /** How many agents a table's cell names before it counts the rest. */
@@ -10,7 +11,7 @@ const NAMED_IN_DIALOG = 10;
 
 function AgentLink({ agent }: { readonly agent: UsingAgent }) {
   return (
-    <Link asChild>
+    <Link asChild variant="table" className="font-normal text-inherit">
       <RouterLink
         to="/agents/$id"
         params={{ id: agent.id }}
@@ -30,23 +31,17 @@ export function AgentNames({
 }) {
   const { t } = useI18n();
   if (agents === undefined) return null;
-  if (agents.length === 0)
-    return (
-      <Text as="span" variant="meta">
-        {t("usingAgents.none")}
-      </Text>
-    );
+  if (agents.length === 0) return "—";
   const more = agents.length - NAMED_IN_CELL;
   return (
-    <span className="flex min-w-0 flex-wrap gap-x-2">
-      {agents.slice(0, NAMED_IN_CELL).map((agent) => (
-        <AgentLink key={agent.id} agent={agent} />
+    <span className="min-w-0">
+      {agents.slice(0, NAMED_IN_CELL).map((agent, at) => (
+        <Fragment key={agent.id}>
+          {at === 0 ? null : ", "}
+          <AgentLink agent={agent} />
+        </Fragment>
       ))}
-      {more > 0 ? (
-        <Text as="span" variant="meta">
-          {t("usingAgents.more", { count: more })}
-        </Text>
-      ) : null}
+      {more > 0 ? ` ${t("usingAgents.more", { count: more })}` : null}
     </span>
   );
 }

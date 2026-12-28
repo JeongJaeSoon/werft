@@ -72,7 +72,7 @@ async function readOf(
     isAncestor: async () => github.ancestor ?? false,
     getRepository: async () => given(github.repository ?? {}),
     pullRequestsOpenedFrom: async (branch: string) =>
-      given(github.opened?.[branch] ?? []),
+      given(github.opened?.[branch] ?? []).map((openedAt) => ({ openedAt })),
   };
   let due = [{ endingId: randomUUID(), sessionId: SESSION, looks: [look] }];
   await createSessionEndingReads({

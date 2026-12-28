@@ -68,7 +68,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
 
 - **preflight と opt-out**: scheduler は起動初回 pass と設定変更時に probe volume で XFS バイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し（`DOCKER_HOST` 等のハッシュを `<SCHEDULER_STATUS_FILE>.quota-verified` に保存、`SCHEDULER_QUOTA_PREFLIGHT_MARKER` で伝達）、非対応環境では起動を拒否します。preflight 失敗時も `reclaimWorkspaces` を一度走らせてディスクを確保します。カーネルの容量強制なしで動かすには `EXECUTION_WORKSPACE_QUOTA=off` を明示します（worker が定期計測して超過 turn を停止、`WORKSPACE_ENFORCE` 無関係）。
 - **inode helper とイメージ検査**: 短命 helper コンテナ（`WORKER_IMAGE`、`CAP_SYS_ADMIN`・`MKNOD`、`NetworkMode none`、read-only rootfs）が `xfs_quota` で project `ihard`/`isoft` を設定し `ISOLATION_CONTRACT` 指紋に含めます。`/workspace` 以外の `VOLUME` 宣言があるイメージは `ImageVolumeError` で拒否されます。
-- **バイト容量の最小値（`1024` MiB）と復元余裕**: checkpoint 復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked `U`（既定 `checkpoint_workspace_limit_bytes` `10` GiB 以内、`256` MiB 超は `256` MiB 分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を段階的に消費します。
+- **バイト容量の最小値（`1024` MiB）と復元余裕**: checkpoint 復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked `U`（既定 `checkpoint_workspace_limit_bytes` `10` GiB 以内、`256` MiB 超は `256` MiB 分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を段階的に消費します。リモートリポジトリから受け取った履歴は `B` に入らず、復元時にリポジトリからもう一度受け取るため、リポジトリの履歴の大きさ `R` の分だけ空きが余計に必要です。セッションのディスクは、下の表のすべての段階に `R` を足して決めます。
 - **checkpoint の保存量とセッションのディスク**: `checkpoint_workspace_limit_bytes` の既定 `10` GiB は、既定のセッションのディスク（`4096` MiB）より大きいです。そのため既定の配備では、保存データが `10` GiB に届く前にセッションのディスクが先に埋まり、書き込みが `ENOSPC` で失敗します。この値を上げても、セッションのディスク（`EXECUTION_WORKSPACE_QUOTA_MB`、`worker.workspace.quotaMb`）を一緒に増やさなければ何も変わりません。復元は下の表のとおり `U` をディスクに書き戻すので、`U` がセッションのディスクから `2B + T + 256` MiB を引いた値を超えると、保存はできても復元の空きが足りません。管理者が変えた値は、保存が止まっていたセッションにも次の保存から適用されます。
 
 | 段階 | 同時占有 | 最大サイズ |
@@ -116,7 +116,7 @@ Werft は API key で呼ぶ削除 API を持ちません。セッションや会
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時、会話の削除時は本文のみ | なし |
 | 非表示の会話と依頼（`hidden_conversations`・`hidden_sessions`・`conversation_hide_requests`、内容なし） | PostgreSQL | 無期限（元に戻すと非表示の行は削除） | 元に戻したとき | なし |
 | Web DM・ターン詳細 Slack 本文キャッシュ | API メモリ | `30` 秒（最大 `1,000` スレッド） | 期限・LRU・API 再起動 | なし |
-| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。管理者削除の `admin_deleted` マーカーは Slack の削除通知まで維持） | reconciler | なし |
+| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。管理者削除の `admin_deleted` マーカーは Slack の削除通知まで維持）。エージェントを呼んだ投稿、またはオンにした DM の投稿が、処理を終える前に編集されたときは、編集後の本文を暗号化して保管し、その投稿を待つエージェントがなくなるか `15` 分たつと削除 | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「使っていないセッションの削除」 |
@@ -146,7 +146,7 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 
 ## 会話の非表示と削除 [#대화-숨기기와-삭제]
 
-個人情報や秘密の値が入った会話は、管理者がコンソールの**セッション > 非表示の会話**で非表示にします。単位は Slack スレッド 1 つ、または DM のトピック 1 つで、そこから開いたセッションと、そのセッションから分岐したセッション、[別のエージェントに任せた仕事](/sessions/waiting-and-resume#handoffs)のセッションも一緒に非表示になります。誰が何をできるかは[ロールと権限](/roles-and-permissions)を参照してください。
+個人情報や秘密の値が入った会話は、管理者がコンソールの**セッション > 非表示の会話**で非表示にします。単位は Slack スレッド 1 つ、または DM のトピック 1 つで、そこから開いたセッションと、そのセッションから分岐したセッションや[続きのセッション](/sessions/start#carry-on)、[別のエージェントに任せた仕事](/sessions/waiting-and-resume#handoffs)のセッションも一緒に非表示になります。何度分岐したり続けたりしたセッションも同じで、間のセッションが[整理](#안-쓰는-세션-정리)で削除されていても同じです。分岐したセッションと続きのセッションのうち、自分が閲覧できるものは管理者が外せます。外したセッションは、会話を削除した後も引き継いだ言葉とともに残ります。誰が何をできるかは[ロールと権限](/roles-and-permissions)を参照してください。
 
 ### 非表示にすると [#숨기면]
 
@@ -164,7 +164,7 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 - 期限が来ると、reconciler が会話のターンと入力、判断・関与の記録、チャンネル要約の行、提案、投稿した内容の本文を削除し、セッションの内容とファイルは 1 日 1 回動く [purge job](#안-쓰는-세션-정리) が削除します。そのため、期限から 1 日ほどはコンソールに「削除中」と表示されます。始まった後は元に戻せません。
 - 結果を確認できていない作業があって作業スペースを保存していたセッションも、保存期間を待たずに一緒に削除します。予約の画面がそのような作業の有無を知らせ、あったことは内容を含めずに監査記録へ残ります。
 - 予約した後にプライマリーオーナーが替わっても、予約はそのままです。残り時間が 1 日より短い場合は、替わった時点から 1 日に延びます。新しいプライマリーオーナーは、コンソール上部の案内で予約の件数と最も早い時刻を確認し、**非表示の会話**で取り消せます。サーバーコマンドで替えた場合も同じです。
-- セッションがあったこと、コスト、内容を含まない監査記録は残ります。Slack に投稿されたメッセージと[下に挙げたもの](#삭제해도-남는-것)も残ります。
+- セッションがあったこと、コスト、内容を含まない監査記録は残ります。開始した人、会話した場所、公開範囲も残り、そのセッションから来た[メモリを誰が見られるか](/agents/memory#earlier-memory)を決めるのに使います。Slack に投稿されたメッセージと[下に挙げたもの](#삭제해도-남는-것)も残ります。
 - 削除したスレッドは閉じたままです。そこでもう一度エージェントを呼ぶと、新しいスレッドで話すよう答え、セッションは開きません。この返答は非表示にした時から一度だけなので、すでに返していればそれ以上は答えません。
 - 移した先のコードチャンネルがあれば、削除が終わった後に Slack でアーカイブします。アーカイブできなくても、削除はそのまま終わります。数時間やり直してもできなければチャンネルは開いたままにし、アーカイブできなかったことだけを監査記録に残します。そのようなチャンネルは Slack で直接アーカイブしてください。
 - 削除の前に[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を書き、書けなければ次の回に延ばします。そのため、古いバックアップから復元してももう一度削除します。非表示の記録も同じ場所に残り、非表示にする前のバックアップから復元するともう一度非表示にします。
@@ -230,7 +230,7 @@ lease（`5` 分）内に使用量報告がない呼び出しは、いくら使�
 
 セッションルール「監査記録のコピーをファイル保存先に置く」（既定はオフ）をオンにすると、reconciler がこの設置のすべてのワークスペースの監査行を checkpoint bucket の `audit-log/` の下にコピーします。会社の SIEM はこのオブジェクトを読みます。Werft が SIEM へ直接送ることはありません。object store をオフにした設置ではオンにできません。
 
-- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前の行も対象です。オフの間の行は、再びオンにするとコピーします。秘密の値は隠します。会話の内容はこれらの表にありません。
+- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前の行も対象です。オフの間の行は、再びオンにするとコピーします。秘密の値は隠します。会話の内容はこれらの表にありません。`receipts` の行は保存されたとおりにコピーし、アドレスからはログイン情報とクエリを除きます。
 - **DB の行はそのままです。** コピーしても DB から消さないため、DB とバックアップの大きさは減りません。
 - **確認できたものだけを完了とします。** オブジェクトを保存し、読み直して一致したときだけ完了と記録します。失敗したものは次の回に送り直します。そのため、同じ行が二つあることはあっても、欠けることはありません。
 - **ロックします。** 保護モードが `locked` なら、オブジェクト version に legal hold を付けます。消す必要があるときは、運用者がその version の legal hold を解除してから消します。checkpoint の整理とセッションの完全削除は `audit-log/` に触れません。bucket の期限 lifecycle も設けません。
@@ -249,6 +249,7 @@ lease（`5` 分）内に使用量報告がない呼び出しは、いくら使�
 SIEM をつなぐときは次を守ります。
 
 - **読み取り権限は `audit-log/` に絞ります。** bucket 全体を読めるようにすると、checkpoint と会話の原文まで読まれます。
+- **読める人も絞ります。** コピーには、画面ではプライマリーオーナーにだけ表示する値（例: エージェントの削除で消えたメモリファイルの数）も入っています。bucket を読める人をそれに合わせて制限します。
 
 ```json
 {

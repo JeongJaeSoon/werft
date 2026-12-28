@@ -1,5 +1,6 @@
 export * from "./canonical-json.ts";
 export * from "./conversation-bounds.ts";
+export * from "./conversation-turn-requester.ts";
 export * from "./copied-text.ts";
 export * from "./egress-purpose.ts";
 export * from "./error.ts";
@@ -8,12 +9,13 @@ export {
   type WorkspaceEnforce,
   workspaceEnforceSchema,
 } from "./execution.ts";
-export * from "./former-name.ts";
 export * from "./ids.ts";
 export * from "./message-text.ts";
 export * from "./named-person.ts";
 export * from "./provider-kind.ts";
+export * from "./quoted-text.ts";
 export * from "./record.ts";
+export * from "./remember-rule.ts";
 export * from "./runtime-spec.ts";
 export * from "./session-share-scope.ts";
 export * from "./setting-definition.ts";

@@ -45,8 +45,13 @@ export function discover(cwd: string, filters: string[]): string[] {
   return files.sort();
 }
 
-/** Every file `bun run test` runs in the repository at `cwd`. */
+/** Files a ci.yml job of their own runs, on its own plan, and no job of the suite. */
+export const OWN_JOB_FILES = ["tests/test-ops.test.ts"];
+
+/** Every file `bun run test` runs in the repository at `cwd`, but OWN_JOB_FILES. */
 export function suiteFiles(cwd: string): string[] {
   const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
-  return discover(cwd, testFilters(pkg.scripts.test));
+  return discover(cwd, testFilters(pkg.scripts.test)).filter(
+    (path) => !OWN_JOB_FILES.includes(path),
+  );
 }

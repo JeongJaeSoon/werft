@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       from_release:
-        description: 'vX.Y.Z to upgrade from; previous: the newest release this commit comes after; none: this checkout on both sides (the rollback and list steps)'
+        description: 'vX.Y.Z to upgrade from; previous: the newest published release this commit comes after; none: this checkout on both sides (the rollback and list steps)'
         required: false
         default: previous
       runtimes:
@@ -66,9 +66,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           WANT: ${{ inputs.from_release || 'previous' }}
           RELEASING: ${{ steps.detect.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          previous="$(git tag --list 'v*' --sort=-v:refname --no-contains HEAD |
-            awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }')"
+          previous="$(scripts/lib/release-tags.sh before-head)" || previous=""
           case "$EVENT:$WANT" in
             push:*) from="$([ -z "$RELEASING" ] || jq -cn --arg p "$previous" '[$p]')" ;;
             schedule:*) from="$(jq -cn --arg p "$previous" '[$p, "none"]')" ;;
@@ -76,7 +77,7 @@ jobs:
             *) from="$(jq -cn --arg p "$WANT" '[$p]')" ;;
           esac
           if [ -n "$from" ] && jq -e 'any(.[]; . == "")' <<<"$from" >/dev/null; then
-            echo "::error::no release tag comes before $(git rev-parse HEAD)"
+            echo "::error::found no published release before $(git rev-parse HEAD) to upgrade from"
             exit 1
           fi
           echo "from: ${from:-nothing to run}"
@@ -134,7 +135,8 @@ jobs:
         # The stand-ins come from the same mirror as the bun base.
         run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/upgrade.sh
       # Public: the logger masks secrets, every credential in this cluster is
-      # made for the run and gone with it, and its messages are the script's own.
+      # made for the run and gone with it, its messages are the script's own, and
+      # Postgres logs no parameters (deploy/kind/deps.yaml).
       - if: failure() || steps.upgrade.outputs.failed_turns == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

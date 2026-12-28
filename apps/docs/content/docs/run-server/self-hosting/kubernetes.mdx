@@ -149,7 +149,7 @@ config:
 
 worker Pod 하나가 `worker.memoryMb`(기본 4608MiB)를 예약하므로 동시 작업 세션 수는 대략 노드 allocatable / `worker.memoryMb`다. allocatable 16GiB 단일 노드면 둘쯤이다. 작은 노드는 [작은 노드와 시험 설치](/run-server/self-hosting/capacity#작은-노드와-시험-설치)의 values 예시를 본다. 설치 뒤 `helm` NOTES에도 같은 계산이 나온다.
 
-콘솔 공개 주소는 같은 values 파일의 `api.extraEnv`에 `CONSOLE_ORIGIN`(`scheme://host[:port]`)으로 넣는다. AWS 내부망 ALB면 그 Ingress host, 그 밖의 클러스터면 [5단계](#5-aws-밖-클러스터의-콘솔-접속)의 reverse proxy 주소다.
+콘솔 공개 주소는 같은 values 파일의 `api.extraEnv`에 `CONSOLE_ORIGIN`(`scheme://host[:port]`)으로 넣는다. Ingress로 열면 그 Ingress host, 아니면 [5단계](#5-aws-밖-클러스터의-콘솔-접속)의 reverse proxy 주소다.
 
 ```yaml
 api:
@@ -157,7 +157,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 된다. 다만 Slack 앱 생성, Slack·GitHub 계정 연결, GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증은 시작할 수 없다. Slack 이벤트 주소도 이 값에서 계산하므로 이벤트를 콘솔 주소로 받으면 https origin을 넣는다. 다른 공개 입구로 받으면 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤에 바꾸려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 된다. 다만 Slack 앱 생성, Slack·GitHub 계정 연결, GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증은 시작할 수 없다. Slack 이벤트 주소도 이 값에서 계산하므로 이벤트를 콘솔 주소로 받으면 https origin을 넣는다. 다른 공개 입구로 받으면 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "Slack 알림을 받는 주소"에 그 https 주소를 저장한다. 설치 뒤에 바꾸려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -239,9 +239,29 @@ sudo crictl pull '<worker-image>'
 
 ### 5. AWS 밖 클러스터의 콘솔 접속
 
-AWS에서는 [접속 경로의 내부망 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb)로 콘솔을 연다. chart의 콘솔 Ingress(`ingress.console.enabled`)는 `ingress.className`이 `alb`일 때만 만들어진다. 그 밖의 클러스터(k3s, GKE 등)에서 `ingress.enabled`를 켜면 `/v1`·`/docs`·`/healthz`·`/readyz`만 전달하고 콘솔(`/`)은 열지 않는다.
+AWS에서는 [접속 경로의 내부망 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb)로 콘솔을 연다. 그 밖의 클러스터(k3s, GKE 등)에서는 클러스터의 Ingress controller로 열거나, Ingress 없이 port-forward와 reverse proxy로 연다.
 
-AWS 밖에서는 클러스터에 닿는 호스트에 loopback port-forward를 systemd로 계속 띄워 두고, 그 앞에 `/internal`을 거절하는 TLS reverse proxy를 둔다. 콘솔용 Ingress를 직접 만드는 방식은 controller(k3s 기본 Traefik 등)마다 `/internal`을 막는 동작이 달라 지원하지 않는다.
+**Ingress controller로 열기.** 설치별 values 파일에서 `ingress.className`에 controller의 IngressClass 이름을 넣고 콘솔을 켠다. 이름은 `kubectl get ingressclass`로 확인한다(k3s 기본은 `traefik`). 이름이 비어 있으면 chart가 render를 거부한다. ALB가 아닌 controller에서 확인한 것은 chart의 render까지이고, 실제 controller로 접속해 보지는 않았다.
+
+```yaml
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: <console-host>
+  tls:
+    - hosts: [<console-host>]
+      secretName: <tls-secret>
+  console:
+    enabled: true
+```
+
+- 3단계의 `CONSOLE_ORIGIN`에는 `https://<console-host>`를 넣는다. controller는 `Host` 헤더를 그대로 넘겨야 한다.
+- 이벤트 스트림(SSE)이 끊기지 않게 응답 buffering을 끄고 idle timeout을 300초 이상으로 둔다. 설정하는 방법은 controller마다 다르며, 필요한 annotation은 `ingress.annotations`에 넣는다.
+- 이 입구도 내부망에서만 닿게 한다. Slack이 부를 공개 입구는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)로 따로 둔다.
+- worker용 `/internal`은 이 Ingress가 가리키지 않는 `werft-api-internal`의 3200번에만 있다. 적용한 뒤 `curl -si -X POST https://<console-host>/internal/worker/x`가 `404`인지 확인한다. ALB와 달리 api가 답하므로 `content-type`은 `application/json`이다.
+
+**port-forward와 reverse proxy로 열기.** 클러스터에 닿는 호스트에 loopback port-forward를 systemd로 계속 띄워 두고, 그 앞에 `/internal`을 거절하는 TLS reverse proxy를 둔다.
 
 1. `/etc/systemd/system/werft-console.service`를 작성한다. `<kubectl>`은 `command -v kubectl`의 절대 경로, `<kubeconfig>`는 클러스터 kubeconfig 경로(k3s는 `/etc/rancher/k3s/k3s.yaml`)다.
 
@@ -275,7 +295,7 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-3. 앞단 TLS reverse proxy는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)의 콘솔 입구 `server` 블록을 upstream `127.0.0.1:3000`으로 쓴다. proxy는 `/internal`을 거절하고, `Host` 헤더를 유지하며, SSE buffering을 끈다. 3단계의 `CONSOLE_ORIGIN`에 이 proxy의 https origin을 넣는다. ALB든 다른 controller든 직접 둔 proxy든, 경로에 백슬래시(`\`)나 `%5C`가 든 요청은 앞단에서 `400`으로 막는다. Bun이 백슬래시를 `/`로 바꿔 `/x/..\internal/x`가 `/internal/x`로 갈 수 있다.
+3. 앞단 TLS reverse proxy는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)의 콘솔 입구 `server` 블록을 upstream `127.0.0.1:3000`으로 쓴다. proxy는 `/internal`을 거절하고, `Host` 헤더를 유지하며, SSE buffering을 끈다. 3단계의 `CONSOLE_ORIGIN`에 이 proxy의 https origin을 넣는다. 이 proxy는 경로에 백슬래시(`\`)나 `%5C`가 든 요청도 `400`으로 막는다. Bun이 백슬래시를 `/`로 바꿔 `/x/..\internal/x`가 `/internal/x`로 갈 수 있다.
 
 ### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 

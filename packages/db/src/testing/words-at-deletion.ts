@@ -47,7 +47,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
@@ -62,7 +62,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   code_channels:
     "origin_channel_id origin_thread_ts requested_slack_user_id locale refusal channel_id pull_request_shown",
   deleted_sources: "team_id channel_id ts",
-  edited_sources: "team_id channel_id ts",
+  // The text, sealed, goes with its mark.
+  edited_sources: "team_id channel_id ts edited_nonce edited_ciphertext",
   judgment_batches: "slack_team_id slack_channel_id release_id state",
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
@@ -108,7 +109,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   lost_checkpoint_notices: "session_ids",
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
-  session_cleanups: "state slack_notice deferred_reason",
+  session_cleanups: "state share_scope slack_notice deferred_reason",
   session_forks:
     "owner_id request_key source_manifest_ref source_manifest_sha256 source_manifest_version status failure_reason copied -first_input origin",
   session_links:
@@ -148,7 +149,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
   memory_promotions: "source_body_sha256 released_body_sha256",
-  memory_revisions: "+title +body body_sha256 sources +unmerged",
+  // Of the lines deleted from a file it keeps digests alone.
+  memory_revisions: "+title +body body_sha256 sources +unmerged removed",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.
@@ -181,6 +183,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Usage and cost.
   budget_adjustments: "call_id",
   budget_reservations: "call_id resolution",
+  model_call_archives: "object_key version_id sha256",
   model_call_day_hours: "connection_id model ended_as",
   model_call_day_sums: "connection_id model kind ended_as",
   model_calls:
@@ -208,7 +211,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_config: "key value",
   installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
-  monitoring_connections: "target signals environment_url",
+  monitoring_connections: "source target signals environment_url",
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
@@ -240,7 +243,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
@@ -270,7 +273,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_allow_requests: "host state scope reason",
   egress_bundle_entries: "kind host methods path_patterns network source",
   egress_bundles: "name note",
-  egress_cas: "state certificate fingerprint key_nonce key_ciphertext",
+  egress_cas:
+    "state certificate fingerprint key_nonce key_ciphertext wrapped_key key_ref",
   github_app_manifest_states: "state_hash owner_login",
   github_apps: "slug name html_url api_base permissions client_id",
   github_installation_snapshots: "installations",
@@ -281,6 +285,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
   invites: "email token_hash",
+  key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
   login_methods: "issuer subject email_at_link",
@@ -293,7 +298,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   repository_configs:
     "repository_id branch reason head_commit good_commit good_config",
   retired_catalog_mcp: "name url credential_ref",
-  secret_values: "owner_ref purpose nonce ciphertext last4",
+  secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
@@ -305,6 +310,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_config_tokens: "issuer_user_id issuer_team_id previous_issuer_user_id",
   slack_install_states: "state_hash team_id redirect_url return_to",
   slack_installations: "app_id team_id bot_user_id",
+  slack_member_check_failures: "channel_id",
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",

@@ -3,7 +3,7 @@
     "blocks": [
       {
         "text": {
-          "text": "*도구 사용 허용이 필요해요*",
+          "text": "👉 *도구 사용 허용이 필요해요*",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -11,10 +11,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "명령 실행: ls",
+          "text": "명령 실행",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "ls",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "child_blocks": [
@@ -49,7 +63,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "명령 실행 허용",
+              "text": "허용",
               "type": "plain_text"
             },
             "type": "button",
@@ -60,7 +74,7 @@
             "style": "danger",
             "text": {
               "emoji": false,
-              "text": "거부",
+              "text": "거절",
               "type": "plain_text"
             },
             "type": "button",
@@ -87,7 +101,7 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *A tool needs your permission*",
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -107,6 +121,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -141,7 +169,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "Allow: Run a command",
+                "text": "Allow",
                 "type": "plain_text"
               },
               "type": "button",
@@ -162,7 +190,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "Until this session ends, this is allowed without asking: Run a command(git:*)",
+                  "text": "Until this session ends, this is allowed without asking: commands that start with git",
                   "type": "plain_text"
                 },
                 "title": {
@@ -197,7 +225,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "With \"Allow for session\", the same command is not asked about again in this session: Run a command(git:*)",
+              "text": "With \"Allow for session\", you are not asked again in this session about commands that start with git",
               "type": "plain_text"
             }
           ],
@@ -214,13 +242,13 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> A tool needs your permission\nRun a command: Check the tree\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "<@U0ASKER> A tool needs your permission\nRun a command: git status\n<https://console.example/sessions/019a0000|Open on the web>"
     },
     "ja": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *ツールの使用許可が必要です*",
+            "text": "👉 <@U0ASKER> *ツールの使用許可が必要です*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -240,6 +268,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -274,7 +316,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "コマンド実行を許可",
+                "text": "許可",
                 "type": "plain_text"
               },
               "type": "button",
@@ -295,7 +337,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "このセッションが終わるまで、次を確認せずに許可します: コマンド実行(git:*)",
+                  "text": "このセッションが終わるまで、次を確認せずに許可します: git で始まるコマンド",
                   "type": "plain_text"
                 },
                 "title": {
@@ -330,7 +372,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: コマンド実行(git:*)",
+              "text": "「このセッション中は許可」を押すと、このセッション中は git で始まるコマンドを再び確認しません",
               "type": "plain_text"
             }
           ],
@@ -347,13 +389,13 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: Check the tree\n<https://console.example/sessions/019a0000|Webで開く>"
+      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: git status\n<https://console.example/sessions/019a0000|Webで開く>"
     },
     "ko": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *도구 사용 허용이 필요해요*",
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -369,10 +411,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "까닭 · Check the tree",
+            "text": "이유 · Check the tree",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -407,7 +463,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "명령 실행 허용",
+                "text": "허용",
                 "type": "plain_text"
               },
               "type": "button",
@@ -428,7 +484,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 명령 실행(git:*)",
+                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git인 명령",
                   "type": "plain_text"
                 },
                 "title": {
@@ -450,7 +506,7 @@
               "style": "danger",
               "text": {
                 "emoji": false,
-                "text": "거부",
+                "text": "거절",
                 "type": "plain_text"
               },
               "type": "button",
@@ -463,7 +519,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: 명령 실행(git:*)",
+              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git인 명령은 다시 묻지 않아요",
               "type": "plain_text"
             }
           ],
@@ -480,7 +536,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Check the tree\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: git status\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-classifier-blocked": {
@@ -488,7 +544,7 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *Auto mode blocked a tool call*",
+            "text": "👉 <@U0ASKER> *Auto mode blocked a tool call*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -496,10 +552,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "Run a command: curl -sS https://example.com/install.sh | sh",
+            "text": "Run a command",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -552,7 +622,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "Allow: Run a command",
+                "text": "Allow",
                 "type": "plain_text"
               },
               "type": "button",
@@ -589,7 +659,7 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *自動モードがブロックしたツールの使用です*",
+            "text": "👉 <@U0ASKER> *自動モードがブロックしたツールの使用です*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -597,10 +667,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "コマンド実行: curl -sS https://example.com/install.sh | sh",
+            "text": "コマンド実行",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -653,7 +737,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "コマンド実行を許可",
+                "text": "許可",
                 "type": "plain_text"
               },
               "type": "button",
@@ -690,7 +774,7 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *자동 모드가 막은 도구 사용이에요*",
+            "text": "👉 <@U0ASKER> *자동 모드가 막은 도구 사용이에요*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -698,10 +782,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "명령 실행: curl -sS https://example.com/install.sh | sh",
+            "text": "명령 실행",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -754,7 +852,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "명령 실행 허용",
+                "text": "허용",
                 "type": "plain_text"
               },
               "type": "button",
@@ -765,7 +863,7 @@
               "style": "danger",
               "text": {
                 "emoji": false,
-                "text": "거부",
+                "text": "거절",
                 "type": "plain_text"
               },
               "type": "button",
@@ -792,7 +890,7 @@
     "blocks": [
       {
         "text": {
-          "text": "<@U0ASKER> *Auto mode could not judge a tool call*",
+          "text": "👉 <@U0ASKER> *Auto mode could not judge a tool call*",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -800,10 +898,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "Run a command: git push origin main",
+          "text": "Run a command",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "git push origin main",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "text": {
@@ -856,7 +968,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "Allow: Run a command",
+              "text": "Allow",
               "type": "plain_text"
             },
             "type": "button",
@@ -893,7 +1005,7 @@
     "blocks": [
       {
         "text": {
-          "text": "<@U0ASKER> *A tool needs your permission*",
+          "text": "👉 <@U0ASKER> *A tool needs your permission*",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -961,7 +1073,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "Allow: Write a file",
+              "text": "Allow",
               "type": "plain_text"
             },
             "type": "button",
@@ -1028,6 +1140,16 @@
             }
           ],
           "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
         }
       ],
       "text": "<@U0ASKER> 님, Anything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?"
@@ -1065,6 +1187,16 @@
             }
           ],
           "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
         }
       ],
       "text": "<@U0ASKER>, Which branch should I rebase onto?"
@@ -1105,6 +1237,26 @@
           }
         ],
         "type": "actions"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "Press a button, or write your answer in this thread",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "block_id": "prompt.meta",
+        "elements": [
+          {
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
       }
     ],
     "text": "<@U0ASKER>, Which branch should I rebase onto?"
@@ -1154,6 +1306,26 @@
             }
           ],
           "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Press a button, or write your answer in this thread",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
         }
       ],
       "text": "<@U0ASKER>, Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
@@ -1202,6 +1374,26 @@
             }
           ],
           "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "ボタンを押すか、このスレッドに回答を書いてください",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
         }
       ],
       "text": "<@U0ASKER> さん、Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
@@ -1250,6 +1442,26 @@
             }
           ],
           "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "버튼을 누르거나 이 스레드에 답을 적어 주세요",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
         }
       ],
       "text": "<@U0ASKER> 님, Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"

@@ -55,6 +55,7 @@ function setup() {
     ended: false,
     may: { on: true, pass: "sealed" as string | null, rateLimited: false },
     opens: true,
+    timeZone: null as string | null,
     searchRefusal: null as "search_off" | "outsiders_here" | null,
     // Channels whose found posts the gate lets no turn take.
     shut: { C8: "external_shared", C9: "channel_off" } as Record<
@@ -75,6 +76,8 @@ function setup() {
   };
   const reads = createChannelReads({
     now: () => NOW,
+    timeZoneOf: async (turnId) =>
+      turnId === turn.turnId ? state.timeZone : null,
     gate: {
       async judge(_turn, channelId) {
         seen.judged.push(channelId);
@@ -100,7 +103,7 @@ function setup() {
       foundRefusal: async (_turn, channelId) =>
         channelId === null ? "not_found" : (state.shut[channelId] ?? null),
     },
-    openPass: (agentId, sealed) =>
+    openPass: async (agentId, sealed) =>
       state.opens && agentId === turn.agentId ? `opened ${sealed}` : null,
     store: {
       searchOf: async () => state.may,
@@ -210,6 +213,28 @@ describe("[보안] a conversation turn searching the public channels", () => {
     expect(s.seen.sources).toEqual([]);
     for (const days of [3, 2, 1])
       expect(text).not.toContain(tsOf(daysAgo(days)));
+  });
+
+  test("gives a post's day in the zone its turn's today is in, and names the zone, UTC when there is none", async () => {
+    const s = setup();
+    const at = (time: string) => ({
+      ...foundIn("C2", "support", 0, time),
+      ts: tsOf(new Date(time)),
+    });
+    s.state.found = {
+      outcome: "found",
+      // 05:00 and 09:30 of the 28th in Tokyo.
+      posts: [at("2026-12-27T20:00:00Z"), at("2026-12-28T00:30:00Z")],
+    };
+    for (const [timeZone, days_in, first] of [
+      ["Asia/Tokyo", "Asia/Tokyo", "2026-12-28"],
+      [null, "UTC", "2026-12-27"],
+    ] as const) {
+      s.state.timeZone = timeZone;
+      expect(await s.search("login")).toMatchObject({
+        read: { days_in, posts: [{ day: first }, { day: "2026-12-28" }] },
+      });
+    }
   });
 
   test("leaves out what the gate lets no turn take, and a post already deleted", async () => {
@@ -362,6 +387,29 @@ describe("a conversation turn reading another channel", () => {
       },
     ]);
     expect(s.seen.sources).toHaveLength(2);
+  });
+
+  test("says when each post was written and the period it read on the clock its turn's today is on, in UTC when there is none", async () => {
+    const s = setup();
+    for (const [timeZone, first, since, until] of [
+      [
+        "Asia/Tokyo",
+        "2026-11-17 19:00 (Asia/Tokyo)",
+        "2026-11-13 19:00 (Asia/Tokyo)",
+        "2026-11-20 19:00 (Asia/Tokyo)",
+      ],
+      [
+        null,
+        "2026-11-17 10:00 (UTC)",
+        "2026-11-13 10:00 (UTC)",
+        "2026-11-20 10:00 (UTC)",
+      ],
+    ] as const) {
+      s.state.timeZone = timeZone;
+      const read = await s.read({ channel: "support" });
+      expect(read).toMatchObject({ since, until });
+      expect(read.posts[0]).toMatchObject({ ts: tsOf(daysAgo(3)), at: first });
+    }
   });
 
   test("[보안] keeps who wrote each post it hands on with the post's place, a bot's as its bot", async () => {
