@@ -593,7 +593,7 @@ export const sessionSummarySchema = z.object({
     .nullable()
     .default(null)
     .meta({
-      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.`,
+      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.`,
     }),
   title_deleted_at: timestampSchema.nullable().default(null).meta({
     description:

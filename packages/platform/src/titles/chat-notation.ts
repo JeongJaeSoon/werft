@@ -4,12 +4,18 @@ export type ChatNamer = {
   channel(channelId: string): Promise<string | null>;
 };
 
-const NOTATION =
+export const NOTATION =
   /<(?:@([UW][A-Z0-9]+)|#([CGD][A-Z0-9]+)|!subteam\^[A-Z0-9]+|!(here|channel|everyone)|!date\^[^|>]*|((?:https?:\/\/|mailto:)[^|>\s]+))(?:\|([^>]*))?>/g;
 
 const sameLink = (url: string, label: string) =>
   url.replace(/^(?:https?:\/\/|mailto:)/, "").replace(/\/$/, "") ===
   label.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+/** A link: its words, if it has its own, and where it goes. */
+export function chatLinkText(url: string, label: string | undefined): string {
+  const address = url.replace(/^mailto:/, "");
+  return !label || sameLink(url, label) ? address : `${label} (${address})`;
+}
 
 /**
  * A Slack post's text as a person reads it there. A channel's own label is
@@ -41,12 +47,8 @@ export async function readableChatText(
           .then((name) => (name ? `#${name}` : unnamed("#", channel))),
       );
     } else if (many !== undefined) parts.push(`@${many}`);
-    else if (url !== undefined) {
-      const address = url.replace(/^mailto:/, "");
-      parts.push(
-        !label || sameLink(url, label) ? address : `${label} (${address})`,
-      );
-    } else parts.push(label || "@…");
+    else if (url !== undefined) parts.push(chatLinkText(url, label));
+    else parts.push(label || "@…");
   }
   if (parts.length === 0) return text;
   parts.push(text.slice(read));
@@ -63,15 +65,3 @@ export const withoutChannelLabels = (text: string): string =>
 /** Whether a text holds notation `readableChatText` would change. */
 export const hasChatNotation = (text: string): boolean =>
   text.search(NOTATION) !== -1;
-
-/** For a title, which everyone reads alike and no screen words again. */
-export const unnamedInTitle = (sign: "@" | "#"): string => `${sign}…`;
-
-const NO_NAMES: ChatNamer = {
-  person: async () => null,
-  channel: async () => null,
-};
-
-/** The text without a name asked for: what the title's model is shown. */
-export const chatTextWithoutNames = (text: string): Promise<string> =>
-  readableChatText(text, NO_NAMES, unnamedInTitle);
