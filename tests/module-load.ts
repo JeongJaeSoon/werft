@@ -140,7 +140,7 @@ export function loadVerdict(
 
 // The entry files are dealt over this many test files, which CI's shards run
 // on runners of their own: in one test they took most of its time limit.
-export const PARTS = 2;
+export const PARTS = 3;
 
 /** Loads each entry file of one part (0-based) as a process's first module. */
 export async function loadFailures(
