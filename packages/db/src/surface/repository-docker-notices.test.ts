@@ -245,6 +245,68 @@ describe("the first repository Docker notice", () => {
       expect(body.over).toContain("person");
     }
   });
+  const sentAll = () =>
+    db.execute(sql`UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'`);
+  test.each([
+    [
+      "with their membership turned off",
+      sql`UPDATE memberships SET disabled_at = now()`,
+    ],
+    ["no longer its admin", sql`DELETE FROM agent_admins`],
+    [
+      "with their Slack account unlinked",
+      sql`UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked'`,
+    ],
+    [
+      "with another Slack account",
+      sql`UPDATE linked_accounts SET external_user_id = 'U0ELSE'`,
+    ],
+  ])(
+    "a block changes the notice of the agent's admins of that time, not of one %s",
+    async (_, change) => {
+      const owner = await f.person("U0OWNER", "member", f.agentId);
+      const second = await f.person("U0SECOND", "member", f.agentId);
+      await f.announce();
+      await sentAll();
+      await db.execute(sql`${change} WHERE user_id = ${second}`);
+      await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+      await tellDockerBlocked(db, f.agentId, owner);
+      const over = new Map(
+        (await db.select().from(schema.slackOutbox)).map((row) => [
+          row.channelId,
+          row.body.over,
+        ]),
+      );
+      expect(over.get("U0SECOND")).toBeUndefined();
+      expect(over.get("U0OWNER")).toContain("person");
+      expect(await settledNotices(db)).toHaveLength(1);
+      expect(await settledNotices(db)).toEqual([]);
+    },
+  );
+  test("one who stops being its admin after a block keeps the notice as it was", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    const second = await f.person("U0SECOND", "member", f.agentId);
+    await f.announce();
+    await sentAll();
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    await tellDockerBlocked(db, f.agentId, owner);
+    await db
+      .delete(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.userId, second));
+    expect(await settledNotices(db)).toHaveLength(1);
+    expect(await settledNotices(db)).toEqual([]);
+  });
+  test("a block changes no notice of Docker that was over before it", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.announce();
+    await sentAll();
+    await db
+      .update(schema.repositoryDockerNotices)
+      .set({ clearedAt: new Date() });
+    await tellDockerBlocked(db, f.agentId, owner);
+    const [line] = await db.select().from(schema.slackOutbox);
+    expect(line?.body.over).toBeUndefined();
+  });
   test("a new agent admin cancels a queued fallback before delivery", async () => {
     await f.person("U0MANAGER", "admin");
     await f.announce();
