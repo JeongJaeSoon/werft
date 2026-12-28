@@ -193,6 +193,8 @@ export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/named-in-post.ts";
 export * from "./conversations/open-question.ts";
 export * from "./conversations/summary-folds.ts";
+export * from "./conversations/ports/talk-fold-store.ts";
+export * from "./conversations/talk-memory.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-follow-ups.ts";
 export * from "./access-control/conversation-turn-list.ts";

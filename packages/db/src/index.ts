@@ -312,6 +312,7 @@ export * from "./conversations/session-parents.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresTalkFoldStore } from "./conversations/topic-summaries.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";

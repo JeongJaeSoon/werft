@@ -224,6 +224,7 @@ export {
 export { repliesBecame } from "./thread-replies.ts";
 export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export {
+  createPostgresTalkFoldStore,
   dropTopicSummariesOfSource,
   dropTopicSummariesOfTopics,
 } from "./topic-summaries.ts";

@@ -278,7 +278,13 @@ const ids = (fs: ContextFragment[]) =>
           ? f.turnId
           : f.kind === "open_proposal"
             ? f.proposalId
-            : f.inputId,
+            : f.kind === "talk_summary"
+              ? f.stretch.id
+              : f.kind === "talk_thread"
+                ? f.thread.topicId
+                : f.kind === "talk_message"
+                  ? f.message.id
+                  : f.inputId,
   );
 const fitted = (result: ReturnType<typeof fitContext>) => {
   if (result.outcome !== "fitted") throw new Error(result.outcome);

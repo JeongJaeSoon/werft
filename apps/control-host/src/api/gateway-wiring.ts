@@ -1,3 +1,4 @@
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   attachedRepositoryEnvironment,
   createPostgresEgressCaStore,
@@ -76,14 +77,18 @@ export function workerStores(
 export function turnHandOut(
   db: Database,
   calls: Pick<ConversationCallStore, "boundTurnPermitAtomic">,
+  /** Sums up the turn's talk beside it. */
+  foldTalk: (topicId: ConversationTopicId) => void,
 ): Pick<TurnDeps, "hideAsk" | "leased"> {
   return {
     hideAsk: createPostgresHideAskReader(db).ofTurn,
-    leased: (turn) =>
-      calls.boundTurnPermitAtomic({
+    leased: async (turn) => {
+      await calls.boundTurnPermitAtomic({
         turnId: turn.turn_id,
         until: new Date(turn.lease_expires_at),
-      }),
+      });
+      foldTalk(turn.scope.topic_id);
+    },
   };
 }
 

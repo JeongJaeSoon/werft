@@ -308,6 +308,7 @@ export function createTopicSessionChecks(deps: {
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
+          turnId: turn.turn_id,
           threadOnly,
           room,
           ...(clock === undefined ? {} : { clock }),

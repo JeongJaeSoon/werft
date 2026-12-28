@@ -1,0 +1,242 @@
+import type {
+  ConversationInputId,
+  ConversationTopicId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
+import {
+  type SourceKey,
+  type SourcePlace,
+  sourceSetOf,
+  type TalkMessage,
+  type TalkThread,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  firstTurnSources,
+  fromSessions,
+  sessionAlias,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { taskTitle } from "./conversation-read-tools.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import {
+  ANSWER_DELETED,
+  answersForLaterTurns,
+  inputTexts,
+  POSTS_OF_TURN,
+} from "./input-texts.ts";
+import { threadWorkSession } from "./session-work.ts";
+
+/** How much of a thread's last result the list of threads tells. */
+const THREAD_RESULT_CHARS = 240;
+
+type MessageRow = {
+  id: ConversationInputId;
+  at: Date | string;
+  web: boolean;
+  team_id: string | null;
+  channel_id: string | null;
+  ts: string | null;
+  turn_id: ConversationTurnId | null;
+  sources: unknown;
+  answer_posts: { team_id: string; channel_id: string; ts: string }[];
+  threads: ConversationTopicId[];
+};
+
+/**
+ * Messages of a talk that its summary does not hold, oldest first: the oldest
+ * `limit` of them, or with `newest` the newest. Web text and the agent's
+ * answers are read here; a message written in Slack comes with where it is.
+ * One that went to a thread an admin hid is left out, as is one Slack deleted.
+ * With `before`, only those written before the message that turn answers.
+ */
+export async function talkMessages(
+  tx: Database,
+  floorTopicId: string,
+  options: { limit: number; newest?: boolean; before?: ConversationTurnId },
+): Promise<TalkMessage[]> {
+  const order = sql.raw(options.newest === true ? "DESC" : "ASC");
+  const rows = rowsOf<MessageRow>(
+    await tx.execute(sql`
+      WITH said AS (
+        SELECT i.id, i.workspace_id, i.received_at AS at, true AS web,
+          i.slack_team_id AS team_id, i.slack_channel_id AS channel_id,
+          i.slack_ts AS ts
+        FROM conversation_inputs i
+        WHERE i.topic_id = ${floorTopicId}::uuid
+          AND i.client_message_id IS NOT NULL
+        UNION ALL
+        SELECT t.* FROM (
+          SELECT DISTINCT ON (q.input_id) q.input_id, ct.workspace_id,
+            ct.created_at, false, e.team_id, e.channel_id, e.ts
+          FROM conversation_turns ct
+          JOIN conversation_turn_queue q ON q.turn_id = ct.id
+          LEFT JOIN LATERAL (
+            SELECT en.team_id, en.channel_id, en.ts
+            FROM conversation_engagements en
+            WHERE en.conversation_turn_id = ct.id AND en.kind = 'mention'
+            ORDER BY en.ts LIMIT 1) e ON true
+          WHERE ct.topic_id = ${floorTopicId}::uuid AND ct.origin = 'm2'
+            AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
+              WHERE w.id = q.input_id AND w.client_message_id IS NOT NULL)
+          ORDER BY q.input_id, ct.created_at) t
+      ), picked AS (
+        SELECT said.* FROM said
+        WHERE NOT EXISTS (
+            SELECT 1 FROM conversation_topic_summary_sources src
+            JOIN conversation_topic_summaries su ON su.id = src.summary_id
+            WHERE src.message_id = said.id
+              AND su.topic_id = ${floorTopicId}::uuid)
+          AND NOT EXISTS (
+            SELECT 1 FROM conversation_message_threads mt
+            WHERE mt.message_id = said.id
+              AND ${topicIdHidden(sql`mt.topic_id`)})
+          AND NOT EXISTS (
+            SELECT 1 FROM deleted_sources d
+            WHERE d.workspace_id = said.workspace_id
+              AND d.team_id = said.team_id AND d.channel_id = said.channel_id
+              AND d.ts = said.ts)
+          ${
+            options.before === undefined
+              ? sql``
+              : sql`AND (said.at, said.id) < (
+                  SELECT a.at, a.id FROM said a
+                  JOIN conversation_turn_queue aq ON aq.input_id = a.id
+                  WHERE aq.turn_id = ${options.before}::uuid)`
+          }
+        ORDER BY said.at ${order}, said.id ${order}
+        LIMIT ${options.limit}
+      )
+      SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
+        an.id AS turn_id, an.sources,
+        COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
+        ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
+          WHERE mt.message_id = p.id AND mt.moved_at IS NULL
+          ORDER BY mt.placed_at) AS threads
+      FROM picked p
+      LEFT JOIN LATERAL (
+        SELECT ct.id, ct.sources, (
+          SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
+            'channel_id', o.channel_id, 'ts', o.slack_ts))
+          FROM slack_outbox o
+          JOIN slack_installations oi ON oi.id = o.installation_id
+          WHERE ${POSTS_OF_TURN} AND o.slack_ts IS NOT NULL) AS posts
+        FROM conversation_turns ct
+        JOIN conversation_turn_queue q ON q.turn_id = ct.id
+        WHERE q.input_id = p.id AND ct.topic_id = ${floorTopicId}::uuid
+          AND ct.state = 'decided' AND ct.answer_text IS NOT NULL
+          AND NOT ${ANSWER_DELETED}
+        ORDER BY ct.ended_at DESC LIMIT 1) an ON true
+      ORDER BY p.at, p.id`),
+  );
+  const texts = await inputTexts(
+    tx,
+    rows.flatMap((row) => (row.web ? [row.id] : [])),
+  );
+  const answers = await answersForLaterTurns(
+    tx,
+    rows.flatMap((row) => (row.turn_id === null ? [] : [row.turn_id])),
+  );
+  return rows.map((row) => {
+    const post: SourcePlace | null =
+      row.team_id === null || row.channel_id === null || row.ts === null
+        ? null
+        : { teamId: row.team_id, channelId: row.channel_id, ts: row.ts };
+    const set = sourceSetOf(row.sources);
+    const answer =
+      row.turn_id === null || set.overflow
+        ? undefined
+        : answers.get(row.turn_id);
+    return {
+      id: row.id,
+      at: new Date(row.at),
+      said: row.web ? (texts.get(row.id) ?? null) : null,
+      post,
+      web: row.web,
+      threads: row.threads,
+      answer:
+        answer === undefined
+          ? null
+          : {
+              text: answer.text,
+              sources: [...set.direct, ...set.inherited],
+              posts: row.answer_posts.map((each) => ({
+                teamId: each.team_id,
+                channelId: each.channel_id,
+                ts: each.ts,
+              })),
+            },
+    };
+  });
+}
+
+/**
+ * The threads of the DM a talk is in that have work its person sees, the one
+ * worked on last first: what each is named, how it stands and what it last
+ * came to. None an admin hid.
+ */
+export async function talkThreads(
+  tx: Database,
+  conversation: { id: string; personUserId: string },
+  limit: number,
+): Promise<TalkThread[]> {
+  const s = sessionAlias("sessions");
+  const rows = rowsOf<{
+    topic_id: ConversationTopicId;
+    title: string | null;
+    title_sources: unknown;
+    status: string;
+    updated_at: Date | string;
+    result: string | null;
+    result_sources: unknown;
+  }>(
+    await tx.execute(sql`
+      SELECT work.topic_id, ${taskTitle(s)} AS title,
+        CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
+          ${firstTurnSources("sessions")}) END AS title_sources,
+        ${s}.status, ${s}.updated_at, done.result, done.sources AS result_sources
+      ${fromSessions("sessions")}
+      JOIN (
+        SELECT tp.id AS topic_id, COALESCE(tp.session_id,
+          ${threadWorkSession(sql`tp.agent_id`, sql`tp.id`)}) AS session_id
+        FROM conversation_topics tp
+        WHERE tp.conversation_id = ${conversation.id}::uuid AND NOT tp.floor
+          AND NOT ${topicHidden("tp")}
+        OFFSET 0) work ON work.session_id = ${s}.id
+      LEFT JOIN LATERAL (
+        SELECT left(t.result_json ->> 'result', ${THREAD_RESULT_CHARS}) AS result,
+          t.sources
+        FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
+        ORDER BY t.sequence DESC LIMIT 1) done ON true
+      WHERE ${sessionVisibleTo(tx, {
+        userId: conversation.personUserId,
+        apiKeyId: null,
+        agentIds: [],
+      })}
+        AND NOT ${sessionCleanedUp(sql`${s}.id`)}
+      ORDER BY ${s}.updated_at DESC, ${s}.id
+      LIMIT ${limit}`),
+  );
+  return rows.map((row) => {
+    const titled = sourceSetOf(row.title_sources);
+    const came = sourceSetOf(row.result_sources);
+    // Past its list, a deleted source would not be seen.
+    const title = titled.overflow ? null : row.title;
+    const result = came.overflow ? null : row.result;
+    const sources: SourceKey[] = [
+      ...(title === null ? [] : [...titled.direct, ...titled.inherited]),
+      ...(result === null ? [] : [...came.direct, ...came.inherited]),
+    ];
+    return {
+      topicId: row.topic_id,
+      title,
+      status: row.status,
+      result,
+      at: new Date(row.updated_at),
+      sources,
+    };
+  });
+}

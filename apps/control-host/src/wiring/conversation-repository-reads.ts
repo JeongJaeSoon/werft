@@ -22,6 +22,7 @@ import {
   createFollowUpTool,
   createTopicSessionChecks,
   type FOLLOW_UP_WAKING,
+  type ThreadPostTexts,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
@@ -111,6 +112,8 @@ export function wireConversationReads(
       > &
         SlackTimeZoneDeps["logger"] &
         ScheduledWorkDeps["logger"];
+      /** What a DM's earlier messages say, which Slack alone keeps. */
+      postTexts?: ThreadPostTexts;
       /** `FOLLOW_UP_WAKING`; a test sets its own. */
       waking?: typeof FOLLOW_UP_WAKING;
     },
@@ -125,6 +128,7 @@ export function wireConversationReads(
   const contexts = createPostgresTopicTurnContexts(
     deps.db,
     channelSharingNow(asks),
+    deps.postTexts,
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow(asks);

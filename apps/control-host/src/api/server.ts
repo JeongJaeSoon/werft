@@ -202,6 +202,7 @@ import {
 import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
+import { wireTalkFolding } from "../wiring/talk-folding.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
@@ -1676,7 +1677,14 @@ const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
+const { postTexts } = slackLookups.postTexts;
+const foldTalk = wireTalkFolding({
+  ...judging,
+  egressUrl: judgeEgressUrl,
+  postTexts,
+});
 const conversationReads = wireConversationReads({
+  postTexts,
   ...slackReads,
   tools,
   ...proposalStarts,
@@ -1700,7 +1708,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore),
+  ...turnHandOut(db, conversationCallStore, foldTalk),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });

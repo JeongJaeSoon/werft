@@ -13,6 +13,11 @@ import type {
   SourceKey,
 } from "../conversations/index.ts";
 import type { ConversationKey } from "../conversations/ports/conversation-store.ts";
+import type {
+  TalkMessage,
+  TalkStretch,
+  TalkThread,
+} from "../conversations/ports/talk-fold-store.ts";
 import type { HeardChannel } from "../surface/index.ts";
 
 /**
@@ -65,6 +70,21 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       poster: { kind: string; id: string };
       receivedAt: Date;
     }
+  | {
+      /** A stretch of the talk's own summary, gone once a message of it is deleted. */
+      kind: "talk_summary";
+      stretch: TalkStretch;
+    }
+  | {
+      /** A thread of the talk's conversation, and how its work stands. */
+      kind: "talk_thread";
+      thread: TalkThread;
+    }
+  | {
+      /** A message of the talk in no stretch yet, with its answer. */
+      kind: "talk_message";
+      message: TalkMessage;
+    }
 );
 
 /** What a source read for one conversation. */
@@ -81,14 +101,17 @@ export type ContextRead = {
  * lines, the agent's engagement records and its buffered messages, and, for
  * a topic, the answers of that topic's earlier turns and the agent's proposal
  * open there; a message's text and
- * an answer read again from where they point. None whose source Slack
+ * an answer read again from where they point. Of a DM's own talk, instead of
+ * its engagements and answers: its summary, its newest messages in none of
+ * it, those of Slack without their text, and its threads; with `turnId`, only
+ * messages before the one that turn answers. None whose source Slack
  * deleted; none when the agent has no such conversation. Only the context
  * assembler reads through it (G1, checked in tests/architecture.test.ts).
  */
 export interface ContextFragmentSource {
   read(
     conversation: ConversationKey,
-    options?: { topicId?: ConversationTopicId },
+    options?: { topicId?: ConversationTopicId; turnId?: ConversationTurnId },
   ): Promise<ContextRead>;
   /** The key of the agent's conversation, null when it has none of that id. */
   conversationOf(ref: {

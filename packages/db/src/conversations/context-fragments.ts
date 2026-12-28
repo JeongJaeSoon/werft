@@ -21,7 +21,10 @@ import {
   sourceSetOf,
   storedSourceSet,
   summaryFoldContexts,
+  TALK_RECENT_MESSAGES,
+  TALK_THREADS_TOLD,
   type TopicTurnContexts,
+  talkMessageSources,
   topicTurnContexts,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -34,7 +37,11 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import {
+  topicHidden,
+  topicHiddenAt,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -43,6 +50,8 @@ import {
   POSTS_OF_TURN,
 } from "./input-texts.ts";
 import { leftItsThread } from "./session-work.ts";
+import { talkMessages, talkThreads } from "./talk-messages.ts";
+import { talkStretches } from "./topic-summaries.ts";
 
 /** The conversation columns a fragment's scope is read off. */
 type ConversationColumns = {
@@ -92,8 +101,13 @@ export function createPostgresSummaryFoldContexts(
 export function createPostgresTopicTurnContexts(
   db: Database,
   sharingNow: Parameters<typeof topicTurnContexts>[1],
+  postTexts?: Parameters<typeof topicTurnContexts>[2],
 ): TopicTurnContexts {
-  return topicTurnContexts(createPostgresContextFragmentSource(db), sharingNow);
+  return topicTurnContexts(
+    createPostgresContextFragmentSource(db),
+    sharingNow,
+    postTexts,
+  );
 }
 
 export function createPostgresContextFragmentSource(
@@ -175,6 +189,26 @@ export function createPostgresContextFragmentSource(
             WHERE t.id = ${ref.topicId}::uuid AND ct.conversation_id = c.id
               -- A turn that decided nothing left its thread a notice instead.
               AND ct.state = 'decided' AND ${POSTS_OF_TURN}
+          ), (
+            -- A talk goes on from a summary that names none of its messages:
+            -- any of its DM's deleted since may be in what it was told.
+            SELECT max(d.marked_at)
+            FROM conversation_topics t
+            JOIN deleted_sources d ON d.workspace_id = t.workspace_id
+              AND d.team_id = t.slack_team_id
+              AND d.channel_id = t.slack_channel_id
+            WHERE t.conversation_id = c.id AND EXISTS (
+              SELECT 1 FROM conversation_topics f
+              WHERE f.id = ${ref.topicId}::uuid AND f.floor
+                AND f.conversation_id = c.id)
+          ), (
+            -- Nor does it go on knowing of a thread an admin hid since.
+            SELECT max(${topicHiddenAt(sql`t.id`)})
+            FROM conversation_topics t
+            WHERE t.conversation_id = c.id AND NOT t.floor AND EXISTS (
+              SELECT 1 FROM conversation_topics f
+              WHERE f.id = ${ref.topicId}::uuid AND f.floor
+                AND f.conversation_id = c.id)
           )) AS records_deleted_at
           FROM conversations c
           WHERE c.id = ${ref.conversationId}::uuid
@@ -207,7 +241,7 @@ export function createPostgresContextFragmentSource(
 
     read(
       key: ConversationKey,
-      options?: { topicId?: ConversationTopicId },
+      options?: { topicId?: ConversationTopicId; turnId?: ConversationTurnId },
     ): Promise<ContextRead> {
       return db.transaction(async (tx) => {
         const [conversation] = rowsOf<ConversationColumns & { id: string }>(
@@ -225,6 +259,22 @@ export function createPostgresContextFragmentSource(
         if (conversation === undefined) return { fragments: [], unreadable: 0 };
         const fragments: ContextFragment[] = [];
         let summaryVersion: number | undefined;
+
+        if (
+          conversation.person_user_id !== null &&
+          options?.topicId !== undefined &&
+          (await isFloor(tx, conversation.id, options.topicId))
+        ) {
+          return talkRead(
+            tx,
+            {
+              ...conversation,
+              personUserId: conversation.person_user_id,
+            },
+            options.topicId,
+            options.turnId,
+          );
+        }
 
         // Every agent of the channel reads its one summary.
         if (conversation.kind === "channel") {
@@ -482,6 +532,88 @@ export function createPostgresContextFragmentSource(
         };
       });
     },
+  };
+}
+
+async function isFloor(
+  tx: Database,
+  conversationId: string,
+  topicId: ConversationTopicId,
+): Promise<boolean> {
+  return (
+    rowsOf(
+      await tx.execute(sql`
+        SELECT 1 FROM conversation_topics tp
+        WHERE tp.id = ${topicId}::uuid AND tp.floor
+          AND tp.conversation_id = ${conversationId}::uuid`),
+    ).length > 0
+  );
+}
+
+/** What a DM's own talk is gone on with from, for its person alone. */
+async function talkRead(
+  tx: Database,
+  conversation: ConversationColumns & { id: string; personUserId: string },
+  topicId: ConversationTopicId,
+  before: ConversationTurnId | undefined,
+): Promise<ContextRead> {
+  const scope = scopeOfRow(conversation);
+  // The messages first: one summed up meanwhile is then told twice, not lost.
+  const messages = await talkMessages(tx, topicId, {
+    limit: TALK_RECENT_MESSAGES,
+    newest: true,
+    ...(before === undefined ? {} : { before }),
+  });
+  const stretches = await talkStretches(tx, topicId);
+  const threads = await talkThreads(tx, conversation, TALK_THREADS_TOLD);
+  const told: ContextFragment[] = [
+    ...threads.map(
+      (thread): ContextFragment => ({
+        kind: "talk_thread",
+        scope,
+        sources: thread.sources,
+        thread,
+      }),
+    ),
+    ...messages.map(
+      (message): ContextFragment => ({
+        kind: "talk_message",
+        scope,
+        sources: talkMessageSources(message),
+        message,
+      }),
+    ),
+  ];
+  const kept = await withoutDeletedSources(tx, conversation.workspace_id, told);
+  // An answer that read a message deleted since goes alone: what the person
+  // wrote did not come from it.
+  const left = told.flatMap((fragment): ContextFragment[] => {
+    if (kept.includes(fragment)) return [fragment];
+    if (fragment.kind !== "talk_message" || fragment.message.answer === null) {
+      return [];
+    }
+    const message = { ...fragment.message, answer: null };
+    return [{ ...fragment, message, sources: talkMessageSources(message) }];
+  });
+  const fragments = await withoutDeletedSources(
+    tx,
+    conversation.workspace_id,
+    left,
+  );
+  return {
+    // No sources of its own: a mark of any message it sums up removes it.
+    fragments: [
+      ...stretches.map(
+        (stretch): ContextFragment => ({
+          kind: "talk_summary",
+          scope,
+          sources: [],
+          stretch,
+        }),
+      ),
+      ...fragments,
+    ],
+    unreadable: told.length - fragments.length,
   };
 }
 

@@ -116,7 +116,7 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
 // Optional in both: without it the engine's words on hiding are in English.
 test("a turn and a session are given how their person asks for a hide", async () => {
   expect(spreadInto("createConversationRuntimeTurns")).toContain(
-    "turnHandOut(db, conversationCallStore)",
+    "turnHandOut(db, conversationCallStore, foldTalk)",
   );
   expect(spreadInto("createWorkerGateway")).toContain(
     "workerStores(db, logger, tools)",
@@ -130,7 +130,11 @@ test("a turn and a session are given how their person asks for a hide", async ()
       return [hide];
     },
   } as unknown as Database;
-  const turn = turnHandOut(db, { boundTurnPermitAtomic: async () => {} });
+  const turn = turnHandOut(
+    db,
+    { boundTurnPermitAtomic: async () => {} },
+    () => {},
+  );
   const worker = workerStores(db, new StructuredLogger({ sinks: [] }), () => {
     throw new Error("a claim asks nothing of connected tools");
   });
@@ -143,19 +147,27 @@ test("a turn and a session are given how their person asks for a hide", async ()
   ]);
 });
 
-test("a turn's calls are bound to end when its lease does", async () => {
+test("a turn's calls are bound to end when its lease does, and its talk is summed up", async () => {
   const bound: unknown[] = [];
-  const { leased } = turnHandOut({} as Database, {
-    boundTurnPermitAtomic: async (input) => {
-      bound.push(input);
+  const folded: string[] = [];
+  const { leased } = turnHandOut(
+    {} as Database,
+    {
+      boundTurnPermitAtomic: async (input) => {
+        bound.push(input);
+      },
     },
-  });
+    (topicId) => folded.push(topicId),
+  );
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+  const topicId = crypto.randomUUID();
   await leased?.({
     turn_id: turnId,
+    scope: { topic_id: topicId },
     lease_expires_at: "2026-09-22T00:00:30.000Z",
-  } as ConversationRuntimeTurn);
+  } as unknown as ConversationRuntimeTurn);
   expect(bound).toEqual([
     { turnId, until: new Date("2026-09-22T00:00:30.000Z") },
   ]);
+  expect(folded).toEqual([topicId]);
 });

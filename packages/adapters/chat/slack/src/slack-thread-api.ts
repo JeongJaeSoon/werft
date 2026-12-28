@@ -27,7 +27,8 @@ export type SlackThreadMessage = {
  * `conversations.replies` (`channels:history`, `groups:history`,
  * `im:history`, which an agent's app already holds): one thread from its
  * first message, one page. Slack's Tier 3. Of a code channel, the channel's
- * last messages (`conversations.history`), oldest first too.
+ * last messages (`conversations.history`), oldest first too; asked from an
+ * `oldest`, its pages go back from the newest.
  */
 export interface SlackThreadApi {
   threadReplies(

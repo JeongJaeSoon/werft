@@ -956,9 +956,10 @@ export function createSlackBotApi(
             ...(bot_id === undefined ? {} : { botId: bot_id }),
             ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
           })),
-        nextCursor: whole
-          ? null
-          : answer.response_metadata?.next_cursor || null,
+        nextCursor:
+          whole && input.oldest === undefined
+            ? null
+            : answer.response_metadata?.next_cursor || null,
       };
     },
 

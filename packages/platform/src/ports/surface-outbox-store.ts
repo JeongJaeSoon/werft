@@ -460,10 +460,7 @@ export type SurfaceOutboxBody = {
   held_from_ts?: string;
   held_turns?: number;
   held_kind?: "hidden" | "bot_talk";
-  /**
-   * On a `notice`: a line its person must read either way, posted in the
-   * thread when Slack will not show it to them alone.
-   */
+  /** On a `notice`: in the thread when Slack will not show it to its person alone. */
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;

@@ -165,7 +165,7 @@ const threadSessionOf = async (
  * A task's title as a turn may say it on in the channel: none of one told of
  * other channels, which may name what was read there.
  */
-const taskTitle = (s: SQL) =>
+export const taskTitle = (s: SQL) =>
   sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
 
 /** The task's open thread in a conversation's channel or DM. */

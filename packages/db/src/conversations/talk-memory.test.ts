@@ -1,0 +1,328 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { ThreadPostTexts } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { idOf, person } from "../testing/people.ts";
+import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
+import {
+  createPostgresTalkFoldStore,
+  talkStretches,
+} from "./topic-summaries.ts";
+
+let client: PGlite;
+let db: Database;
+let world: Awaited<ReturnType<typeof dmTalkWorld>>;
+let owner: Awaited<ReturnType<typeof person>>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await dmTalkWorld(db);
+  owner = await person(db, world.workspaceId, "admin");
+  await client.query(
+    "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
+    [world.workspaceId, idOf(owner)],
+  );
+}, 60_000);
+
+afterAll(() => client.close());
+
+type Dm = Awaited<ReturnType<typeof world.person>>;
+
+/** What Slack holds now, by ts: every message written there and not deleted. */
+const inSlack = new Map<string, string>();
+const postTexts: ThreadPostTexts = {
+  texts: async ({ posts }) =>
+    new Map(
+      posts.map(({ ts }) => {
+        const text = inSlack.get(ts);
+        return [
+          ts,
+          text === undefined ? { state: "deleted" } : { state: "read", text },
+        ];
+      }),
+    ),
+};
+const contexts = () =>
+  createPostgresTopicTurnContexts(db, async () => "internal", postTexts);
+const folds = () => createPostgresTalkFoldStore(db);
+const marks = () => createPostgresSlackSourceMarkStore(db);
+
+async function onWeb(dm: Dm, text: string, answer: string | null) {
+  const { receipt, turnId } = await dm.writeOnWeb(text);
+  await dm.decided(turnId, answer);
+  return { id: receipt.inputId, topicId: receipt.topicId, turnId };
+}
+async function onSlack(
+  dm: Dm,
+  text: string,
+  answer: string | null,
+  threadTs?: string,
+) {
+  const { ts, topicId, turnId, messageId } = await dm.writeInSlack(
+    text,
+    threadTs,
+  );
+  inSlack.set(ts, text);
+  await dm.decided(turnId, answer);
+  return { id: messageId, ts, topicId, turnId };
+}
+
+const refOf = (
+  dm: Dm,
+  topicId: Awaited<ReturnType<typeof onWeb>>["topicId"],
+) => ({
+  workspaceId: world.workspaceId,
+  agentId: world.agentId,
+  conversationId: dm.conversationId,
+  topicId,
+});
+
+/** What a run that starts anew for the turn is told. */
+async function told(
+  dm: Dm,
+  topicId: Awaited<ReturnType<typeof onWeb>>["topicId"],
+  turnId: ConversationTurnId,
+) {
+  const context = await contexts().assemble(refOf(dm, topicId), {
+    instructions: "",
+    turnId,
+    current: {
+      inputId: null,
+      body: "the message to answer",
+      sources: [],
+      receivedAt: new Date(),
+    },
+  });
+  if (context.outcome !== "assembled") throw new Error(context.outcome);
+  return context.text;
+}
+
+async function summedUp(
+  topicId: Awaited<ReturnType<typeof onWeb>>["topicId"],
+  text: string,
+  count = 50,
+) {
+  const read = await folds().read(topicId, count);
+  return folds().add(topicId, {
+    text,
+    messages: read.messages,
+    readAt: read.readAt,
+  });
+}
+const notes = async (topicId: string) =>
+  (await talkStretches(db, topicId)).map((stretch) => stretch.text);
+
+const deletedInSlack = async (dm: Dm, ts: string) => {
+  inSlack.delete(ts);
+  await marks().markDeleted({
+    workspaceId: world.workspaceId,
+    teamId: world.teamId,
+    channelId: dm.channelId,
+    ts,
+    at: new Date(),
+  });
+};
+
+const act = () => ({
+  workspaceId: world.workspaceId,
+  userId: idOf(owner),
+  viewer: {
+    userId: idOf(owner),
+    apiKeyId: null,
+    keyAgentId: null,
+    agentIds: [world.agentId],
+    privateChannels: [],
+  },
+  all: true,
+  principal: owner,
+  receiptId: randomUUID(),
+});
+async function hide(topicId: string) {
+  const done = await createPostgresConversationHiding(db, "disabled").hide({
+    ...act(),
+    ref: { by: "id", id: topicId },
+    reason: "sensitive",
+    keep: [],
+  });
+  if (done.outcome !== "hidden") throw new Error(done.outcome);
+}
+
+describe("what a run of a DM's talk that starts anew is told", () => {
+  test("both sides from the web and from Slack, in order, up to the message it answers", async () => {
+    const dm = await world.person();
+    await onWeb(dm, "plan B please", "Plan B it is.");
+    await onSlack(dm, "and on Friday", "Friday, noted.");
+    const now = await dm.writeOnWeb("what did we choose?");
+    await onWeb(dm, "written after it", null);
+
+    const text = await told(dm, now.receipt.topicId, now.turnId);
+    const at = [
+      "plan B please",
+      "Plan B it is.",
+      "and on Friday",
+      "Friday, noted.",
+    ].map((said) => text.indexOf(said));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(text).not.toContain("what did we choose?");
+    expect(text).not.toContain("written after it");
+  });
+
+  test("nothing of another person's talk with the same agent", async () => {
+    const [mine, theirs] = [await world.person(), await world.person()];
+    const other = await onWeb(theirs, "their secret plan", "Their answer.");
+    await summedUp(other.topicId, "notes on their plan");
+    await onWeb(theirs, "their next words", null);
+    const now = await mine.writeOnWeb("hello");
+    const text = await told(mine, now.receipt.topicId, now.turnId);
+    for (const word of [
+      "their secret plan",
+      "Their answer.",
+      "notes on their plan",
+      "their next words",
+    ]) {
+      expect(text).not.toContain(word);
+    }
+  });
+
+  test("the notes in place of the messages they are of", async () => {
+    const dm = await world.person();
+    const { topicId } = await onWeb(dm, "the long story", "I see.");
+    expect(await summedUp(topicId, "the person told a story")).toBe(true);
+    const now = await dm.writeOnWeb("go on");
+    const text = await told(dm, topicId, now.turnId);
+    expect(text).toContain("the person told a story");
+    expect(text).not.toContain("the long story");
+  });
+
+  test("not a message Slack deleted, nor notes made of it; what else they were of is back", async () => {
+    const dm = await world.person();
+    const { topicId, ts } = await onSlack(dm, "a slip", "Heard the slip.");
+    await onWeb(dm, "keep this", "Kept.");
+    await summedUp(topicId, "a slip, and a thing to keep");
+    await deletedInSlack(dm, ts);
+    expect(await notes(topicId)).toEqual([]);
+    const now = await dm.writeOnWeb("go on");
+    const text = await told(dm, topicId, now.turnId);
+    expect(text).toContain("keep this");
+    expect(text).not.toContain("slip");
+  });
+
+  test("notes of a message edited since are written anew", async () => {
+    const dm = await world.person();
+    const { topicId, ts } = await onSlack(dm, "at three", "Three.");
+    await summedUp(topicId, "they meet at three");
+    await marks().markEdited({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts,
+      at: new Date(),
+    });
+    expect(await notes(topicId)).toEqual([]);
+  });
+});
+
+describe("a thread an admin hid", () => {
+  test("takes with it what of the talk went there, notes and all", async () => {
+    const dm = await world.person();
+    const said = await onSlack(dm, "look into the leak", null);
+    const thread = await onSlack(dm, "here", "Looking.", said.ts);
+    await client.query(
+      `INSERT INTO conversation_message_threads
+         (message_id, topic_id, floor_topic_id, placed_by)
+       VALUES ($1, $2, $3, 'agent')`,
+      [said.id, thread.topicId, said.topicId],
+    );
+    await summedUp(said.topicId, "asked to look into the leak");
+    const before = await contexts().recordsDeletedAt(refOf(dm, said.topicId));
+    await hide(thread.topicId);
+
+    expect(await notes(said.topicId)).toEqual([]);
+    // Nor are they written of it again.
+    expect((await folds().read(said.topicId, 50)).messages).toEqual([]);
+    const now = await dm.writeOnWeb("go on");
+    expect(await told(dm, said.topicId, now.turnId)).not.toContain("leak");
+    // A run that knew of it does not go on.
+    expect(
+      await contexts().recordsDeletedAt(refOf(dm, said.topicId)),
+    ).not.toEqual(before);
+  });
+});
+
+describe("writing a talk's notes", () => {
+  test("of a message deleted since it was read is refused", async () => {
+    const dm = await world.person();
+    const { topicId, ts } = await onSlack(dm, "gone soon", null);
+    const read = await folds().read(topicId, 50);
+    await deletedInSlack(dm, ts);
+    expect(await folds().add(topicId, { text: "x", ...read })).toBe(false);
+    expect(await notes(topicId)).toEqual([]);
+  });
+
+  test("of an answer whose own post was deleted leaves the answer out", async () => {
+    const dm = await world.person();
+    const { topicId, turnId } = await onSlack(dm, "ask", "a wrong answer");
+    await world.replies.post(turnId);
+    const ts = world.nextTs();
+    await client.query(
+      `UPDATE slack_outbox SET status = 'sent', slack_ts = $2
+       WHERE conversation_turn_id = $1`,
+      [turnId, ts],
+    );
+    const [message] = (await folds().read(topicId, 50)).messages;
+    expect(message?.answer).toMatchObject({
+      text: "a wrong answer",
+      posts: [{ channelId: dm.channelId, ts }],
+    });
+    await deletedInSlack(dm, ts);
+    const [left] = (await folds().read(topicId, 50)).messages;
+    expect(left?.answer).toBeNull();
+  });
+
+  test("twice of one message is refused, and one stretch is left", async () => {
+    const dm = await world.person();
+    const { topicId } = await onWeb(dm, "once", null);
+    const read = await folds().read(topicId, 50);
+    expect(await folds().add(topicId, { text: "first", ...read })).toBe(true);
+    expect(await folds().add(topicId, { text: "second", ...read })).toBe(false);
+    expect(await notes(topicId)).toEqual(["first"]);
+  });
+
+  test("two made one still go with a message either was of", async () => {
+    const dm = await world.person();
+    const { topicId, ts } = await onSlack(dm, "first", null);
+    await summedUp(topicId, "one");
+    await onWeb(dm, "second", null);
+    await summedUp(topicId, "two");
+    const of = (await talkStretches(db, topicId)).map(({ id }) => id);
+    expect(await folds().merge(topicId, { text: "both", of })).toBe(true);
+    expect(await notes(topicId)).toEqual(["both"]);
+    // One of them is gone: nothing is written.
+    expect(await folds().merge(topicId, { text: "again", of })).toBe(false);
+    await deletedInSlack(dm, ts);
+    expect(await notes(topicId)).toEqual([]);
+  });
+
+  test("is one folding's at a time, and no thread's", async () => {
+    const dm = await world.person();
+    const { topicId } = await onWeb(dm, "hello", null);
+    expect(await folds().claim(topicId, 60_000)).toMatchObject({
+      agentId: world.agentId,
+    });
+    expect(await folds().claim(topicId, 60_000)).toBeNull();
+    await folds().release(topicId);
+    expect(await folds().claim(topicId, 60_000)).not.toBeNull();
+    const thread = await onSlack(dm, "in a thread", null, world.nextTs());
+    expect(await folds().claim(thread.topicId, 60_000)).toBeNull();
+  });
+});
