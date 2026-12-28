@@ -2,6 +2,7 @@ import type {
   AgentId,
   AgentMcpConnection,
   AgentWorkspaceMcpServerList,
+  McpServerIcon,
   PutAgentWorkspaceMcpServersRequest,
   PutAgentWorkspaceMcpServersResponse,
   PutAgentWorkspaceMcpToolsRequest,
@@ -28,7 +29,8 @@ import type {
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
 import { SAVED_SINCE } from "./refusals.ts";
-import { heldToolCount } from "./server-view.ts";
+import { iconView } from "./server-icon.ts";
+import { accountView, heldToolCount, signInReady } from "./server-view.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -84,6 +86,8 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
             display_name: connection.connectedBy.displayName,
           },
     connected_at: connection.connectedAt?.toISOString() ?? null,
+    ...accountView(connection),
+    sign_in_ready: signInReady(record),
     tool_count: heldToolCount(record),
   };
 }
@@ -124,9 +128,11 @@ const listOf = (
 function connectionFor(
   serverId: string,
   connections: readonly WorkspaceMcpServerRecord[],
-): { agent_connection?: AgentMcpConnection } {
+): { icon?: McpServerIcon; agent_connection?: AgentMcpConnection } {
   const record = connections.find((server) => server.id === serverId);
-  return record === undefined ? {} : { agent_connection: connectionOf(record) };
+  return record === undefined
+    ? {}
+    : { ...iconView(record), agent_connection: connectionOf(record) };
 }
 
 /**

@@ -38,8 +38,10 @@ import { serversOnForPerson } from "./person-mcp-servers.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import { importedToolWords, toolRulesSave } from "./tool-rules.ts";
 import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
+import { dropIcon, iconStore } from "./workspace-mcp-icons.ts";
 import {
   acceptedOf,
+  accountOf,
   connectionOf,
   inLayerOrder,
   layersOf,
@@ -60,6 +62,12 @@ import {
   subjectOfReceipt,
   writeReceipt,
 } from "./workspace-mcp-rows.ts";
+import {
+  ALL_PURPOSES,
+  PERSON_PURPOSES,
+  serviceAccountWrites,
+  storedServiceAccountKey,
+} from "./workspace-mcp-service-account.ts";
 import { toolListWrites } from "./workspace-mcp-tool-lists.ts";
 import { stillWriter } from "./workspace-mcp-writer.ts";
 
@@ -67,18 +75,6 @@ import { stillWriter } from "./workspace-mcp-writer.ts";
 // or a person's. Every write by a person re-reads their right to it under
 // lock and writes a receipt in the same transaction; no receipt or error
 // carries a credential.
-
-/** The person's: they go on disconnect and on a new client. */
-const PERSON_PURPOSES = [
-  "mcp_access_token",
-  "mcp_refresh_token",
-  "mcp_pkce_verifier",
-] as const satisfies readonly SecretPurpose[];
-const ALL_PURPOSES = [
-  ...PERSON_PURPOSES,
-  "mcp_client_secret",
-  "mcp_bearer_token",
-] as const satisfies readonly SecretPurpose[];
 
 /**
  * What to revoke once the person's tokens are gone: the refresh token, or
@@ -93,30 +89,16 @@ async function revocationOf(
   subject: string = SUBJECT,
 ): Promise<WorkspaceMcpRevocation | null> {
   if (oauth === null || oauth.revocationEndpoint === null) return null;
-  const own = (ws: string, id: string, purpose: SecretPurpose) =>
-    slotOf(ws, id, purpose, subject);
-  const refresh = await readSecretInTx(
-    tx,
-    keys,
-    own(workspaceId, serverId, "mcp_refresh_token"),
-  );
-  const token =
-    refresh ??
-    (await readSecretInTx(
-      tx,
-      keys,
-      own(workspaceId, serverId, "mcp_access_token"),
-    ));
+  const read = (purpose: SecretPurpose, owner = subject) =>
+    readSecretInTx(tx, keys, slotOf(workspaceId, serverId, purpose, owner));
+  const refresh = await read("mcp_refresh_token");
+  const token = refresh ?? (await read("mcp_access_token"));
   if (token === null) return null;
   return {
     oauth,
     token,
     hint: refresh === null ? "access_token" : "refresh_token",
-    clientSecret: await readSecretInTx(
-      tx,
-      keys,
-      slotOf(workspaceId, serverId, "mcp_client_secret", SUBJECT),
-    ),
+    clientSecret: await read("mcp_client_secret", SUBJECT),
   };
 }
 
@@ -430,6 +412,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .delete(agentWorkspaceMcpServerTools)
           .where(eq(agentWorkspaceMcpServerTools.serverId, server.id));
+        await dropIcon(tx, server.id);
         await tx
           .update(workspaceMcpServers)
           .set({ oauth: null, ...deletedBy(input.actorUserId) })
@@ -563,14 +546,16 @@ export function createPostgresWorkspaceMcpStore(
           .orderBy(asc(workspaceMcpConnections.subject))
           .for("update");
         for (const row of rows) {
+          // Nor were a service account's tokens issued to the client.
+          const own = accountOf(row)?.service === true;
           await deleteSecrets(
             tx,
             workspaceId,
             server.id,
-            PERSON_PURPOSES,
+            own ? ["mcp_pkce_verifier"] : PERSON_PURPOSES,
             row.subject,
           );
-          if ((row.authKind ?? server.authKind) !== "oauth") continue;
+          if (own || (row.authKind ?? server.authKind) !== "oauth") continue;
           await tx
             .update(workspaceMcpConnections)
             .set({ ...DISCONNECTED, generation: row.generation + 1 })
@@ -799,11 +784,16 @@ export function createPostgresWorkspaceMcpStore(
             input.actorUserId,
           );
         }
-        await deleteSecretInTx(
+        await deleteSecrets(
           tx,
-          slotOf(workspaceId, server.id, "mcp_pkce_verifier", ref),
+          workspaceId,
+          server.id,
+          // The sign-in takes a service account's place.
+          ["mcp_pkce_verifier", "mcp_service_account_key"],
+          ref,
         );
         const generation = connection.generation + 1;
+        const email = input.email ?? null;
         // Before the connection's row: the database takes none while the
         // server is unchecked.
         const kept = checked
@@ -831,6 +821,8 @@ export function createPostgresWorkspaceMcpStore(
             connectedAt: DB_NOW,
             accessExpiresAt: tokens.expiresAt,
             grantedScope: tokens.scope,
+            account:
+              email === null ? null : { email, service: false, generation },
           })
           .where(connectionOf(server.id, ref));
         await writeReceipt(
@@ -1011,6 +1003,7 @@ export function createPostgresWorkspaceMcpStore(
           open: [
             ...tokens,
             slotOf(ws, server.id, "mcp_client_secret", SUBJECT),
+            slotOf(ws, server.id, "mcp_service_account_key", ref),
           ],
           seal: tokens,
         });
@@ -1023,6 +1016,10 @@ export function createPostgresWorkspaceMcpStore(
           refreshToken: await read("mcp_refresh_token"),
           accessToken: await read("mcp_access_token"),
           clientSecret: await read("mcp_client_secret", SUBJECT),
+          serviceAccountKey: storedServiceAccountKey(
+            accountOf(connection),
+            await read("mcp_service_account_key"),
+          ),
         });
         const where = connectionOf(server.id, ref);
         switch (decision.kind) {
@@ -1065,7 +1062,9 @@ export function createPostgresWorkspaceMcpStore(
               tx,
               ws,
               server.id,
-              ["mcp_access_token", "mcp_refresh_token"],
+              PERSON_PURPOSES.filter(
+                (purpose) => purpose !== "mcp_pkce_verifier",
+              ),
               ref,
             );
             if (decision.dropClient) {
@@ -1248,6 +1247,13 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     ...toolListWrites(db),
+    ...serviceAccountWrites({
+      transaction: (work) => secretTransaction(db, sealed(), work),
+      write: writeSecretInTx,
+      revocationOf,
+      deleteSecrets,
+    }),
+    ...iconStore(db),
 
     serversOnForPerson: (workspaceId, userId) =>
       serversOnForPerson(db, workspaceId.toLowerCase(), userId),

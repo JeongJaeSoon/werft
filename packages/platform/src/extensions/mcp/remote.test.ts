@@ -438,6 +438,7 @@ describe("listTools", () => {
     const { tools, skipped, incomplete } = await listed();
     expect(tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
       ["list_recent_files", true],
+      ["search_files", true],
       ["download_file_content", true],
       ["create_file", false],
       ["trash_file", false],

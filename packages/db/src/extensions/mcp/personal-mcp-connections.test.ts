@@ -153,6 +153,7 @@ describe("a person's own MCP connections", () => {
       "connection",
       "name",
       "server_id",
+      "sign_in_ready",
       "tool_count",
     ]);
     expect((await context.service.listPersonal(member)).items).toEqual([saved]);

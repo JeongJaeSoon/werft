@@ -1224,6 +1224,7 @@ export * from "./surface/judgment-review.ts";
 export { moveSummaryLinks } from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
+export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export { createPostgresHideAskReader } from "./surface/notice-locale.ts";

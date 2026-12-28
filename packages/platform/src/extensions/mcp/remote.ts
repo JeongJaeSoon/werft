@@ -45,6 +45,7 @@ export type RemoteReason =
   | "scope_widened"
   | "credential_reflected"
   | "unauthorized"
+  | "tool_refused"
   | "mcp_failed";
 
 export class WorkspaceMcpRemoteError extends OutsideError {
@@ -550,10 +551,14 @@ type ClientCredentials = {
   clientSecret: string | null;
 };
 
-async function tokenRequest(
+/**
+ * Asks the token endpoint. `credentials` is null for a grant that carries its
+ * own proof (RFC 7523), which names no client.
+ */
+export async function tokenRequest(
   deps: WorkspaceMcpRemoteDeps,
   pin: WorkspaceMcpOAuthPin,
-  credentials: ClientCredentials,
+  credentials: ClientCredentials | null,
   params: Record<string, string>,
   sent: readonly string[],
   now: Date,
@@ -563,17 +568,20 @@ async function tokenRequest(
     "Content-Type": "application/x-www-form-urlencoded",
     Accept: "application/json",
   };
-  const { client, clientSecret } = credentials;
-  if (client.authMethod === "client_secret_basic" && clientSecret !== null) {
+  const { client, clientSecret } = credentials ?? {
+    client: null,
+    clientSecret: null,
+  };
+  if (client?.authMethod === "client_secret_basic" && clientSecret !== null) {
     const pair = `${encodeURIComponent(client.clientId)}:${encodeURIComponent(clientSecret)}`;
     headers.Authorization = `Basic ${Buffer.from(pair).toString("base64")}`;
-  } else {
+  } else if (client !== null) {
     form.set("client_id", client.clientId);
     if (client.authMethod === "client_secret_post" && clientSecret !== null) {
       form.set("client_secret", clientSecret);
     }
   }
-  form.set("resource", pin.resource);
+  if (client !== null) form.set("resource", pin.resource);
   const response = await send(deps, {
     url: pin.tokenEndpoint,
     method: "POST",
@@ -629,7 +637,7 @@ async function tokenRequest(
   } catch (error) {
     // A refresh may hand back the token in use, which must stay; a code
     // exchange has nothing earlier, so what came is given back.
-    if (params.grant_type === "authorization_code") {
+    if (params.grant_type === "authorization_code" && client !== null) {
       await revokeToken(deps, {
         pin,
         client,
@@ -817,37 +825,37 @@ type ListedTools = {
   unlistable: WorkspaceMcpUnlistableTool | null;
   /** Set when reading stopped before the list's end: no session can carry it. */
   incomplete: WorkspaceMcpToolsIncomplete | null;
+  /** The icons the server names for itself; left out when it names none. */
+  icons?: ServerIcon[];
 };
 
-async function listToolsAt(
+/** As the server sent it: `src` is not judged yet. */
+export type ServerIcon = { src: string; mimeType: string | null };
+
+function serverIconsOf(info: unknown): ServerIcon[] {
+  const icons = isRecord(info) ? info.icons : null;
+  return (Array.isArray(icons) ? icons : []).flatMap((icon) => {
+    const src = isRecord(icon) ? stringOf(icon.src) : null;
+    return src === null ? [] : [{ src, mimeType: stringOf(icon.mimeType) }];
+  });
+}
+
+/** An MCP connection past its handshake; `call` sends one more message. */
+async function opened(
   deps: WorkspaceMcpRemoteDeps,
-  input: ListInput,
-): Promise<ListedTools & { readBytes: number }> {
-  const now = input.now ?? (() => new Date());
-  const deadline = now().getTime() + TOOLS_LIST_DEADLINE_MS;
-  const left = () => deadline - now().getTime();
-  // Each request is given what is left, so one that timed out met the deadline.
-  let timedOut = false;
-  const timing: WorkspaceMcpRemoteDeps = {
-    ...deps,
-    http: async (request) => {
-      try {
-        return await deps.http(request);
-      } catch (error) {
-        if (error instanceof OutboundRefusedError && error.detail.timedOut) {
-          timedOut = true;
-        }
-        throw error;
-      }
-    },
-  };
+  input: Pick<ListInput, "url" | "token">,
+  left: () => number,
+): Promise<{
+  call: (body: string) => Promise<OutboundResponse>;
+  icons: ServerIcon[];
+}> {
   const headers: Record<string, string> = {
     ...MCP_HEADERS,
     ...(input.token === null ? {} : { Authorization: `Bearer ${input.token}` }),
   };
   const secrets = input.token === null ? [] : [input.token];
   const call = async (body: string) => {
-    const response = await send(timing, {
+    const response = await send(deps, {
       url: input.url,
       method: "POST",
       headers,
@@ -875,6 +883,70 @@ async function listToolsAt(
   await call(
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
   );
+  return { call, icons: serverIconsOf(result.serverInfo) };
+}
+
+/**
+ * Calls one tool with a connection's own credential and gives back what it
+ * answered as data. A server that lists its tools to anyone says only here
+ * whether it takes the account: `tool_refused` when the call itself failed.
+ */
+export async function callTool(
+  deps: WorkspaceMcpRemoteDeps,
+  input: Pick<ListInput, "url" | "token"> & {
+    name: string;
+    args: Record<string, unknown>;
+  },
+): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + TOOLS_LIST_DEADLINE_MS;
+  const { call } = await opened(deps, input, () => deadline - Date.now());
+  const response = await call(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: input.name, arguments: input.args },
+    }),
+  );
+  const answer = bodiesOf(response).find(
+    (message) => isRecord(message) && message.id === 2,
+  );
+  const result = isRecord(answer) ? answer.result : null;
+  if (!isRecord(result) || result.isError === true) {
+    throw fail(
+      "tool_refused",
+      "The server did not carry out a call with this account",
+    );
+  }
+  if (isRecord(result.structuredContent)) return result.structuredContent;
+  const [first] = Array.isArray(result.content) ? result.content : [];
+  const said = isRecord(first) ? jsonOf(stringOf(first.text) ?? "") : null;
+  return isRecord(said) ? said : {};
+}
+
+async function listToolsAt(
+  deps: WorkspaceMcpRemoteDeps,
+  input: ListInput,
+): Promise<ListedTools & { readBytes: number }> {
+  const now = input.now ?? (() => new Date());
+  const deadline = now().getTime() + TOOLS_LIST_DEADLINE_MS;
+  const left = () => deadline - now().getTime();
+  // Each request is given what is left, so one that timed out met the deadline.
+  let timedOut = false;
+  const timing: WorkspaceMcpRemoteDeps = {
+    ...deps,
+    http: async (request) => {
+      try {
+        return await deps.http(request);
+      } catch (error) {
+        if (error instanceof OutboundRefusedError && error.detail.timedOut) {
+          timedOut = true;
+        }
+        throw error;
+      }
+    },
+  };
+  const { call, icons } = await opened(timing, input, left);
 
   const tools: ListedWorkspaceMcpTool[] = [];
   let skipped = 0;
@@ -963,6 +1035,7 @@ async function listToolsAt(
     skipped,
     unlistable,
     incomplete,
+    ...(icons.length === 0 ? {} : { icons }),
     // A last page can take the read past what a session carries too.
     readBytes,
   };

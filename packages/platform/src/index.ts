@@ -417,6 +417,7 @@ export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
 export * from "./access-control/workspace-emergency-stop.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
+export * from "./outside-image.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay, startPolling } from "./polling.ts";

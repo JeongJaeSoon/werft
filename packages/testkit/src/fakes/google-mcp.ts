@@ -14,6 +14,8 @@ export type FakeGoogleFile = {
   title: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** The account it belongs to; a search with another account finds it too. */
+  owner?: string;
 };
 
 export type FakeGoogleCall = {
@@ -46,6 +48,14 @@ const TOOLS: Record<FakeGoogleService, FakeTool[]> = {
       name: "list_recent_files",
       description: "Lists the files changed most recently.",
       inputSchema: object({ pageSize: { type: "integer" } }),
+    },
+    {
+      name: "search_files",
+      description: "Searches for files with a query.",
+      inputSchema: object(
+        { query: { type: "string" }, pageSize: { type: "integer" } },
+        ["query"],
+      ),
     },
     {
       name: "download_file_content",
@@ -115,6 +125,7 @@ const TOOLS: Record<FakeGoogleService, FakeTool[]> = {
 
 const READS = new Set([
   "list_recent_files",
+  "search_files",
   "download_file_content",
   "read_doc",
   "get_values",
@@ -134,6 +145,8 @@ const digest = (value: unknown) =>
 export function createFakeGoogleMcp(options: {
   /** Whether a bearer may call, on this service. */
   accepts(bearer: string, service: FakeGoogleService): boolean;
+  /** The address of the account a bearer stands for. */
+  accountOf?(bearer: string): string | undefined;
 }) {
   const files = new Map<string, FakeGoogleFile>();
   const calls: FakeGoogleCall[] = [];
@@ -144,6 +157,7 @@ export function createFakeGoogleMcp(options: {
   const run = (
     tool: string,
     args: Record<string, unknown>,
+    account: string | undefined,
   ): Record<string, unknown> => {
     const answer = (value: Record<string, unknown>) => ({
       content: [{ type: "text", text: JSON.stringify(value) }],
@@ -159,6 +173,22 @@ export function createFakeGoogleMcp(options: {
             mimeType,
           })),
         });
+      case "search_files": {
+        const query = String(args.query);
+        const type = /^mimeType = '([^']+)'$/.exec(query)?.[1];
+        const found = [...files.values()].filter((one) =>
+          query === "owner = 'me'"
+            ? one.owner !== undefined && one.owner === account
+            : one.mimeType === type,
+        );
+        const size = Number(args.pageSize ?? 10);
+        return answer({
+          files: found
+            .slice(0, size)
+            .map(({ bytes: _, ...described }) => described),
+          ...(found.length > size ? { nextPageToken: "more" } : {}),
+        });
+      }
       case "download_file_content":
         return file === undefined
           ? {
@@ -244,11 +274,12 @@ export function createFakeGoogleMcp(options: {
       request.headers.get("mcp-protocol-version") === ASKING ? ASKING : null;
     const note = (outcome: FakeGoogleCall["outcome"]) =>
       calls.push({ service, tool: name, revision, arguments: args, outcome });
+    const account = options.accountOf?.(bearer);
     const complete = (value: Record<string, unknown>) =>
       result(revision === null ? value : { resultType: "complete", ...value });
     if (tool.asks === undefined || always.has(name)) {
       note("ran");
-      return complete(run(name, args));
+      return complete(run(name, args, account));
     }
     const capabilities = meta["io.modelcontextprotocol/clientCapabilities"] as
       | { elicitation?: { form?: object } }
@@ -324,7 +355,7 @@ export function createFakeGoogleMcp(options: {
     }
     if (LASTING.includes(choice)) always.add(name);
     note("ran");
-    return complete(run(name, args));
+    return complete(run(name, args, account));
   };
 
   return {

@@ -335,6 +335,9 @@ import {
   lostCheckpointNoticesSchema,
   managingTeamChangePreviewSchema,
   markViewSeenRequestSchema,
+  mcpAccountFoldersSchema,
+  mcpConnectionImpactSchema,
+  mcpServerIconQuerySchema,
   memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
@@ -427,6 +430,7 @@ import {
   putGitHubSettingsRequestSchema,
   putGitHubUserLinkAppRequestSchema,
   putGitHubUserLinkAppResponseSchema,
+  putMcpServiceAccountRequestSchema,
   putSkillAttachmentRequestSchema,
   putSkillDefaultInstallRequestSchema,
   putSkillRepositoryRefRequestSchema,
@@ -758,6 +762,7 @@ const requestComponents = {
   PreviewManagingTeamChangeQuery: previewManagingTeamChangeQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
+  McpServerIconQuery: mcpServerIconQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   PreviewConversationHidingQuery: previewConversationHidingQuerySchema,
   ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
@@ -1203,6 +1208,9 @@ const responseComponents = {
   ListUsableAgentsResponse: listUsableAgentsResponseSchema,
   ListMyTeamsResponse: listMyTeamsResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
+  PutMcpServiceAccountRequest: putMcpServiceAccountRequestSchema,
+  McpAccountFolders: mcpAccountFoldersSchema,
+  McpConnectionImpact: mcpConnectionImpactSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
   DiscoverWorkspaceMcpServerResponse: discoverWorkspaceMcpServerResponseSchema,
@@ -1823,6 +1831,12 @@ const AGENT_MCP_CONNECTION_USE =
   "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team, an admin of the agent or a workspace admin, in direct messages and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
+const MCP_SERVICE_ACCOUNT =
+  "For Google Drive's MCP server only (another answers 400 `service_account_unsupported`). Send the text of a Google service account's JSON key file (400 `service_account_key_invalid` when it is none). Werft signs its own token requests with the key, as the account itself and never as a person of the domain, and connects only after a search with it was carried out (400 `tool_refused` when it was not). The key is kept as a secret until the connection is removed or replaced, and is never sent back.";
+const MCP_FOLDERS =
+  "Asks Google Drive now, with the connected account, for the names of up to 20 folders it sees. None is no failure: a folder shared a moment ago can take a while to appear. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.";
+const EXAMPLE_MCP_FOLDERS = { folders: ["Team documents"], more: false };
+const EXAMPLE_MCP_IMPACT = { agents: 2, channels: 5, routines: 3 };
 /** What a save that names the values it began from answers, over newer ones. */
 const savedSince = (...fields: string[]) =>
   `Send what you last read as ${fields.map((field) => `\`${field}\``).join(" and ")}: if someone else saved since, the call answers 412 \`VERSION_MISMATCH\` and changes nothing.`;
@@ -9811,6 +9825,74 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/service-account",
+    operationId: "putWorkspaceMcpServiceAccount",
+    tag: "Workspace settings",
+    summary: "Connect a workspace MCP server with a service account",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_SERVICE_ACCOUNT} It takes the place of the workspace's sign-in, whose tokens are deleted and revoked (best effort). Writes a \`connect_workspace_mcp_server\` receipt naming the account, never the key.`,
+    auth: "session",
+    body: "PutMcpServiceAccountRequest",
+    requestExample: { key: "The text of the JSON key file" },
+    success: {
+      status: 200,
+      schema: "WorkspaceMcpServer",
+      description: "The server, connected as the service account.",
+      example: EXAMPLE_WORKSPACE_MCP_SERVER,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/folders",
+    operationId: "listWorkspaceMcpFolders",
+    tag: "Workspace settings",
+    summary: "The folders a workspace's Google Drive account sees",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_FOLDERS}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpAccountFolders",
+      description: "The folders' names.",
+      example: EXAMPLE_MCP_FOLDERS,
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/impact",
+    operationId: "getWorkspaceMcpImpact",
+    tag: "Workspace settings",
+    summary: "What uses the workspace's connection to an MCP server",
+    description: `${WORKSPACE_MCP_MANAGERS} Read before disconnecting: the agents the server is on for, their channels and their routines that are on, leaving out the channels where an agent's own account is used in its place.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpConnectionImpact",
+      description: "The counts.",
+      example: EXAMPLE_MCP_IMPACT,
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/icon",
+    operationId: "getWorkspaceMcpServerIcon",
+    tag: "Workspace settings",
+    summary: "The icon an MCP server names for itself",
+    description:
+      "Any member signed in to the console as a person. The PNG, JPEG or WebP the server named in its `initialize` answer, as Werft fetched and stored it when it last read the tools: a browser is never sent to the server. Read `v` from the server's `icon.version`. Only the reader's own browser may keep it, and it asks again before each use (`Cache-Control: private, no-cache` with an `ETag`; 304 when it is unchanged). A server without an icon of its own, an unknown one and another workspace's all answer the same 404.",
+    auth: "session",
+    query: "McpServerIconQuery",
+    success: {
+      status: 200,
+      image: PHOTO_CONTENT_TYPE_VALUES,
+      description: "The icon's bytes.",
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "put",
     path: "/v1/workspace/mcp-servers/{id}/oauth-client",
     operationId: "putWorkspaceMcpOAuthClient",
     tag: "Workspace settings",
@@ -13331,6 +13413,57 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account",
+    operationId: "putAgentMcpServiceAccount",
+    tag: "Agents",
+    summary: "Connect a workspace MCP server with the agent's service account",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_SERVICE_ACCOUNT} ${AGENT_MCP_CONNECTION_USE} Writes a \`connect_workspace_mcp_server\` receipt on the agent naming the account, never the key.`,
+    auth: "session",
+    body: "PutMcpServiceAccountRequest",
+    requestExample: { key: "The text of the JSON key file" },
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Connected; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folders",
+    operationId: "listAgentMcpFolders",
+    tag: "Agents",
+    summary: "The folders the agent's Google Drive account sees",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_FOLDERS}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpAccountFolders",
+      description: "The folders' names.",
+      example: EXAMPLE_MCP_FOLDERS,
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/impact",
+    operationId: "getAgentMcpImpact",
+    tag: "Agents",
+    summary: "What uses the agent's own connection to an MCP server",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Read before disconnecting: the channels where the agent's own account is used, and the routines that are on in them.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpConnectionImpact",
+      description: "The counts.",
+      example: EXAMPLE_MCP_IMPACT,
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "post",

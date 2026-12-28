@@ -36,6 +36,7 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpConfirmStore,
   createPostgresMcpEgressStore,
+  createPostgresMcpImpactStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
@@ -1205,6 +1206,7 @@ const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
   store: workspaceMcpStore,
+  impact: createPostgresMcpImpactStore(db),
   secretStoreOn: secretKey !== null,
   remote: {
     // A server from before the network column: public rules.
