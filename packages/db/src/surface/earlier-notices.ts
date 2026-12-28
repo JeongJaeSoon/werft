@@ -49,15 +49,15 @@ const NAME_OF_KEY = [
 const named = (name: SlackStandingName) => sqlLiterals([name]);
 
 // A cut-off turn's line is under the key of any turn's that failed: the one
-// with something to press is the one that can go on.
+// with something to press is the one that can go on. A paused routine's with
+// nothing to press may say already when it was turned back on.
 const nameOfRow = sql`CASE
   WHEN o.dedupe_key LIKE 'failure:%' THEN CASE
     WHEN o.body ? 'progress_only' THEN ${named("cutTurnRetrying")}
     WHEN o.body -> 'blocks' @> '[{"type":"actions"}]' THEN ${named("ownershipLost")}
     END
   WHEN o.dedupe_key LIKE 'routine-paused:%' THEN
-    CASE WHEN o.body ? 'resume_routine_id' THEN ${named("routinePausedIgnored")}
-      ELSE ${named("routinePausedMissed")} END
+    CASE WHEN o.body ? 'resume_routine_id' THEN ${named("routinePausedIgnored")} END
   ${sql.join(
     NAME_OF_KEY.map(
       ([key, name]) =>

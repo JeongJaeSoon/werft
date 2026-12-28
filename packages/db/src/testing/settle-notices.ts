@@ -37,7 +37,11 @@ export async function settledNotices(
       continue;
     }
     const rendered: SurfaceCardRendered =
-      now.standing === "up" ? `said:${tells ?? ""}` : now.standing;
+      now.standing === "up"
+        ? `said:${tells ?? ""}`
+        : now.forNow
+          ? `now:${now.standing}`
+          : now.standing;
     await cards.finish(claim, {
       rendered,
       uncertainRev: claim.uncertainRev,

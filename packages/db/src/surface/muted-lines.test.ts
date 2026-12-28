@@ -269,6 +269,18 @@ test("words written just before the wait is over are never shown after it", asyn
   expect(await settledNotices(db)).toEqual([]);
 });
 
+test("a mention tried again after its line was taken down has a line of its own", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  await noTryLeft();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
+  await client.exec(
+    "UPDATE conversation_turns SET slack_status_reset_at = NULL",
+  );
+  await queued("queued");
+  await retries().tell(TURN, "retrying");
+  expect(await sends()).toEqual([{ text: en.mentionRetrying, edits: null }]);
+});
+
 test("an edit whose answer never came is made again until one does", async () => {
   await lineRow(waitKey(INPUT), "sent");
   await noTryLeft();

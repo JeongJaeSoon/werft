@@ -243,7 +243,7 @@ describe("a session whose agent has a budget of 0", () => {
       const [zero, spent, other] = await failedTurns(3);
       await settled(opened);
       expect(said() - 1).toBe(0);
-      expect(zero).toBe("턴이 실패했습니다");
+      expect(zero).toMatch(/^턴이 실패했습니다 · \d{1,2}:\d{2}$/);
       expect(spent).toContain("에이전트의 이번 달 예산 한도에 닿아");
       expect(other).toContain("디스크가 찼습니다");
     });

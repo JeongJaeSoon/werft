@@ -9,6 +9,7 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
   administers,
+  agentAdminDmReaderHolds,
   repositoryNoticeFallback,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -47,8 +48,8 @@ function recipient(db: Database) {
 }
 
 /**
- * Has every admin's notice on the agent's Docker say who blocked it. One
- * already redrawn for the change itself is drawn again.
+ * Has the notice of each who is an admin now, on the Docker the block is of,
+ * say who made it. One already redrawn for the change itself is drawn again.
  */
 export async function tellDockerBlocked(
   db: Database,
@@ -69,6 +70,15 @@ export async function tellDockerBlocked(
           eq(slackOutbox.kind, "agent_admin_dm"),
           sql`${slackOutbox.body} ->> 'tells' = 'repository.docker_on'`,
           sql`${slackOutbox.body} ->> 'over' IS NULL`,
+          sql`EXISTS (SELECT 1 FROM ${notices}
+            WHERE ${notices.agentId} = ${agentId}::uuid
+              AND ${notices.clearedAt} IS NULL
+              AND starts_with(${slackOutbox.dedupeKey},
+                'repository-docker:' || ${notices.agentId} || ':')
+              AND ${slackOutbox.dedupeKey} LIKE '%:'
+                || (extract(epoch FROM ${notices.notifiedAt}) * 1000)::bigint
+                || ':' || ${notices.repositoryId})`,
+          agentAdminDmReaderHolds(db, sql`${slackOutbox}`),
         ),
       )
       .orderBy(slackOutbox.id)

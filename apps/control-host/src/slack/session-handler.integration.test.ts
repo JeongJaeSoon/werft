@@ -9188,6 +9188,18 @@ describe.each(ENGINES)(
           reported_at)
         VALUES (gen_random_uuid(), 'full', sha256('full'), 'env', '2030-01-01')`);
 
+    /** The words of the thread's posts that are still up. */
+    const upIn = (threadTs: string) =>
+      postsIn(threadTs)
+        .filter(({ ts }) => !slack.deletions.some((gone) => gone.ts === ts))
+        .map(({ text }) => text);
+    /** Sends what is due: the one line the thread hears meanwhile. */
+    const toldMeanwhile = async (threadTs: string, text: string) => {
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(upIn(threadTs)).toEqual([text]);
+    };
+
     /** What was posted for one person alone: who, the thread, the words. */
     const toldAlone = () =>
       slack.messages
@@ -9256,18 +9268,22 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1, gaveUp: 0 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
 
       expect(
         await endings(new Date(start + PERSON_TURN_TAKE_MS + 1_000)),
       ).toMatchObject({ waiting: 0, late: 0, retried: 0, gaveUp: 1 });
 
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
       expect(posts).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
         line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(upIn("100.000100")).toEqual(posts.slice(1));
       expect(toldAlone()).toEqual([]);
     });
 
@@ -9704,6 +9720,9 @@ describe.each(ENGINES)(
           await expire();
           const retries =
             scene === "T-D2" || scene === "T-F" ? 0 : scene === "T-E" ? 2 : 1;
+          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
+          if (retries > 0) await toldMeanwhile(mentionTs, notice);
+          else slack.messages.length = 0;
           for (let retry = 1; retry <= retries; retry += 1) {
             attempt += 1;
             modelCalls = 0;
@@ -9758,16 +9777,15 @@ describe.each(ENGINES)(
             Array.from({ length: retries + 1 }, (_, index) => index + 1),
           );
           expect(new Set(tries.map(({ inputId }) => inputId)).size).toBe(1);
-          slack.messages.length = 0;
           await sendOutbox();
           await sendOutbox();
-          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
           const reply = `${answer}\n\nAI agent · Werft`;
           const posts = postsIn(mentionTs).map(({ text }) => text);
           expect(posts).toEqual([
             ...(retries === 0 ? [] : [notice]),
             ...(scene === "T-F" ? [] : [reply]),
           ]);
+          expect(upIn(mentionTs)).toEqual(scene === "T-F" ? [] : [reply]);
           console.info(scene, {
             requestsPerAttempt,
             notices: posts.filter((text) => text === notice).length,
@@ -9819,6 +9837,12 @@ describe.each(ENGINES)(
           });
         }
         await endingsPastWait();
+        if (tried === 1) {
+          await toldMeanwhile(
+            "100.000100",
+            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+          );
+        }
         expect(statusesOf("100.000100").at(-1)).toBe(
           tried === MENTION_TURN_ATTEMPTS ? "active" : "processing",
         );
@@ -9841,7 +9865,6 @@ describe.each(ENGINES)(
         .from(schema.conversationEngagements)
         .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
       expect(engaged?.turnId).toBe((await mentionTurnsOf(fixture))[2]?.id);
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100");
       expect(posts.map((post) => post.text)).toHaveLength(2);
@@ -9849,6 +9872,7 @@ describe.each(ENGINES)(
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
       );
       expect(posts[1]?.text).toContain("Here it is.");
+      expect(upIn("100.000100")).toEqual([posts[1]?.text ?? ""]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -9864,6 +9888,12 @@ describe.each(ENGINES)(
         await call.settle();
         await report(turn, { outcome: "failed", reason: "runtime_failed" });
         ended.push(await endings());
+        if (tried === 1) {
+          await toldMeanwhile(
+            "100.000100",
+            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+          );
+        }
         await endings(
           new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
         );
@@ -9887,10 +9917,12 @@ describe.each(ENGINES)(
         1, 2, 3,
       ]);
       expect(await ledgerOf(fixture)).toHaveLength(3);
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -9913,6 +9945,10 @@ describe.each(ENGINES)(
       await failed();
       await passAfter(9_000);
       await passAfter(10_001);
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+      );
       await failed();
       await passAfter(10_001);
       await passAfter(30_001);
@@ -9953,10 +9989,12 @@ describe.each(ENGINES)(
           leaseMs: CONVERSATION_TURN_LEASE_MS,
         }),
       ).toBeNull();
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -10189,6 +10227,10 @@ describe.each(ENGINES)(
         endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ]);
       expect(one.waiting + two.waiting).toBe(1);
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
       // Within its take time: no runtime asks here, so past its 30 min the
       // try ends untaken (M11); a held place's wait never ends (MR31's test).
       for (const waitedMs of [20_000, 25_000]) {
@@ -10202,10 +10244,12 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100").at(-1)).toBe("processing");
       await answer("Here it is.");
       await endingsPastWait();
-      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        expect.stringContaining("Here it is."),
+      ]);
+      expect(upIn("100.000100")).toEqual([
         expect.stringContaining("Here it is."),
       ]);
       expect(statusesOf("100.000100").at(-1)).toBe("active");
@@ -10245,6 +10289,10 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      );
       const turn = await leased();
       const call = await callOn(turn);
       expect(call.outcome).toBe("ok");
@@ -10256,7 +10304,6 @@ describe.each(ENGINES)(
       expect(
         await endings(new Date(Date.now() + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 0 });
-      slack.messages.length = 0;
       slack.updates.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
@@ -11098,6 +11145,10 @@ describe.each(ENGINES)(
           retried: 1,
           gaveUp: 0,
         });
+        await toldMeanwhile(
+          "100.000100",
+          line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        );
 
         const next = await leased();
         expect(next.turn_id).not.toBe(dead.turn_id);
@@ -11124,12 +11175,12 @@ describe.each(ENGINES)(
         expect(
           (await mentionTurnsOf(fixture)).map((turn) => turn.state),
         ).toEqual(["no_decision", "decided"]);
-        slack.messages.length = 0;
         await sendOutbox();
         const posts = postsIn("100.000100").map((post) => post.text);
         expect(posts).toHaveLength(2);
         expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
         expect(posts[1]).toContain("Here it is.");
+        expect(upIn("100.000100")).toEqual(posts.slice(1));
         expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       });
     }
@@ -11194,6 +11245,10 @@ describe.each(ENGINES)(
       expect(
         await endings(past(MENTION_TURN_CALL_SETTLE_WAIT_MS)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
+      await toldMeanwhile(
+        "100.000100",
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+      );
       // Out of flight, what it reserved still held.
       expect(await charged()).toEqual({ ...out, call: "timed_out" });
 
@@ -11229,12 +11284,12 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
         1, 2,
       ]);
-      slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
       expect(posts).toHaveLength(2);
       expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
       expect(posts[1]).toContain("Here it is.");
+      expect(upIn("100.000100")).toEqual(posts.slice(1));
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 

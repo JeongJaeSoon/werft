@@ -4,8 +4,9 @@ export type ChatNamer = {
   channel(channelId: string): Promise<string | null>;
 };
 
+// Slack escapes a "<" of the words themselves, so none stands inside one.
 export const NOTATION =
-  /<(?:@([UW][A-Z0-9]+)|#([CGD][A-Z0-9]+)|!subteam\^[A-Z0-9]+|!(here|channel|everyone)|!date\^[^|>]*|((?:https?:\/\/|mailto:)[^|>\s]+))(?:\|([^>]*))?>/g;
+  /<(?:@([UW][A-Z0-9]+)|#([CGD][A-Z0-9]+)|!subteam\^[A-Z0-9]+|!(here|channel|everyone)|!date\^[^|<>]*|((?:https?:\/\/|mailto:)[^|<>\s]+))(?:\|([^<>]*))?>/g;
 
 const sameLink = (url: string, label: string) =>
   url.replace(/^(?:https?:\/\/|mailto:)/, "").replace(/\/$/, "") ===

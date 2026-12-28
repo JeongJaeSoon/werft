@@ -188,6 +188,23 @@ describe("a deletion carried out", () => {
     });
     await db.execute(sql`
       UPDATE sessions SET title = ${word} WHERE id = ${copy}::uuid`);
+    // The engine each of the threads and the DM left with a runtime.
+    const engines = async () =>
+      rowsOf<{ topic_id: string }>(
+        await db.execute(sql`
+          SELECT topic_id::text FROM conversation_topic_sessions
+          WHERE topic_id IN (${mine.topicId}::uuid, ${dm.topicId}::uuid,
+            ${beside.topicId}::uuid)`),
+      ).map((row) => row.topic_id);
+    await db.execute(sql`
+      INSERT INTO conversation_topic_sessions (topic_id, turn_id, runtime_id,
+        internal, basis, instructions_digest, instructions_sure, handed_out_at)
+      SELECT DISTINCT ON (topic_id) topic_id, id, gen_random_uuid(), false,
+        repeat('0', 64), '', true, now()
+      FROM conversation_turns
+      WHERE topic_id IN (${mine.topicId}::uuid, ${dm.topicId}::uuid,
+        ${beside.topicId}::uuid)`);
+    expect(await engines()).toHaveLength(3);
     // Why a revision of a memory file, which stays, was held.
     const file = `${randomUUID()}.md`;
     await db.execute(sql`
@@ -253,6 +270,7 @@ describe("a deletion carried out", () => {
     expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
     expect(await rowsHolding(db, word)).toEqual({});
     expect(await rowsHolding(db, kept)).toEqual(before);
+    expect(await engines()).toEqual([beside.topicId]);
     expect(await Promise.all(ids.map((id) => stateOf(id)))).toEqual([
       "deleted",
       "deleted",

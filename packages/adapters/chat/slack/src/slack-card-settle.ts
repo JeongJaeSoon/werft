@@ -283,7 +283,7 @@ async function drawChoice(
   }
   if (claim.kind !== "input_notice" && claim.body.tells !== undefined) {
     const standing = await store.standing(claim);
-    return slackNoticeNow(row, claim.body.tells, standing, Date.now());
+    return slackNoticeNow(row, claim.body.tells, standing);
   }
   if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
     if (await store.turnWaits(claim)) return open;

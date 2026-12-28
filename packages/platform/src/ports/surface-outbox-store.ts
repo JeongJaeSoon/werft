@@ -20,7 +20,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
-import type { StandingEnd, SurfaceCardStanding } from "../standing-notices.ts";
+import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
@@ -1067,7 +1067,7 @@ export type SurfaceCardRendered =
   | "ended"
   // A notice that stood until its thing ended (`STANDING_RULES`): how, over
   // its words, which stay.
-  | StandingEnd
+  | Exclude<StandingMark, "up">
   // One still up whose row came to say something else: the notice it shows.
   | `said:${SlackNoticeName | ""}`
   // A channel introduction's card: each task's state in its order, so the

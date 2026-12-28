@@ -245,6 +245,7 @@ import {
   saysAnew,
   saysForGood,
   standingReadsOf,
+  standsOtherwise,
 } from "./standing-rows.ts";
 
 const t = slackOutbox;
@@ -395,9 +396,11 @@ const CHOICES = sql.raw(
   "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
 );
 
-// The post still waits on its thing, a notice said anew (`saidMark`) too.
+// The post still waits on its thing, a notice said anew (`saidMark`) too, and
+// one that ended for now (`StandingMark`).
 const showsChoice = (rendered: SQL) =>
-  sql`(coalesce(${rendered}, 'open') IN ${CHOICES} OR ${rendered} LIKE 'said:%')`;
+  sql`(coalesce(${rendered}, 'open') IN ${CHOICES} OR ${rendered} LIKE 'said:%'
+    OR ${rendered} LIKE 'now:%')`;
 const SHOWS_CHOICE = showsChoice(sql`o.settle_rendered`);
 
 const cardFenced = (fence: SurfaceCardFence) =>
@@ -444,7 +447,7 @@ function createPostgresSlackCardSettleStore(
           LIMIT 1000)`);
       const cards = await markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE} AND NOT ${saysForGood}
-          AND (NOT ${rowStands(db, "o")} OR ${stopUntold} OR ${saysAnew})`,
+          AND (${standsOtherwise(db)} OR ${stopUntold} OR ${saysAnew})`,
       );
       return cards + (await markFeetDue(db));
     },

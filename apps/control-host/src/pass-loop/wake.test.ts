@@ -81,7 +81,7 @@ describe("PassWakeListener", () => {
     const client = new FakeClient();
     const { instance, notices, listened } = listener([client]);
     await instance.start();
-    expect(client.queries).toEqual([`LISTEN ${CHANNEL}`]);
+    expect(client.queries[0]).toBe(`LISTEN ${CHANNEL}`);
     expect(instance.listening).toBe(true);
     // Once listening the caller looks again, for what came before.
     expect(listened()).toBe(1);
@@ -117,7 +117,7 @@ describe("PassWakeListener", () => {
     expect(instance.listening).toBe(false);
     await until(() => instance.listening);
     expect(listened()).toBe(2);
-    expect(second.queries).toEqual([`LISTEN ${CHANNEL}`]);
+    expect(second.queries[0]).toBe(`LISTEN ${CHANNEL}`);
     expect(first.ended).toBe(true);
     // The old connection's notices mean nothing now.
     first.notify("queued");

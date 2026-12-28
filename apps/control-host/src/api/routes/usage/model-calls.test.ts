@@ -1460,6 +1460,7 @@ async function moveOldCalls() {
   const told = await archiveModelCalls(db, bucket, {
     afterDays: 30,
     dryRun: false,
+    unread: async () => undefined,
   });
   expect(told.failed).toBe(0);
   expect(

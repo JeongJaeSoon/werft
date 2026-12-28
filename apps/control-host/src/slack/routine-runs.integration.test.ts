@@ -2643,7 +2643,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       const ts = await completeRunOnItsLine(routine.id);
-      await pass();
+      await sendOutbox();
+      await sendOutbox();
       expect(slack.updates.map((u) => [u.channelId, u.ts])).toEqual([
         [CHANNEL, ts],
       ]);

@@ -199,7 +199,6 @@ test.each([
       { ...row, channelId: "C0ROOM1" } as unknown as SurfaceCardClaim,
       row.body.tells,
       { standing: "went_on" },
-      0,
     );
     if (after === "keep") throw new Error("the notice was left as it was");
     expect(after.text).toContain(SLACK_NOTICE_MESSAGES.ko[said]);

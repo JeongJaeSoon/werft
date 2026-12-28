@@ -36,18 +36,45 @@ const BETWEEN = "(?:[\\s,、/&+]|\\b(?:and|or)\\b|그리고|または|および)
 /** Names said together, each with what ties it. */
 const NAMES = `${NAME}${TIED}(?:${BETWEEN}${NAME}${TIED})*`;
 
-/** "담당은 @Mina입니다", "The owner is @Mina.": a clause that only names. */
+// Every pattern below is tried from each place in a text, so none may read far
+// ahead of where it starts: the time must grow with the text's length alone.
+
+/**
+ * "담당은 @Mina입니다", "The owner is @Mina.": a clause that only names. Tried
+ * from where a clause begins, not from every letter of one.
+ */
+const CLAUSE_ENDS = `.,!?。、！？\\n${WHO}${WHERE}`;
 const NAMING = new RegExp(
-  `[^.,!?。、！？\\n${WHO}${WHERE}]*(?:${NAME}\\s*(?:님|씨|さん|様)?(?:입니다|이에요|예요|인데요?|인가요|이고|이야|ですが|でした|です|なので|だが|だ)(?=[\\s\\p{P}]|$)|\\b(?:is|are|was|were)\\s+${NAME}(?=\\s*(?:[.,!?\\n]|$)))\\s*[.,!?。、！？]*`,
+  `(?<=^|[${CLAUSE_ENDS}])([^${CLAUSE_ENDS}]*)(?:${NAME}\\s*(?:님|씨|さん|様)?(?:입니다|이에요|예요|인데요?|인가요|이고|이야|ですが|でした|です|なので|だが|だ)(?=[\\s\\p{P}]|$)|\\b(?:is|are|was|were)\\s+${NAME}(?=\\s*(?:[.,!?\\n]|$)))\\s*[.,!?。、！？]*`,
   "giu",
 );
+const ROLE = {
+  ko: "담당자?|책임자|작성자|관리자|주인|오너",
+  en: "owner|assignee|lead|contact|reviewer|author",
+  ja: "担当者?|責任者|作成者|管理者|オーナー",
+};
+/** The end of a naming clause that says only whose name it is. */
+const WHOSE = new RegExp(
+  [
+    `(?:^|\\s)(?:${ROLE.ko})(?:은|는|이|가)?\\s*$`,
+    `の?(?:${ROLE.ja})[はが]?\\s*$`,
+    `(?:(?:^|\\s)(?:when|if|because|while|since|and|but))?(?:(?:^|\\s)(?:the|our|its|my|their))?(?:^|\\s)(?:${ROLE.en})\\s*$`,
+  ].join("|"),
+  "iu",
+);
+/** What a naming clause says beside the name, where it says something. */
+const besideName = (before: string): string => {
+  const said = before.replace(WHOSE, "");
+  return said !== before && tellsSomething(said) ? `${said}, ` : " ";
+};
+
 /** English after which a clause does not read without its name. */
 const NEEDED = new RegExp(
   `\\b(can|could|would|will|should|does|did|do|is|are|was|were|has|have|if|whether|when|because|that|why|how|where|what|ask|tell|let|remind|show|help|give|send|invite|notify|ping|assign|thank)\\s+(${NAME})(?:${BETWEEN}${NAME})*(?=\\s+[a-z])`,
   "giu",
 );
 const LEADS_IN =
-  "(?:\\b(?:in|on|at|from|to|with|by|for|of|via|per|between|through|into|cc|and|or|the)\\s+)*";
+  "(?:\\b(?:in|on|at|from|to|with|by|for|of|via|per|between|through|into|cc|and|or|the)\\s+){0,4}";
 const LEFT_OUT = new RegExp(`\\s*${LEADS_IN}${NAMES}\\s*`, "giu");
 
 const CJK = "[ぁ-んァ-ヶー一-龠々]";
@@ -72,7 +99,8 @@ export function chatTextWithoutNames(text: string): string {
   );
   if (!named) return marked;
   return marked
-    .replace(NAMING, " ")
+    .replace(/\s{2,}/g, (gap) => (gap.includes("\n") ? "\n" : " "))
+    .replace(NAMING, (_, before: string) => besideName(before))
     .replace(NEEDED, (_, before: string, name: string) =>
       [before, name === WHO ? "someone" : "the channel"].join(" "),
     )
@@ -83,7 +111,7 @@ export function chatTextWithoutNames(text: string): string {
     .replace(/\s+([,!?、。，！？;)\]]|[.:](?=\s|$))/g, "$1")
     .replace(/([,、.!?。！？])(?:\s*[,、:;])+/g, "$1")
     .replace(/^(?:[\s,、:;·。–—!?]|[.-](?=\s|$)|(?:and|or)\s)+/i, "")
-    .replace(/[\s,、:;·–—-]+$/, "");
+    .replace(/(?<![\s,、:;·–—-])[\s,、:;·–—-]+$/, "");
 }
 
 // Words that say nothing of what a message is about.
