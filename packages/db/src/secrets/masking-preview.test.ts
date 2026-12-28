@@ -191,9 +191,10 @@ beforeAll(async () => {
     workspaceId: admin.ownerId,
     state: "deleted",
   });
-  const elsewhere = await newWorkspaceAdmin(db);
-  const theirs = await session(elsewhere);
-  await say(theirs, "another workspace on HB-000007");
+  // The caller's own, so nothing but the workspace keeps it out.
+  const { ownerId } = await newWorkspaceAdmin(db);
+  const elsewhere = await session({ ...admin, ownerId }, "private");
+  await say(elsewhere, "in another workspace HB-000007");
 }, 60_000);
 
 afterAll(() => client.close());

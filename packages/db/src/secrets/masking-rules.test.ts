@@ -230,6 +230,38 @@ describe("a masking rule on the settings screen", () => {
     expect((await rules.list(callerOf(admin))).items).toHaveLength(2);
   });
 
+  test("a save is judged again beside a new rule, and gives way to a change of its own", async () => {
+    const { rule } = await service().add(callerOf(admin), CUSTOMER);
+    const seen: string[] = [];
+    let meanwhile = async (): Promise<unknown> =>
+      service().add(callerOf(second), { ...CUSTOMER, name: "사번" });
+    const rules = service({
+      read: async (file) => {
+        seen.push(file);
+        const run = meanwhile;
+        meanwhile = async () => {};
+        await run();
+        return { kind: "rules", rules: [] };
+      },
+    });
+    const saved = { ...CUSTOMER, regex: "HB-[0-9]{7}" };
+    await rules.update(callerOf(admin), rule.id, saved, "1");
+    expect(seen.map((file) => file.includes("사번"))).toEqual([false, true]);
+
+    meanwhile = () =>
+      service().update(callerOf(second), rule.id, CUSTOMER, "2");
+    expect(
+      await codeOf(
+        rules.update(
+          callerOf(admin),
+          rule.id,
+          { ...CUSTOMER, regex: "HB-[0-9]{8}" },
+          "2",
+        ),
+      ),
+    ).toBe("VERSION_MISMATCH");
+  });
+
   test("one name is one rule, however its letters are encoded", async () => {
     const rules = service();
     await rules.add(callerOf(admin), CUSTOMER);
