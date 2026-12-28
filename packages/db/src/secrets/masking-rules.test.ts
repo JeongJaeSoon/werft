@@ -1,0 +1,366 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type AuthorizationRequest,
+  type MaskingRuleInput,
+  type ReceiptOperation,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  callerFor,
+  createMaskingRuleService,
+  type MaskingRuleReader,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { maskingRuleSets, memberships, users, workspaces } from "../schema.ts";
+import { createPostgresMaskingRuleStore } from "./masking-rules.ts";
+
+let pool: PGlite;
+let db: Database;
+const ws = crypto.randomUUID();
+const other = crypto.randomUUID();
+const admin = crypto.randomUUID();
+const second = crypto.randomUUID();
+const member = crypto.randomUUID();
+
+const callerOf = (
+  userId: string,
+  role: WorkspaceRole = "admin",
+  surface: "web" | "api" = "web",
+  workspaceId = ws,
+): Caller =>
+  callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: workspaceId,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: surface },
+    crypto.randomUUID(),
+  );
+
+/** Allows as the role rule does; the policy's own tests cover the rest. */
+const authorization = {
+  authorize: async (request: AuthorizationRequest) => ({
+    outcome:
+      request.action === "workspace.manage" &&
+      (request.subject.principal as { role?: string }).role === "admin"
+        ? "allow"
+        : "deny",
+    reason_code: "role",
+    effective_scopes: [],
+  }),
+} as unknown as AuthorizationPolicy;
+
+/** Refuses what the test calls bad, as the filter refuses a broken pattern. */
+const reader: MaskingRuleReader = {
+  read: async (file) =>
+    file.includes("BAD")
+      ? {
+          kind: "invalid",
+          issues: [{ line: 4, message: "`regex` does not parse" }],
+        }
+      : { kind: "rules", rules: [] },
+};
+
+const service = (over: Partial<MaskingRuleReader> = {}) =>
+  createMaskingRuleService({
+    authorization,
+    store: createPostgresMaskingRuleStore(db),
+    reader: { ...reader, ...over },
+  });
+
+const CUSTOMER: MaskingRuleInput = {
+  name: "고객 번호",
+  regex: "HB-[0-9]{6}",
+  blocks_push: false,
+};
+
+const codeOf = (work: Promise<unknown>) =>
+  work.then(
+    () => "passed",
+    (error: unknown) => {
+      if (!(error instanceof SessionServiceError)) throw error;
+      const reason = (error.details as { reason_code?: string } | undefined)
+        ?.reason_code;
+      return reason === undefined ? error.code : `${error.code} ${reason}`;
+    },
+  );
+
+const receiptsOf = async (operation: ReceiptOperation) =>
+  (
+    await pool.query<{ result: Record<string, unknown> }>(
+      "SELECT result FROM receipts WHERE operation = $1 ORDER BY created_at",
+      [operation],
+    )
+  ).rows.map(({ result }) => result);
+
+beforeEach(async () => {
+  pool = await migratedPGlite();
+  db = drizzle(pool, { schema }) as unknown as Database;
+  await db.insert(workspaces).values([
+    { id: ws, slug: "masking", name: "masking" },
+    { id: other, slug: "other", name: "other" },
+  ]);
+  for (const [id, role, workspaceId] of [
+    [admin, "admin", ws],
+    [second, "admin", ws],
+    [member, "member", ws],
+  ] as const) {
+    await db.insert(users).values({
+      id,
+      email: `${id}@example.com`,
+      displayName: `person ${id.slice(0, 4)}`,
+    });
+    await db.insert(memberships).values({ workspaceId, userId: id, role });
+  }
+});
+
+afterEach(async () => {
+  await pool.close();
+});
+
+describe("a masking rule on the settings screen", () => {
+  test("is added, changed and deleted, each with a receipt that holds no pattern", async () => {
+    const rules = service();
+    const added = await rules.add(callerOf(admin), CUSTOMER);
+    expect(added.rule).toMatchObject({
+      ...CUSTOMER,
+      revision: 1,
+      overridden: false,
+      updated_by: { user_id: admin },
+    });
+    const changed = await rules.update(
+      callerOf(second),
+      added.rule.id,
+      { ...CUSTOMER, regex: "HB-[0-9]{8}", blocks_push: true },
+      "1",
+    );
+    expect(changed.rule).toMatchObject({
+      regex: "HB-[0-9]{8}",
+      revision: 2,
+      updated_by: { user_id: second },
+    });
+    await rules.remove(callerOf(admin), added.rule.id, "2");
+    expect((await rules.list(callerOf(admin))).items).toEqual([]);
+
+    const id = added.rule.id;
+    expect(await receiptsOf("create_masking_rule")).toEqual([
+      { masking_rule_id: id, name: "고객 번호", blocks_push: false },
+    ]);
+    expect(await receiptsOf("update_masking_rule")).toEqual([
+      {
+        masking_rule_id: id,
+        name: "고객 번호",
+        blocks_push: true,
+        changed: ["regex", "blocks_push"],
+      },
+    ]);
+    expect(await receiptsOf("delete_masking_rule")).toEqual([
+      { masking_rule_id: id, name: "고객 번호" },
+    ]);
+  });
+
+  test("saved as it was leaves no receipt and moves nothing", async () => {
+    const rules = service();
+    const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    const again = await rules.update(callerOf(admin), rule.id, CUSTOMER, '"1"');
+    expect(again).toMatchObject({ receipt_id: null, rule: { revision: 1 } });
+    expect(await receiptsOf("update_masking_rule")).toEqual([]);
+  });
+
+  test("another admin's change in between refuses the save and the delete", async () => {
+    const rules = service();
+    const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    await rules.update(
+      callerOf(second),
+      rule.id,
+      { ...CUSTOMER, regex: "HB-[0-9]{7}" },
+      "1",
+    );
+    expect(
+      await codeOf(
+        rules.update(
+          callerOf(admin),
+          rule.id,
+          { ...CUSTOMER, regex: "HB-[0-9]{9}" },
+          "1",
+        ),
+      ),
+    ).toBe("VERSION_MISMATCH");
+    expect(await codeOf(rules.remove(callerOf(admin), rule.id, "1"))).toBe(
+      "VERSION_MISMATCH",
+    );
+    expect((await rules.list(callerOf(admin))).items[0]?.regex).toBe(
+      "HB-[0-9]{7}",
+    );
+  });
+
+  test("a change that lands while this one is judged is judged beside it", async () => {
+    const seen: string[] = [];
+    let raced = false;
+    const rules = service({
+      read: async (file) => {
+        seen.push(file);
+        if (!raced) {
+          raced = true;
+          await service().add(callerOf(second), {
+            ...CUSTOMER,
+            name: "사번",
+            regex: "EMP[0-9]{5}",
+          });
+        }
+        return { kind: "rules", rules: [] };
+      },
+    });
+    await rules.add(callerOf(admin), CUSTOMER);
+    expect(seen.map((file) => file.includes("EMP[0-9]{5}"))).toEqual([
+      false,
+      true,
+    ]);
+    expect((await rules.list(callerOf(admin))).items).toHaveLength(2);
+  });
+
+  test("one name is one rule, however its letters are encoded", async () => {
+    const rules = service();
+    await rules.add(callerOf(admin), CUSTOMER);
+    expect(await codeOf(rules.add(callerOf(admin), CUSTOMER))).toBe(
+      "ALREADY_EXISTS masking_rule_name_taken",
+    );
+  });
+
+  test("one the filter refuses is not saved, and the reasons come back", async () => {
+    const rules = service();
+    const bad = rules.add(callerOf(admin), { ...CUSTOMER, regex: "BAD[" });
+    const error = await bad.then(
+      () => null,
+      (thrown: SessionServiceError) => thrown,
+    );
+    expect(error?.details).toEqual({
+      reason_code: "regex_invalid",
+      issues: ["`regex` does not parse"],
+    });
+    expect((await rules.list(callerOf(admin))).items).toEqual([]);
+  });
+
+  test("a reader that cannot tell saves nothing", async () => {
+    const rules = service({
+      read: () => Promise.reject(new Error("no answer")),
+    });
+    await expect(rules.add(callerOf(admin), CUSTOMER)).rejects.toThrow(
+      "no answer",
+    );
+    expect((await service().list(callerOf(admin))).items).toEqual([]);
+  });
+});
+
+describe("who reads and changes masking rules", () => {
+  test("nobody but an admin, and only from the console", async () => {
+    const rules = service();
+    const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    for (const caller of [
+      callerOf(member, "member"),
+      callerOf(admin, "admin", "api"),
+    ]) {
+      for (const work of [
+        rules.list(caller),
+        rules.add(caller, { ...CUSTOMER, name: "다른 이름" }),
+        rules.update(caller, rule.id, CUSTOMER, "1"),
+        rules.remove(caller, rule.id, "1"),
+      ]) {
+        expect(await codeOf(work)).toStartWith("FORBIDDEN");
+      }
+    }
+  });
+
+  test("an admin demoted since the decision writes nothing", async () => {
+    const rules = service();
+    const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    await pool.query(
+      "UPDATE memberships SET role = 'member' WHERE user_id = $1",
+      [admin],
+    );
+    for (const work of [
+      rules.add(callerOf(admin), { ...CUSTOMER, name: "다른 이름" }),
+      rules.update(
+        callerOf(admin),
+        rule.id,
+        { ...CUSTOMER, blocks_push: true },
+        "1",
+      ),
+      rules.remove(callerOf(admin), rule.id, "1"),
+    ]) {
+      expect(await codeOf(work)).toStartWith("FORBIDDEN");
+    }
+    expect((await rules.list(callerOf(admin))).items).toHaveLength(1);
+  });
+
+  test("another workspace's rule is not found", async () => {
+    const rules = service();
+    const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    await db
+      .insert(memberships)
+      .values({ workspaceId: other, userId: admin, role: "admin" });
+    const elsewhere = callerOf(admin, "admin", "web", other);
+    expect((await rules.list(elsewhere)).items).toEqual([]);
+    expect(await codeOf(rules.update(elsewhere, rule.id, CUSTOMER, "1"))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await codeOf(rules.remove(elsewhere, rule.id, "1"))).toBe(
+      "NOT_FOUND",
+    );
+  });
+});
+
+test("a rule the company file names too is shown as set aside, by id or description", async () => {
+  const rules = service();
+  for (const name of ["고객 번호", "employee", "화면에만"]) {
+    await rules.add(callerOf(admin), { ...CUSTOMER, name });
+  }
+  await db.update(maskingRuleSets).set({
+    repositoryId: 1,
+    repositoryOwnerId: 2,
+    repositoryName: "hanbit/werft",
+    branch: "main",
+    state: "invalid",
+    issues: [{ line: 7, message: "`regex` does not parse" }],
+    checkedAt: new Date(),
+    file: [
+      "version = 1",
+      "[[rules]]",
+      'id = "customer"',
+      'description = "고객 번호"',
+      "regex = '''HB-\\d{6}'''",
+      'class = "personal"',
+      "[[rules]]",
+      'id = "employee"',
+      "regex = '''EMP\\d{5}'''",
+    ].join("\n"),
+    fileCommit: "c".repeat(40),
+    fileAppliedAt: new Date(),
+  });
+  const listed = await rules.list(callerOf(admin));
+  expect(
+    Object.fromEntries(
+      listed.items.map(({ name, overridden }) => [name, overridden]),
+    ),
+  ).toEqual({ "고객 번호": true, employee: true, 화면에만: false });
+  expect(listed.repository).toMatchObject({
+    full_name: "hanbit/werft",
+    state: "invalid",
+    issues: [{ line: 7, message: "`regex` does not parse" }],
+    rules: [
+      { name: "고객 번호", regex: "HB-\\d{6}", blocks_push: false },
+      { name: "employee", regex: "EMP\\d{5}", blocks_push: true },
+    ],
+  });
+});

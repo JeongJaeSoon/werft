@@ -18,7 +18,7 @@ export {
   consoleUserOf,
 } from "./console-session.ts";
 export { watchReaderOf } from "./conversation-follow-ups.ts";
-export { sentIfMatchOf } from "./if-match.ts";
+export { ifMatchOf, sentIfMatchOf } from "./if-match.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
   AGENT_ADMIN_ACTIONS,
