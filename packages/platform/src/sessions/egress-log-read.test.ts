@@ -95,12 +95,11 @@ test("[보안] each kind of line asks its own permission, and both without a fil
     });
   const caller = testCaller(crypto.randomUUID());
   const agent = crypto.randomUUID();
-  for (const [refused, other] of [
-    ["egress_access.read", "denied"],
-    ["egress_denial.read", "reached"],
+  for (const [refused, refusedResult, other] of [
+    ["egress_access.read", "reached", "denied"],
+    ["egress_denial.read", "denied", "reached"],
   ] as const) {
     const log = reading(refused);
-    const refusedResult = other === "denied" ? "reached" : "denied";
     for (const query of [{ limit: 5 }, { limit: 5, result: refusedResult }]) {
       for (const read of [
         () => log.listWorkspaceEgressLog(caller, query),
