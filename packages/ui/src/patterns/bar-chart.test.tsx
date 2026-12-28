@@ -118,7 +118,7 @@ describe("BarChart", () => {
     fireEvent.pointerUp(plot, { pointerType: "touch" });
     fireEvent.pointerLeave(chart, { pointerType: "touch" });
     expect(tipBox.hidden).toBe(false);
-    expect(tipBox.textContent).toBe(TIPS[29]);
+    expect(tipBox.textContent).toBe(TIPS[29] as string);
     fireEvent.pointerDown(container.querySelector("p") as HTMLElement, {
       pointerType: "touch",
     });
