@@ -510,7 +510,7 @@ describe("the roles an owner made, saved with groups", () => {
       true,
       true,
     ]);
-    expect(could.admin?.["audit_log.read"]).toBe(false);
+    expect(could.second?.["audit_log.read"]).toBe(false);
 
     await w.up();
     expect(await now(w)).toEqual(could);

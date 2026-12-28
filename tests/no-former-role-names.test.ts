@@ -207,9 +207,14 @@ describe("no role is called by a former name", () => {
           ),
       );
     expect(said).toEqual([]);
-    // A reason whose files are gone goes too.
+    // A reason whose files are gone goes too, but for the notes a release
+    // collects: its pull request takes them away and changes no test.
     expect(
-      TELLS_OF_THEM.filter(([path]) => !tracked.some((f) => path.test(f))),
+      TELLS_OF_THEM.filter(
+        ([path]) =>
+          !path.source.includes("94S-4026") &&
+          !tracked.some((f) => path.test(f)),
+      ),
     ).toEqual([]);
   }, 60_000);
 

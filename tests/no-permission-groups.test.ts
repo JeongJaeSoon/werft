@@ -17,12 +17,13 @@ const ALLOWED: Record<string, string> = {
   "CHANGELOG.md": "what a release before did",
   "changelog.d/94S-4026.md": "says what became of them",
   "docs/architecture/permissions.md": "says what became of them",
+  // A release moves the notes under upgrade.d into these.
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx":
-    "the upgrade that added them",
+    "what the upgrade does with them",
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx":
-    "the upgrade that added them",
+    "what the upgrade does with them",
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.ja.mdx":
-    "the upgrade that added them",
+    "what the upgrade does with them",
   "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.mdx":
     "what the upgrade does with them",
   "apps/docs/content/upgrade.d/94S-4026/upgrade-compose.en.mdx":
@@ -55,7 +56,7 @@ const files = () =>
 describe("a role has its permissions itself", () => {
   test("no screen, guide or API description names a group of permissions, but where it is listed", () => {
     const found = files().filter((path) => WORDS.test(read(path)));
-    expect(found.sort()).toEqual(Object.keys(ALLOWED).sort());
+    expect(found.filter((path) => !(path in ALLOWED))).toEqual([]);
   });
 
   test("the API's permission routes and the screens' words have no group", () => {
