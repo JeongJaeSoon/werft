@@ -65,7 +65,7 @@ const CONNECTION_ENDED = "Connection ended under its holder";
 export const KEPT_FROM_CHARS = 2_000;
 
 // What one connection keeps, in characters of statement text: the server holds
-// about 100 bytes for each, so some 20 MB. At most 100 statements, and a text
+// about 130 bytes for each, so some 26 MB. At most 100 statements, and a text
 // that differs by its values pushes older ones out instead of piling up.
 export const KEPT_CHARS = 200_000;
 
