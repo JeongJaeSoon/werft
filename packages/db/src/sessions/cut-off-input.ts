@@ -259,7 +259,7 @@ export async function deliveredTurnInput(
         )
       : null;
   const leftTrace: string[] = [];
-  for (const { sequence, skipped, traced } of behind.toReversed()) {
+  for (const { sequence, skipped, traced } of [...behind].reverse()) {
     if (!traced || !(skipped === null || skipped === "left_trace")) continue;
     // What a session started over left behind is told of by its own line.
     if (over !== null && sequence <= over.sequence) continue;
