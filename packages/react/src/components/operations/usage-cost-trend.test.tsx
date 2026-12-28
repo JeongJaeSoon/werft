@@ -520,7 +520,7 @@ describe("비용 추이 카드", () => {
       const { getByRole } = withPlatform(
         <UsageCostTrend
           series={response([], days)}
-          split="total"
+          split="agent"
           restCount={0}
           days={30}
         />,
