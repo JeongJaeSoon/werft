@@ -10,8 +10,9 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // The text of a Slack message edited before the message itself was taken: kept
-// sealed on its edit mark, put into the message's waiting inbox row, and let
-// go once the message is taken, deleted or late.
+// sealed on its edit mark, put into the message's waiting inbox rows, and let
+// go once none waits any more, however the last one ended, or once the message
+// is deleted or late.
 
 /** How long an edited text waits for its message, from the edit. */
 export const EDITED_TEXT_RETENTION_MS = 15 * 60_000;
@@ -39,8 +40,65 @@ export type EditedPlace = {
   ts: string;
 };
 
+/** An edited text as intake hands it over for a message still to be taken. */
+export type EditedOriginal = {
+  agentId: string;
+  text: string;
+  /** The thread of the message, as its inbox row keeps it. */
+  conversationKey: string;
+  /** The Slack id of the person who wrote it. */
+  authorUserId: string;
+};
+
 const placeKey = (place: EditedPlace) =>
   sql`(${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId}, ${place.ts})`;
+
+/** The inbox rows, as `e`, in which an app waits to hand on the message. */
+const waitingRowsOf = (place: EditedPlace) => sql`
+  SELECT 1 FROM slack_inbound_events e
+  WHERE e.status = 'received'
+    AND e.workspace_id = ${place.workspaceId}::uuid
+    AND e.team_id = ${place.teamId}
+    AND e.payload->'event'->>'channel' = ${place.channelId}
+    AND e.payload->'event'->>'ts' = ${place.ts}`;
+
+/**
+ * Whether the agent's inbox is done with the message: a row of it ended and
+ * none waits. An ended row keeps no message's ts, only its thread, its writer
+ * and Slack's time, so any the same person wrote there from the message on
+ * counts as it; one dropped keeps no thread either.
+ */
+export async function messageEnded(
+  tx: Database,
+  place: EditedPlace,
+  original: EditedOriginal,
+): Promise<boolean> {
+  const own = sql`e.agent_id = ${original.agentId}::uuid`;
+  const waits = await tx.execute(
+    sql`${waitingRowsOf(place)} AND ${own} LIMIT 1`,
+  );
+  if (rowsOf(waits).length > 0) return false;
+  const since = sql`${own}
+    AND e.event_type IN ('message', 'app_mention')
+    AND COALESCE(e.event_time, e.received_at)
+      >= to_timestamp(floor(${place.ts}::numeric)::double precision)`;
+  // Its two halves apart: slack_inbound_events_thread_received_idx finds the
+  // first, and only a message with no row there asks for the second.
+  const ended = await tx.execute(sql`
+    SELECT 1 FROM slack_inbound_events e
+    WHERE e.conversation_key = ${original.conversationKey}
+      AND e.from_bot IS NOT TRUE AND e.status <> 'received' AND ${since}
+      AND (e.author_user_id IS NULL
+        OR e.author_user_id = ${original.authorUserId})
+    LIMIT 1`);
+  if (rowsOf(ended).length > 0) return true;
+  const dropped = await tx.execute(sql`
+    SELECT 1 FROM slack_inbound_events e
+    WHERE e.status = 'dropped' AND ${since}
+      AND e.author_user_id = ${original.authorUserId}
+    LIMIT 1`);
+  return rowsOf(dropped).length > 0;
+}
 
 // Bound to its edit too: an older version of Werft moves the mark's time and
 // leaves the text, which then opens no more.
@@ -145,6 +203,7 @@ export async function applyEditedText(
             claim_token = NULL, lease_expires_at = NULL
           WHERE id = ${row.id}::uuid AND event_type = 'app_mention'
             AND attempts = 0`);
+        await releaseUnawaited(tx, place);
         continue;
       }
       if (row.nonce === null || row.ciphertext === null) continue;
@@ -173,15 +232,40 @@ export async function applyEditedText(
   });
 }
 
-/** Lets go of the message's edited text: the message was taken. */
-export async function dropEditedText(
-  db: Database,
+async function dropEditedText(
+  tx: Database,
   place: EditedPlace,
+  only = sql`true`,
 ): Promise<void> {
-  await db.execute(sql`
+  await tx.execute(sql`
     UPDATE edited_sources SET edited_nonce = NULL, edited_ciphertext = NULL
     WHERE (workspace_id, team_id, channel_id, ts) = ${placeKey(place)}
-      AND edited_ciphertext IS NOT NULL`);
+      AND edited_ciphertext IS NOT NULL AND ${only}`);
+}
+
+/**
+ * Lets go of the message's edited text unless an inbox row of it still waits,
+ * another agent's too: that one ends in its turn and asks again. An agent
+ * whose event of the message has not come by then is not waited for. For a
+ * caller that ended a row and holds the message's mark lock.
+ */
+export const releaseUnawaited = (tx: Database, place: EditedPlace) =>
+  dropEditedText(tx, place, sql`NOT EXISTS (${waitingRowsOf(place)})`);
+
+/**
+ * `releaseUnawaited` for rows whose end has committed. Under the mark's lock:
+ * an edit being marked meanwhile either sees the end or is seen here.
+ */
+export async function releaseEditedTexts(
+  db: Database,
+  places: readonly EditedPlace[],
+): Promise<void> {
+  for (const place of places) {
+    await db.transaction(async (tx) => {
+      await tx.execute(lockSlackSourceMark(place));
+      await releaseUnawaited(tx, place);
+    });
+  }
 }
 
 /**

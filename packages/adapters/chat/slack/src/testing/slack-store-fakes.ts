@@ -1419,7 +1419,9 @@ export function createMemorySlackSourceMarkStore() {
   /** The text each edit handed over for the judgment buffer, in order. */
   const editedBodies: string[] = [];
   /** The text each edit handed over for a message still to come, in order. */
-  const editedOriginals: { agentId: string; text: string }[] = [];
+  const editedOriginals: NonNullable<
+    Parameters<SlackSourceMarkStore["markEdited"]>[2]
+  >[] = [];
   const droppedFiles: string[] = [];
   const keyOf = (mark: SlackSourceMark) =>
     [mark.workspaceId, mark.teamId, mark.channelId, mark.ts].join("|");

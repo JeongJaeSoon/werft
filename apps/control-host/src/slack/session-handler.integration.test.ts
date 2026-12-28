@@ -3923,6 +3923,8 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         .markEdited(mark(fixture, String(event.ts)), text, {
           agentId: fixture.agentId,
           text,
+          conversationKey: `${fixture.slackAppId}:${CHANNEL}:${event.ts}`,
+          authorUserId: String(event.user),
         });
       await deliver(fixture, event, {}, inbox);
       const { handle, notices } = handler();

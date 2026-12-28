@@ -81,13 +81,20 @@ export interface SlackSourceMarkStore {
    * delete mark, which leaves it unchanged. `body`, the edited text, replaces
    * the text of the message held in the judgment buffer, when this is its
    * latest edit. `original`, the text as Slack wrote it, takes the place of the
-   * message's own when the agent has not taken the message yet: it is kept
-   * sealed for a few minutes at most, for a message that comes after its edit.
+   * message's own while the message is still to come to the agent or waits in
+   * its inbox: it is kept sealed until then, a few minutes at most, and never
+   * for a message the inbox is done with.
    */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
-    original?: { agentId: string; text: string },
+    original?: {
+      agentId: string;
+      text: string;
+      /** The message's `slackConversationKey` and the person who wrote it. */
+      conversationKey: string;
+      authorUserId: string;
+    },
   ): Promise<"recorded" | "deleted">;
   /** A file deleted in Slack: no message has it from here. */
   dropFile(file: {
@@ -439,7 +446,12 @@ type SourceChange = {
   /** An edit's new text, as the judgment buffer holds one. */
   text?: string;
   /** The message as it is after the edit, and its text as Slack wrote it. */
-  original?: { text: string; event: SlackEventCallback["event"] };
+  original?: {
+    text: string;
+    /** Its text before, when Slack gave it. */
+    before?: string;
+    event: SlackEventCallback["event"];
+  };
 };
 
 /**
@@ -497,6 +509,9 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
         );
         original = {
           text: inner.text,
+          ...(typeof previous?.text === "string"
+            ? { before: previous.text }
+            : {}),
           event: {
             ...inner,
             type: "message",
@@ -603,7 +618,9 @@ export function createSlackEventsService(deps: {
   >;
   identities: Pick<AgentIdentityStore, "resolveSlackEvent">;
   installs: Pick<SurfaceInstallStore, "revokeInstallation">;
-  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel" | "wasRejected">;
+  /** Without `ensureDmBinding`, an edited DM's text is not kept for it. */
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel" | "wasRejected"> &
+    Partial<Pick<SurfaceBindingLookup, "ensureDmBinding">>;
   sourceMarks: SlackSourceMarkStore;
   /** Which thread's work an emoji that stops is on; none is stopped without. */
   emoji?: {
@@ -697,6 +714,53 @@ export function createSlackEventsService(deps: {
     });
   }
 
+  /**
+   * The edited text to keep for a message that may still come: only one a
+   * person of this team put to the agent, by its mention before or after the
+   * edit or in a DM that is on, and only where the message's own text would be
+   * stored.
+   */
+  async function editedInTime(
+    agentId: string,
+    app: SlackEventsAppRef,
+    envelope: SlackEventCallback,
+    original: NonNullable<SourceChange["original"]>,
+    to: { installationId: string; botUserId: string },
+    go: () => void,
+  ): Promise<Parameters<SlackSourceMarkStore["markEdited"]>[2]> {
+    const { text, before } = original;
+    const { user, bot_id, team, user_team, source_team } = original.event;
+    const outside = [team, user_team, source_team].some(
+      (id) => typeof id === "string" && id !== envelope.team_id,
+    );
+    if (typeof user !== "string" || bot_id !== undefined || outside) return;
+    if (original.event.channel_type === "im") {
+      go();
+      const dm = await deps.bindings.ensureDmBinding?.(to.installationId);
+      if (dm?.mode !== "on") return;
+    } else if (
+      ![text, before ?? ""].some((said) => mentionsBot(said, to.botUserId))
+    ) {
+      return;
+    }
+    let { event } = original;
+    if (deps.codeChannels !== undefined) {
+      go();
+      event = await placeInCodeChannel(
+        deps.codeChannels,
+        { appId: envelope.api_app_id, teamId: envelope.team_id },
+        event,
+      );
+    }
+    const stored = await classify(agentId, app, { ...envelope, event }, go);
+    const conversationKey = slackConversationKey(app.slackAppId, event);
+    return stored.status !== "received" ||
+      "redact" in stored ||
+      conversationKey === null
+      ? undefined
+      : { agentId, text, conversationKey, authorUserId: user };
+  }
+
   async function classify(
     agentId: string,
     app: SlackEventsAppRef,
@@ -765,24 +829,11 @@ export function createSlackEventsService(deps: {
               ? now()
               : new Date(envelope.event_time * 1000),
       };
-      // The edited text waits for a message that may still come, and only
-      // where the message's own text would be stored.
       const { original } = change;
-      const stored =
-        original !== undefined &&
-        now().getTime() - Number(change.ts) * 1000 < ORIGINAL_MAY_COME_MS
-          ? await classify(
-              agentId,
-              app,
-              { ...envelope, event: original.event },
-              go,
-            )
-          : undefined;
       const waits =
         original !== undefined &&
-        stored?.status === "received" &&
-        !("redact" in stored)
-          ? { agentId, text: original.text }
+        now().getTime() - Number(change.ts) * 1000 < ORIGINAL_MAY_COME_MS
+          ? await editedInTime(agentId, app, envelope, original, resolved, go)
           : undefined;
       await at(() =>
         change.kind === "deleted"

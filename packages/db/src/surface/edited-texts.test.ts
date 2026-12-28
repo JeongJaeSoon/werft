@@ -15,7 +15,10 @@ import {
   type EditedTexts,
   purgeLateEditedTexts,
 } from "./edited-texts.ts";
-import { createPostgresSlackInboundEventStore } from "./slack-inbound-events.ts";
+import {
+  createPostgresSlackInboundEventStore,
+  endCarriedEvent,
+} from "./slack-inbound-events.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 const TEAM = "T0EDITS";
@@ -132,13 +135,18 @@ const place = (at: Date) => ({
   at,
 });
 
-const edit = (text: string, second = 1) =>
+const edit = (text: string, second = 1, of = agentId) =>
   marks().markEdited(place(new Date(1_792_800_000_000 + second * 1000)), text, {
-    agentId,
+    agentId: of,
     text,
+    conversationKey: `${slackAppId}:${CHANNEL}:${ts}`,
+    authorUserId: "U0PERSON",
   });
 
-async function arrives(event: Record<string, unknown> = {}) {
+async function arrives(
+  event: Record<string, unknown> = {},
+  over: { agentId?: string; eventTime?: Date; conversationKey?: null } = {},
+) {
   const eventId = `Ev${randomUUID()}`;
   const type = String(event.type ?? "message");
   const payload = {
@@ -147,17 +155,18 @@ async function arrives(event: Record<string, unknown> = {}) {
   };
   await inbox().record({
     workspaceId,
-    agentId,
+    agentId: over.agentId ?? agentId,
     slackAppId,
     teamId: TEAM,
     appId: APP,
     eventId,
     eventType: type,
     eventSubtype: null,
-    eventTime: new Date(),
+    eventTime: over.eventTime ?? new Date(),
     status: "received",
     payload,
-    conversationKey: `${slackAppId}:${CHANNEL}:${ts}`,
+    conversationKey:
+      over.conversationKey === null ? null : `${slackAppId}:${CHANNEL}:${ts}`,
   });
   return eventId;
 }
@@ -295,6 +304,113 @@ test("the second event of a message taken with its mention edited away ends unre
     status: "processed",
     text: null,
   });
+});
+
+const HOUR = { retryInMs: 3_600_000 };
+const idOf = async (eventId: string) => {
+  const { rows } = await client.query<{ id: string }>(
+    "SELECT id FROM slack_inbound_events WHERE event_id = $1",
+    [eventId],
+  );
+  return rows[0]?.id ?? "";
+};
+const endings: Record<string, (eventId: string) => Promise<unknown>> = {
+  "goes to a session or is left alone": async () =>
+    inbox().complete(await claimed()),
+  "is dropped": async () =>
+    inbox().drop(await claimed(), "installation_revoked"),
+  "spends its attempts": async () =>
+    inbox().fail(await claimed(), { ...HOUR, maxAttempts: 1 }),
+  "is lost by its last claim": async () => {
+    await claimed();
+    await client.query(
+      "UPDATE slack_inbound_events SET lease_expires_at = now() - interval '1 second'",
+    );
+    await inbox().claim({ ...LEASE, maxAttempts: 1 });
+  },
+  "waits too long": async () =>
+    inbox().expire(await claimed(), {
+      olderThanMs: 0,
+      line: () => {
+        throw new Error("no writer to tell");
+      },
+    }),
+  "is of a person who left": async () => {
+    await inbox().defer(await claimed(), HOUR);
+    await arrives(
+      { type: "member_left_channel", ts: undefined },
+      { conversationKey: null },
+    );
+    await inbox().complete(await claimed());
+  },
+  "goes with another message's turn": async (eventId) => {
+    const id = await idOf(eventId);
+    await db.transaction((tx) => endCarriedEvent(tx, { agentId }, id));
+  },
+};
+for (const [name, end] of Object.entries(endings)) {
+  test(`[보안] a message that ${name} lets its edited text go, and an edit after that keeps none`, async () => {
+    await edit("after");
+    // A row that waits too long names no writer here: the line that tells
+    // them is not under test.
+    const row = await arrives({
+      text: "before",
+      ...(name === "waits too long" ? { user: undefined } : {}),
+    });
+    expect((await mark())?.sealed).toBeInstanceOf(Uint8Array);
+    await end(row);
+    expect((await rowOf(row))?.status).not.toBe("received");
+    expect(await mark()).toEqual({ sealed: null });
+
+    await edit("later", 2);
+    expect(await mark()).toEqual({ sealed: null });
+  });
+}
+
+test("an older message of the same thread, another person's or an emoji on it does not end the message for its edit", async () => {
+  const before = new Date(299_000);
+  await arrives({ text: "earlier" }, { eventTime: before });
+  await inbox().complete(await claimed());
+  await arrives({ text: "theirs", user: "U0OTHER" });
+  await inbox().complete(await claimed());
+  await arrives({ type: "reaction_added", ts: undefined });
+  await inbox().complete(await claimed());
+  await edit("after");
+  expect((await mark())?.sealed).toBeInstanceOf(Uint8Array);
+});
+
+test("[보안] a text stays while another agent's app has the message waiting, and goes when that one ends", async () => {
+  const other = randomUUID();
+  await client.query(
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'other', 'other', 'active')",
+    ),
+    [other, workspaceId, await fixtureTeamSql(client, workspaceId)],
+  );
+  await arrives({ text: "before" });
+  const first = await claimed();
+  const waiting = await arrives({ text: "before" }, { agentId: other });
+  await edit("after", 1, other);
+  expect(await inbox().complete(first)).toBe(true);
+  expect((await mark())?.sealed).toBeInstanceOf(Uint8Array);
+  // The agent done with it keeps none for itself, and takes none away.
+  await edit("after", 1);
+  expect((await mark())?.sealed).toBeInstanceOf(Uint8Array);
+
+  expect(await rowOf(waiting)).toMatchObject({ text: "after" });
+  expect(await inbox().complete(await claimed())).toBe(true);
+  expect(await mark()).toEqual({ sealed: null });
+});
+
+test("a message whose other event still waits takes the text of its edit", async () => {
+  await arrives({ text: `<@${BOT}> before` });
+  expect(await inbox().complete(await claimed())).toBe(true);
+  const second = await arrives({
+    type: "app_mention",
+    text: `<@${BOT}> before`,
+  });
+  await edit(`<@${BOT}> after`);
+  expect(await rowOf(second)).toMatchObject({ text: `<@${BOT}> after` });
 });
 
 test("an edit after the message was taken keeps no text on its mark", async () => {
