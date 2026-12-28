@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
-import { type PendingRememberRule, rememberRuleSchema } from "../api/answer.ts";
 import { INT4_MAX, sha256HexSchema } from "../shared/ids.ts";
+import {
+  type PendingRememberRule,
+  rememberRuleSchema,
+} from "../shared/remember-rule.ts";
 
 // The tool-call audit record.
 // One row per judgment on one tool call. Every string in it is an id or a

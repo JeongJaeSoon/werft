@@ -13,7 +13,12 @@ import type {
 } from "@werft-ai/contracts";
 import type { RepositoryReadKind } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
-import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
+import {
+  ForgeCredentialError,
+  type GitCredential,
+  type RepoRef,
+  unansweredStatus,
+} from "../../action/ports/forge.ts";
 import type {
   GitHubApi,
   GitHubRateLimit,
@@ -94,6 +99,14 @@ export class GitHubCallError extends OutsideError {
     );
   }
 }
+
+/** Whether a write that failed with `error` may still have been done. */
+export const leftUnanswered = (error: unknown): boolean =>
+  error instanceof ForgeCredentialError
+    ? error.unanswered
+    : error instanceof GitHubCallError &&
+      !error.unsent &&
+      unansweredStatus(error.status);
 
 /**
  * What a granted piece of work may call: one repository, one connection,

@@ -214,7 +214,6 @@ export const slackKo = {
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",
-  "slack.sectionNav": "Slack 구역",
   "slack.creation": "Slack 앱 생성",
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
@@ -296,7 +295,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
+    "판단이 너무 잦거나 드물면 먼저 제안하기 설정이나 에이전트 지침으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -343,7 +342,7 @@ export const slackKo = {
   "slack.judgments.noSnapshot":
     "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
-    "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
+    "판단에는 에이전트 지침을 씁니다. 저장소를 연결하면 저장소의 AGENTS.md도 함께 씁니다.",
   "slack.judgments.instructions": "M1 지침: 설정 {settings}, commit {commit}",
   "slack.judgments.instructionsAbsent":
     "M1 지침: 설정 {settings}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",

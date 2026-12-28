@@ -50,7 +50,7 @@
 | `push_follow_ups` | `action` | Kiel |
 | `push_intents` | `action` | Kiel |
 | `push_requests` | `action` | Kiel |
-| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 결과를 모르면 `sent`로 남는다 |
+| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 답을 받지 못한 것은 나중에 GitHub에 물어 끝을 적는다. 그래도 모르면 사람이 끝낸다. 그 commit에서 PR을 열러 보낸 때도 여기에 적는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
@@ -81,6 +81,7 @@
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
+| `web_task_drafts` | `conversations` | Wache. 콘솔에서 쓴 말만으로 할 일이 분명하지 않을 때 본인에게 보인 할 일의 글과, 본인이 받아들인 글, 그 글이 나온 자리를 둔다. 턴이 지워지면 같이 지워진다 |
 | `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
 | `judgment_batches` | `conversations` | Wache |
 | `judgment_buffer_overflows` | `conversations` | Wache |
@@ -192,7 +193,7 @@
 | `egress_access_reporters` | `sessions` | Kiel. egress proxy 프로세스마다 마지막으로 더한 접속 묶음의 번호 한 줄. 같은 번호나 낮은 번호의 묶음은 다시 더하지 않는다(`sessions/egress-accesses.ts`) |
 | `egress_accesses` | `sessions` | Kiel. 허용되어 나간 외부 접속: turn(밖이면 없음) × 길(일반 접속, git 읽기, 공개 패키지) × host:port 한 줄에 연결 수와 바이트 합계. 경로·쿼리·헤더·본문은 두지 않는다. 세션 정리 뒤에도 남는다(`sessions/egress-accesses.ts`) |
 | `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
-| `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
+| `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 거절하면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
 | `egress_bundle_entries` | `sessions` | Kiel. 묶음의 주소 항목(허용·차단, host:port, 메서드와 경로 칸, 공개·사설). 차단이 허용을 이긴다(`sessions/egress-destinations.ts`) |
 | `egress_bundle_places` | `sessions` | Kiel. 묶음을 붙인 곳: 워크스페이스 전체(에이전트 없음) 또는 에이전트 하나(`sessions/egress-destinations.ts`) |
 | `egress_bundles` | `sessions` | Kiel. 이름 붙은 주소 묶음. 붙인 곳이 없으면 아무것도 열지 않는다. 콘솔의 옛 꼴 행은 "default"(워크스페이스 전체)와 "agent:<에이전트 id>" 묶음에 든다(`sessions/egress-destinations.ts`) |
@@ -228,6 +229,7 @@
 | `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
+| `message_files` | `sessions` | Kiel. 사람이 콘솔에서 글과 함께 보내려고 올린 파일. 이름, 크기, 해시와 올린 사람을 둔다. 글이 가져가기 전에는 올린 사람만의 것이고, 한 세션에만 들어간다. 하루 안에 어느 글도 가져가지 않으면 `checkpoint-gc`가 행과 저장한 파일을 함께 지운다 |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |

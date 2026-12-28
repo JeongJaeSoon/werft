@@ -412,7 +412,7 @@ describe("에이전트 월 예산", () => {
       "에이전트 지침",
       "스킬",
       "Docker",
-      "패키지 레지스트리",
+      "패키지 받기",
       "변경 이력",
       "월 예산",
       "위험 구역",
@@ -429,7 +429,7 @@ describe("에이전트 월 예산", () => {
     ] as const) {
       renderAt(CARD, server.routes);
       const nav = await screen.findByRole("navigation", {
-        name: "이 화면의 구역",
+        name: "이 쪽의 구역",
       });
       const links = () =>
         within(nav).getAllByRole("link") as HTMLAnchorElement[];

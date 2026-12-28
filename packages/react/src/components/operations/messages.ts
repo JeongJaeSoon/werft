@@ -390,13 +390,11 @@ function format(
         : `${Math.round(n / 1048576)} MB`,
     clock: (iso, timeZone) =>
       new Intl.DateTimeFormat(locale, {
-        hour: "numeric",
+        hour: "2-digit",
         minute: "2-digit",
+        hourCycle: "h23",
         timeZone,
-      })
-        .format(new Date(iso))
-        // ICU puts a narrow no-break space before "PM" and after "오후".
-        .replace(/ /g, " "),
+      }).format(new Date(iso)),
   };
 }
 
@@ -444,9 +442,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       sessionCounts: {
         status: (status) => STATUS_KO[status],
-        slots: "동시 실행 슬롯 · 설치 전체",
+        slots: "동시 실행 슬롯 · 워크스페이스 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
-        slotsMeter: "동시 실행 슬롯 사용률, 설치 전체",
+        slotsMeter: "동시 실행 슬롯 사용률, 워크스페이스 전체",
         slotsLine: (inLine, afterReturn) =>
           `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
       },
@@ -606,7 +604,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
-        scope: { me: "내 사용량", installation: "설치 전체" },
+        scope: { me: "내 사용량", installation: "워크스페이스 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
@@ -631,9 +629,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       sessionCounts: {
         status: (status) => STATUS_JA[status],
-        slots: "同時実行スロット · インストール全体",
+        slots: "同時実行スロット · ワークスペース全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
-        slotsMeter: "同時実行スロット使用率、インストール全体",
+        slotsMeter: "同時実行スロット使用率、ワークスペース全体",
         slotsLine: (inLine, afterReturn) =>
           `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
       },
@@ -793,7 +791,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
-        scope: { me: "自分の使用量", installation: "インストール全体" },
+        scope: { me: "自分の使用量", installation: "ワークスペース全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
@@ -821,9 +819,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       sessionCounts: {
         status: (status) => STATUS_EN[status],
-        slots: "Concurrent slots · whole installation",
+        slots: "Concurrent slots · whole workspace",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
-        slotsMeter: "Concurrent slot use, whole installation",
+        slotsMeter: "Concurrent slot use, whole workspace",
         slotsLine: (inLine, afterReturn) =>
           `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
       },
@@ -983,7 +981,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
-        scope: { me: "My usage", installation: "Whole installation" },
+        scope: { me: "My usage", installation: "Whole workspace" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
         asOf: (iso) => {
           const { at, day, clock } = utcParts(iso);

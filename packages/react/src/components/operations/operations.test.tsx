@@ -536,12 +536,12 @@ describe("UsageFilters", () => {
       <UsageFilters days={30} onDaysChange={(days) => picked.push(days)} />,
     );
     expect(queryByRole("group", { name: "집계 범위" })).toBeNull();
-    expect(queryByRole("button", { name: "설치 전체" })).toBeNull();
+    expect(queryByRole("button", { name: "워크스페이스 전체" })).toBeNull();
     await user.click(getByRole("button", { name: "90일" }));
     expect(picked).toEqual([90]);
   });
 
-  test("scope가 있으면 내 사용량·설치 전체를 고른다", async () => {
+  test("scope가 있으면 내 사용량·워크스페이스 전체를 고른다", async () => {
     const user = await setupUser();
     const picked: string[] = [];
     const { getByRole } = withPlatform(
@@ -552,7 +552,7 @@ describe("UsageFilters", () => {
         onDaysChange={() => {}}
       />,
     );
-    await user.click(getByRole("button", { name: "설치 전체" }));
+    await user.click(getByRole("button", { name: "워크스페이스 전체" }));
     expect(picked).toEqual(["installation"]);
   });
 
@@ -565,7 +565,13 @@ describe("UsageFilters", () => {
         onDaysChange={() => {}}
       />,
     );
-    for (const name of ["내 사용량", "설치 전체", "7일", "30일", "90일"]) {
+    for (const name of [
+      "내 사용량",
+      "워크스페이스 전체",
+      "7일",
+      "30일",
+      "90일",
+    ]) {
       const item = getByRole("button", { name }).className.split(" ");
       for (const sm of ["h-6", "px-2", "text-description"]) {
         expect(item).toContain(sm);
@@ -990,6 +996,33 @@ describe("UsageCostTable", () => {
     ).toBeTruthy();
     expect(none.queryByRole("table")).toBeNull();
     none.unmount();
+    // Never a pull request at all: the figure is not this team's.
+    const never = withPlatform(
+      <UsageOutcomes
+        data={{
+          ...outcomes,
+          merged_pr_count: 0,
+          cost_per_merged_pr_usd: null,
+          pull_requests_ever: false,
+        }}
+      />,
+    );
+    expect(never.queryByText("병합된 PR당 비용") === null).toBe(true);
+    never.unmount();
+    const once = withPlatform(
+      <UsageOutcomes
+        data={{
+          ...outcomes,
+          merged_pr_count: 0,
+          cost_per_merged_pr_usd: null,
+          pull_requests_ever: true,
+        }}
+      />,
+    );
+    expect(
+      once.getByText("이 기간에 시작한 세션이 병합한 PR이 없습니다."),
+    ).toBeTruthy();
+    once.unmount();
     const loading = withPlatform(<UsageOutcomes data={undefined} />);
     expect(
       loading
@@ -1256,7 +1289,7 @@ describe("UsageBasis", () => {
       Node.TEXT_NODE,
     ]);
     expect(line?.textContent).toBe(
-      "설치 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
     );
   });
 

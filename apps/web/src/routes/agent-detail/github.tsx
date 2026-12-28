@@ -127,7 +127,6 @@ const SECTION = {
 // Under the features section; not in the side nav.
 const ALLOWLIST_ID = "github-allowlist";
 type SectionKey = keyof typeof SECTION;
-const MANAGE_KEYS: readonly SectionKey[] = ["danger"];
 const FOCUS_TARGET = "scroll-mt-4 outline-none";
 // Workflow edits first, then the three that start off: running workflows,
 // approving reviews, merging. `checks` is saved with `workflows`; issues has
@@ -728,7 +727,7 @@ function GitHubSettings({
           <div id={SECTION.repositories} tabIndex={-1} className={FOCUS_TARGET}>
             <SettingsSection
               titleAs="h3"
-              title={t("github.repos.title")}
+              title={t("agentGitHub.section.repositories")}
               description={t("agentGitHub.repositoriesHint")}
             >
               {data.options.repository_ceiling_unset ? (
@@ -757,7 +756,7 @@ function GitHubSettings({
       {settings ? (
         <div id={SECTION.features} tabIndex={-1} className={FOCUS_TARGET}>
           <SettingsSection
-            title={t("github.ceiling.title")}
+            title={t("agentGitHub.section.features")}
             description={t("agentGitHub.permissionsHint")}
           >
             {push.blocked ? (
@@ -1110,8 +1109,8 @@ function GitHubSettings({
 
 const SECTION_LABEL = {
   github: "agentGitHub.section.github",
-  repositories: "github.repos.title",
-  features: "github.ceiling.title",
+  repositories: "agentGitHub.section.repositories",
+  features: "agentGitHub.section.features",
   activity: "agentGitHub.section.activity",
   danger: "workspace.danger",
 } as const satisfies Record<SectionKey, MessageKey>;
@@ -1155,14 +1154,8 @@ export default function GitHubTab({
   return (
     <>
       <SectionNavLayout
-        label={t("agentGitHub.sectionNav")}
-        groups={[
-          { items: keys.filter((k) => !MANAGE_KEYS.includes(k)).map(item) },
-          {
-            label: t("agentGitHub.manage"),
-            items: keys.filter((k) => MANAGE_KEYS.includes(k)).map(item),
-          },
-        ]}
+        label={t("integrations.sectionNav")}
+        groups={[{ items: keys.map(item) }]}
       >
         {github.error ? (
           <LoadFailure

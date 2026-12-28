@@ -1,6 +1,7 @@
 import {
   createPostgresAuditSlackTextSetting,
   createPostgresChannelReadingSetting,
+  createPostgresGitHubSetupSkipSetting,
   createPostgresNewAgentPackagesSetting,
   createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
@@ -15,7 +16,7 @@ import {
   type WorkspaceRouteDeps,
 } from "./routes/access-control/workspaces.ts";
 
-/** Workspace routes with the name and the personal-connection review, web search, public web read, new agents' packages, channel reading, shared channels and audit text settings in Postgres. */
+/** Workspace routes with the name and the personal-connection review, web search, public web read, new agents' packages, channel reading, shared channels, GitHub step and audit text settings in Postgres. */
 export function registerWorkspaceRoutesOn(
   db: Database,
   router: ApiRouter,
@@ -23,6 +24,7 @@ export function registerWorkspaceRoutesOn(
     WorkspaceRouteDeps,
     | "auditSlackText"
     | "channelReading"
+    | "githubSetupSkip"
     | "newAgentPackages"
     | "personalMcpReview"
     | "sharedChannels"
@@ -36,6 +38,7 @@ export function registerWorkspaceRoutesOn(
     auditSlackText: createPostgresAuditSlackTextSetting(db),
     channelReading: createPostgresChannelReadingSetting(db),
     sharedChannels: createPostgresSharedChannelsSetting(db),
+    githubSetupSkip: createPostgresGitHubSetupSkipSetting(db),
     newAgentPackages: createPostgresNewAgentPackagesSetting(db),
     personalMcpReview: createPostgresPersonalMcpReviewSetting(db),
     webSearch: createPostgresWebSearchSetting(db),

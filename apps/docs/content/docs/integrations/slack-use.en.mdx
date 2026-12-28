@@ -19,7 +19,7 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
 - **Emoji**: Where the app's emoji and menu permissions (`reactions:read`, `commands`) are approved, you can ask by putting an emoji on a message in a channel or a DM, or from the message's ⋯ menu ([Ask with an emoji or the menu](#emoji)).
 - **Attachments**: A message with files is handled just as it would be without them. A task reads the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work ([Attachments](#files)).
-- **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
+- **Start a work session from chat**: Short chat turns do not load MCP servers or skills. For work that needs tools, such as gathering customer inquiries, making a sales report or changing code, ask the agent to start a task. For example: `@agent start a new task: count last week's inquiries by type and make a spreadsheet`
 
 ## Ask about other channels [#other-channels]
 
@@ -175,7 +175,7 @@ A task that grows long can go on in a Slack code channel instead of its thread. 
 
 - **When it moves**: Slack creates a new channel named after the task (for a task from a private channel, once the channel is open), and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
 - **In the code channel**: The agent answers without being mentioned. You stop, approve, and answer questions with the same buttons as in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
-- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so. If nothing can be posted in the original thread for a day, the channel is archived without it, and the result stays in the session in the console.
+- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. If nothing new was asked after the move, the last result is the one from before it; if the thread already has that one, only a line that the work is done and the pull request's link are posted. A task that was cancelled or did not finish leaves one line saying so. If nothing can be posted in the original thread for a day, the channel is archived without it, and the result stays in the session in the console.
 - **When a person archives the channel**: Whoever archived it, the task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
 - **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
 
@@ -213,7 +213,7 @@ The session stays open. If it stopped before its first answer, with nothing save
 When work waits on a tool permission or question, a message appears in the thread. Its first line says who is asked and what. Linked users authorized on the session answer it ([Approvals and answers](/integrations/slack#approvals-and-answers)).
 
 - **Question**: Press a choice or answer in your own words in the thread. The question stays as it was, and who decided what takes the place of the buttons. If you ask for something else instead, that is done first, and one line under the answer points to the open question.
-- **Tool permission**: Press **Allow** or **Deny**. The card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
+- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). The card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
 
 When the person who asked is away, the agent may ask someone else who wrote in the thread. It decides whom from the conversation; who may answer does not change.
 
@@ -302,7 +302,7 @@ In Slack you can ask the agent what it does at set times, and pause a routine in
 
 ### Have it look again later [#look-back]
 
-In a channel thread you can ask the agent to look again once, later. This is called a reminder. For example: `@agent check again tomorrow morning whether this PR was merged`
+In a channel thread you can ask the agent to look again once, later. This is called a reminder. For example: `@agent check again Friday afternoon whether this customer got an answer` or `@agent check again tomorrow morning whether this PR was merged`
 
 - **When the time comes**: The agent reads the thread again and replies if there is something to say. The cost comes out of the agent's budget. See [when it ends without waking the agent](/sessions/lifecycle#reminder-ends).
 - **Where**: Only in a channel thread, not in a direct message. In a [channel shared with another organization](/integrations/slack#shared-channels), **Call agents** must be on. Each thread holds one. One that someone else asked for is not changed, so ask in a new thread.

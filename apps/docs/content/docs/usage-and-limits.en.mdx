@@ -11,10 +11,10 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
-| Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; admins see whole installation too |
+| Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; admins see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's admins also see the agents they manage; admins see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
 | What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for admins only |
-| Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; admins see whole installation too |
+| Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; admins see the whole workspace too |
 | Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Admins only. Anyone else who opens the address goes to **Cost** |
 | The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
@@ -120,7 +120,7 @@ When no response server has been there for over two minutes (a server that died 
 
 ### Running now
 
-**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Select a number to open **Sessions** filtered to that status. Only admins with whole-installation usage access see all the cards below. Other members see one of them, **Now, by agent**. Theirs counts only the sessions they can view and leaves out the work in line. Sessions of agents they can't view are one row, **Agent you can't view**, without a name.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole workspace. Other members see the sessions they can view. Select a number to open **Sessions** filtered to that status. Only admins with whole-workspace usage access see all the cards below. Other members see one of them, **Now, by agent**. Theirs counts only the sessions they can view and leaves out the work in line. Sessions of agents they can't view are one row, **Agent you can't view**, without a name.
 
 | Card | What it shows |
 | --- | --- |
@@ -134,7 +134,7 @@ To add seats, see [Capacity](/run-server/self-hosting/capacity).
 
 ### Cost
 
-On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole workspace**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its responsible team as it is now. After the agent moves to another team, the old team keeps seeing the usage up to then and the new team sees what came after ([When the responsible team changes](/agents/permissions#change-team)). How much each person used is for admins alone; an agent's admins do not see it either.
 
@@ -161,8 +161,8 @@ The cost is split by agent, model, person or team, whichever you pick. The bars 
 | --- | --- |
 | Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price |
 | Who started it | Cost of the work people started, and of the work agents started on their own |
-| Worth a look | Calls to models without a price, and calls to models an admin set to $0, with the names of the models (**Whole installation** only) |
-| Seat hours | How long sessions held execution seats, for each team and execution isolation level. One seat used for an hour is one hour (**Whole installation** only) |
+| Worth a look | Calls to models without a price, and calls to models an admin set to $0, with the names of the models (**Whole workspace** only) |
+| Seat hours | How long sessions held execution seats, for each team and execution isolation level. One seat used for an hour is one hour (**Whole workspace** only) |
 | Most one session may use | The cost and tokens one session may use (**My usage** only) |
 
 Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
@@ -248,10 +248,10 @@ On private-network connections, models without a known price are counted at 0 co
 
 When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times. You are also alerted when work stops earlier because what is left is too little for one call. That alert says the budget is short, not that it was reached. A call that other work's held amount kept from going out raises no alert.
 
-- **To do on Home**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
+- **Needs attention on Overview**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
 - **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again. If the channel was told first that the budget is short, it is told once more when a call is refused after the line is really reached.
 
-The alert shows only on Home and is not posted to Slack in these cases:
+The alert shows only under Needs attention and is not posted to Slack in these cases:
 
 - The agent has no home channel, or the channel is disconnected or under an emergency stop.
 - The home channel is shared with another organization, or Slack could not confirm whether it is.

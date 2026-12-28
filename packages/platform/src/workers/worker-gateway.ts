@@ -168,7 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -1234,7 +1234,7 @@ export function createWorkerGateway(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
-      forgeUnavailable();
+      forgeFailed(error);
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
@@ -2273,7 +2273,7 @@ export function createWorkerGateway(
         // gate's) carries the reason for the person reading the session.
         if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
-        forgeUnavailable();
+        forgeFailed(error);
       }
       if (issued === null) {
         forgeUnavailable();
@@ -3102,9 +3102,7 @@ export function createWorkerGateway(
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
-        ...((await saving.lightWrite()) && {
-          light_checkpoint: true as const,
-        }),
+        leave_out_remote: true,
       };
     },
 
@@ -3323,6 +3321,7 @@ export function createWorkerGateway(
               unsaved: {
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
+                budget: await budgetNow().catch(() => null),
               },
             }),
       });

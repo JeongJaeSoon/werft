@@ -6,7 +6,13 @@ import {
   sessionOutputParamsSchema,
 } from "@werft-ai/contracts";
 import type { SessionOutputService } from "@werft-ai/platform";
-import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
+import type { Context } from "hono";
+import {
+  type ApiEnvironment,
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+} from "../../app.ts";
 import { mapped, requireParams, requireQuery } from "../errors.ts";
 
 export function registerSessionOutputRoutes(
@@ -26,13 +32,7 @@ export function registerSessionOutputRoutes(
     const { body, output } = await mapped(() =>
       service.openOutput(context.get("caller"), params.id, params.path),
     );
-    return context.body(streamOf(body), 200, {
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": attachmentDisposition(output.path),
-      "Content-Length": String(output.bytes),
-      "Content-Type": "application/octet-stream",
-      "X-Content-Type-Options": "nosniff",
-    });
+    return downloadOf(context, { ...output, body });
   });
 
   apiRoute(router, "listSessionCheckpoints", async (context) => {
@@ -46,6 +46,23 @@ export function registerSessionOutputRoutes(
       listSessionCheckpointsResponseSchema,
       listed,
     );
+  });
+}
+
+/**
+ * A session's file as a download and nothing else: whatever it is, no browser
+ * may run or draw it on the console's origin.
+ */
+export function downloadOf(
+  context: Context<ApiEnvironment>,
+  file: { path: string; bytes: number; body: AsyncIterable<Uint8Array> },
+): Response {
+  return context.body(streamOf(file.body), 200, {
+    "Cache-Control": "private, no-store",
+    "Content-Disposition": attachmentDisposition(file.path),
+    "Content-Length": String(file.bytes),
+    "Content-Type": "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
   });
 }
 

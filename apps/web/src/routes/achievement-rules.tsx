@@ -303,7 +303,7 @@ export function AchievementRulesScreen() {
         <div className="relative min-w-0">
           <div inert={locked} className="min-w-0">
             <SectionNavLayout
-              label={t("achievementRules.nav")}
+              label={t("integrations.sectionNav")}
               groups={[
                 {
                   items: [

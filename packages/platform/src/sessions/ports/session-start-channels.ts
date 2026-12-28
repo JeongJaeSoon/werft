@@ -30,6 +30,12 @@ export interface SessionStartChannels {
     agentId: string;
     userId: string;
   }): Promise<string | null>;
+  /** The name of any Slack account a text mentions, as `botName` gives one. */
+  personName?(question: {
+    workspaceId: string;
+    agentId: string;
+    userId: string;
+  }): Promise<string | null>;
 }
 
 export interface SearchedStartChannels {

@@ -163,6 +163,7 @@ import {
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
+  dmTaskDraftParamsSchema,
   dmTopicParamsSchema,
   editMemoryFileRequestSchema,
   editMemoryFileResponseSchema,
@@ -178,6 +179,7 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   endingNoticeParamsSchema,
+  endSessionPushRequestSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -209,6 +211,8 @@ import {
   githubRepositoryParamsSchema,
   githubRepositoryWriteResponseSchema,
   githubSettingsResponseSchema,
+  githubSetupSkipRequestSchema,
+  githubSetupSkipResponseSchema,
   githubWebhookResponseSchema,
   githubWebhookSettingsSchema,
   githubWorkflowRunSchema,
@@ -533,9 +537,11 @@ import {
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
   sessionDurabilitySchema,
+  sessionFileParamsSchema,
   sessionGitHubAttributionSchema,
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
+  sessionPushParamsSchema,
   sessionRepositorySchema,
   sessionShareAccessQuerySchema,
   sessionShareAccessSchema,
@@ -603,6 +609,8 @@ import {
   slackSettingsSchema,
   slackSystemAppSchema,
   sseEventSchema,
+  startDmTaskDraftRequestSchema,
+  startDmTaskDraftResponseSchema,
   startGitHubAppManifestRequestSchema,
   startGitHubAppManifestResponseSchema,
   startGitHubInstallationResponseSchema,
@@ -618,6 +626,8 @@ import {
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
+  TIME_ZONE_HEADER,
+  TURN_FILE_MAX_BYTES,
   taskProposalParamsSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
@@ -633,6 +643,8 @@ import {
   transferPrimaryOwnerRequestSchema,
   turnIdParamsSchema,
   turnSummarySchema,
+  UPLOAD_KEPT_HOURS,
+  UPLOAD_NAME_HEADER,
   unlinkMyLoginMethodResponseSchema,
   updateAchievementCategoryRequestSchema,
   updateAchievementTypeRequestSchema,
@@ -656,6 +668,7 @@ import {
   updateSlackSettingsRequestSchema,
   updateSlackSettingsResponseSchema,
   updateTeamRequestSchema,
+  uploadFileResponseSchema,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
   usageAgentCostsQuerySchema,
@@ -814,6 +827,7 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RestartSessionResponse: restartSessionResponseSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
+  EndSessionPushRequest: endSessionPushRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
   UpdatePullRequestRequest: updatePullRequestRequestSchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
@@ -867,6 +881,8 @@ const requestComponents = {
   PublicWebReadResponse: publicWebReadResponseSchema,
   NewAgentPackagesRequest: newAgentPackagesRequestSchema,
   NewAgentPackagesResponse: newAgentPackagesResponseSchema,
+  GitHubSetupSkipRequest: githubSetupSkipRequestSchema,
+  GitHubSetupSkipResponse: githubSetupSkipResponseSchema,
   AgentPublicWebRead: agentPublicWebReadSchema,
   ChannelReadingRequest: channelReadingRequestSchema,
   ChannelReadingResponse: channelReadingResponseSchema,
@@ -1169,6 +1185,7 @@ const responseComponents = {
   ...MODEL_CALL_RESPONSE_COMPONENTS,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
+  UploadFileResponse: uploadFileResponseSchema,
   ListSessionCheckpointsResponse: listSessionCheckpointsResponseSchema,
   ListSessionHandoffsResponse: listSessionHandoffsResponseSchema,
   ListTurnToolCallsResponse: listTurnToolCallsResponseSchema,
@@ -1345,6 +1362,8 @@ const responseComponents = {
   PostDmMessageRequest: postDmMessageRequestSchema,
   PostDmMessageResponse: postDmMessageResponseSchema,
   ResendDmMirrorResponse: resendDmMirrorResponseSchema,
+  StartDmTaskDraftRequest: startDmTaskDraftRequestSchema,
+  StartDmTaskDraftResponse: startDmTaskDraftResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
@@ -1583,6 +1602,10 @@ export type RouteDeclaration = {
   query?: ComponentName;
   body?: ComponentName;
   form?: true;
+  // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
+  upload?: true;
+  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone.
+  timeZone?: true;
   // Parsed with the body schema by openapi.test.ts.
   requestExample?: unknown;
   success:
@@ -3409,6 +3432,29 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         new_agent_packages: true,
         receipt_id: "019a0000-0000-7000-8000-0000000000c6",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/github-setup-skip",
+    operationId: "setGitHubSetupSkipped",
+    tag: "Workspace settings",
+    summary: "Leave GitHub out of the workspace's first steps (admin)",
+    description:
+      "Whether the console's first steps leave out connecting the GitHub App, for every admin of the workspace. It connects and disconnects nothing: a GitHub App connected later still shows as connected. Writes a `set_github_setup_skipped` receipt with the values before and after. The current value is `workspace.settings.github_setup_skipped` in GET /v1/auth/me.",
+    auth: "session",
+    body: "GitHubSetupSkipRequest",
+    requestExample: { github_setup_skipped: true },
+    success: {
+      status: 200,
+      schema: "GitHubSetupSkipResponse",
+      description: "Saved; the value as stored and the receipt's id.",
+      example: {
+        github_setup_skipped: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c7",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -6219,6 +6265,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions",
     operationId: "createSession",
+    timeZone: true,
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
@@ -7147,6 +7194,51 @@ export const API_ROUTE_DECLARATIONS = [
     },
   },
   {
+    method: "post",
+    path: "/v1/files",
+    operationId: "uploadFile",
+    tag: "Sessions",
+    summary: "Upload one file to send with a message",
+    description: `Keeps one file for the signed-in person's next message, which takes it by \`id\` in \`file_ids\`. The body is the file's bytes, ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB at most, received within 10 minutes. Nobody can read it until a message of theirs takes it, and then only the session that message goes to. One no message took within ${UPLOAD_KEPT_HOURS} hours is deleted. Sending the same file again keeps another.`,
+    scope: "write",
+    auth: "session",
+    idempotent: false,
+    upload: true,
+    success: {
+      status: 201,
+      schema: "UploadFileResponse",
+      description: "The file as it is kept.",
+      example: {
+        id: "0b3f1c2d3e4f4a5b8c6d7e8f9a0b1c2d",
+        name: "7월 매출.xlsx",
+        bytes: 18432,
+      },
+    },
+    errors: [400, 401, 413, 503],
+    errorNotes: {
+      BAD_REQUEST: `Here: \`${UPLOAD_NAME_HEADER}\` is missing or is not a percent-encoded name.`,
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/files/{file_id}",
+    operationId: "downloadSessionFile",
+    tag: "Sessions",
+    summary: "Download a file sent with a message, or handed over by the agent",
+    description:
+      "Streams one file that a turn of the session lists in `files` or, with the state `ready`, in `sent_files`. Whoever may read the session may download it. The answer is always a download, whatever the file is: `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. A handed-over file is as it was when its turn ended, though the agent changed it since. If the store fails midway the transfer ends early, so check the length of what arrived.",
+    scope: "read",
+    success: {
+      status: 200,
+      download: true,
+      description: "The file's bytes.",
+    },
+    errors: [401, 404, 503],
+    errorNotes: {
+      NOT_FOUND: "Also when no turn of the session lists the file.",
+    },
+  },
+  {
     method: "get",
     path: "/v1/sessions/{id}/checkpoints",
     operationId: "listSessionCheckpoints",
@@ -7281,6 +7373,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/messages",
     operationId: "appendSessionMessage",
+    timeZone: true,
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
@@ -7361,6 +7454,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/carry",
     operationId: "carrySession",
+    timeZone: true,
     tag: "Sessions",
     summary: "Carry a session on in a new one",
     description:
@@ -7554,6 +7648,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/turns/{turn_id}/continue",
     operationId: "continueSessionTurn",
+    timeZone: true,
     tag: "Messages & turns",
     summary: "Go on from a turn its worker's lost lease cut off",
     description:
@@ -7666,7 +7761,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty, and `pushable` is false where a push to GitHub cannot keep the work, because the session has no repository or the work is too large). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -7741,7 +7836,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Answer a pending permission or question request",
     description:
-      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, which the model is given; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.",
+      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, kept for the record; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it.\n\nA denial stops the turn as an interrupt does (`terminal_reason: request_denied`) and cancels the turn's other open requests (`closed_reason: beside_denied`): its receipt is `succeeded` at once, and the session rests until a person sends a message, which goes on with what was refused told to the model. A message a person sent before the denial does so at once (`resumed: true` when the session was paused). Input no person sent starts no turn of its own, whether it came before the denial or after: its turn ends `cancelled` (`terminal_reason: taken_along`) and its receipt `failed`, and its text goes to the agent as material with the person's message. A message sent with a service key is such input: what a person denied, no key takes on, whichever key it is; the person writes in the console, in Slack or with their personal key. Allowing another request goes on with what was allowed alone, and the session rests again after it. The denied turn never runs again by itself. A routine's runs are not held, and end no rest.\n\nAny other answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer: a denial leaves the session at rest as above, any other carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.",
     scope: "approve",
     auth: "session",
     body: "PostSessionAnswerRequest",
@@ -7804,7 +7899,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pushes & pull requests",
     summary: "List what the session pushed",
     description:
-      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known, and stays so when nobody learned it: the ref on GitHub says it then. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
+      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. When the answer never came, GitHub is asked from five minutes on, for 30 days: a push it does not have becomes `refused` with `reason` `not_on_github`, and one it does not settle has `unconfirmed`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
     scope: "read",
     success: {
       status: 200,
@@ -7813,6 +7908,33 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_SESSION_PUSH] },
     },
     errors: [401, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/pushes/{push_id}/end",
+    operationId: "endSessionPush",
+    tag: "Pushes & pull requests",
+    summary: "Say how an unconfirmed push ended",
+    description:
+      "For a signed-in person who may send the session a message and looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person, with `said_by_person`.",
+    auth: "session",
+    scope: "write",
+    idempotent: false,
+    body: "EndSessionPushRequest",
+    requestExample: { pushed: true },
+    success: {
+      status: 200,
+      schema: "ListSessionPushesResponse",
+      description: "The session's pushes after it.",
+      example: { items: [EXAMPLE_SESSION_PUSH] },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 403: ["FORBIDDEN"], 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      NOT_FOUND: "Also when `push_id` names no push of the session.",
+      REVISION_CONFLICT:
+        "The push's end is known by now, or GitHub is still to be asked.",
+    },
   },
   {
     method: "get",
@@ -11815,7 +11937,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One of the caller's own DM topics: its messages and turns",
     description:
-      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_release`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
+      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_release`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ReadDmTopicQuery",
     success: {
@@ -11914,10 +12036,11 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/agents/{id}/dm/messages",
     operationId: "postDmMessage",
+    timeZone: true,
     tag: "Agents",
     summary: "Write to the agent in the caller's own DM",
     description:
-      "Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `topic_id` it answers the same message and starts no second turn; with another `body` or another `topic_id` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
+      "Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
     auth: "session",
     body: "PostDmMessageRequest",
     requestExample: {
@@ -11929,7 +12052,7 @@ export const API_ROUTE_DECLARATIONS = [
       status: 201,
       schema: "PostDmMessageResponse",
       description:
-        "Taken, or the same message again for a `client_message_id` sent before with the same body and `topic_id`.",
+        "Taken, or the same message again for a `client_message_id` sent before with the same body, `file_ids` and `topic_id`.",
       example: {
         id: "019a0000-0000-7000-8000-0000000000e1",
         topic_id: "019a0000-0000-7000-8000-0000000000d1",
@@ -11939,12 +12062,16 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["AGENT_NOT_RUNNABLE", "IDEMPOTENCY_CONFLICT"] },
+    errorCodes: {
+      409: ["AGENT_NOT_RUNNABLE", "IDEMPOTENCY_CONFLICT", "REQUEST_STALE"],
+    },
     errorNotes: {
       AGENT_NOT_RUNNABLE:
         "Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.",
       IDEMPOTENCY_CONFLICT:
-        "Here the key is `client_message_id`, sent before with another `body` or `topic_id`.",
+        "Here the key is `client_message_id`, sent before with another `body`, `file_ids` or `topic_id`.",
+      REQUEST_STALE:
+        "Here `details.reason_code` is `file_unavailable`: a file of `file_ids` is not the caller's own upload, or another message has it. Nothing is kept.",
       NOT_FOUND:
         "The agent is not there or the caller may not see it, or `topic_id` is not a topic of the caller's DM with it.",
     },
@@ -11970,6 +12097,36 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT:
         "Here the message's `mirror` is not `unconfirmed` (`details.reason_code: not_unconfirmed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
+    operationId: "startDmTaskDraft",
+    tag: "Agents",
+    summary: "Start the task a DM message's draft says",
+    description:
+      "Starts the work of the caller's own DM message whose turn's `task_draft` is `open`: a session opens in the DM and is given `text`, letter for letter, as what the person asked. `text` is the draft as it was shown or the caller's own edit of it. `draft` is the draft as it was shown: another one answers 409 and starts nothing. The session opens shortly after this answer; GET /v1/agents/{id}/dm/topics/{topic_id} shows it, or why there is none. The same `text` again answers 202 and starts nothing more. A turn that has no draft, or is not of the caller's own DM with this agent, answers 404 alike. A signed-in person only; API keys are refused.",
+    auth: "session",
+    body: "StartDmTaskDraftRequest",
+    requestExample: {
+      draft:
+        "Update the staging deploy guide.\n\nThe guide names the new host.",
+      text: "Update the staging deploy guide.\n\nThe guide names the new host.",
+    },
+    success: {
+      status: 202,
+      schema: "StartDmTaskDraftResponse",
+      description: "Accepted: its session is about to open.",
+      example: { state: "accepted" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the draft is not the one shown, or can no longer be started (`details.reason_code: task_draft_changed`): read the topic again.",
+      NOT_FOUND: "The caller's DM with the agent has no such draft.",
     },
     idempotent: false,
   },
@@ -16262,6 +16419,7 @@ export const API_ROUTE_DECLARATIONS = [
         cost_per_merged_pr_usd: "2.110000",
         conversation_cost_usd: "0.100000",
         conversation_cost_complete: true,
+        pull_requests_ever: true,
       },
     },
     errors: [400, 401, 404, 503],
@@ -17161,6 +17319,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/dm/messages/{message_id}/mirror") {
     return dmMessageParamsSchema;
   }
+  if (path === "/v1/agents/{id}/dm/task-drafts/{turn_id}/start") {
+    return dmTaskDraftParamsSchema;
+  }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;
   }
@@ -17232,9 +17393,13 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/sessions/{id}/pull-requests/{number}")) {
     return pullRequestParamsSchema;
   }
+  if (path.includes("{push_id}")) return sessionPushParamsSchema;
   if (path.includes("{run_id}")) return workflowRunParamsSchema;
   if (path === "/v1/sessions/{id}/github/pull-requests/{number}/reviews") {
     return pullRequestReviewParamsSchema;
+  }
+  if (path === "/v1/sessions/{id}/files/{file_id}") {
+    return sessionFileParamsSchema;
   }
   if (path === "/v1/sessions/{id}/outputs/{path}") {
     return sessionOutputParamsSchema;
@@ -17376,6 +17541,26 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       required: false,
       description: route.ifMatchSent,
       schema: { type: "string", minLength: 1 },
+    });
+  }
+  if (route.upload) {
+    parameters.push({
+      name: UPLOAD_NAME_HEADER,
+      in: "header",
+      required: true,
+      description:
+        "The file's name, percent-encoded as UTF-8 (`encodeURIComponent`).",
+      schema: { type: "string", minLength: 1 },
+    });
+  }
+  if (route.timeZone) {
+    parameters.push({
+      name: TIME_ZONE_HEADER,
+      in: "header",
+      required: false,
+      description:
+        'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
+      schema: { type: "string" },
     });
   }
   if (route.lastEventId) {
@@ -17522,6 +17707,23 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
                     },
                   }
                 : jsonContent(route.body, route.requestExample),
+            },
+          },
+        }
+      : {}),
+    ...(route.upload
+      ? {
+          request: {
+            body: {
+              required: true,
+              content: {
+                "application/octet-stream": {
+                  schema: {
+                    type: "string",
+                    contentMediaType: "application/octet-stream",
+                  },
+                },
+              },
             },
           },
         }

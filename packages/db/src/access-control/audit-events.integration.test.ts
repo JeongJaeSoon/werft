@@ -256,6 +256,25 @@ integration("audit log reader on PostgreSQL", () => {
     ]);
   });
 
+  test("a push whose end a person said tells it from one its actor made", async () => {
+    const ownerId = await workspace();
+    const push = (at: string, result: object) =>
+      receipt(ownerId, at, {
+        operation: "push",
+        targetRef: { session_id: randomUUID(), turn_id: "1", request_id: null },
+        status: "succeeded",
+        result,
+      });
+    const said = await push(instant(1, "000002"), { said_by_person: true });
+    const made = await push(instant(1, "000001"), {});
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    expect(page.items.map((row) => [row.id, row.reason_code])).toEqual([
+      [said, "said_by_person"],
+      [made, null],
+    ]);
+  });
+
   test("a read counted by the hour lists with the count and the last time kept beside its row, to the microsecond, and across pages; a row with no count carries neither", async () => {
     const ownerId = await workspace();
     const counted = await decision(ownerId, instant(1, "000002"), {
