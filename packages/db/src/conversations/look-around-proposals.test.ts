@@ -772,19 +772,32 @@ describe("a proposal of the agent's about the same thing, open in the channel", 
     ).toEqual(opened);
   });
 
-  test("[보안] is not told of once an admin hid its thread", async () => {
-    const { topicId } = await inThread("Fix #7");
-    await insertHiddenConversation(db, {
-      id: crypto.randomUUID(),
-      workspaceId: world.workspaceId,
-      sessionId: null,
-      topicId,
-      thread: null,
-      reason: "mistake",
-      userId: null,
-      saw: false,
-      at: new Date(),
-    });
+  test("[보안] is not told of once an admin hid its thread, or one a look-around read it from", async () => {
+    const hide = (
+      topicId: string,
+      thread: Parameters<typeof insertHiddenConversation>[1]["thread"],
+    ) =>
+      insertHiddenConversation(db, {
+        id: crypto.randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: null,
+        topicId,
+        thread,
+        reason: "mistake",
+        userId: null,
+        saw: false,
+        at: new Date(),
+      });
+    await hide((await inThread("Fix #7")).topicId, null);
+    expect(await lookAround()).toEqual(opened);
+    const place = { teamId: "T1", channelId: "C1" };
+    await db.execute(sql`
+      INSERT INTO task_proposal_sources
+        (proposal_id, workspace_id, team_id, channel_id, ts)
+      SELECT id, workspace_id, ${place.teamId}, ${place.channelId}, '300.000100'
+      FROM task_proposals WHERE source_kind = 'look_around'`);
+    expect(await lookAround()).toEqual(already);
+    await hide(crypto.randomUUID(), { ...place, threadTs: "300.000100" });
     expect(await lookAround()).toEqual(opened);
   });
 });

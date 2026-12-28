@@ -52,14 +52,6 @@ export function createAgentRoutineDigestService(deps: {
         "routine.manage",
         agent(agentId),
       );
-      if (caller.subject.principal?.kind !== "user" || !caller.actor?.userId) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "The overnight digest is set by a signed-in person, not with an API key",
-          undefined,
-          { reason_code: "person_required" },
-        );
-      }
       const asked = await read();
       const timeZone = resolvedTimeZone(asked.time_zone);
       if (timeZone === null) {

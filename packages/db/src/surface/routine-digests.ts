@@ -22,7 +22,11 @@ import {
 } from "../conversations/index.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { pausedReasonOf, type StoredPause } from "../routines/index.ts";
+import {
+  pausedReasonOf,
+  routineDigestHandled,
+  type StoredPause,
+} from "../routines/index.ts";
 import { sessionCleanedUp, unansweredInRun } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -300,13 +304,7 @@ export function createPostgresRoutineDigestStore(
       return new Map(rows.map(({ id, name }) => [id, name]));
     },
 
-    async handled(agentId, end) {
-      await db.execute(sql`
-        UPDATE agent_routine_digests
-        SET handled_at = ${end.toISOString()}::timestamptz
-        WHERE agent_id = ${agentId}::uuid
-          AND handled_at < ${end.toISOString()}::timestamptz`);
-    },
+    handled: (agentId, end) => routineDigestHandled(db, agentId, end),
 
     async leftUndone(limit) {
       const starts = Object.values(NOT_DONE_LINE_STARTS);
@@ -394,35 +392,4 @@ export async function routineContinueLine(
         ts: row.slack_ts,
         body: row.body,
       };
-}
-
-/**
- * Takes the run's one continuation for the person; false when someone else
- * has it. The same person takes it again: their message is keyed by the run.
- */
-export async function takeRoutineContinue(
-  db: Database,
-  runId: string,
-  userId: string,
-): Promise<boolean> {
-  const taken = rowsOf(
-    await db.execute(sql`
-      UPDATE routine_runs SET continued_by_user_id = ${userId}::uuid,
-        continued_at = coalesce(continued_at, now())
-      WHERE id = ${runId}::uuid AND (continued_at IS NULL
-        OR continued_by_user_id = ${userId}::uuid)
-      RETURNING id`),
-  );
-  return taken.length > 0;
-}
-
-/** Gives it back: the session took no message of theirs. */
-export async function leaveRoutineContinue(
-  db: Database,
-  runId: string,
-  userId: string,
-): Promise<void> {
-  await db.execute(sql`
-    UPDATE routine_runs SET continued_by_user_id = NULL, continued_at = NULL
-    WHERE id = ${runId}::uuid AND continued_by_user_id = ${userId}::uuid`);
 }

@@ -293,6 +293,8 @@ test("work handed on that nobody can say the end of says how to wait or end it, 
   );
   expect(text).toContain("실패했다는 뜻은 아니에요.");
   expect(text).toContain("[세션 끝내기]");
+  expect(text).toContain("알린 지 34분");
+  expect(text).not.toContain("멈춘 지");
   expect(text).not.toContain("끊겼어요");
 });
 

@@ -187,7 +187,7 @@ export function RowMenuItem({
       aria-describedby={disabled ? reasonId : undefined}
       className={
         disabled
-          ? "h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2"
+          ? "h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2 max-md:h-auto"
           : undefined
       }
       onClick={disabled ? undefined : onSelect}

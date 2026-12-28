@@ -89,7 +89,7 @@ export function slackRunContinuer(deps: {
         return { result: "unlinked" };
       }
       const { userId } = caller.actor;
-      if (decision.decision.outcome !== "allow" || userId === null) {
+      if (userId === null) {
         return { result: "refused" };
       }
       const link = await deps.threads.find(

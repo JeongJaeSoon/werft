@@ -738,9 +738,11 @@ function Inbox() {
                       ) : (
                         <span className={cn(isLate(picked.since, now) && LATE)}>
                           {t(
-                            picked.kind === "stopped"
-                              ? "inbox.stopped.since"
-                              : "inbox.waitedSuffix",
+                            picked.ending?.cause === "handed_unconfirmed"
+                              ? "inbox.ending.toldSince"
+                              : picked.kind === "stopped"
+                                ? "inbox.stopped.since"
+                                : "inbox.waitedSuffix",
                             { wait: waitText(picked.since, now) },
                           )}
                         </span>

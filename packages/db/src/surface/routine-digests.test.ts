@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { TaskProposalId } from "@werft-ai/contracts";
 import type { RoutineCreateInput } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import type { Database } from "../queries.ts";
+import {
+  leaveRoutineContinue,
+  takeRoutineContinue,
+} from "../routines/routine-digest-writes.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { hideSessions } from "../sessions/index.ts";
@@ -21,9 +26,7 @@ import { endHiddenPost } from "./hidden-threads.ts";
 import { routineContinueKey, routineDigestKey } from "./routine-digest-rows.ts";
 import {
   createPostgresRoutineDigestStore,
-  leaveRoutineContinue,
   routineContinueLine,
-  takeRoutineContinue,
 } from "./routine-digests.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 
@@ -378,11 +381,67 @@ describe("what the overnight digest reads", () => {
     expect(await store().namesOf(world, [])).toEqual(new Map());
   });
 
-  test("a hidden session's routine is left out, from the digest and from the lines about undone work", async () => {
+  test("a proposal read from a thread an admin hid since is not counted", async () => {
+    const { runId } = await run(await routine());
+    for (const ts of ["70.000100", "70.000200"]) {
+      const proposalId = randomUUID() as TaskProposalId;
+      await db.insert(schema.taskProposals).values({
+        id: proposalId,
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sourceKind: "look_around",
+        routineRunId: runId,
+        targetKey: ts as never,
+        draft: { goal: "g", doneWhen: "d", repository: null },
+        state: "open",
+        expiresAt: new Date(NOW + 3_600_000),
+      });
+      await db.insert(schema.taskProposalSources).values({
+        proposalId,
+        workspaceId: world.workspaceId,
+        teamId: "T1",
+        channelId: "C1",
+        ts,
+      });
+      await db.insert(schema.slackOutbox).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        slackAppId,
+        installationId: world.installationId,
+        kind: "routine_notice",
+        channelId: "C1",
+        threadTs: "",
+        body: { text: "card" },
+        dedupeKey: `look_around_proposal:${proposalId}`,
+        status: "sent",
+        slackTs: `${ts}1`,
+      });
+    }
+    expect((await runs()).map(({ proposals }) => proposals)).toEqual([2]);
+    await insertHiddenConversation(db, {
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      sessionId: null,
+      topicId: randomUUID(),
+      thread: { teamId: "T1", channelId: "C1", threadTs: "70.000100" },
+      reason: "mistake",
+      userId: null,
+      saw: false,
+      at: new Date(),
+    });
+    expect((await runs()).map(({ proposals }) => proposals)).toEqual([1]);
+  });
+
+  test("a hidden or narrowed session's routine is left out, from the digest and from the lines about undone work", async () => {
     const { sessionId } = await run(await routine());
     await reply(sessionId, NOT_DONE);
     await refusal(sessionId, 65);
     expect(await runs()).toHaveLength(1);
+    expect(await store().leftUndone(10)).toHaveLength(1);
+    await share(sessionId, "private");
+    expect(await store().leftUndone(10)).toEqual([]);
+    await share(sessionId, "workspace");
     expect(await store().leftUndone(10)).toHaveLength(1);
     await seedSessionCleanup(db, {
       sessionId,

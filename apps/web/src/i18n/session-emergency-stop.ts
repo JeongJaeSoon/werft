@@ -49,7 +49,7 @@ export const sessionEmergencyStopKo = {
   "session.estop.unseen":
     "내가 볼 수 없는 세션입니다. 내용도, 누구의 세션인지도 보이지 않습니다.",
   "session.estop.stoppedById":
-    "세션 {id}을 긴급 정지했습니다. 풀 때도 같은 ID로 찾습니다.",
+    "세션 {id}의 긴급 정지를 걸었습니다. 풀 때도 같은 ID로 찾습니다.",
   "session.estop.liftedById": "세션 {id}의 긴급 정지를 풀었습니다.",
 };
 

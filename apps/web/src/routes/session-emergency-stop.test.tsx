@@ -237,7 +237,7 @@ describe("세션 ID로 긴급 정지하거나 풀기", () => {
     );
     await user.click(within(reason).getByRole("button", { name: "긴급 정지" }));
     await screen.findByText(
-      `세션 ${base.id}을 긴급 정지했습니다. 풀 때도 같은 ID로 찾습니다.`,
+      `세션 ${base.id}의 긴급 정지를 걸었습니다. 풀 때도 같은 ID로 찾습니다.`,
     );
     expect(api.calls.find(({ path }) => path === STOP)?.body).toEqual({
       reason: "unwanted_work",

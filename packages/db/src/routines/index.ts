@@ -12,6 +12,7 @@ export {
 export { recordChannelFindings } from "./look-around-channels.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
 export { UNREAD_TOLD_WITHIN } from "./look-around-reads.ts";
+export { routineDigestHandled } from "./routine-digest-writes.ts";
 export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,
