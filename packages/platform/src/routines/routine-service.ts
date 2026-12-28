@@ -373,7 +373,7 @@ export function createRoutineService(deps: {
               (await wouldAllow(authorization, caller, "session.submit", {
                 kind: "surface_binding",
                 id: binding.id,
-                channel_change: true,
+                channel_change: "routine",
               })),
           }));
         channels.set(key, known);
@@ -456,7 +456,7 @@ export function createRoutineService(deps: {
     await requirePermitted(authorization, caller, "session.submit", {
       kind: "surface_binding",
       id: bindingId,
-      channel_change: true,
+      channel_change: "routine",
     });
     const binding = await bindings.findBinding(caller.ownerId, bindingId);
     if (
@@ -716,7 +716,7 @@ export function createRoutineService(deps: {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
-          channel_change: true,
+          channel_change: "routine",
         });
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
@@ -1065,7 +1065,7 @@ export function createRoutineService(deps: {
               : {
                   kind: "surface_binding",
                   id: binding.id,
-                  channel_change: true,
+                  channel_change: "routine",
                 },
           ),
         );
@@ -1104,15 +1104,14 @@ export function createRoutineService(deps: {
       await refuseOfDeletedAgent(caller, routine);
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
         const agent = { kind: "agent", id: routine.agentId } as const;
-        if (
-          !madeBy(caller, routine) ||
-          !(await pauses(caller, routine.agentId)) ||
-          !(await wouldAllow(authorization, caller, "agent.read", agent))
-        ) {
+        const own =
+          madeBy(caller, routine) &&
+          (await wouldAllow(authorization, caller, "agent.read", agent));
+        if (!own || !(await pauses(caller, routine.agentId))) {
           await requirePermitted(
             authorization,
             caller,
-            "routine.manage",
+            own ? "routine.pause" : "routine.manage",
             agent,
           );
         }

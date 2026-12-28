@@ -390,6 +390,127 @@ describe("who stops a routine", () => {
   }, 30_000);
 });
 
+describe("a routine of an agent with no managing team yet", () => {
+  const holds = (held: boolean) =>
+    client.query(
+      `UPDATE member_teams SET holds_unassigned = $1
+       WHERE id = (SELECT managing_team_id FROM agents WHERE id = $2)`,
+      [held, stage.agentId],
+    );
+  const inTeam = (who: Who, role: "member" | "manager") =>
+    client.query(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+       SELECT $1, workspace_id, managing_team_id, $2, $3 FROM agents WHERE id = $4
+       ON CONFLICT (team_id, user_id) WHERE removed_at IS NULL DO UPDATE SET role = excluded.role`,
+      [randomUUID(), people[who].userId, role, stage.agentId],
+    );
+  const confirmed = (who: Who) =>
+    ({
+      kind: "confirmed",
+      userId: people[who].userId,
+      role: who === "admin" ? "owner" : "member",
+    }) as const;
+  const teamRole = async () =>
+    (
+      await client.query<{ role: "member" | "manager" }>(
+        "SELECT role FROM member_team_members WHERE user_id = $1",
+        [people.team.userId],
+      )
+    ).rows[0]?.role ?? "member";
+  let before: "member" | "manager";
+
+  beforeAll(async () => {
+    before = await teamRole();
+    await holds(true);
+    await inTeam("maker", "member");
+    await inTeam("team", "member");
+  });
+  afterAll(async () => {
+    await holds(false);
+    await inTeam("team", before);
+    await client.query("DELETE FROM member_team_members WHERE user_id = $1", [
+      people.maker.userId,
+    ]);
+  });
+
+  /** What each way of stopping it answers, and whether it stopped. */
+  async function stops(who: Who) {
+    const { pauser, home } = wired();
+    const told: unknown[] = [];
+    const words = await routine();
+    told.push(await said(people[who], { action: "stop", id: words }));
+    const pressed = await routine();
+    told.push(await pauser.pause(press(people[who], pressed)));
+    const onTab = await routine();
+    told.push(
+      await home.move(confirmed(who), at(people[who]), {
+        act: "routine_pause",
+        id: onTab,
+      }),
+    );
+    const states = [];
+    for (const id of [words, pressed, onTab]) {
+      states.push(await stateOf("routines", id));
+    }
+    return { told, states };
+  }
+  const STOPPED = {
+    told: [{ outcome: "stopped" }, "paused", "moved"],
+    states: ["paused", "paused", "paused"],
+  };
+
+  test("is not another member's to stop, in words, by the button or on the Home tab, and each says it waits for a managing team", async () => {
+    expect(await stops("team")).toEqual({
+      told: [
+        { outcome: "refused", reason: "agent_unassigned" },
+        "unassigned",
+        "unassigned",
+      ],
+      states: ["on", "on", "on"],
+    });
+    // What is said of a routine is not said of another's look back.
+    const id = await lookBack();
+    expect(
+      await wired().home.move(confirmed("team"), at(people.team), {
+        act: "follow_up_stop",
+        id,
+      }),
+    ).toBe("refused");
+    expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
+  }, 30_000);
+
+  test("is its maker's, an owner's and that team's manager's to stop", async () => {
+    expect(await stops("maker")).toEqual(STOPPED);
+    expect(await stops("admin")).toEqual(STOPPED);
+    await inTeam("team", "manager");
+    try {
+      expect(await stops("team")).toEqual(STOPPED);
+    } finally {
+      await inTeam("team", "member");
+    }
+  }, 30_000);
+
+  test("is not its maker's to turn back on until the agent has a managing team they are on", async () => {
+    const { pauser, home } = wired();
+    const id = await routine("paused");
+    expect(await pauser.resume(press(people.maker, id))).toBe("unassigned");
+    expect(
+      await home.move(confirmed("maker"), at(people.maker), {
+        act: "routine_resume",
+        id,
+      }),
+    ).toBe("unassigned");
+    expect(await stateOf("routines", id)).toBe("paused");
+    await holds(false);
+    try {
+      expect(await pauser.resume(press(people.maker, id))).toBe("resumed");
+      expect(await stops("team")).toEqual(STOPPED);
+    } finally {
+      await holds(true);
+    }
+  }, 30_000);
+});
+
 describe("a button pressed away from the routine's channel", () => {
   test("works for a person confirmed as they press, and reaches nothing for anyone else", async () => {
     const { pauser } = wired();

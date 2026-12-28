@@ -702,6 +702,22 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     ).toEqual([`${routinePath(stopped.id)}/resume`]);
   });
 
+  test("turning on again refused until the agent has a managing team says so", async () => {
+    const stopped = routine({ state: "paused", paused_reason: "person" });
+    renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden", false, {
+          reason_code: "agent_unassigned",
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(/담당 팀이 정해지면 할 수 있습니다\.$/),
+    ).toBeDefined();
+  });
+
   test("turning on again refused for one outside the private channel says so", async () => {
     const stopped = routine({ state: "paused", paused_reason: "person" });
     renderAt(detailAt(stopped.id), {

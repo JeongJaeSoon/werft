@@ -69,7 +69,11 @@ export type SlackInput = {
    * button, of its session.
    */
   resource:
-    | { kind: "surface_binding"; releaseId?: string; channelChange?: true }
+    | {
+        kind: "surface_binding";
+        releaseId?: string;
+        channelChange?: AuthorizationRequest["resource"]["channel_change"];
+      }
     | {
         kind: "session" | "session_link";
         id: string;

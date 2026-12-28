@@ -992,11 +992,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   durability: sessionDurabilitySchema,
   egress_denials_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent, or one of the members of that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   egress_accesses_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent, or one of the members of that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   progress: sessionProgressSchema.nullable().optional().meta({
     description:
@@ -1012,7 +1012,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   launch_records_readable: z.boolean().optional().meta({
     description:
-      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent, or one of the members of that agent's managing team and additional teams. Absent from a server older than the field.",
   }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:

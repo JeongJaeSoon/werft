@@ -72,6 +72,8 @@ export type ScheduledWorkAsker = {
     | "refused"
     // Theirs, and the agent or its place is out of their sight now.
     | "out_of_sight"
+    // A routine of an agent with no managing team yet, not theirs.
+    | "agent_unassigned"
     | "unavailable"
   >;
   /**

@@ -284,8 +284,8 @@ export function slackRoutinePauser(
       if (lookBack === undefined) return "refused";
       const moved = await move(pressed, presser, "follow_up_stop", null);
       // One that ended since says so nowhere twice.
-      if (moved === "unchanged") return "refused";
-      if (moved !== "moved") return moved;
+      if (moved === "unavailable") return moved;
+      if (moved !== "moved") return "refused";
       await work.say(pressed, lookBack, {
         stopped: { by: pressed.slackUserId, at: new Date() },
         userId: person.userId,

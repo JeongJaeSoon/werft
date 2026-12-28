@@ -98,7 +98,7 @@ function harness(
     link?: LinkedSubject;
     user?: Record<string, unknown>;
     asked?: AskedRequest | null;
-    moved?: "moved" | "refused";
+    moved?: "moved" | "refused" | "unassigned";
     unlinked?: "unlinked" | "refused";
     followUps?: "record" | "on";
     thread?: Partial<SurfaceProgressLink> | null;
@@ -357,6 +357,13 @@ describe("a routine or a look back from the Home tab", () => {
     const h = harness({ moved: "refused" });
     await h.press(A.homeRoutinePause, MOVE);
     expect(h.last()).toContain("권한이 없거나 이미 끝난 일");
+    expect(h.acted).toContainEqual(["redraw", AT]);
+  });
+
+  test("one that waits for the agent's managing team says so in a window", async () => {
+    const h = harness({ moved: "unassigned" });
+    await h.press(A.homeRoutinePause, MOVE);
+    expect(h.last()).toContain("담당 팀이 정해지면 할 수 있어요");
     expect(h.acted).toContainEqual(["redraw", AT]);
   });
 

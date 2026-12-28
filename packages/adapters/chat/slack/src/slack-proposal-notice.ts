@@ -46,6 +46,7 @@ export const ROUTINE_PROPOSAL_NOTICES: Record<
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",
+  unassigned: "routineUnassigned",
   sharing_unconfirmed: "routineProposalSharingUnconfirmed",
   unavailable: "proposalUnavailable",
 };

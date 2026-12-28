@@ -106,6 +106,7 @@ const KIND = {
 
 /** The words for a `details.reason_code` the routine routes refuse with. */
 const REFUSAL_REASON = {
+  agent_unassigned: "agent.routines.refused.agent_unassigned",
   not_channel_member: "agent.routines.refused.not_channel_member",
   no_run_left: "agent.routines.refused.no_run_left",
   binding_not_channel: "agent.routines.refused.binding_not_channel",

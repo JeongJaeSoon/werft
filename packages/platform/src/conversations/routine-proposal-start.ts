@@ -6,10 +6,12 @@ import type { RoutineProposalStartStore } from "./ports/conversation-proposal-st
 
 /**
  * What a press on a routine draft's [Start] came to: as a task proposal's,
- * or a look-around whose channel Slack would not say who shares.
+ * a look-around whose channel Slack would not say who shares, or an agent
+ * with no managing team yet, whose holding team's members start none.
  */
 export type RoutineProposalStartResult =
   | TaskProposalStartResult
+  | "unassigned"
   | "sharing_unconfirmed";
 
 /** A press of a routine draft's [Start], as Slack sent it. */
@@ -28,7 +30,7 @@ export type RoutineProposalPress = {
  */
 export type RoutineProposalPresserJudgment =
   | { status: "dropped" }
-  | { status: "refused" }
+  | { status: "refused" | "unassigned" }
   | { status: "allowed"; principal: Principal; userId: string | null };
 
 /**
@@ -86,9 +88,8 @@ export async function startRoutineProposal(
   }
   const judged = await deps.judgePresser(press);
   if (judged.status === "dropped") return not("unavailable", "dropped");
-  if (judged.status === "refused" || judged.userId === null) {
-    return not("refused", judged.status === "refused" ? "refused" : "unlinked");
-  }
+  if (judged.status !== "allowed") return not(judged.status, judged.status);
+  if (judged.userId === null) return not("refused", "unlinked");
   if (proposal.draft.sources !== undefined) {
     const sharing = await deps.sharingOf(proposal, "listen");
     if (sharing === null) return not("sharing_unconfirmed", "unconfirmed");

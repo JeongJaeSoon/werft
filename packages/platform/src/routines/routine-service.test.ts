@@ -74,7 +74,8 @@ const person = (id: string): Caller =>
 
 /**
  * Allows exactly the listed "action kind id person" lines. Like the real
- * policy, it answers "not_found" to someone refused agent.read.
+ * policy, it answers "not_found" to someone refused agent.read. A "waits
+ * person" line is of one told to wait for the agent's managing team.
  */
 function policy(allowed: readonly string[]) {
   const asked: string[] = [];
@@ -86,7 +87,14 @@ function policy(allowed: readonly string[]) {
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
         : {
             outcome: "deny",
-            reason_code: request.action === "agent.read" ? "not_found" : "role",
+            reason_code:
+              request.action === "agent.read"
+                ? "not_found"
+                : (request.action === "routine.pause" ||
+                      request.resource.channel_change === "routine") &&
+                    allowed.includes(`waits ${request.subject.principal?.id}`)
+                  ? "agent_unassigned"
+                  : "role",
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
@@ -1446,6 +1454,49 @@ describe("stopping, turning on again and deleting", () => {
       "FORBIDDEN role",
     );
     expect(moves).toEqual([]);
+  });
+
+  test("a person the policy tells to wait for a managing team makes no routine and stops none but their own, and does nothing else with theirs but delete it", async () => {
+    const own = routine({ kind: "look_around" });
+    const theirs = routine({ createdByUserId: READER });
+    const { service, moves, created, saves, channelSets, watchAsks } = world(
+      [readAgent(MAKER), `waits ${MAKER}`],
+      [own, theirs],
+    );
+    const maker = person(MAKER);
+    const waits = "FORBIDDEN agent_unassigned";
+    expect({
+      create: await outcome(
+        service.create(maker, AGENT, {
+          idempotencyKey: "k",
+          body: createBody(),
+        }),
+      ),
+      pauseTheirs: await outcome(service.pause(maker, theirs.id)),
+      edit: await outcome(service.edit(maker, own.id, editBody(own))),
+      runNow: await outcome(service.runNow(maker, own.id)),
+      resume: await outcome(service.resume(maker, own.id)),
+      setChannels: await outcome(
+        service.setChannels(maker, own.id, { channel_ids: ["C9"] }),
+      ),
+    }).toEqual({
+      create: waits,
+      pauseTheirs: waits,
+      edit: waits,
+      runNow: waits,
+      resume: waits,
+      setChannels: waits,
+    });
+    expect([moves, created, saves, channelSets, watchAsks]).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(await outcome(service.pause(maker, own.id))).toBe("ok");
+    expect(await outcome(service.remove(maker, own.id))).toBe("ok");
+    expect(moves).toEqual([`${own.id} paused`, `${own.id} deleted`]);
   });
 
   test("a routine with no recorded maker is not made by a Slack installation or a key that names no person, so none of them stops, turns on or deletes it", async () => {

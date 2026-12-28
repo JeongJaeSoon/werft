@@ -54,7 +54,7 @@ export function slackListenChanger(deps: {
         user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
         action: "session.submit",
         channel: { id: pressed.channelId, dm: false },
-        resource: { kind: "surface_binding", channelChange: true },
+        resource: { kind: "surface_binding", channelChange: "listening" },
         requestId,
         connectUrl,
       });

@@ -480,8 +480,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalAlreadyStarted: "이 루틴은 이미 켜졌어요",
   routineProposalNoRight:
     "이 채널에서 루틴을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
-  routineProposalSharingUnconfirmed:
-    "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
+  // To who sees the agent and is on no team of its own: turning a routine on,
+  // and stopping one another person made.
+  routineUnassigned:
+    "이 에이전트는 담당 팀이 아직 정해지지 않아, 지금은 루틴을 켜거나 다른 사람의 루틴을 멈출 수 없어요. 담당 팀이 정해지면 할 수 있어요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // [Block] on the notice that a repository file turned Docker on.
   dockerBlock: "막기",
@@ -885,8 +887,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "このルーティンはすでに開始されています",
     routineProposalNoRight:
       "このチャンネルでルーティンを開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
-    routineProposalSharingUnconfirmed:
-      "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
+    routineUnassigned:
+      "このエージェントは担当チームがまだ決まっていないため、今はルーティンの開始や、他の人のルーティンの停止ができません。担当チームが決まるとできるようになります",
     routinePauseRunOver: "この回はすでに終了しています",
     dockerBlock: "ブロック",
     dockerBlockAlready: "すでにブロックされています",
@@ -1272,8 +1274,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "This routine is already on",
     routineProposalNoRight:
       "You don't have permission to turn on a routine in this channel. Ask the agent's managing team to turn it on",
-    routineProposalSharingUnconfirmed:
-      "Couldn't check whether another organization shares this channel. Try again in a moment",
+    routineUnassigned:
+      "This agent has no managing team yet, so for now you can't turn on routines or pause someone else's. You can once it has a managing team",
     routinePauseRunOver: "This run is already over",
     dockerBlock: "Block",
     dockerBlockAlready: "Docker is already blocked",
@@ -1349,6 +1351,7 @@ const NOTICE_FOR: Record<
   shared_channel_off: "sharedChannelOff",
   agent_ceiling: "noRight",
   agent_private: "noRight",
+  agent_unassigned: "routineUnassigned",
   caller_limited: "noRight",
   disabled: "noRight",
   guest_disabled: "guestDisabled",

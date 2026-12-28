@@ -160,7 +160,11 @@ async function slack(
   who: Who,
   channel: { id: string; dm: boolean },
   resource:
-    | { kind: "surface_binding"; releaseId: string; channelChange?: true }
+    | {
+        kind: "surface_binding";
+        releaseId: string;
+        channelChange?: "routine" | "listening";
+      }
     | { kind: "session_link"; id: string },
 ) {
   const decided = await authorizeSlackInput(
@@ -625,19 +629,21 @@ describe("who reaches an agent, path by path", () => {
     ["public_channel", PUBLIC],
     ["private_channel", PRIVATE],
   ])("%s × a routine or the listening there", async (_place, channel) => {
-    expect(
-      await each(async (who) =>
-        letter(
-          (
-            await slack(who, channel, {
-              kind: "surface_binding",
-              releaseId,
-              channelChange: true,
-            })
-          ).decision,
+    for (const channelChange of ["routine", "listening"] as const) {
+      expect(
+        await each(async (who) =>
+          letter(
+            (
+              await slack(who, channel, {
+                kind: "surface_binding",
+                releaseId,
+                channelChange,
+              })
+            ).decision,
+          ),
         ),
-      ),
-    ).toBe("orp");
+      ).toBe("orp");
+    }
   });
 
   test("web × list_manage and list_callable", async () => {

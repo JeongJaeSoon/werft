@@ -426,9 +426,15 @@ async function results(): Promise<Record<string, Answers>> {
     }
     all[`${agent} agent's channel changed: session.submit`] = await answers(
       "session.submit",
-      { ...binding, channel_change: true },
+      { ...binding, channel_change: "listening" },
       { agent },
     );
+    all[`${agent} agent's routine in its channel: session.submit`] =
+      await answers(
+        "session.submit",
+        { ...binding, channel_change: "routine" },
+        { agent },
+      );
     for (const action of applying("conversation")) {
       for (const [where, inChannel] of [
         ["public channel", undefined],
@@ -489,6 +495,11 @@ function expected(recorded: Cells): Cells {
         cells[`${agent} agent: ${was}`] ?? {},
       );
     }
+    // A routine made there was answered as any change of the channel.
+    cells[`${agent} agent's routine in its channel: session.submit`] =
+      structuredClone(
+        cells[`${agent} agent's channel changed: session.submit`] ?? {},
+      );
   }
   // Every team was its workspace's owners' to change, and everyone in it
   // named its channel.
@@ -537,6 +548,22 @@ test("every person is answered as recorded, but for what is written here, for ev
       "ok",
     );
   }
+  // A routine of an agent with no managing team waits for one, unless its
+  // maker stops it: `madeBy` in the routine service.
+  change(
+    after,
+    "held agent's routine in its channel: session.submit",
+    "holding_team_member",
+    "ok",
+    "agent_unassigned",
+  );
+  change(
+    after,
+    "held agent: routine.pause",
+    "holding_team_member",
+    "role",
+    "agent_unassigned",
+  );
   const got = cellsOf(await results());
   expect(got).toEqual(after);
 

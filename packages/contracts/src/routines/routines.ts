@@ -94,7 +94,8 @@ export type RoutineRunOutcome = "ended" | "stopped" | "failed" | "skipped";
 /**
  * What a press on a run's [Pause] came to: the routine paused, or why not
  * (the run is over, it was paused or deleted already, the presser may not
- * pause it, or it cannot pause now).
+ * pause it, or not until the agent has a managing team, or it cannot pause
+ * now).
  */
 export type RoutinePauseResult =
   | "run_over"
@@ -102,6 +103,7 @@ export type RoutinePauseResult =
   | "already_paused"
   | "deleted"
   | "refused"
+  | "unassigned"
   | "unavailable";
 
 /** What came of [Stop] on a look back someone else asked for. */
@@ -115,7 +117,8 @@ export type LookBackStopResult =
 /**
  * What a press on a paused routine's [Turn back on] came to: the routine on
  * again, or why not (on or deleted already, the presser has no Werft account
- * linked or an inactive one, may not resume it, or it cannot now).
+ * linked or an inactive one, may not resume it, or not until the agent has a
+ * managing team, or it cannot now).
  */
 export type RoutineResumeResult =
   | "resumed"
@@ -124,6 +127,7 @@ export type RoutineResumeResult =
   | "unlinked"
   | "inactive"
   | "refused"
+  | "unassigned"
   | "unavailable";
 
 /**

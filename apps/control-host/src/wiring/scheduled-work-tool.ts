@@ -144,6 +144,8 @@ export function wireScheduledWorkTool(
             return "stopped";
           case "already_paused":
             return "already_stopped";
+          case "unassigned":
+            return "agent_unassigned";
           case "unavailable":
             return confirmed === null ? "refused" : "unavailable";
           default:

@@ -1241,6 +1241,8 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   "not_found",
   "account_not_linked",
   "no_right",
+  // The agent has no managing team yet; its members may once it has one.
+  "agent_unassigned",
   // They asked for the look back, and may see the agent or its place no more.
   "out_of_sight",
   // It is stopped, or on, already.

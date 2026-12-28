@@ -5,7 +5,7 @@ export const agentRoutinesKo = {
     "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
   "agent.routines.hint":
-    "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
+    "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 담당 팀과 추가한 팀의 팀 멤버가, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
   "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
   "agent.routines.loading": "루틴을 불러오는 중",
@@ -79,6 +79,8 @@ export const agentRoutinesKo = {
     "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
   "agent.routines.refused.agent_deleted":
     "에이전트가 삭제되어 이 루틴은 끝났습니다. 더는 고치거나 실행할 수 없습니다.",
+  "agent.routines.refused.agent_unassigned":
+    "이 에이전트는 담당 팀이 아직 정해지지 않았습니다. 그때까지는 자기가 만든 루틴을 멈추거나 삭제하는 것만 할 수 있습니다. 담당 팀이 정해지면 할 수 있습니다.",
   "agent.routines.refused.not_channel_member":
     "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
@@ -308,7 +310,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "At each scheduled time the agent is given its task in a Slack channel and opens a new session.",
   "agent.routines.openProposals": "Open proposals {count}",
   "agent.routines.hint":
-    "The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
+    "The agent's managers create them. Managers, the person who created one and members of the managing team or an additional team pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -386,6 +388,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
   "agent.routines.refused.agent_deleted":
     "This routine ended because its agent was deleted. It can't be changed or run anymore.",
+  "agent.routines.refused.agent_unassigned":
+    "This agent has no managing team yet. Until it has one, you can only pause or delete the routines you created. You can do this once it has a managing team.",
   "agent.routines.refused.not_channel_member":
     "Only someone in this private channel can make, edit, run or turn on a routine here.",
   "agent.routines.refused.no_run_left":
@@ -620,7 +624,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。",
   "agent.routines.openProposals": "未対応の提案 {count}",
   "agent.routines.hint":
-    "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
+    "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、担当チームと追加したチームのメンバーが、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
     "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
@@ -697,6 +701,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
   "agent.routines.refused.agent_deleted":
     "エージェントが削除されたため、このルーティンは終了しました。変更や実行はもうできません。",
+  "agent.routines.refused.agent_unassigned":
+    "このエージェントは担当チームがまだ決まっていません。それまでは、自分が作成したルーティンの停止と削除だけができます。担当チームが決まるとできるようになります。",
   "agent.routines.refused.not_channel_member":
     "この非公開チャンネルに参加している人だけが、ここでルーティンを作成、編集、実行、再開できます。",
   "agent.routines.refused.no_run_left":

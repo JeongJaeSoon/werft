@@ -528,6 +528,7 @@ export function createAuthorizationPolicy(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
     agentId: string,
+    needed: "team_viewer" | "team_member" = "team_viewer",
   ): Promise<boolean> {
     if (reading.keyAgentId !== undefined) return true;
     const { principal } = reading;
@@ -537,7 +538,7 @@ export function createAuthorizationPolicy(
         : reading.keyCreator;
     if (starter === undefined) return false;
     if (isAdmin(starter.role)) return true;
-    return holdsAgent(workspaceId, agentId, starter.userId, "team_viewer");
+    return holdsAgent(workspaceId, agentId, starter.userId, needed);
   }
 
   // For a reach question where use of the agent is already judged, or is not
@@ -1018,7 +1019,17 @@ export function createAuthorizationPolicy(
           principal.id,
         ))
       ) {
-        return ["role", scopes];
+        const agentId =
+          action === "routine.pause" ? await agentOfResource(resource) : null;
+        const viewer =
+          agentId !== null &&
+          (await holdsAgent(
+            principal.workspace_id,
+            agentId,
+            principal.id,
+            "team_viewer",
+          ));
+        return [viewer ? "agent_unassigned" : "role", scopes];
       }
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];
@@ -1116,7 +1127,7 @@ export function createAuthorizationPolicy(
         // is changed.
         const asksInside =
           starts &&
-          (resource.channel_change === true ||
+          (resource.channel_change !== undefined ||
             guest !== null ||
             surface.slack_user_kind === "guest");
         const { allowed } = await usageFor(
@@ -1137,6 +1148,20 @@ export function createAuthorizationPolicy(
           act: asksInside ? "change_channel" : starts ? "start" : "continue",
         });
         if (!reach.allowed) return [reach.reason, scopes];
+        // The holding team's members see its agents and set up no work of
+        // theirs.
+        if (
+          starts &&
+          resource.channel_change === "routine" &&
+          !(await readInside(
+            reading,
+            resource.owner_scope,
+            agentId,
+            "team_member",
+          ))
+        ) {
+          return ["agent_unassigned", scopes];
+        }
       }
     }
     // A start names a release of the agent it starts.

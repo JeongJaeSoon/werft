@@ -170,6 +170,11 @@ describe("a press of a routine draft's [Start]", () => {
     ["a press that reached no agent", { status: "dropped" }, "unavailable"],
     ["a presser refused", { status: "refused" }, "refused"],
     [
+      "a presser who waits for the agent's managing team",
+      { status: "unassigned" },
+      "unassigned",
+    ],
+    [
       "a presser allowed with no linked account",
       { status: "allowed", principal: { ownerId: WORKSPACE }, userId: null },
       "refused",

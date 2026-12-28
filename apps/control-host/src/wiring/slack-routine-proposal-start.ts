@@ -71,13 +71,18 @@ export function slackRoutineProposalStarter(deps: {
               user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
               action: "session.submit",
               channel: { id: press.channelId, dm: false },
-              resource: { kind: "surface_binding", channelChange: true },
+              resource: { kind: "surface_binding", channelChange: "routine" },
               requestId,
               connectUrl: slackConnectUrl(deps.consoleOrigin),
             });
             if (decision.status === "dropped") return { status: "dropped" };
             if (decision.decision.outcome !== "allow") {
-              return { status: "refused" };
+              return {
+                status:
+                  decision.decision.reason_code === "agent_unassigned"
+                    ? "unassigned"
+                    : "refused",
+              };
             }
             return {
               status: "allowed",

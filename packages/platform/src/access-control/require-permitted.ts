@@ -337,6 +337,14 @@ function refuse(
     );
   }
   if (decision?.reason_code === "agent_private") throw agentPrivateError();
+  if (decision?.reason_code === "agent_unassigned") {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "This agent has no managing team yet; members of its team can do this once it has one",
+      undefined,
+      { reason_code: "agent_unassigned" },
+    );
+  }
   const scope = scopeOf(action);
   throw new SessionServiceError(
     "FORBIDDEN",

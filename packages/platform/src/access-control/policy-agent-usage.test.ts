@@ -15,6 +15,7 @@ import {
   type UsageRequester,
 } from "./policy.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { requirePermitted } from "./require-permitted.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
@@ -143,7 +144,7 @@ describe("a private agent's usage", () => {
     };
     const onBinding: AuthorizationRequest = {
       ...start,
-      resource: { ...start.resource, channel_change: true },
+      resource: { ...start.resource, channel_change: "routine" },
     };
     const basis: UsageDecision = {
       allowed: true,
@@ -158,9 +159,35 @@ describe("a private agent's usage", () => {
       outcome: "deny",
       reason_code: "role",
     });
-    expect(
-      await policyOf(authority(basis).agents).authorize(onBinding),
-    ).toMatchObject({ outcome: "allow" });
+    for (const [relation, routine] of [
+      ["team_member", { outcome: "allow" }],
+      ["manager", { outcome: "allow" }],
+      // As the holding team's members are to the agents it holds.
+      ["team_viewer", { outcome: "deny", reason_code: "agent_unassigned" }],
+    ] as const) {
+      const { agents } = authority(basis, { relationTo: async () => relation });
+      expect(await policyOf(agents).authorize(onBinding)).toMatchObject(
+        routine,
+      );
+      expect(
+        await policyOf(agents).authorize({
+          ...start,
+          resource: { ...start.resource, channel_change: "listening" },
+        }),
+      ).toMatchObject({ outcome: "allow" });
+    }
+    const viewing = policyOf(authority(basis).agents);
+    await expect(
+      requirePermitted(viewing, web, "session.submit", {
+        kind: "surface_binding",
+        id: SESSION,
+        channel_change: "routine",
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: expect.stringContaining("once it has one"),
+      details: { reason_code: "agent_unassigned" },
+    });
   });
 
   test("asks about the person, their role and the agent the release names", async () => {

@@ -55,6 +55,7 @@ const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
     unlinked: "routineResumeUnlinked",
     inactive: "routineResumeInactive",
     refused: "routineResumeNoRight",
+    unassigned: "routineUnassigned",
     unavailable: "routineResumeUnavailable",
   };
 
@@ -65,6 +66,7 @@ const ROUTINE_PAUSE_NOTICES: Record<RoutinePauseResult, SlackNoticeMessage> = {
   already_paused: "routineAlreadyPaused",
   deleted: "routineDeleted",
   refused: "routinePauseNoRight",
+  unassigned: "routineUnassigned",
   unavailable: "routinePauseUnavailable",
 };
 
