@@ -228,7 +228,6 @@ type Telling = SlackChannelAt & {
   receiptIds: string[];
 };
 
-/** A channel the agent is in, and whether its posting there is turned off. */
 type Heard = SlackChannelAt & { postingOff: boolean };
 
 const addTelling = (

@@ -54,7 +54,6 @@ type Asking = {
 const leftLine = (t: Translate, name: string, reason: MessageKey) =>
   t("agent.memory.files.left", { name, reason: t(reason) });
 
-/** Which channels are told, by `tells`, and which are not. */
 function toldLines(
   t: Translate,
   locale: string,
