@@ -19,6 +19,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -422,6 +423,11 @@ function RoutineTable({
               row.schedule,
               row.time_zone,
             );
+            const place = placeText(t, channelOf(row.channel_id), row);
+            const next =
+              row.next_run_at === null ? null : (
+                <TableTime value={row.next_run_at} locale={locale} />
+              );
             const params = { id: row.agent_id, routineId: row.id };
             return (
               <TableRow
@@ -442,7 +448,19 @@ function RoutineTable({
                 <TableCell
                   summary={
                     <>
-                      <StateText row={row} /> · {schedule}
+                      <TableFacts
+                        facts={[
+                          <StateText key="state" row={row} />,
+                          kindText(t, row.kind),
+                          schedule,
+                          place,
+                        ]}
+                      />
+                      {next ? (
+                        <>
+                          {column.next} {next}
+                        </>
+                      ) : null}
                     </>
                   }
                 >
@@ -470,13 +488,11 @@ function RoutineTable({
                 <TableCell>{kindText(t, row.kind)}</TableCell>
                 <TableCell className="whitespace-normal">{schedule}</TableCell>
                 <TableCell className="whitespace-normal wrap-anywhere">
-                  {placeText(t, channelOf(row.channel_id), row)}
+                  {place}
                 </TableCell>
                 <TableCell>
-                  {row.next_run_at === null ? (
+                  {next ?? (
                     <Text variant="meta">{t("agent.routines.next.none")}</Text>
-                  ) : (
-                    <TableTime value={row.next_run_at} locale={locale} />
                   )}
                 </TableCell>
               </TableRow>

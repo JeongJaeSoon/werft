@@ -95,11 +95,7 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
       id: call.session_id,
       className: `${LINK_TOUCH_CLASS} z-1 inline-flex min-w-0 max-w-full align-bottom text-link no-underline hover:underline`,
       title: `${title} · ${m.openSession}`,
-      children: (
-        <Marked twoLines mark={<WorkMark work="session" />}>
-          {title}
-        </Marked>
-      ),
+      children: <Marked mark={<WorkMark work="session" />}>{title}</Marked>,
     });
   }
   return (
