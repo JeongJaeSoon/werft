@@ -5,6 +5,7 @@ import {
   createPostgresHandoffStore,
   createPostgresLookAroundProposals,
   type Database,
+  workspaceMcpServers,
 } from "@werft-ai/db";
 import {
   callGateway,
@@ -45,6 +46,7 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
   } as unknown as Parameters<typeof wireWebReads>[0]);
   const parts = werftMcpParts({ version: "test" }, {
     ...wireWerftMcpStores(db),
+    authorization: { authorize: async () => ({ outcome: "deny" }) },
     waits: "on",
     // As in the person's own Slack thread, where the files of an answer go.
     threadFiles: files,
@@ -111,6 +113,32 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "wait_for",
     ],
   });
+});
+
+test("the assistant is told which accounts its person has not connected", async () => {
+  for (const { world } of [assistant, agent]) {
+    await db.insert(workspaceMcpServers).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      name: "mail",
+      url: "https://mail.example.com/mcp",
+      authKind: "bearer",
+      network: "public",
+      tools: [{ name: "send", description: null }],
+      toolDefault: "allow_all",
+    });
+  }
+  const missing = async (of: NotesWorker) => {
+    const result = (await ask(of, "tools/call", {
+      name: "get_status",
+      arguments: {},
+    })) as {
+      structuredContent: { accounts_to_connect?: { servers: string[] } };
+    };
+    return result.structuredContent.accounts_to_connect?.servers;
+  };
+  expect(await missing(assistant)).toEqual(["mail"]);
+  expect(await missing(agent)).toBeUndefined();
 });
 
 test("[보안] the assistant hands no work on with them", async () => {

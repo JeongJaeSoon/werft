@@ -82,6 +82,7 @@ export function werftMcpParts(
     statusPart(context, {
       store: deps.statusStore,
       authorization: deps.authorization,
+      accounts: deps.accountNeeds,
     }),
 
     // The usage guide, its tool for an engine that takes no skill, and the

@@ -33,7 +33,7 @@ const said = (text: string, isError = false): WerftMcpToolResult => ({
  * no such tool; whether a person asked this turn is judged at each call.
  */
 export function ownAccountPart(deps: {
-  needs: AccountNeedStore;
+  needs: Omit<AccountNeedStore, "toConnect">;
 }): WerftMcpPart {
   return {
     tools: [

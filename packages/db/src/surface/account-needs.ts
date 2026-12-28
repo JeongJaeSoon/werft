@@ -10,6 +10,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, sessions } from "../schema.ts";
 import {
   holdAttemptFence,
+  isAssistantSession,
   nextMcpTurn,
   runningTurnId,
   turnAskedByOutsider,
@@ -146,6 +147,11 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
 
     async servers(call) {
       if ((await askableTurn(db, call)) === null) return [];
+      return (await serversFor(db, call)).map(({ name }) => name);
+    },
+
+    async toConnect(call) {
+      if (!(await isAssistantSession(db, call.sessionId))) return [];
       return (await serversFor(db, call)).map(({ name }) => name);
     },
 

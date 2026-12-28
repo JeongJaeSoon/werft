@@ -579,6 +579,7 @@ describe("the parts as shipped", () => {
         authorization: {
           authorize: async () => ({ outcome: "deny" }) as never,
         },
+        accounts: { toConnect: async () => [] },
       }),
       guidePart(context),
     ];

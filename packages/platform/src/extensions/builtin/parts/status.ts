@@ -4,6 +4,7 @@ import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
 } from "../../../access-control/index.ts";
+import type { AccountNeedStore } from "../../ports/account-need-store.ts";
 import {
   type WerftMcpCall,
   type WerftMcpPart,
@@ -81,6 +82,12 @@ const docsOf = (page: string) => ({
   en: `${DOCS_SITE_URL}en/${page}/`,
   ja: `${DOCS_SITE_URL}ja/${page}/`,
 });
+
+/** Where a person connects accounts of their own. */
+const OWN_ACCOUNTS = {
+  menu: "My account > Linked accounts > MCP servers",
+  path: "/account#linked-accounts",
+};
 
 type State = "connected" | "not_connected" | "not_allowed";
 
@@ -331,6 +338,7 @@ const DESCRIPTION = [
   "What this agent is connected to in Werft and what it may use, read now: GitHub (the workspace's GitHub App, this agent's switch and repositories), Slack (the agent's app, its bot identity and the channels it listens in), the MCP servers, skills and tools this session runs with, and the Werft version.",
   "Each integration says connected, not_connected or not_allowed (connected for the workspace but not for this agent), with the console menu and documentation where it is set up.",
   "Use it before answering how to connect or set up anything in Werft, and whenever it is unclear whether this agent can reach something: it reads only and is cheap. Prefer it over general CLI advice such as gh auth login.",
+  "When `accounts_to_connect` is there, its MCP servers have no tools here until the person asking connects their own account at the menu it names.",
   "Repository and channel names appear only when the person asking may see them; a private channel only to its members, and only when this answer goes back to that channel or to the person's own DM shared with no one. It never returns a token, key or other secret, only whether one is set.",
   'Example questions: "Can you use GitHub?", "Which repositories can you push to?", "Which Slack channels do you listen in?", "What tools do you have?", "Which Werft version is this?"',
 ].join(" ");
@@ -338,7 +346,11 @@ const DESCRIPTION = [
 /** What this session's agent is connected to and may do, read only. */
 export function statusPart(
   context: WerftMcpPartContext,
-  deps: { store: WerftStatusStore; authorization: AuthorizationPolicy },
+  deps: {
+    store: WerftStatusStore;
+    authorization: AuthorizationPolicy;
+    accounts: Pick<AccountNeedStore, "toConnect">;
+  },
 ): WerftMcpPart {
   return {
     tools: [
@@ -359,11 +371,17 @@ export function statusPart(
               ],
             };
           }
-          const status = await werftStatusOf(
-            { authorization: deps.authorization, version: context.version },
-            facts,
-            call.requestId,
-          );
+          const servers = await deps.accounts.toConnect(call);
+          const status = {
+            ...(await werftStatusOf(
+              { authorization: deps.authorization, version: context.version },
+              facts,
+              call.requestId,
+            )),
+            ...(servers.length === 0
+              ? {}
+              : { accounts_to_connect: { servers, setup: OWN_ACCOUNTS } }),
+          };
           return {
             content: [{ type: "text", text: JSON.stringify(status) }],
             structuredContent: status,

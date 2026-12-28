@@ -453,6 +453,7 @@ describe("the status tool", () => {
           {
             store: { factsOf: async () => factsFor(INSIDER) },
             authorization: policy(),
+            accounts: { toConnect: async () => [] },
           },
         ),
       ],
@@ -514,6 +515,7 @@ describe("the status tool", () => {
           {
             store: { factsOf: async () => factsFor(INSIDER) },
             authorization: undecided,
+            accounts: { toConnect: async () => [] },
           },
         ),
       ],
@@ -545,7 +547,11 @@ describe("the status tool", () => {
       parts: [
         statusPart(
           { version: "v9.9.9" },
-          { store: { factsOf: async () => null }, authorization: policy() },
+          {
+            store: { factsOf: async () => null },
+            authorization: policy(),
+            accounts: { toConnect: async () => [] },
+          },
         ),
       ],
       version: "v9.9.9",

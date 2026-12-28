@@ -16,6 +16,11 @@ export type AccountNeedStore = {
    * channel.
    */
   servers(call: AccountNeedCall): Promise<string[]>;
+  /**
+   * The MCP servers a session with the assistant is without until its person
+   * connects an account of their own there, by name. None in any other.
+   */
+  toConnect(call: AccountNeedCall): Promise<string[]>;
   /** False when `server` is none of `servers`; again in a turn adds nothing. */
   note(call: AccountNeedCall & { server: string }): Promise<boolean>;
 };
