@@ -10,18 +10,19 @@ import {
   ThreadLine,
   ThreadsHead,
 } from "@werft-ai/react/blocks";
-import { Button, Link, Skeleton } from "@werft-ai/ui";
-import { Lock } from "lucide-react";
+import { Button, Link, PhoneHeaderButton, Skeleton } from "@werft-ai/ui";
+import { Lock, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { dmOn, rolloutOn } from "./dm-state.ts";
-import { threadTitle } from "./dm-talk.tsx";
+import { dmOn, rolloutOn, threadTitle } from "./dm-state.ts";
 import {
   talkChanged,
   useDmTalk,
-  useDmThread,
   useDmThreads,
+  useOpenThread,
 } from "./dm-talk-data.ts";
 import {
   DmConversation,
@@ -52,11 +53,8 @@ export function OpenThread({
 }) {
   const { t } = useI18n();
   const agentId = agent.id;
-  const listed = useDmThreads(agentId)
-    .data?.pages.flatMap((page) => page.items)
-    .find(({ id }) => id === topicId);
-  const alone = useDmThread(agentId, listed ? null : { topicId });
-  const thread = listed ?? alone.data;
+  const { thread, alone } = useOpenThread(agentId, topicId);
+  const phoneHeaderSlot = usePhoneHeaderSlot();
   const back: RenderTalkLink = (link) => (
     <RouterLink
       to="/dm/$agentId"
@@ -85,32 +83,43 @@ export function OpenThread({
       </>
     );
   const { session } = thread;
+  const details = session
+    ? ({
+        to: "/sessions/$id",
+        params: { id: session.id },
+        search: { tab: "activity" },
+      } as const)
+    : null;
   return (
     <>
       <ThreadsHead
         thread={{
           title: threadTitle(t, thread),
           line: <ThreadPlace thread={thread} />,
-          actions: session ? (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="max-md:hidden"
-            >
-              <RouterLink
-                to="/sessions/$id"
-                params={{ id: session.id }}
-                search={{ tab: "activity" }}
-              >
-                {t("dm.talk.session")}
-              </RouterLink>
-            </Button>
-          ) : null,
+          actions:
+            details && !phoneHeaderSlot ? (
+              <Button asChild variant="outline" size="sm">
+                <RouterLink {...details}>{t("dm.talk.session")}</RouterLink>
+              </Button>
+            ) : null,
           fromList,
         }}
         renderBack={back}
       />
+      {details && phoneHeaderSlot
+        ? createPortal(
+            <PhoneHeaderButton
+              asChild
+              aria-label={t("dm.talk.session")}
+              title={t("dm.talk.session")}
+            >
+              <RouterLink {...details}>
+                <PanelRight aria-hidden="true" />
+              </RouterLink>
+            </PhoneHeaderButton>,
+            phoneHeaderSlot,
+          )
+        : null}
       {session ? (
         <ThreadWork
           key={session.id}

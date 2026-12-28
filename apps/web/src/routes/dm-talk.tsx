@@ -36,14 +36,9 @@ import { HiddenTopicText } from "../components/own-conversation-hiding.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { SessionStateText } from "../components/session-state.tsx";
 import { useNotify } from "../components/toast.tsx";
-import {
-  errorKey,
-  type MessageKey,
-  type Translate,
-  useI18n,
-} from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { talkLineId } from "./dm-scroll.tsx";
-import { outcomeOf, topicTitle } from "./dm-state.ts";
+import { outcomeOf, threadTitle } from "./dm-state.ts";
 import { useDmThread, useDmThreads, useMoveDmMessage } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 import {
@@ -57,16 +52,6 @@ import {
 
 type TalkMessage = Extract<DmTalkItem, { kind: "message" }>;
 type TalkAnswer = Extract<DmTalkItem, { kind: "answer" }>;
-
-/** The work's own name, or what the thread began with while it has none. */
-export function threadTitle(
-  t: Translate,
-  thread: Pick<DmThread, "session" | "first_message">,
-): string {
-  if (thread.session?.title) return thread.session.title;
-  const title = topicTitle(thread.first_message);
-  return "text" in title ? title.text : t(title.key);
-}
 
 const latestFirst = (a: DmThread, b: DmThread) =>
   Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
