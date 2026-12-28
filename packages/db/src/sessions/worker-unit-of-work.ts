@@ -281,7 +281,12 @@ import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
-import { leavesAtBoundary, leavesIdle, stopHeard } from "./worker-change.ts";
+import {
+  leavesAtBoundary,
+  leavesIdle,
+  savesBeforeTurn,
+  stopHeard,
+} from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionSignInAgainOf,
@@ -2065,6 +2070,16 @@ export function createPostgresWorkerUnitOfWork(
           OPEN_TURN_STATUSES.includes(turn.status);
         if (turn.status !== "queued" && !redelivery) return none;
         if ((draining || modelGone) && !redelivery) return none;
+        // A session that takes no new turn (`newTurnHeld`) still finishes
+        // the one this attempt already holds.
+        const held = newTurnHeld(fenced.session, overBudget);
+        // Ahead of every other way to go at this boundary: none of them
+        // waits for the save.
+        const saves =
+          redelivery || held
+            ? null
+            : await savesBeforeTurn(tx, notices, fenced, turn);
+        if (saves !== null) return { ...none, ...saves };
         // The turn carries a grant this attempt's claim never had: the
         // engine would ask again for what was already allowed. It goes, and
         // the next claim takes the grant.
@@ -2074,9 +2089,7 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // A session that takes no new turn (`newTurnHeld`) still finishes
-        // the one this attempt already holds.
-        if (newTurnHeld(fenced.session, overBudget) && !redelivery) return none;
+        if (held && !redelivery) return none;
         // Every slot taken and someone ahead of this session in line: the
         // worker goes, its slot with it, and the turn waits its place.
         const { attempt, session } = fenced;

@@ -9,6 +9,7 @@ import {
   drainHeldNoticeText,
   remoteBaseRefusedNoticeText,
   savesFailingNoticeText,
+  turnWaitsForSaveText,
   unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -1738,6 +1739,27 @@ describe("a session whose saves keep failing", () => {
     expect(await w.outbox()).toHaveLength(2);
     await notSaved(w.sessionId);
     expect(await w.outbox()).toHaveLength(3);
+  });
+
+  test("a turn that waits for the save is told once, in a muted thread too", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const block = { kind: "submodule_unpushed", path: "vendor/lib" } as const;
+    const tell = (turnSequence: number) =>
+      slackSessionThreadNotices.tellTurnWaitsForSave(db, {
+        sessionId: w.sessionId,
+        turnSequence,
+        block,
+      });
+    await tell(4);
+    await tell(4);
+    expect((await sending()).texts).toEqual([
+      turnWaitsForSaveText("ko", block),
+    ]);
+    await tell(5);
+    expect(await w.outbox()).toHaveLength(2);
   });
 
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {

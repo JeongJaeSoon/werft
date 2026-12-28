@@ -223,6 +223,14 @@ export type SessionThreadNotices = {
       block: SaveBlock | null;
     },
   ): Promise<Date | null | "undelivered">;
+  /**
+   * Has the thread told, once a turn, that this one waits until the work
+   * before it is saved, and how a person starts over without it.
+   */
+  tellTurnWaitsForSave(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number; block: SaveBlock | null },
+  ): Promise<number>;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,

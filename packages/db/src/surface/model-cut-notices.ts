@@ -47,6 +47,8 @@ import {
   seatStopDedupeKey,
   seatStopNoticeText,
   surfaceOutboxSaid,
+  turnWaitsForSaveDedupeKey,
+  turnWaitsForSaveText,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
@@ -478,6 +480,25 @@ export function tellSaveCause(
   });
 }
 
+/** The thread hears that its next turn waits for a save that failed. */
+export function tellTurnWaitsForSave(
+  tx: Database,
+  input: Parameters<SessionThreadNotices["tellTurnWaitsForSave"]>[1],
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    tells: "save.failing",
+    text: (locale) => turnWaitsForSaveText(locale, input.block),
+    dedupeKey: (workspaceId, linkId) =>
+      turnWaitsForSaveDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
+
 /**
  * The thread hears that work which still cannot be saved is given up, once a
  * stretch. Only this line counts as told: the others about a save that
@@ -602,6 +623,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   tellNotSaved,
   tellSaveCause,
   tellSavesFailing,
+  tellTurnWaitsForSave,
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,

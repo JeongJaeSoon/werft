@@ -13258,6 +13258,7 @@ export interface components {
                 kind: string;
                 path: string | null;
             } | null;
+            next_turn_waits_for_save?: boolean;
             checkpoint_fallback_revision: number | null;
             context_reset_turn_id: string | null;
         };

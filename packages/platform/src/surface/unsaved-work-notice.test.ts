@@ -10,6 +10,7 @@ import {
   notSavedNoticeText,
   saveCauseNoticeText,
   savesFailingNoticeText,
+  turnWaitsForSaveText,
   unsavedWorkNoticeText,
 } from "./unsaved-work-notice.ts";
 
@@ -118,6 +119,27 @@ test.each([
     expect(notSavedNoticeText(locale, true, null)).toBe(
       notSavedNoticeText(locale, true, { kind: "unknown", path: null }),
     );
+  },
+);
+
+test.each([
+  ["ko", "사라질 수 있고", ["말해 주세요", "어드민"]],
+  ["ja", "失われる可能性", ["伝えてください", "管理者"]],
+  ["en", "may then be lost", ["ask me", "admin"]],
+] as const)(
+  "in %s, a turn that waits says why, what starting over loses, and asks for nothing the agent would have to do",
+  (locale, loses, asks) => {
+    for (const kind of SAVE_BLOCK_KINDS) {
+      const block = { kind, path: "vendor/lib" };
+      const text = turnWaitsForSaveText(locale, block);
+      const { why, todo } = saveBlockSaid(locale, block);
+      expect(text).toContain(why);
+      expect(text).not.toContain(todo);
+      expect(text).toContain("`!restart`");
+      expect(text).toContain(loses);
+      for (const ask of asks) expect(text.toLowerCase()).not.toContain(ask);
+      expect(text).not.toContain("  ");
+    }
   },
 );
 

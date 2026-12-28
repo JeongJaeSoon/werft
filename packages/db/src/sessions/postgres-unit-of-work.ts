@@ -234,6 +234,7 @@ import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { eventShown } from "./withheld-events.ts";
+import { turnWaitsForSave } from "./worker-change.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1506,6 +1507,7 @@ export function createPostgresSessionReader(
               id: attempts.id,
               executionId: attempts.executionId,
               startedAt: attempts.startedAt,
+              stopAskedAt: attempts.stopAskedAt,
             })
             .from(attempts)
             .where(eq(attempts.sessionId, sessionId))
@@ -1648,6 +1650,9 @@ export function createPostgresSessionReader(
                 row.checkpointPendingReason,
               ),
               pendingCause: saveBlockOfRow(row),
+              nextTurnWaits:
+                summary.status === "queued" &&
+                turnWaitsForSave(row, lastAttempt),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
             task:

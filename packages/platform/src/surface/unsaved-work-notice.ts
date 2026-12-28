@@ -113,6 +113,38 @@ export function saveCauseNoticeText(
   return `${CAUSE_COPY[locale ?? DEFAULT_USER_LOCALE]}${causeSaid(locale, block)}`;
 }
 
+/** One post per turn that waits. */
+export function turnWaitsForSaveDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  turnSequence: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-turn-waits:${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
+}
+
+const TURN_WAITS_COPY: Record<UserLocale, (why: string) => string> = {
+  ko: (why) =>
+    `말은 잘 받았어요. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작할게요. ${why} 기다리지 않으려면 저를 멘션하고 \`!restart\`를 써서 새로 시작할 수 있어요. 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않으니 할 일을 다시 보내 주세요. \`!restart\`는 이 작업을 멈출 수 있는 사람만 쓸 수 있어요.`,
+  ja: (why) =>
+    `メッセージは受け取りました。これまでの作業をまだ保存できていないため待っています。保存でき次第、すぐに始めます。${why}待たずに進めるには、私をメンションして \`!restart\` と書くと、最初からやり直せます。その場合、最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継がないため、やりたいことをもう一度送ってください。\`!restart\` を使えるのは、この作業を止められる人だけです。`,
+  en: (why) =>
+    `I got your message. It's waiting because the work before it isn't saved yet, and I'll start as soon as it is. ${why} If you don't want to wait, mention me with \`!restart\` to start over. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over, so send what you want done again. Only someone who can stop this work can use \`!restart\`.`,
+};
+
+/**
+ * What the thread hears while its next turn waits for a save that failed.
+ * Only why: until then the agent takes no request to put it right.
+ */
+export function turnWaitsForSaveText(
+  locale: UserLocale | null | undefined,
+  block: SaveBlock | null,
+): string {
+  return TURN_WAITS_COPY[locale ?? DEFAULT_USER_LOCALE](
+    saveBlockSaid(locale, block ?? { kind: "unknown", path: null }).why,
+  );
+}
+
 /** One post per stretch of failing saves (`FailingSaves`). */
 export function savesFailingDedupeKey(
   workspaceId: string,

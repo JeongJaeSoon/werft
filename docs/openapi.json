@@ -14895,6 +14895,9 @@
               }
             ]
           },
+          "next_turn_waits_for_save": {
+            "type": "boolean"
+          },
           "checkpoint_fallback_revision": {
             "anyOf": [
               {
