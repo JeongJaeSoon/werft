@@ -82,6 +82,7 @@ import {
   taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
+import { TaskDraft } from "./dm-task-draft.tsx";
 
 /** Messages one read asks for: each topic among them is a Slack thread to read. */
 const MESSAGES_PAGE = 20;
@@ -560,7 +561,11 @@ function Messages({
           items.push(
             line(
               `n-${key}`,
-              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+              outcome.kind === "draft" ? (
+                <TaskDraft agentId={agent.id} outcome={outcome} />
+              ) : (
+                <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
+              ),
               true,
             ),
           );
@@ -682,7 +687,7 @@ function OutcomeNote({
   now,
 }: {
   readonly agentId: string;
-  readonly outcome: Exclude<Outcome, { kind: "reply" }>;
+  readonly outcome: Exclude<Outcome, { kind: "reply" | "draft" }>;
   readonly now: number;
 }) {
   const { t, locale } = useI18n();
@@ -710,7 +715,8 @@ function OutcomeNote({
       : outcome.kind === "handedToTask"
         ? ["dm.handedToTask", false]
         : outcome.kind === "taskRefused"
-          ? [taskRefusedKey(outcome.reason), true]
+          ? // One sentence more starts it: nothing went wrong.
+            [taskRefusedKey(outcome.reason), outcome.reason !== "unclear"]
           : outcome.kind === "notStarted"
             ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
             : [

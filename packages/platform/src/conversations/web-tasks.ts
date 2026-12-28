@@ -18,17 +18,25 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { ChannelReadGate } from "./channel-read-gate.ts";
 import {
   type AgentRepositoriesOf,
   type ConversationTaskDraft,
   type ConversationTaskOutcome,
   draftRepositoryId,
+  fitsSessionMessage,
   RETRYABLE_SESSION_CODES,
   TASK_OPEN_GIVE_UP,
   taskTerms,
   withReading,
 } from "./conversation-tasks.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
+import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
+import {
+  type WebTaskDrafted,
+  webTaskCarried,
+  webTaskDraftText,
+} from "./web-task-drafts.ts";
 
 /** A web message's turn whose spawn_task decision has had no effect yet. */
 export type PendingWebTask = {
@@ -55,6 +63,8 @@ export type PendingWebTask = {
    * of the topic from the console, and its answers made of nothing else.
    */
   sawTheirsAlone: boolean;
+  /** Of an `unclear` draft alone. */
+  drafted: WebTaskDrafted | null;
   traceContext: string | null;
   /** As `TakeWebInputRequest.timeZone`, of the message. */
   timeZone: string | null;
@@ -82,6 +92,22 @@ export interface WebTaskStore {
    * made after all: the next pass adopts it.
    */
   settle(task: PendingWebTask, settled: SettledWebTask): Promise<boolean>;
+  /**
+   * Keeps the draft its person is shown, once, with what it is made of. The
+   * decision has no effect until they start it.
+   */
+  offerDraft(
+    task: PendingWebTask & { drafted: WebTaskDrafted },
+    draft: { body: string; repository: string | null },
+  ): Promise<void>;
+  /**
+   * Whether a session opened now from the draft reads for itself all the
+   * agent's memory that the draft may be made of.
+   */
+  readsItsMemory(
+    task: PendingWebTask & { drafted: WebTaskDrafted },
+    standings: readonly AuthorStanding[],
+  ): Promise<boolean>;
   /** As `ConversationTaskStore.giveUp`. */
   giveUp(
     task: PendingWebTask,
@@ -113,6 +139,8 @@ type WebTaskDeps = {
   /** The person's role in the workspace now; null once they have none. */
   roleOf(userId: string, workspaceId: string): Promise<WorkspaceRole | null>;
   repositoriesOf: AgentRepositoriesOf;
+  channelReads: Pick<ChannelReadGate, "standing">;
+  carriedAuthors: CarriedAuthors;
   logger: {
     info(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -124,6 +152,7 @@ type WebTaskDeps = {
  * has (`spawnConversationTask`): a session the DM's person alone sees, its
  * parent the DM. It is bound to no Slack thread; the DM shows the session, or
  * why there is none. The person is judged again as signed in to the console.
+ * An `unclear` one first shows them its draft, and opens once they start it.
  */
 export async function spawnWebTask(
   deps: WebTaskDeps,
@@ -168,9 +197,16 @@ async function openPendingTask(
   // Made before a crash: it is the task, whatever the right since.
   const made = await deps.store.madeSession(task);
   if (made !== null) return opened(parseSessionId(made));
+  const { drafted } = task;
   if (await deps.store.sourceDeleted(task)) {
-    return notOpened("voided", null, "source_deleted");
+    return notOpened(
+      "voided",
+      drafted === null ? null : "unclear",
+      "source_deleted",
+    );
   }
+  const accepted = drafted?.shown?.acceptedBody ?? null;
+  if (drafted?.shown && accepted === null) return "offered";
   if (task.stopped) return notOpened("failed", "stopped", "emergency_stopped");
   if (task.requestText === null || task.releaseId === null) {
     return notOpened("failed", "failed", "request_gone");
@@ -207,7 +243,39 @@ async function openPendingTask(
     return notOpened("refused", "no_right", decision.reason_code);
   }
 
-  const { requestText, sawTheirsAlone } = task;
+  // Judged as the draft is shown and again as it is started.
+  const carried =
+    drafted === null
+      ? null
+      : await webTaskCarried(deps, task, drafted, (standings) =>
+          deps.store.readsItsMemory({ ...task, drafted }, standings),
+        );
+  if (drafted !== null && accepted === null) {
+    const body = webTaskDraftText(task.draft);
+    if (carried === null || !fitsSessionMessage(body)) {
+      return notOpened("refused", "unclear", "draft_not_shown");
+    }
+    const id = task.draft.repository;
+    const repo =
+      id === null
+        ? undefined
+        : (await deps.repositoriesOf(task.workspaceId, task.agentId))?.find(
+            (each) => each.id === id,
+          )?.repo;
+    await deps.store.offerDraft(
+      { ...task, drafted },
+      { body, repository: repo ? `${repo.owner}/${repo.name}` : id },
+    );
+    deps.logger.info("Web task drafted", ids);
+    return "offered";
+  }
+  if (drafted !== null && carried === null) {
+    return notOpened("refused", "unclear", "draft_not_startable");
+  }
+
+  // The text its person accepted is the request, whole and alone.
+  const requestText = accepted ?? task.requestText;
+  const sawTheirsAlone = accepted === null && task.sawTheirsAlone;
   // A session keeps what its input was made of by the Slack message behind it,
   // and here there is none: a reading that may be made of more than the
   // person's own words stays out, so a deletion in Slack leaves nothing of it.
@@ -239,6 +307,7 @@ async function openPendingTask(
         titleFrom: requestText,
         files: { ids: task.fileIds, ofInputs: true },
         shareScope: "private",
+        ...carried,
         parentConversationId: task.conversationId,
         task: { ...taskTerms(requestText, draft), inputId: task.inputId },
         ...(task.traceContext === null

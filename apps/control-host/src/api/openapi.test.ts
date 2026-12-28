@@ -754,6 +754,7 @@ describe("OpenAPI document", () => {
         "/v1/teams/{team_id}/slack-channels",
         "/v1/agents/{id}/activate",
         "/v1/agents/{id}/dm/settings",
+        "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
         "/v1/agents/{id}/emergency-stop",
         "/v1/agents/{id}/reenable",
         "/v1/workspaces/{id}/emergency-stop",

@@ -553,6 +553,7 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
+        draft_unclear_tasks: true,
         // Slack lets no one search from the web.
         channel_read_tools: ["read_channel"],
       },

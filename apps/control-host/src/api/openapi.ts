@@ -160,6 +160,7 @@ import {
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
+  dmTaskDraftParamsSchema,
   dmTopicParamsSchema,
   editRoutineRequestSchema,
   effectivePermissionsSchema,
@@ -594,6 +595,8 @@ import {
   slackSettingsSchema,
   slackSystemAppSchema,
   sseEventSchema,
+  startDmTaskDraftRequestSchema,
+  startDmTaskDraftResponseSchema,
   startGitHubAppManifestRequestSchema,
   startGitHubAppManifestResponseSchema,
   startGitHubInstallationResponseSchema,
@@ -1339,6 +1342,8 @@ const responseComponents = {
   PostDmMessageRequest: postDmMessageRequestSchema,
   PostDmMessageResponse: postDmMessageResponseSchema,
   ResendDmMirrorResponse: resendDmMirrorResponseSchema,
+  StartDmTaskDraftRequest: startDmTaskDraftRequestSchema,
+  StartDmTaskDraftResponse: startDmTaskDraftResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
@@ -11743,7 +11748,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One of the caller's own DM topics: its messages and turns",
     description:
-      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_release`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop) or `failed`. `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
+      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_release`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ReadDmTopicQuery",
     success: {
@@ -11903,6 +11908,36 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT:
         "Here the message's `mirror` is not `unconfirmed` (`details.reason_code: not_unconfirmed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
+    operationId: "startDmTaskDraft",
+    tag: "Agents",
+    summary: "Start the task a DM message's draft says",
+    description:
+      "Starts the work of the caller's own DM message whose turn's `task_draft` is `open`: a session opens in the DM and is given `text`, letter for letter, as what the person asked. `text` is the draft as it was shown or the caller's own edit of it. `draft` is the draft as it was shown: another one answers 409 and starts nothing. The session opens shortly after this answer; GET /v1/agents/{id}/dm/topics/{topic_id} shows it, or why there is none. The same `text` again answers 202 and starts nothing more. A turn that has no draft, or is not of the caller's own DM with this agent, answers 404 alike. A signed-in person only; API keys are refused.",
+    auth: "session",
+    body: "StartDmTaskDraftRequest",
+    requestExample: {
+      draft:
+        "Update the staging deploy guide.\n\nThe guide names the new host.",
+      text: "Update the staging deploy guide.\n\nThe guide names the new host.",
+    },
+    success: {
+      status: 202,
+      schema: "StartDmTaskDraftResponse",
+      description: "Accepted: its session is about to open.",
+      example: { state: "accepted" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the draft is not the one shown, or can no longer be started (`details.reason_code: task_draft_changed`): read the topic again.",
+      NOT_FOUND: "The caller's DM with the agent has no such draft.",
     },
     idempotent: false,
   },
@@ -16892,6 +16927,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/agents/{id}/dm/messages/{message_id}/mirror") {
     return dmMessageParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/dm/task-drafts/{turn_id}/start") {
+    return dmTaskDraftParamsSchema;
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;

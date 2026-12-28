@@ -119,6 +119,8 @@ describe("웹 DM 상태 읽기", () => {
     }
     const refused = { decision: "spawn_task", answer: null } as const;
     expect(of({ ...refused, task_refused: "budget" })).toBe("taskRefused");
+    const task_draft = { text: "할 일", repository: null, state: "open" };
+    expect(of({ ...refused, task_draft } as never)).toBe("draft");
   });
 
   test("일을 시작하지 못한 까닭마다 문구가 있고, 모르는 까닭은 일반 문구로 읽는다", () => {

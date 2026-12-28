@@ -195,6 +195,21 @@ function turnOf(
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
     ...(row.task_refused === null ? {} : { task_refused: row.task_refused }),
+    ...draftOf(row),
+  };
+}
+
+function draftOf(
+  row: TopicTurnRow,
+): Pick<DmTurn, "task_refused" | "task_draft"> {
+  if (row.draft_text === null) return {};
+  if (row.draft_source_deleted === true) return { task_refused: "unclear" };
+  return {
+    task_draft: {
+      text: row.draft_text,
+      repository: row.draft_repository,
+      state: row.draft_accepted ? "accepted" : "open",
+    },
   };
 }
 
@@ -286,6 +301,10 @@ type TopicTurnRow = TurnRow & {
   budget_left_usd: string | null;
   budget_held: boolean | null;
   task_refused: DmTaskRefused | null;
+  draft_text: string | null;
+  draft_repository: string | null;
+  draft_accepted: boolean;
+  draft_source_deleted: boolean | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
@@ -331,7 +350,28 @@ const shownTopic = (input: {
 const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running' OR (
   ct.state = 'decided' AND ct.decision = 'spawn_task'
   AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
-  AND ct.task_effect IS NULL)))`;
+  AND ct.task_effect IS NULL
+  -- A draft waits on its person, however long.
+  AND NOT EXISTS (SELECT 1 FROM web_task_drafts wd
+    WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))))`;
+
+/**
+ * The draft `wd` of turn `ct` that its person may still start, or whose
+ * session is about to open. One made of a message deleted since is not told:
+ * what stands in its place is that there is none.
+ */
+const DRAFT_COLUMNS = sql`COALESCE(wd.accepted_body, wd.body) AS draft_text,
+  wd.repository AS draft_repository,
+  wd.accepted_body IS NOT NULL AS draft_accepted,
+  wd.accepted_body IS NULL AND EXISTS (
+    SELECT 1 FROM jsonb_path_query(wd.sources, '$.*[*]') k
+    LEFT JOIN conversation_inputs ki ON ki.id = (k ->> 'input_id')::uuid
+    JOIN deleted_sources ds ON ds.workspace_id = ct.workspace_id
+      AND ds.team_id = COALESCE(k ->> 'team_id', ki.slack_team_id)
+      AND ds.channel_id = COALESCE(k ->> 'channel_id', ki.slack_channel_id)
+      AND ds.ts = COALESCE(k ->> 'ts', ki.slack_ts)) AS draft_source_deleted`;
+const DRAFT_FROM = sql`LEFT JOIN web_task_drafts wd
+  ON wd.turn_id = ct.id AND ct.task_effect IS NULL`;
 
 /** Those of `topicIds` that are the conversation's. */
 async function topicHeads(
@@ -390,7 +430,7 @@ async function placedMessages(
   );
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
-      SELECT ${TURN_COLUMNS}, ct.topic_id, ct.task_refused,
+      SELECT ${TURN_COLUMNS}, ct.topic_id, ct.task_refused, ${DRAFT_COLUMNS},
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -406,6 +446,7 @@ async function placedMessages(
         ${microsOf(sql`ct.created_at`)}::text AS us,
         engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
       FROM ${TURN_FROM}
+      ${DRAFT_FROM}
       LEFT JOIN LATERAL (
         SELECT e.channel_id, e.ts FROM conversation_engagements e
         WHERE e.conversation_turn_id = ct.id

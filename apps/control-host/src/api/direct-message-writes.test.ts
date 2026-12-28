@@ -226,6 +226,7 @@ function world(
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
     files: schema.createPostgresMessageFiles(db),
+    drafts: schema.createPostgresWebTaskDrafts(db),
     inputs: options.keepFails
       ? {
           ...inputs,

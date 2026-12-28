@@ -313,6 +313,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   user_photos: "bytes version",
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
+  web_task_drafts: "-body repository sources -accepted_body",
   workspace_mcp_connections:
     "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list",
   workspace_mcp_servers:

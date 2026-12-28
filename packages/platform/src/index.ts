@@ -209,6 +209,7 @@ export * from "./conversations/source-sets.ts";
 export * from "./conversations/text-authors.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
+export * from "./conversations/web-task-drafts.ts";
 export * from "./conversations/web-tasks.ts";
 export * from "./conversations/direct-message-reads.ts";
 export * from "./conversations/direct-message-writes.ts";

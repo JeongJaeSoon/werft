@@ -327,6 +327,10 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
     .object({
       tool: z.literal("spawn_task"),
       ...taskDraftShape,
+      // The message that asked does not itself say what to do: its person is
+      // shown the draft and starts it. Only from a turn with
+      // `draft_unclear_tasks`.
+      unclear: z.boolean().optional(),
       reason: decisionReasonSchema,
     })
     .strict(),
@@ -599,6 +603,12 @@ export const conversationRuntimeTurnSchema = z
      */
     tasks_read_files: z.literal(true).optional(),
     /**
+     * spawn_task takes `unclear`: such a task is drafted for its person to
+     * start. Only in a turn handed to a runtime that said it takes the field
+     * (`takes`).
+     */
+    draft_unclear_tasks: z.literal(true).optional(),
+    /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
      * session, whose `fresh_input` holds the instructions. Only in a turn
@@ -670,6 +680,7 @@ export const CONVERSATION_TURN_TAKES = [
   "handoff_tools",
   "channel_read_tools",
   "tasks_read_files",
+  "draft_unclear_tasks",
   "instructions_notice",
   "instructions_bytes",
   "hide_ask",

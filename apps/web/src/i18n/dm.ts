@@ -74,6 +74,17 @@ export const dmKo = {
     "긴급 정지되어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
   "dm.taskRefused.failed":
     "일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 다시 부탁해 보십시오.",
+  "dm.taskRefused.unclear":
+    "할 일이 분명하지 않아 아직 시작하지 않았습니다. 무엇을 할지 한 문장으로 적어 주십시오.",
+  "dm.draft.title": "할 일을 이렇게 정리했습니다. 이대로 시작할까요?",
+  "dm.draft.text": "할 일",
+  "dm.draft.repository": "저장소: {repository}",
+  "dm.draft.start": "시작",
+  "dm.draft.edit": "고치기",
+  "dm.draft.accepted": "이 내용으로 시작합니다.",
+  "dm.draft.starting": "세션을 여는 중",
+  "dm.draft.changed":
+    "그사이 내용이 바뀌어 시작하지 않았습니다. 지금 보이는 내용을 확인해 주십시오.",
   "dm.wait.retrying": "다시 시도하고 있습니다.",
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
@@ -204,6 +215,17 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The work did not start: an emergency stop is on. Your message and files are still in this conversation.",
   "dm.taskRefused.failed":
     "The work did not start. Your message and files are still in this conversation, so you can ask again.",
+  "dm.taskRefused.unclear":
+    "Not started yet: it is not clear what to do. Write what you want done in one sentence.",
+  "dm.draft.title": "This is what I understood. Start it as it is?",
+  "dm.draft.text": "What to do",
+  "dm.draft.repository": "Repository: {repository}",
+  "dm.draft.start": "Start",
+  "dm.draft.edit": "Edit",
+  "dm.draft.accepted": "Starting with this.",
+  "dm.draft.starting": "Opening a session",
+  "dm.draft.changed":
+    "Not started: this changed in the meantime. Check what is shown now.",
   "dm.wait.retrying": "Trying again.",
   "dm.wait.queued": "Working through earlier requests. It will answer shortly.",
   "dm.ended.deleted": "Not answered: a message it was reading was deleted.",
@@ -337,6 +359,17 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "緊急停止中のため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
   "dm.taskRefused.failed":
     "作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っているので、もう一度頼んでみてください。",
+  "dm.taskRefused.unclear":
+    "何をするのかがはっきりしないため、まだ開始していません。してほしいことを一文で書いてください。",
+  "dm.draft.title": "作業内容をこのようにまとめました。このまま開始しますか？",
+  "dm.draft.text": "作業内容",
+  "dm.draft.repository": "リポジトリ: {repository}",
+  "dm.draft.start": "開始",
+  "dm.draft.edit": "編集",
+  "dm.draft.accepted": "この内容で開始します。",
+  "dm.draft.starting": "セッションを開いています",
+  "dm.draft.changed":
+    "その間に内容が変わったため、開始していません。いま表示されている内容を確認してください。",
   "dm.wait.retrying": "再試行しています。",
   "dm.wait.queued": "先の依頼を処理しています。まもなく返答します。",
   "dm.ended.deleted":

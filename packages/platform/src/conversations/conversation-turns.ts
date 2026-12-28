@@ -1256,6 +1256,7 @@ export function createConversationRuntimeTurns(deps: {
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
+      draft_unclear_tasks: draftUnclearTasks,
       left_out_tools: leftOutTools,
       ...checked
     } = deps.topicSessions === undefined
@@ -1288,6 +1289,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesTasksReadFiles && tasksReadFiles !== undefined
         ? { tasks_read_files: tasksReadFiles }
+        : {}),
+      ...(takes("draft_unclear_tasks") && draftUnclearTasks !== undefined
+        ? { draft_unclear_tasks: draftUnclearTasks }
         : {}),
       // An older runtime keeps the tools, and reads nothing with them.
       ...(takes("left_out_tools") && leftOutTools !== undefined

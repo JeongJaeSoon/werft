@@ -1,10 +1,13 @@
 import {
   type ConversationInputId,
+  type ConversationTurnId,
   type DmNotStartedReason,
   type PostDmMessageRequest,
   type PostDmMessageResponse,
   parseUserId,
   type ResendDmMirrorResponse,
+  type StartDmTaskDraftRequest,
+  type StartDmTaskDraftResponse,
   scopesForRole,
   textWithFileNames,
   type WorkspaceRole,
@@ -41,6 +44,7 @@ import {
   type WebInputTurnStart,
   type WebInputTurns,
 } from "./web-inputs.ts";
+import type { WebTaskDraftStart } from "./web-task-drafts.ts";
 
 // An existing code with its reason, not a new one: a new error code value
 // reaches the worker protocol's compatibility list.
@@ -178,6 +182,7 @@ export function createDirectMessageWriteService(deps: {
   inputs: ConversationInputStore;
   files: Pick<MessageFileStore, "namesOf">;
   turns: WebInputTurns;
+  drafts: { start: WebTaskDraftStart };
 }) {
   const { authorization } = deps;
   const web = createWebInputService({
@@ -372,6 +377,46 @@ export function createDirectMessageWriteService(deps: {
                 "This message may not be sent again",
               );
       }
+    },
+
+    /**
+     * [시작] on the draft of a task: its session is given `text` as it is.
+     * Whether the person may start one is judged as it opens.
+     */
+    async startTaskDraft(
+      caller: Caller,
+      agentId: string,
+      turnId: ConversationTurnId,
+      body: () => Promise<StartDmTaskDraftRequest>,
+    ): Promise<StartDmTaskDraftResponse> {
+      const principal = await person(caller);
+      const { draft, text } = await body();
+      const conversationId = await deps.dms.dmConversation({
+        workspaceId: caller.ownerId,
+        agentId,
+        personUserId: principal.id,
+      });
+      if (conversationId === null) throw NOT_FOUND();
+      await grantOn(caller, conversationId);
+      const outcome = await deps.drafts.start({
+        workspaceId: caller.ownerId,
+        agentId,
+        conversationId,
+        requesterUserId: principal.id,
+        turnId,
+        draft,
+        text,
+      });
+      if (outcome === "not_found") throw NOT_FOUND();
+      if (outcome === "conflict") {
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "This draft is not the one shown, or can no longer be started",
+          undefined,
+          { reason_code: "task_draft_changed" },
+        );
+      }
+      return { state: "accepted" };
     },
   };
 }

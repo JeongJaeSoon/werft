@@ -43,6 +43,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { createWebTasksWith } from "./conversations/web-tasks.ts";
 import {
   agentOwnConnections,
   cutAgentOwnConnections,
@@ -313,7 +314,7 @@ export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
-export { createPostgresWebTasks } from "./conversations/web-tasks.ts";
+export { createPostgresWebTaskDrafts } from "./conversations/web-task-drafts.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export {
   deletionRecordNotWritten,
@@ -929,6 +930,10 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** A web message's tasks, judging the DM's readers by the same. */
+export const createPostgresWebTasks = (db: Database) =>
+  createWebTasksWith(db, slackSessionPlaceParticipation);
 
 /** `sortMemory`, by the same Slack channels. */
 export const sortAgentMemory = (

@@ -281,6 +281,13 @@ export function createMemoryStoreWith(
       return conversationMemory(db, agent, conversationId, reach, readers);
     },
 
+    async recordConversationRead(turnId, folderIds) {
+      await db
+        .update(conversationTurns)
+        .set({ memoryFolderIds: [...folderIds] })
+        .where(eq(conversationTurns.id, turnId));
+    },
+
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {
         // Empty folders are a mount too: its attempt's turns write their

@@ -2021,6 +2021,138 @@ describe("웹 DM 입력창", () => {
     absent(within(messages).queryByRole("textbox"));
   });
 
+  describe("할 일의 초안", () => {
+    const TEXT = "주문 자료를 만든다\n\n자료가 있다";
+
+    /** A conversation whose last message waits for its draft to be started. */
+    async function drafted(answer: () => Response) {
+      const reviewer = agent("리뷰 도우미", true);
+      const spawn = turn({ decision: "spawn_task", answer: null });
+      const asked = inTopic(crypto.randomUUID(), {
+        body: "그럼 그대로 진행해 줘",
+      });
+      let started: string | null = null;
+      const start = `/v1/agents/${reviewer.id}/dm/task-drafts/${spawn.id}/start`;
+      const { api } = renderAt(`/dm/${reviewer.id}`, {
+        ...dmServer({ agents: [reviewer] }),
+        [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+          json(
+            200,
+            conversation([
+              {
+                ...asked,
+                turns: [
+                  {
+                    ...spawn,
+                    task_draft: {
+                      text: started ?? TEXT,
+                      repository: "acme/shop",
+                      state: started === null ? "open" : "accepted",
+                    },
+                  },
+                ],
+              },
+            ]),
+          ),
+        [`POST ${start}`]: () => {
+          const response = answer();
+          if (response.ok) started = sent().at(-1)?.text ?? null;
+          return response;
+        },
+      });
+      const sent = () =>
+        api.calls
+          .filter(({ path }) => path === start)
+          .map(({ body }) => body as { draft: string; text: string });
+      const messages = await pane("글");
+      const card = await waitFor(() => {
+        const found = messages.querySelector("[data-slot=dm-task-draft]");
+        if (found === null) throw new Error("no draft yet");
+        return found as HTMLElement;
+      });
+      const press = (key: "dm.draft.start" | "dm.draft.edit") =>
+        fireEvent.click(within(card).getByRole("button", { name: dmKo[key] }));
+      return { card, press, sent };
+    }
+    const accepted = () => json(202, { state: "accepted" });
+
+    test("본 글을 다시 치지 않고 시작하면, 본 글이 그대로 간다", async () => {
+      const { card, press, sent } = await drafted(accepted);
+      expect(card.textContent).toContain(dmKo["dm.draft.title"]);
+      expect(card.textContent).toContain(TEXT);
+      expect(card.textContent).toContain("acme/shop");
+      expect(sent()).toEqual([]);
+      press("dm.draft.start");
+      await within(card).findByText(dmKo["dm.draft.starting"]);
+      expect(sent()).toEqual([{ draft: TEXT, text: TEXT }]);
+      absent(within(card).queryByRole("button"));
+    });
+
+    test("고친 글은 고친 대로 가고, 비우면 시작할 수 없다", async () => {
+      const { card, press, sent } = await drafted(accepted);
+      press("dm.draft.edit");
+      const field = within(card).getByRole("textbox", {
+        name: dmKo["dm.draft.text"],
+      }) as HTMLTextAreaElement;
+      expect(field.value).toBe(TEXT);
+      const start = within(card).getByRole("button", {
+        name: dmKo["dm.draft.start"],
+      }) as HTMLButtonElement;
+      fireEvent.change(field, { target: { value: "  " } });
+      expect(start.disabled).toBe(true);
+      const mine = "배송 자료를 만든다 \n";
+      fireEvent.change(field, { target: { value: mine } });
+      press("dm.draft.start");
+      await within(card).findByText(dmKo["dm.draft.starting"]);
+      expect(sent()).toEqual([{ draft: TEXT, text: mine }]);
+      expect(card.textContent).toContain(mine);
+    });
+
+    test("그사이 바뀌었으면 시작하지 않았다고 말하고, 고친 글은 남는다", async () => {
+      const { card, press } = await drafted(() =>
+        apiError(409, "REVISION_CONFLICT", "changed", false, {
+          reason_code: "task_draft_changed",
+        }),
+      );
+      press("dm.draft.edit");
+      const field = within(card).getByRole("textbox") as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: "고친 글" } });
+      press("dm.draft.start");
+      const alert = await within(card).findByRole("alert");
+      expect(alert.textContent).toBe(dmKo["dm.draft.changed"]);
+      expect(
+        (within(card).getByRole("textbox") as HTMLTextAreaElement).value,
+      ).toBe("고친 글");
+    });
+
+    test("초안을 보일 수 없으면 한 문장으로 적어 달라고 하고, 실패로 보이지 않는다", async () => {
+      const reviewer = agent("리뷰 도우미", true);
+      renderAt(`/dm/${reviewer.id}`, {
+        ...dmServer({ agents: [reviewer] }),
+        [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+          json(
+            200,
+            conversation([
+              inTopic(crypto.randomUUID(), {
+                turns: [
+                  turn({
+                    decision: "spawn_task",
+                    answer: null,
+                    task_refused: "unclear",
+                  }),
+                ],
+              }),
+            ]),
+          ),
+      });
+      const messages = await pane("글");
+      const line = (
+        await within(messages).findByText(dmKo["dm.taskRefused.unclear"])
+      ).closest("[data-outcome]");
+      expect(line?.hasAttribute("data-failed")).toBe(false);
+    });
+  });
+
   test("확인하지 못한 거울은 다시 보내기로 거울 route를 부르고 주제를 다시 읽는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();

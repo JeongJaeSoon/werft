@@ -11,6 +11,7 @@ import type {
   WebTaskStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   condition,
@@ -30,6 +31,7 @@ import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { inputTexts } from "./input-texts.ts";
 import { recordOpenedSession } from "./turn-sessions.ts";
+import { draftMemoryRead, webTaskDrafted } from "./web-task-drafts.ts";
 
 /**
  * `PendingWebTask.sawTheirsAlone`. Every turn of the topic answers for itself,
@@ -84,7 +86,10 @@ async function sawTheirsAlone(
 }
 
 /** What a web message's spawn_task decision reads and writes. */
-export function createPostgresWebTasks(db: Database): WebTaskStore {
+export function createWebTasksWith(
+  db: Database,
+  readers: MemoryReaders,
+): WebTaskStore {
   /** Turn 1's request names the message it was asked in. */
   const madeSession = (
     on: Database,
@@ -177,6 +182,17 @@ export function createPostgresWebTasks(db: Database): WebTaskStore {
         draft: turn.task_draft,
         sources: turn.sources,
         sawTheirsAlone: await sawTheirsAlone(db, turn),
+        drafted:
+          turn.task_draft.unclear === true
+            ? await webTaskDrafted(db, {
+                turnId,
+                workspaceId: turn.workspace_id,
+                agentId: turn.agent_id,
+                conversationId: turn.conversation_id,
+                topicId: turn.topic_id,
+                requesterUserId: turn.requester_id,
+              })
+            : null,
         traceContext: turn.trace_context,
         timeZone: turn.time_zone,
         stopped: turn.stopped,
@@ -189,7 +205,7 @@ export function createPostgresWebTasks(db: Database): WebTaskStore {
           (await lockedDeletedSource(tx, {
             workspaceId: task.workspaceId,
             sessionId: null,
-            sources: task.sources,
+            sources: task.drafted?.sources ?? task.sources,
             throughTurn: null,
           })) !== null || (await lockedTopicHidden(tx, task.topicId)),
       ),
@@ -197,6 +213,19 @@ export function createPostgresWebTasks(db: Database): WebTaskStore {
     madeSession: (task) => madeSession(db, task),
 
     settle,
+
+    offerDraft: ({ turnId, drafted }, { body, repository }) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO web_task_drafts (turn_id, body, repository, sources)
+          VALUES (${turnId}::uuid, ${body}, ${repository},
+            ${JSON.stringify(drafted.sources)}::jsonb)
+          ON CONFLICT (turn_id) DO NOTHING`);
+        await releaseKeptTurnRequest(tx, turnId);
+      }),
+
+    readsItsMemory: (task, standings) =>
+      draftMemoryRead(db, task, task.drafted.sources, standings, readers),
 
     async giveUp(task, limit) {
       // Counted on its own, so no row is held under the lock taken below.

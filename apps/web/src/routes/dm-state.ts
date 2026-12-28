@@ -123,6 +123,7 @@ export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
   no_right: "dm.taskRefused.noRight",
   budget: "dm.taskRefused.budget",
   stopped: "dm.taskRefused.stopped",
+  unclear: "dm.taskRefused.unclear",
   failed: "dm.taskRefused.failed",
 };
 
@@ -159,6 +160,12 @@ export type Outcome =
   | { readonly kind: "handedToTask" }
   /** The work it asked for did not start; its text and files stay. */
   | { readonly kind: "taskRefused"; readonly reason: DmTaskRefused }
+  /** The work it asked for, as the agent took it: its person starts it. */
+  | {
+      readonly kind: "draft";
+      readonly turnId: string;
+      readonly draft: NonNullable<DmTurn["task_draft"]>;
+    }
   | {
       readonly kind: "ended";
       readonly reason: Exclude<DmTurnEndReason, "decided">;
@@ -203,6 +210,8 @@ export function outcomeOf(
     if (turn.decision === "no_reply") return { kind: "noReply" };
     if (turn.task_refused !== undefined)
       return { kind: "taskRefused", reason: turn.task_refused };
+    if (turn.task_draft !== undefined)
+      return { kind: "draft", turnId: turn.id, draft: turn.task_draft };
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
   }

@@ -399,6 +399,7 @@ describe("database schema", () => {
       "users",
       "view_marks",
       "web_sessions",
+      "web_task_drafts",
       "worker_credentials",
       "worker_image_packages",
       "worker_image_refusals",

@@ -347,6 +347,9 @@ export const conversationTurns = pgTable(
     // A woken turn's: the channels a search found posts in for the turn that
     // armed it. Never what a post said.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // The memory folders whose files the turn was last handed. Null where that
+    // was not kept: before the column, or the folders could not be read.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.

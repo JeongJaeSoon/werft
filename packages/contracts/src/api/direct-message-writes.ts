@@ -35,6 +35,13 @@ export const resendDmMirrorResponseSchema = z
   .object({ mirror: z.literal("pending") })
   .strict();
 
+export const startDmTaskDraftResponseSchema = z
+  .object({ state: z.literal("accepted") })
+  .strict();
+
+export type StartDmTaskDraftResponse = z.infer<
+  typeof startDmTaskDraftResponseSchema
+>;
 export type PostDmMessageResponse = z.infer<typeof postDmMessageResponseSchema>;
 export type ResendDmMirrorResponse = z.infer<
   typeof resendDmMirrorResponseSchema

@@ -159,6 +159,7 @@ export const GROWING_TABLES: readonly string[] = [
   "turn_continuations",
   "turns",
   "web_sessions",
+  "web_task_drafts",
   "worker_credentials",
   "worker_launches",
 ];
