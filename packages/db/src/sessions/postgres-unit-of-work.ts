@@ -175,7 +175,7 @@ import {
 import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
-import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
+import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -249,31 +249,6 @@ export function lockConversationTurnInput(
   });
 }
 export const SESSIONS_RESOURCE = "sessions";
-
-async function recordAcceptance(
-  tx: Database,
-  scope: IdempotencyScope,
-  payloadHash: string,
-  receipt: {
-    id: string;
-    targetRef: { session_id: string; turn_id: string; request_id: null };
-    result: unknown;
-  },
-) {
-  const { principal, operation, resource, key } = scope;
-  await insertAcceptance(
-    tx,
-    principalReceipt(scope, {
-      id: receipt.id,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      operation: scope.operation,
-      targetRef: receipt.targetRef,
-      result: receipt.result,
-    }),
-    { principal, operation, resource, key, payloadHash },
-  );
-}
 
 function callerRecord(
   limit: CallerLimit | null,
@@ -635,7 +610,7 @@ export function createPostgresSessionUnitOfWork(
             ? { extensions: input.extensions }
             : {}),
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
           // A replay answers through the response schema, which drops
@@ -1041,7 +1016,7 @@ export function createPostgresSessionUnitOfWork(
           receipt_status: "accepted",
           ...woken,
         };
-        await recordAcceptance(tx, scope, input.payloadHash, {
+        await recordInputAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: {
             session_id: sessionId,

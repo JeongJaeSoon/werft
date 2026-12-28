@@ -3,27 +3,35 @@ import {
   createPostgresMessageFiles,
   type Database,
 } from "@werft-ai/db";
-import {
-  createMessageFileService,
-  type MessageFileService,
-} from "@werft-ai/platform";
+import { createMessageFileService } from "@werft-ai/platform";
+import type { ApiRouter } from "../api/app.ts";
+import { registerMessageFileRoutes } from "../api/routes/sessions/files.ts";
+import { registerSessionOutputRoutes } from "../api/routes/sessions/outputs.ts";
 import { scratchDirectory } from "./push-space.ts";
 
 type ServiceDeps = Parameters<typeof createMessageFileService>[0];
 
-/** The files of console messages; none where the install keeps no objects. */
-export function wireMessageFiles(
+/**
+ * A session's files: its outputs, and those of its messages, whose routes are
+ * absent where the install keeps no objects.
+ */
+export function registerFileRoutes(
+  router: ApiRouter,
+  outputs: Parameters<typeof registerSessionOutputRoutes>[1],
   db: Database,
   sessions: ServiceDeps["sessions"],
   objects: ServiceDeps["objects"] | undefined,
-  environment: Readonly<Record<string, string | undefined>>,
-): MessageFileService | undefined {
-  if (objects === undefined) return undefined;
-  return createMessageFileService({
-    sessions,
-    store: createPostgresMessageFiles(db),
-    handed: createPostgresHandedFiles(db),
-    objects,
-    tempRoot: scratchDirectory(environment, "werft-message-files"),
-  });
+): void {
+  registerSessionOutputRoutes(router, outputs);
+  if (objects === undefined) return;
+  registerMessageFileRoutes(
+    router,
+    createMessageFileService({
+      sessions,
+      store: createPostgresMessageFiles(db),
+      handed: createPostgresHandedFiles(db),
+      objects,
+      tempRoot: scratchDirectory(process.env, "werft-message-files"),
+    }),
+  );
 }
