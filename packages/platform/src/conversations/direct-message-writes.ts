@@ -106,17 +106,24 @@ async function dmReach(
 }
 
 /**
- * Why the person who wrote a web message may not write it now, by the rules it
- * was taken by; null when they may. A DM turned off since says nothing of them:
- * the try's own start refuses it.
+ * The person who wrote a web message as they are now, by the rules it was
+ * taken by, or why they may not write it any more. A DM turned off since says
+ * nothing of them: what is done for the message refuses it.
  */
-export function createDmRequesterCheck(
+export type DmRequester = (
+  request: Pick<
+    WebInputTurnRequest,
+    "workspaceId" | "agentId" | "conversationId" | "requesterUserId"
+  >,
+) => Promise<Caller | RequesterRefusal>;
+
+export function createDmRequester(
   deps: DmAgentReads & {
     authorization: AuthorizationPolicy;
     /** The person's role in the workspace now; null once they have none. */
     roleOf(userId: string, workspaceId: string): Promise<WorkspaceRole | null>;
   },
-): (request: WebInputTurnRequest) => Promise<RequesterRefusal | null> {
+): DmRequester {
   return async ({ workspaceId, agentId, conversationId, requesterUserId }) => {
     const role = await deps.roleOf(requesterUserId, workspaceId);
     if (role === null) return "requester_not_allowed";
@@ -143,7 +150,7 @@ export function createDmRequesterCheck(
         kind: "conversation",
         id: conversationId,
       });
-      return null;
+      return caller;
     } catch (error) {
       if (
         !(error instanceof SessionServiceError) ||
@@ -155,6 +162,17 @@ export function createDmRequesterCheck(
         (error.details as { reason_code?: unknown } | undefined)?.reason_code,
       );
     }
+  };
+}
+
+/** Why the person may not write the message now; null when they may. */
+export function createDmRequesterCheck(
+  deps: Parameters<typeof createDmRequester>[0],
+): (request: WebInputTurnRequest) => Promise<RequesterRefusal | null> {
+  const requester = createDmRequester(deps);
+  return async (request) => {
+    const now = await requester(request);
+    return typeof now === "string" ? now : null;
   };
 }
 

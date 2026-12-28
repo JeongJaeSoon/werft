@@ -951,19 +951,19 @@ export async function endMentionTurns(deps: {
         await deps.statuses.confirmReset(turn.turnId);
         continue;
       }
-      // A web input's turn answers or keeps quiet, and is tried again as a
-      // mention's is, with nothing told in Slack: no 👀, no task, no thread
-      // status. Its answer goes where the reply store puts it, nowhere when
-      // its topic has no Slack thread and no mirror is on its way to place
-      // one. Marked ended once nothing of it is
-      // left, its next try written or none: as an unasked turn's.
+      // A web input's turn is tried again as a mention's is, with nothing told
+      // in Slack of how it goes: no 👀, no thread status. Its answer goes
+      // where the reply store puts it, nowhere when its topic has no Slack
+      // thread and no mirror is on its way to place one. Marked ended once
+      // nothing of it is left, its next try written or none: as an unasked
+      // turn's.
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
       // and the next pass runs it again under the same key.
-      if (!web && (await deps.tasks.spawn(turn.turnId)) === "opened") {
+      if ((await deps.tasks.spawn(turn.turnId)) === "opened") {
         result.spawned += 1;
       }
-      if (!web && (await deps.tasks.route(turn.turnId)) === "routed") {
+      if ((await deps.tasks.route(turn.turnId)) === "routed") {
         result.routed += 1;
       }
       const replied = await deps.replies.post(turn.turnId);

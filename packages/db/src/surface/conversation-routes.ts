@@ -20,15 +20,19 @@ import { findPgError } from "../control-shared.ts";
 import {
   type AskRow,
   adoptSessionParent,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
   handOffClosing,
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  placeTurnMessage,
   recordRouteEffect,
   releaseKeptTurnRequest,
   standaloneTaskOf,
+  threadOfSession,
+  unlinkedDmTaskOf,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -162,11 +166,12 @@ const dmPersonOf = (route: PendingConversationRoute) =>
     : null;
 
 const standaloneOf = (route: PendingConversationRoute, person: string) =>
-  standaloneTaskOf(sessionAlias("s"), {
-    workspaceId: route.workspaceId,
-    agentId: route.agentId,
-    personUserId: person,
-  });
+  condition(sql`(${unlinkedDmTaskOf(sessionAlias("s"), route.conversationId)}
+    OR ${standaloneTaskOf(sessionAlias("s"), {
+      workspaceId: route.workspaceId,
+      agentId: route.agentId,
+      personUserId: person,
+    })})`);
 
 const threadRefOf = (route: PendingConversationRoute) =>
   `${route.thread.channelId}:${route.thread.threadTs}`;
@@ -219,6 +224,9 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
         sp,
         { sessionId, conversationId: route.conversationId },
         condition(sql`NOT EXISTS (SELECT 1 FROM session_links
+            WHERE session_id = ${route.sessionId}::uuid)
+          -- Work of a thread of the DM was its own before the bind.
+          AND NOT EXISTS (SELECT 1 FROM conversation_topics
             WHERE session_id = ${route.sessionId}::uuid)`),
       );
     });
@@ -266,6 +274,7 @@ export function createPostgresConversationRoutes(
           person_user_id: string | null;
           dm_binding_id: string | null;
           thread_ts: string | null;
+          floor: boolean;
           stopped: boolean;
           about_ts: string | null;
         }
@@ -287,7 +296,7 @@ export function createPostgresConversationRoutes(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            tp.slack_thread_ts AS thread_ts,
+            ${askedThreadTs} AS thread_ts, tp.floor,
             e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversations c ON c.id = t.conversation_id
@@ -334,6 +343,7 @@ export function createPostgresConversationRoutes(
                 surfaceBindingId: turn.dm_binding_id,
               }
             : null,
+        floor: turn.floor,
         traceContext: turn.trace_context,
         stopped: turn.stopped,
       } as PendingConversationRoute;
@@ -500,12 +510,22 @@ export function createPostgresConversationRoutes(
         if (written === undefined) return false;
         const stopped = stoppedTaskLine(effect, written.stopped_by);
         const told = stopped ?? line;
+        if (effect === "routed" && route.floor) {
+          await placeTurnMessage(
+            tx,
+            route.turnId,
+            await threadOfSession(tx, route.topicId, route.sessionId),
+            "agent",
+          );
+        }
         const { thread } = route;
         if (thread.appId === null) return true;
+        const lineTs = route.floor ? "" : thread.threadTs;
         if (
           stopped !== null &&
           !(await threadOwedStopLine(tx, route.turnId, {
             ...thread,
+            threadTs: lineTs,
             agentId: route.agentId,
           }))
         ) {
@@ -551,7 +571,7 @@ export function createPostgresConversationRoutes(
           kind:
             stopped === null ? "conversation_reply" : "emergency_stop_notice",
           channelId: thread.channelId,
-          threadTs: thread.threadTs,
+          threadTs: lineTs,
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
@@ -559,6 +579,7 @@ export function createPostgresConversationRoutes(
             tells: post.text,
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
+            ...(route.floor && { in_talk: true as const }),
             ...(post.link === undefined ? {} : { link_url: post.link }),
             ...(CODE_CHANNEL_LINES.includes(post.text)
               ? { work_session_id: route.sessionId }

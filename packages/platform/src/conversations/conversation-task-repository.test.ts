@@ -54,6 +54,7 @@ describe("a spawn_task's task", () => {
       agentId: crypto.randomUUID(),
       conversationId: crypto.randomUUID(),
       topicId: crypto.randomUUID(),
+      floor: false,
       thread: {
         installationId: crypto.randomUUID(),
         appId: "A0APP",
@@ -82,6 +83,7 @@ describe("a spawn_task's task", () => {
     const deps = {
       store: {
         pending: async () => task,
+        threadOf: async () => task.topicId,
         sourceDeleted: async () => false,
         madeSession: async () => null,
         request: async () => ({

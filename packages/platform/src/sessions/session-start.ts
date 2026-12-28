@@ -222,7 +222,8 @@ export function sessionStart(
       }
       if (
         input.task !== undefined &&
-        (input.parentConversationId === undefined || input.origin === undefined)
+        (input.parentConversationId === undefined ||
+          (input.origin === undefined && input.readBefore === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
       }

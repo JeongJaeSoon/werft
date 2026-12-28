@@ -209,6 +209,7 @@ describe("a DM person's standalone sessions", () => {
       agentId,
       conversationId: options.dm === false ? channel : dm,
       topicId: randomUUID() as ConversationTopicId,
+      floor: false,
       sessionId,
       thread: {
         installationId,

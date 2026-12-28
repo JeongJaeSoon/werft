@@ -147,7 +147,12 @@ export type SessionInputParticipation<Part = unknown> = {
   /** The input a task's first turn took, by its id, for the task's request. */
   taskInput(
     tx: Database,
-    input: { releaseId: string; from: StartFrom<Part> },
+    input: {
+      releaseId: string;
+      from: StartFrom<Part>;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
+    },
   ): Promise<string | undefined>;
   /**
    * A new session opened for a link its surface reserved before it: fills

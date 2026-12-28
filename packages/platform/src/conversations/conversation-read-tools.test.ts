@@ -2086,7 +2086,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 
-  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+  test("a web turn may answer, stay quiet, open a task or hand one on, and nothing a DM's turn may not", async () => {
     const web = () =>
       turnOf({
         installationId: null,
@@ -2095,14 +2095,15 @@ describe("the decision tools as the control host answers them", () => {
     for (const decision of ALL) {
       const s = setup(web());
       s.state.tasks = [task(taskId)];
-      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
-      expect(await s.decide(decision)).toEqual(
-        allowed
-          ? { outcome: "accepted" }
-          : { outcome: "refused", reason: "tool_not_allowed" },
-      );
-      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toHaveLength(1);
     }
+    const proposing = setup(web());
+    expect(await proposing.decide(PROPOSAL)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(proposing.seen.decisions).toEqual([]);
     // An operator's turn has no installation either, and keeps all four.
     for (const decision of ALL) {
       const s = setup(

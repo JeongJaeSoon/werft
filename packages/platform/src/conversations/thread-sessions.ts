@@ -6,7 +6,10 @@ import type {
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
-import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
+import type {
+  ToldChannels,
+  WokenBy,
+} from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -52,9 +55,7 @@ export type ThreadOpening = {
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
   /** As `AcceptSessionInput.closedToGuests`. */
-  closedToGuests?: Parameters<
-    SessionService["createSession"]
-  >[1]["closedToGuests"];
+  closedToGuests?: ToldChannels;
   /** As `AcceptSessionInput.foundBySearch`. */
   foundBySearch?: AnswerChannelsRead;
   /** The session's parent and the channels its input already asked about. */

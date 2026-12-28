@@ -34,6 +34,7 @@ import {
   firstTurnSources,
   fromSessions,
   newestEventsCursor,
+  privateSession,
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
@@ -65,7 +66,11 @@ import {
 import { progressAskers } from "./progress-askers.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { leftItsThread } from "./session-work.ts";
-import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
+import {
+  dmTaskHere,
+  standaloneTaskOf,
+  unlinkedDmTaskOf,
+} from "./standalone-tasks.ts";
 import {
   type ToolTurnRow,
   toolTurnColumns,
@@ -651,10 +656,13 @@ export function createPostgresConversationReadToolStore(
           ? turn.place.personUserId
           : null;
       // A DM's task is reported in its own DM thread: one in another DM (the
-      // person's Slack account before a relink) is not this DM's to hand to.
+      // person's Slack account before a relink) is not this DM's to hand to. A
+      // message from the web is written in no Slack DM: any of them is.
       const ofConversation =
         turn.place.kind === "dm"
-          ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)})`
+          ? turn.installationId === null
+            ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${privateSession(s)})`
+            : sql`(${unlinkedDmTaskOf(s, turn.conversationId)} OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)}))`
           : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
       const mine =
         person === null

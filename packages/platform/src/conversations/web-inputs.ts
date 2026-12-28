@@ -11,6 +11,7 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   clientMessageIdSchema,
+  conversationDecisionTools,
   storesAsSent,
   type UserId,
 } from "@werft-ai/contracts";
@@ -36,14 +37,9 @@ export type WebInputPlace =
   | { kind: "dm" }
   | { kind: "channel"; teamId: string; channelId: string };
 
-/**
- * What a web input's turn may decide: answer or stay quiet. A task asked for
- * from the web has no Slack thread to be bound to yet.
- */
-export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] = [
-  "reply",
-  "no_reply",
-];
+/** What a web input's turn may decide: what its person's may in Slack. */
+export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] =
+  conversationDecisionTools("user", "dm");
 
 /** A web input taken, to become a turn of its topic in the person's DM. */
 export type WebInputTurnRequest = {

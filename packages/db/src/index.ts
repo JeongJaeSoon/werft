@@ -1356,6 +1356,7 @@ export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/thread-posts.ts";
 export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
+export * from "./surface/web-tasks.ts";
 export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";

@@ -60,6 +60,8 @@ export type PendingConversationRoute = {
    * link is kept under (null when gone). Null for a channel turn.
    */
   dm: { personUserId: string; surfaceBindingId: string | null } | null;
+  /** As `PendingConversationTask.floor`. */
+  floor: boolean;
   /** The mention's traceparent, for the turn the task takes it as. */
   traceContext: string | null;
   /** As `PendingConversationTask.stopped`: it is not handed on. */

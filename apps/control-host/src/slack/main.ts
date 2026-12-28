@@ -54,6 +54,7 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUnsureAnswerStore,
   createPostgresWaitAuthorStore,
+  createPostgresWebTasks,
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
@@ -82,6 +83,7 @@ import {
   type ConversationTaskOutcome,
   createCatalogRegistry,
   createConversationCalls,
+  createDmRequester,
   createDmRequesterCheck,
   createInterruptService,
   createSessionStop,
@@ -93,12 +95,14 @@ import {
   type RoutinePassResult,
   registryCatalog,
   routeConversationTurn,
+  routeWebTurn,
   runRoutinePass,
   type SecretBox,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
+  spawnWebTask,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
@@ -753,9 +757,28 @@ export function slackConversationTasks(deps: {
     codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
+  // The same decisions of a message from the web, which is no Slack user's.
+  const web = {
+    ...shared,
+    repositoriesOf: tasks.repositoriesOf,
+    channelReads: tasks.channelReads,
+    store: createPostgresWebTasks(db, deps.secretKey),
+    requester: createDmRequester({
+      authorization,
+      agents: createPostgresAgentStore(db),
+      usage: createDatabaseAgentAuthority(db),
+      roleOf: (userId, workspaceId) => findLiveRole(db, userId, workspaceId),
+    }),
+  };
   return {
-    spawn: (turnId) => spawnConversationTask(tasks, turnId),
-    route: (turnId) => routeConversationTurn(routes, turnId),
+    async spawn(turnId) {
+      const spawned = await spawnConversationTask(tasks, turnId);
+      return spawned === "none" ? spawnWebTask(web, turnId) : spawned;
+    },
+    async route(turnId) {
+      const routed = await routeConversationTurn(routes, turnId);
+      return routed === "none" ? routeWebTurn(web, turnId) : routed;
+    },
   };
 }
 

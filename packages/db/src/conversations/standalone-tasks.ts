@@ -31,6 +31,19 @@ export const standaloneTaskOf = (
 )`);
 
 /**
+ * Work of a DM's thread that is in no Slack thread, as when its person has no
+ * Slack: theirs alone, and never linked.
+ */
+export const unlinkedDmTaskOf = (
+  session: SessionAlias,
+  conversationId: string,
+) =>
+  condition(sql`(${privateSession(session)}
+  AND ${session}.parent_conversation_id = ${conversationId}::uuid
+  AND NOT EXISTS (SELECT 1 FROM session_links ssl
+    WHERE ssl.session_id = ${session}.id))`);
+
+/**
  * A DM task shown to its person alone whose open thread is in this DM: the
  * installation's and the DM channel's. False when either is unknown.
  */

@@ -1,4 +1,6 @@
 import {
+  type ConversationInputId,
+  type ConversationTopicId,
   SLACK_USER_KIND_VALUES,
   slackScopeSegmentSchema,
   slackTsSchema,
@@ -85,6 +87,8 @@ export type ReadBefore = {
   restsOn?: StoredSourceSet;
   /** As an input's own: asked of Slack just before. */
   standings: readonly AuthorStanding[];
+  /** The web message it answers, for work that came of one, and its topic. */
+  asked?: { inputId: ConversationInputId; topicId: ConversationTopicId };
 };
 
 /** An author Slack is asked about, and the channels their posts are in. */

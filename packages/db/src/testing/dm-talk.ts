@@ -26,6 +26,7 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentIdentities,
   linkedAccounts,
   memberships,
   slackApps,
@@ -40,6 +41,7 @@ import { mirrorPosted } from "../surface/slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
+import { makeFixtureRelease } from "./spec-pins.ts";
 
 const TTL_MS = 180_000;
 
@@ -66,6 +68,7 @@ export async function dmTalkWorld(db: Database) {
     status: "active",
     conversationRollout: "on",
   });
+  const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
   await db.insert(slackApps).values({
     id: randomUUID(),
     workspaceId,
@@ -84,6 +87,16 @@ export async function dmTalkWorld(db: Database) {
     botUserId: `B${short}`,
     status: "verified",
     verifiedAt: new Date(),
+  });
+  await db.insert(agentIdentities).values({
+    id: randomUUID(),
+    workspaceId,
+    agentId,
+    provider: "slack_bot",
+    installationId,
+    externalPrincipalId: `B${short}`,
+    credentialRef: `slack_app:${installationId}/slack_bot_token`,
+    status: "active",
   });
   const outbox = createPostgresSlackOutboxStore(db);
   const openForMs = async () => TASK_PROPOSAL_OPEN_FOR_MS;
@@ -108,6 +121,7 @@ export async function dmTalkWorld(db: Database) {
     agentId,
     teamId,
     installationId,
+    releaseId,
     outbox,
     replies,
     secretKey,
@@ -165,7 +179,7 @@ export async function dmTalkWorld(db: Database) {
       agentId,
       conversationId: person.conversationId,
       requesterUserId: person.userId,
-      releaseId: null,
+      releaseId,
       connectionId: "anthropic",
       path: "/v1/messages",
       model: "claude-haiku-4-5",
@@ -331,6 +345,23 @@ export async function dmTalkWorld(db: Database) {
           UPDATE conversation_turn_queue SET state = 'ended',
             outcome = '{"outcome":"completed","text":""}'::jsonb,
             ended_at = now(), turn_nonce = NULL, turn_ciphertext = NULL
+          WHERE turn_id = ${turnId}::uuid`);
+      },
+
+      /** The turn asked for work: new, or `sessionId`'s to go on with. */
+      async askedForWork(turnId: ConversationTurnId, sessionId?: string) {
+        const draft = { goal: "look", doneWhen: "looked", repository: null };
+        await db.execute(sql`
+          UPDATE conversation_turns SET state = 'decided',
+            decision = ${sessionId === undefined ? "spawn_task" : "route_to_task"},
+            decision_reason = 'asked', ended_at = now(),
+            task_draft = ${sessionId === undefined ? JSON.stringify(draft) : null}::jsonb,
+            routed_session_id = ${sessionId ?? null}::uuid
+          WHERE id = ${turnId}::uuid`);
+        await db.execute(sql`
+          UPDATE conversation_turn_queue SET state = 'ended',
+            outcome = '{"outcome":"completed","text":""}'::jsonb,
+            ended_at = now(), input_kept_until = now() + interval '1 hour'
           WHERE turn_id = ${turnId}::uuid`);
       },
 

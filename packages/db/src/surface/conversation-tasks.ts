@@ -1,6 +1,8 @@
 import {
+  type ConversationTurnId,
   SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  type SlackNoticeMessage,
   type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import {
@@ -16,6 +18,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   type AskRow,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
   conversationKindOf,
@@ -24,10 +27,13 @@ import {
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  placeTurnMessage,
   recordOpenedSession,
   recordTaskEffect,
   releaseKeptTurnRequest,
   taskOpenerOf,
+  threadUnderPost,
+  threadWorks,
   withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -74,6 +80,7 @@ export function createPostgresConversationTasks(
           surface_kind: SurfaceChannelKind | null;
           conversation_kind: string;
           thread_ts: string | null;
+          floor: boolean;
           stopped: boolean;
           about_ts: string | null;
         }
@@ -89,7 +96,7 @@ export function createPostgresConversationTasks(
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             b.id AS binding_id, b.surface_kind,
             ${kind} AS conversation_kind,
-            tp.slack_thread_ts AS thread_ts,
+            ${askedThreadTs} AS thread_ts, tp.floor,
             e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -140,6 +147,7 @@ export function createPostgresConversationTasks(
             channelKind: turn.surface_kind,
           }) ?? null,
         dm: turn.conversation_kind === "dm",
+        floor: turn.floor,
         releaseId: turn.release_id,
         openedByTs: taskOpenerOf(turnId, turn),
         wokenBy: turn.woken_by,
@@ -163,6 +171,8 @@ export function createPostgresConversationTasks(
           })) !== null || (await lockedTopicHidden(tx, task.topicId)),
       );
     },
+
+    threadOf: (task) => taskThreadOf(db, task),
 
     request: (turnId) => keptTurnWords(db, secretKey, turnId),
 
@@ -273,30 +283,69 @@ async function settleIn(
   if (written === undefined) return false;
   if (settled.effect === "opened") {
     await recordOpenedSession(tx, task.turnId, settled.sessionId);
-    await withdrawForThreadWork(tx, task);
+    if (task.floor) {
+      const topicId = await taskThreadOf(tx, task);
+      await threadWorks(tx, topicId, settled.sessionId);
+      await placeTurnMessage(tx, task.turnId, topicId, "agent");
+    } else {
+      await withdrawForThreadWork(tx, task);
+    }
   }
-  const stopped = stoppedTaskLine(settled.effect, written.stopped_by);
+  const { appId } = task.thread;
+  if (appId === null) return true;
+  await tellEffect(
+    tx,
+    { ...task, at: { ...task.thread, appId } },
+    stoppedTaskLine(settled.effect, written.stopped_by),
+    line,
+  );
+  return true;
+}
+
+/**
+ * The server's line on what became of a turn's decision on work, in the turn's
+ * thread or the talk itself: the stop's, where one met it, once a thread.
+ */
+export async function tellEffect(
+  tx: Database,
+  task: {
+    turnId: ConversationTurnId;
+    workspaceId: string;
+    agentId: string;
+    floor: boolean;
+    sources: StoredSourceSet | null;
+    at: {
+      appId: string;
+      installationId: string;
+      channelId: string;
+      threadTs: string;
+    };
+  },
+  stopped: SlackNoticeMessage | null,
+  line: SlackNotice | null,
+): Promise<void> {
   const told = stopped === null ? line : { message: stopped };
-  if (told === null || task.thread.appId === null) return true;
+  if (told === null) return;
+  const at = { ...task.at, threadTs: task.floor ? "" : task.at.threadTs };
   if (
     stopped !== null &&
     !(await threadOwedStopLine(tx, task.turnId, {
-      ...task.thread,
+      ...at,
       agentId: task.agentId,
     }))
   ) {
-    return true;
+    return;
   }
   const { message, count: _count, ...link } = told;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: task.workspaceId,
     agentId: task.agentId,
-    appId: task.thread.appId,
-    installationId: task.thread.installationId,
+    appId: at.appId,
+    installationId: at.installationId,
     kind: stopped === null ? "conversation_reply" : "emergency_stop_notice",
-    channelId: task.thread.channelId,
-    threadTs: task.thread.threadTs,
+    channelId: at.channelId,
+    threadTs: at.threadTs,
     surfaceUserId: null,
     sessionLinkId: null,
     sessionId: null,
@@ -305,6 +354,7 @@ async function settleIn(
       text: SLACK_NOTICE_MESSAGES[locale][message],
       locale,
       ...link,
+      ...(task.floor && { in_talk: true as const }),
     }),
     // One line per turn, as its answer would be.
     dedupeKey: conversationReplyDedupeKey(task.turnId),
@@ -312,7 +362,19 @@ async function settleIn(
     // The stop's line is the server's own: a given-up turn's rows are not sent.
     conversationTurnId: stopped === null ? task.turnId : null,
   });
-  return true;
+}
+
+async function taskThreadOf(
+  tx: Database,
+  { floor, topicId, thread }: PendingConversationTask,
+) {
+  if (!floor) return topicId;
+  const opened = await threadUnderPost(tx, topicId, {
+    ...thread,
+    ts: thread.threadTs,
+  });
+  // Its talk was hidden meanwhile, and is a thread from then on.
+  return opened ?? topicId;
 }
 
 /** Takes back a thread's link a task reserved that never got its session. */

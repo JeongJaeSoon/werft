@@ -280,6 +280,7 @@ export async function a2Statements(
       agentId,
       conversationId: dm as ConversationId,
       topicId: randomUUID() as ConversationTopicId,
+      floor: false,
       sessionId,
       thread: {
         installationId,

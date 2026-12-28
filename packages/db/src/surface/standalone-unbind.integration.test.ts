@@ -125,6 +125,7 @@ async function bound() {
     agentId,
     conversationId: dm as PendingConversationRoute["conversationId"],
     topicId: randomUUID() as ConversationTopicId,
+    floor: false,
     sessionId,
     thread: {
       installationId,

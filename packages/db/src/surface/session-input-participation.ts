@@ -84,7 +84,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       { workspaceId, releaseId, threadLinkId, from, readBefore },
     ) {
       const message = from?.place;
-      const topicId = from?.part.topic?.topicId;
+      const topicId =
+        from?.part.topic?.topicId ??
+        (readBefore as ReadBefore | undefined)?.asked?.topicId;
       // Hidden since the turn that opens it: nothing starts, nor says why.
       if (topicId !== undefined && (await lockedTopicHidden(tx, topicId))) {
         return "emergency_stopped";
@@ -280,9 +282,13 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       );
     },
 
-    async taskInput(tx, { releaseId, from }) {
+    async taskInput(tx, { releaseId, from, readBefore }) {
       if (from === undefined) {
-        throw new Error("a task session needs the Slack message it came from");
+        const asked = (readBefore as ReadBefore | undefined)?.asked;
+        if (asked === undefined) {
+          throw new Error("a task session needs the message it came from");
+        }
+        return asked.inputId;
       }
       return taskRequestInput(tx, {
         agentReleaseId: releaseId,

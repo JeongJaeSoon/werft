@@ -177,6 +177,12 @@ export {
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export {
+  placeTurnMessage,
+  threadOfSession,
+  threadUnderPost,
+  threadWorks,
+} from "./message-threads.ts";
 export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
@@ -204,6 +210,7 @@ export {
   handOffTurnEnded,
   standaloneTaskOf,
   taskRequestInput,
+  unlinkedDmTaskOf,
 } from "./standalone-tasks.ts";
 export {
   createPostgresTaskProposalStore,
@@ -227,10 +234,13 @@ export {
 } from "./turn-asker.ts";
 export {
   type AskRow,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
+  openedByTurn,
   taskOpenerOf,
   turnOfTaskOpener,
+  turnOpener,
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
