@@ -7,9 +7,7 @@ import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { addNotes } from "../apps/docs/src/lib/upgrade-notes.ts";
-import { readDocsPage } from "./docs-page.ts";
-import states from "./fixtures/self-hosting-language-status.json";
-import pages from "./fixtures/self-hosting-pages.json";
+import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 
 const root = join(import.meta.dir, "../apps/docs/content/docs");
 interface Node {
@@ -111,32 +109,16 @@ function facts(source: string) {
 }
 
 describe("self-hosting translation facts", () => {
-  test("Japanese implements all 33 approved destination pages", () => {
-    const implemented = new Set(
-      Object.values(states)
-        .filter((entry) => entry.locales.ja === "implemented")
-        .flatMap((entry) => entry.paths),
-    );
-    expect(implemented.size).toBe(33);
-    expect([...implemented].sort()).toEqual(
-      pages.map((page) => `run-server/self-hosting/${page.path}`).sort(),
-    );
-  });
-
-  for (const page of pages) {
-    const path = `run-server/self-hosting/${page.path}`;
+  for (const page of selfHostingPages) {
+    const path = `run-server/self-hosting/${page}`;
     const original = readDocsPage(join(root, `${path}.mdx`));
     const source = facts(original);
-    test(`${page.id}/${page.path}/ko: public anchors are unique`, () => {
+    test(`${page}/ko: public anchors are unique`, () => {
       const ids = publicIds(original);
       expect(new Set(ids).size).toBe(ids.length);
     });
-    for (const locale of ["en", "ja"] as const) {
-      const state = Object.values(states).find((entry) =>
-        entry.paths.includes(path),
-      );
-      if (state?.locales[locale] !== "implemented") continue;
-      test(`${page.id}/${page.path}/${locale}: facts match Korean`, () => {
+    for (const locale of ["en", "ja"]) {
+      test(`${page}/${locale}: facts match Korean`, () => {
         const translated = readDocsPage(join(root, `${path}.${locale}.mdx`));
         expect(readerHangul(translated)).toEqual([]);
         const ids = publicIds(translated);
