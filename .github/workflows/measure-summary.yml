@@ -1,0 +1,49 @@
+name: measure-summary
+
+on:
+  push:
+    branches: [JeongJaeSoon/measure-summary-4124]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-summary
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: runner ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - name: Each version in a checkout of its own
+        run: |
+          while read -r side sha; do
+            git worktree add -q --detach "$RUNNER_TEMP/$side" "$sha"
+            cp -R apps/control-host/measure "$RUNNER_TEMP/$side/apps/control-host/measure"
+            (cd "$RUNNER_TEMP/$side" && scripts/bun-install.sh --frozen-lockfile </dev/null)
+          done <apps/control-host/measure/sides.txt
+      # The image and settings of infra/compose.core.yml.
+      - name: PostgreSQL
+        run: |
+          docker run -d --name measure-pg -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6 \
+            postgres -c log_lock_waits=on -c shared_preload_libraries=pg_stat_statements
+          for _ in $(seq 60); do docker exec measure-pg pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+          nproc; free -g | head -2
+      - run: bun apps/control-host/measure/run.ts "$RUNNER_TEMP" $(cut -d' ' -f1 apps/control-host/measure/sides.txt)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: summary-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
