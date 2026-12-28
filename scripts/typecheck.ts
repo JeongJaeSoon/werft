@@ -1,7 +1,7 @@
 // Runs every typecheck of the repository, a few at a time. Twenty-nine tsc
 // processes at once need more than a 16 GB runner has and the kernel kills the
 // largest one. CI (the CI variable) runs one per CPU, which fits its runner.
-// Elsewhere they run one after another (LOCAL_JOBS): a tsc takes up to 3.7 GB,
+// Elsewhere they run one after another (LOCAL_JOBS): a tsc takes up to 5 GB,
 // and several agents that share a machine each start their own. `--jobs`
 // overrides either.
 import { readFileSync } from "node:fs";
@@ -109,6 +109,8 @@ async function run(target: Target): Promise<Result> {
   try {
     const child = Bun.spawn(target.command, {
       cwd: target.cwd,
+      // apps/control-host needs more than the 4 GB node stops at by default.
+      env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=5120" },
       stdout: "pipe",
       stderr: "pipe",
     });
