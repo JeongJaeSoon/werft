@@ -680,6 +680,9 @@ if [ -n "$FROM_RELEASE" ]; then
   s1_turn=1
   if [ -n "$stops_first" ]; then
     printf 'the servers stop before the control phase, for:\n%s\n' "$stops_first"
+    # A new chart can change the api's Pod template, which replaces its Pods in
+    # the first phase too.
+    open_api
     # A worker with no api gives its session up after about a minute, as the
     # guide says, and the stop can last that long. S1 finishes its turn and is
     # paused, and waits again on the release's worker once the api is back.
