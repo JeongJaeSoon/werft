@@ -5,6 +5,7 @@ import {
   agentError,
   agentErrorJson,
   OUTSIDE_TEXT_MAX,
+  readAgentError,
   withOutsideText,
 } from "./agent-error.ts";
 import {
@@ -127,6 +128,39 @@ describe("an error for an agent", () => {
     agentError("REVIEW_OFF", { next: "retry_later" });
     // @ts-expect-error a row with no words for an agent
     expect(() => agentError("SLACK_RECONNECT_REQUIRED")).toThrow();
+  });
+});
+
+describe("an error handed on by another part of Werft", () => {
+  const told = agentError("RELEASE_TOO_NEW", {
+    fill: {
+      package: "p",
+      version: "2",
+      date: "d",
+      days: 7,
+      from: "f",
+      note: "",
+    },
+    retryAfter: "f",
+    id: crypto.randomUUID(),
+  });
+
+  test("is read as it was made, and without what it does not name", () => {
+    expect(readAgentError(JSON.parse(JSON.stringify(told)))).toEqual(told);
+    expect(readAgentError({ ...told, added_later: "x", who: 3 })).toEqual(told);
+  });
+
+  test("is no error for an agent when it does not say what to do in a way known here", () => {
+    for (const value of [
+      null,
+      "text",
+      {},
+      { ...told, next: "something_new" },
+      { ...told, message: undefined },
+      { ...told, code: 403 },
+    ]) {
+      expect(readAgentError(value)).toBeNull();
+    }
   });
 });
 

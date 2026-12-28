@@ -4,6 +4,7 @@
  * before a turn. docs/architecture/agent-errors.md says how to add one.
  */
 import {
+  AGENT_NEXT_VALUES,
   AGENT_WHERE,
   AGENT_WHO,
   type AgentNext,
@@ -17,6 +18,8 @@ import {
   agentTellingOf,
   isAgentErrorCode,
 } from "./error-definitions.ts";
+
+export type { AgentWhere, AgentWho };
 
 export type AgentError = {
   /** The table's code in lower case. */
@@ -161,6 +164,39 @@ export function withOutsideText(
   if (said === "") return error;
   const cut = [...said].slice(0, OUTSIDE_TEXT_MAX).join("");
   return { ...error, outside_text: cut };
+}
+
+/**
+ * An error as another part of Werft handed it on; null for anything else, a
+ * later release's `next` included. Written without a schema: the egress
+ * proxy's image carries no package for one.
+ */
+export function readAgentError(value: unknown): AgentError | null {
+  if (typeof value !== "object" || value === null) return null;
+  const told = value as Record<string, unknown>;
+  const { code, message, next, reason, retry_after: after } = told;
+  if (
+    typeof code !== "string" ||
+    typeof message !== "string" ||
+    !(AGENT_NEXT_VALUES as readonly unknown[]).includes(next)
+  ) {
+    return null;
+  }
+  const text = (key: "who" | "where" | "outside_text" | "id") =>
+    typeof told[key] === "string" ? { [key]: told[key] } : {};
+  return {
+    code,
+    message,
+    ...text("who"),
+    ...text("where"),
+    ...(reason === "unknown" || reason === "withheld" ? { reason } : {}),
+    next: next as AgentNext,
+    ...(typeof after === "string" || typeof after === "number"
+      ? { retry_after: after }
+      : {}),
+    ...text("outside_text"),
+    ...text("id"),
+  };
 }
 
 /** As an agent reads it, in a tool's text, an HTTP body or a line. */

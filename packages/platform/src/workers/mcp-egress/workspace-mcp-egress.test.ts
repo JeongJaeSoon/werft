@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import {
   MCP_TOOL_METHODS,
@@ -269,6 +270,7 @@ describe("createWorkspaceMcpEgress", () => {
       status: 403,
       code: "FORBIDDEN",
       message: "The attempt this token belongs to no longer owns its session",
+      agent: agentError("STALE_EPOCH"),
     });
     expect(calls).toEqual([]);
     expect(recorded).toEqual([]);

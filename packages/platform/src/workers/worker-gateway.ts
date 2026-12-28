@@ -60,6 +60,7 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
@@ -196,6 +197,7 @@ import {
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   type ConnectedToolsRefusal,
+  gitHubPackageRefused,
   githubRefused,
   requireConnectedTools,
 } from "./github-refusals.ts";
@@ -1454,7 +1456,7 @@ export function createWorkerGateway(
         "The turn this token's attempt was running was stopped",
         undefined,
         EGRESS_TURN_STOPPED_REASON,
-      );
+      ).tells(agentError("SESSION_STOPPED"));
     }
     if (result.outcome !== "ok") {
       const stopped = result.outcome === "workspace_stopped";
@@ -1466,7 +1468,7 @@ export function createWorkerGateway(
           : "The attempt this token belongs to no longer owns its session",
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
-      );
+      ).tells(agentError(stopped ? "WORKSPACE_STOPPED" : "STALE_EPOCH"));
     }
     return result;
   }
@@ -2069,13 +2071,7 @@ export function createWorkerGateway(
           regrant: request.regrant === true,
         });
         if (decision.kind === "refused") {
-          throw new WorkerGatewayError(
-            403,
-            "FORBIDDEN",
-            `GitHub Packages request refused: ${decision.reason}`,
-            decision.receiptId ?? undefined,
-            decision.reason,
-          );
+          throw gitHubPackageRefused(decision.reason, decision.receiptId);
         }
         return {
           session_id: result.sessionId,

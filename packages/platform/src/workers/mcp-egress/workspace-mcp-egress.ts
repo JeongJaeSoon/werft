@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { agentError } from "@werft-ai/contracts/agent-error";
-import type { SessionToolsGate } from "../../access-control/index.ts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
+import {
+  type SessionToolsGate,
+  SHARED_TOOLS_ERRORS,
+} from "../../access-control/index.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
@@ -39,6 +42,7 @@ import {
   forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
+  methodNotRouted,
   recordAndRefuse,
   refuseMcpCall,
   uuidV5,
@@ -90,10 +94,8 @@ const AGENT_NEEDS_REAUTH =
   "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
 
 /**
- * The code of a refusal the agent is told in words, by the egress proxy
- * (`CREDENTIAL_REFUSAL_REASONS`); undefined for one told by its receipt alone.
- * What it reads may go into an answer others see, so nothing here says that a
- * person's own account is what ended.
+ * The code of a refusal an egress proxy from before `agent` has words for;
+ * undefined for one it tells by its receipt alone.
  */
 function toldCode(
   why: WorkspaceMcpRefusalReason,
@@ -111,6 +113,40 @@ function toldCode(
         : "credential_unavailable";
     default:
       return undefined;
+  }
+}
+
+/** What the agent is told of a refusal, whoever's account it was for. */
+function toldOf(
+  why: WorkspaceMcpRefusalReason,
+  owner: WorkspaceMcpConnectionOwner | undefined,
+): AgentError {
+  const byAdmin = { who: "workspace_admin", where: "workspace_mcp" } as const;
+  switch (why) {
+    case "shared_tools_workspace_off":
+    case "shared_tools_channel_off":
+    case "shared_tools_unconfirmed":
+      return agentError(SHARED_TOOLS_ERRORS[why]);
+    case "mcp_place_external":
+    case "mcp_place_unconfirmed":
+    case "attempt_outside_requester":
+    case "session_outside_requester":
+      return agentError("GUEST_TOOK_PART");
+    case "attempt_no_turn":
+      return agentError("NO_TURN_YET");
+    case "oauth_needs_reauth":
+      if (owner === "agent") return agentError("MCP_SIGN_IN_EXPIRED");
+      return owner === "workspace"
+        ? agentError("MCP_SIGN_IN_EXPIRED", byAdmin)
+        : agentError("MCP_ACCOUNT_UNAVAILABLE");
+    case "credential_unavailable":
+      return agentError("MCP_ACCOUNT_UNAVAILABLE");
+    case "address_not_allowed":
+      return agentError("MCP_SERVER_UNAVAILABLE", byAdmin);
+    case "egress_proxy_outdated":
+      return agentError("MCP_SERVER_UNAVAILABLE", { who: "operator" });
+    case "workspace_server_unavailable":
+      return agentError("MCP_SERVER_UNAVAILABLE");
   }
 }
 
@@ -219,6 +255,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
               ? AGENT_NEEDS_REAUTH
               : REFUSAL_MESSAGES[why],
         },
+        toldOf(why, used?.owner),
         deps,
       );
       const reasonCode = toldCode(why, used?.owner);
@@ -278,12 +315,14 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         request,
         {
           reason: verdict,
-          message:
-            verdict === "method_not_routed"
-              ? `JSON-RPC method ${method} is not routed`
-              : chosen.unlisted?.includes(named)
-                ? "The MCP server does not offer this tool to the account this call uses now"
-                : "The workspace does not allow this MCP tool",
+          ...(verdict === "method_not_routed"
+            ? methodNotRouted(method)
+            : {
+                message: chosen.unlisted?.includes(named)
+                  ? "The MCP server does not offer this tool to the account this call uses now"
+                  : "The workspace does not allow this MCP tool",
+                agent: agentError("MCP_TOOL_NOT_ALLOWED"),
+              }),
           blockedBy: tool === null ? undefined : chosen.toolBlocks[named],
         },
         deps,
@@ -420,6 +459,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       if (recorded === "fenced") {
         return forbidden(
           "The attempt this token belongs to no longer owns its session",
+          agentError("STALE_EPOCH"),
         );
       }
       // Reconnected since the state was read: the credential may be the

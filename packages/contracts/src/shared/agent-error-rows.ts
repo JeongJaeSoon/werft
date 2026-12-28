@@ -1,7 +1,7 @@
 /**
  * What an agent is told of a failure: the words, what it does next and who can
- * change it. Imports nothing at run time: the egress proxy's image copies this
- * file, `agent-error.ts` and `error-definitions.ts`.
+ * change it. Imports no package at run time: the egress proxy's image copies
+ * this file and those `agent-error.ts` imports beside it.
  */
 
 export const AGENT_NEXT_VALUES = [
@@ -228,6 +228,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     actor: "werft",
   }),
 
+  WORKSPACE_STOPPED: told("forbidden", {
+    message:
+      "Werft did not do this: a workspace admin stopped all work of the workspace.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    actor: "person",
+  }),
+
   // GitHub, as Werft's settings and records decide it: GitHub was not asked.
   ACTIONS_OFF: inGitHubSettings(
     "Running workflows is turned off for this agent in Werft's settings. GitHub was not asked.",
@@ -285,6 +293,13 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Nothing was sent to GitHub: other writes from Werft were ahead of this one for too long.",
     next: ["retry_later"],
+    actor: "werft",
+  }),
+  GITHUB_PACKAGE_REFUSED: told("forbidden", {
+    message: "Werft did not ask GitHub's package registry: {why}.",
+    next: ["ask_person", "fix_call"],
+    who: "workspace_admin",
+    where: "workspace_github",
     actor: "werft",
   }),
   GITHUB_SETTINGS_UNSUPPORTED: told("unavailable", {
@@ -399,6 +414,26 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     where: "workspace_network",
     actor: "werft",
   }),
+  ADDRESS_CERTIFICATE_UNVERIFIED: told("outside", {
+    message:
+      "Werft did not send this request to {host}: the certificate of that address could not be verified.",
+    next: ["stop"],
+    actor: "service",
+  }),
+  ADDRESS_NOT_CONNECTED: told("outside", {
+    message:
+      "Werft allowed the connection to {host}, and no connection could be made. Nothing was sent there.",
+    next: ["retry_later"],
+    reason: "unknown",
+  }),
+  ADDRESS_NOT_READABLE: told("forbidden", {
+    message:
+      "Werft did not let this session connect to {host}: only some methods or paths are allowed there, and Werft could not check this connection's requests against them.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "workspace_network",
+    actor: "werft",
+  }),
   ADDRESS_NOT_RESOLVED: told("outside", {
     message:
       "The name {host} did not lead to an address, so nothing was sent. Whether the name is wrong or the lookup failed is not known.",
@@ -437,15 +472,21 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   CONNECTION_UPGRADE_REFUSED: final(
     "Werft did not carry this request to {host}: only plain HTTP requests go there, and this one asks to leave HTTP.",
   ),
+  GRAPHQL_LOOK_AROUND: fixable(
+    "Werft did not send this request to GitHub: a look-around run reads GitHub only through its REST API, and `gh issue`, `gh pr` and `gh api graphql` use GraphQL. `gh api repos/OWNER/REPO/issues/1` reads an issue.",
+  ),
   LOCAL_CERTIFICATE_REFUSED: told("outside", {
     message:
       "Nothing was sent to {host}: the program that asked did not take the certificate Werft reads this address's requests with.",
     next: ["fix_call"],
     actor: "service",
   }),
+  PACKAGE_HOST_DIRECT: fixable(
+    "Werft did not let this session connect to {host} directly: packages of this registry come only through the session's package settings, which the package manager has already. A registry or proxy setting that points past them has to go.{uv}",
+  ),
   PACKAGE_MALICIOUS: told("forbidden", {
     message:
-      "Werft did not download {package}: it is known to be malicious ({advisory}).",
+      "Werft did not download {package}: it is known to be malicious ({advisory}). {other}.",
     next: ["fix_call"],
     actor: "werft",
   }),
@@ -456,16 +497,15 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     actor: "werft",
   }),
   PACKAGES_OFF: told("forbidden", {
-    message:
-      "The public package registries are turned off for this agent in Werft's settings. The registry was not asked.",
-    next: ["ask_person"],
+    message: "Werft did not ask the public package registry: {why}.",
+    next: ["ask_person", "stop"],
     who: "agent_admin",
     where: "agent_connections",
     actor: "werft",
   }),
   RELEASE_TOO_NEW: told("forbidden", {
     message:
-      "Werft left {package} {version} out: it was published on {date}, and this installation uses a release once it is {days} days old. It can be installed from {from}.",
+      "Werft left {package} {version} out: it was published on {date}, and this installation uses a release once it is {days} days old. It can be installed from {from}.{note}",
     next: ["retry_later"],
     actor: "werft",
   }),
@@ -477,6 +517,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     where: "workspace_network",
     actor: "werft",
   }),
+  REQUEST_PATH_UNCLEAR: fixable(
+    "Werft did not send this request to {host}: its path has a dot or empty segment, a backslash or an encoded separator, so whether it is allowed cannot be told.",
+  ),
   WEB_SEARCH_OFF: told("forbidden", {
     message: "Web search is turned off for this agent in Werft's settings.",
     next: ["ask_person"],
@@ -484,8 +527,43 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     where: "agent_connections",
     actor: "werft",
   }),
+  WERFT_BUSY: told("unavailable", {
+    message:
+      "Werft did not send this request: too much else from this installation was under way.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
 
   // MCP servers.
+  MCP_ACCOUNT_REFUSED: told("outside", {
+    message:
+      "The MCP server did not take the account this call was sent with (HTTP 401).",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_connections",
+    actor: "service",
+  }),
+  MCP_ANSWER_UNUSABLE: told("outside", {
+    message:
+      "The MCP server was sent this call, and Werft did not pass its answer on: it could not be read, or it held a secret value that Werft had put on the call.",
+    next: ["check_first"],
+    actor: "service",
+  }),
+  MCP_TOOL_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Werft did not send this call: this tool of the MCP server is turned off or not offered here. The server was not asked.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+  MCP_UNANSWERED: told("outside", {
+    message:
+      "The MCP server did not answer this call. Whether the call arrived is not known.",
+    next: ["check_first"],
+    actor: "service",
+    reason: "unknown",
+  }),
   MCP_ACCOUNT_UNAVAILABLE: told("forbidden", {
     message:
       "Werft did not send this call: this session has no account it can use on this MCP server now. The server was not asked.",

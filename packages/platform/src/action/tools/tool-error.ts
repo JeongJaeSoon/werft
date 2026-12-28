@@ -147,6 +147,10 @@ const plainCodeOf = (reason: unknown): PlainAgentErrorCode | null => {
   return isPlainAgentErrorCode(code) ? code : null;
 };
 
+/** A refusal of GitHub work that is known by its reason alone. */
+export const gitHubRefusalError = (reason: string): AgentError =>
+  agentError(plainCodeOf(reason) ?? "FORBIDDEN");
+
 /** Who can put it right, by the state GitHub reports of the pull request. */
 const BLOCKED_NEXT: Readonly<
   Record<string, "fix_call" | "retry_later" | "ask_person">

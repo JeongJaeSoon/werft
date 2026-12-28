@@ -1185,7 +1185,7 @@ describe("a session's own git push", () => {
       ],
       [
         { toolsRefused: "shared_tools_channel_off" },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       [{ state: { readsOnly: true } }, "only reads"],
       [{ state: { turnId: null } }, "only while a turn runs"],
@@ -1839,12 +1839,12 @@ describe("a session's own git push", () => {
       [
         "the session's channel has connected tools off",
         { toolsRefused: "shared_tools_channel_off" },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       [
         "it has them off and the session's folder is being brought back, before any turn",
         { toolsRefused: "shared_tools_channel_off", state: { turnId: null } },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       ["a look-around run asks", { state: { readsOnly: true } }, "only reads"],
       ["no turn runs", { state: { turnId: null } }, "only while a turn runs"],

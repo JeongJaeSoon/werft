@@ -3006,11 +3006,13 @@ describe("runScheduler", () => {
   async function claimRefusalErrors(
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string,
   ): Promise<string[]> {
-    // What a v0.4.0 worker and a current one print when the proxy's
-    // allowlist does not name the gateway.
+    // What a v0.4.0 worker, one beside an earlier proxy and a current one
+    // print when the proxy's allowlist does not name the gateway.
     const tails = [
       "WorkerGatewayRequestError: POST /bootstrap-claim failed with HTTP 403\n    status: 403,\n      code: null,\n",
       "WorkerGatewayRequestError: POST /bootstrap-claim failed with HTTP 403: egress denied: destination is not allowlisted\n",
+      "WorkerGatewayRequestError: POST /bootstrap-claim failed with address_not_allowed: No admin has opened gateway.internal for this workspace.\n",
+      "WorkerGatewayRequestError: POST /bootstrap-claim failed with address_reserved: Werft never opens 10.0.0.7.\n",
       // Another refusal of the proxy's, with the allowlist phrase on a line
       // that is not the claim's: no allowlist advice.
       "destination is not allowlisted\nWorkerGatewayRequestError: POST /bootstrap-claim failed with HTTP 403: egress denied: 10.0.0.7 is private, not public\n",
@@ -3051,6 +3053,8 @@ describe("runScheduler", () => {
     expect(await claimRefusalErrors()).toEqual([
       `${exited}: the egress proxy refused the worker's bootstrap-claim (HTTP 403): ${doc}`,
       `${exited}: the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): ${doc}`,
+      `${exited}: the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): ${doc}`,
+      other,
       other,
       other,
       exited,
@@ -3067,6 +3071,8 @@ describe("runScheduler", () => {
     ).toEqual([
       `${exited}: notice {"kind":"not_allowlisted","said":"HTTP 403"}`,
       `${exited}: notice {"kind":"not_allowlisted","said":"destination is not allowlisted"}`,
+      `${exited}: notice {"kind":"not_allowlisted","said":"destination is not allowlisted"}`,
+      `${exited}: notice {"kind":"unconfirmed"}`,
       `${exited}: notice {"kind":"unconfirmed"}`,
       `${exited}: notice {"kind":"unconfirmed"}`,
       exited,
