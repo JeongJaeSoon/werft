@@ -235,7 +235,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 - R4의 `gh api`는 제목을 답하고, `update_pull_request` 뒤 GitHub의 본문은 새 글과 꼬리 하나다. `gh api -X PATCH`처럼 쓰는 호출은 거절된다.
 - R5는 `changed: true`이고 GitHub의 상태가 바뀐다. 이미 그 상태면 `changed: false`다.
 - R6은 `no_pull_request`로 거절되고 GitHub의 글은 그대로다.
-- 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 도구 호출은 MCP 허가에서 막혀 `tool_result`가 `egress token refused`다. 게이트까지 가지 않으므로 receipt가 없다.
+- 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 도구 호출은 MCP 허가에서 막혀 `tool_result`의 `error.code`가 `github_disabled`이고 `where`가 에이전트의 GitHub 탭이다. 게이트까지 가지 않으므로 receipt가 없다.
 
 ## 머지 허용 측정 (`merge_pull_request`)
 

@@ -37,6 +37,8 @@ Workspace admins and the agent's admins attach or block skills for each agent.
 
 Sessions get the agent's skills the same way whether they start from the web, Slack or the API.
 
+Attach only the skills the agent needs. Every attached skill adds its name and description to each session, and with very many the descriptions of the least used ones are dropped, which makes them harder for the agent to find.
+
 ## Configure default install for new agents
 
 With **default install** on, a skill is attached to every agent created afterwards, turned on and following the current version. It is off at first, and existing agents do not change.

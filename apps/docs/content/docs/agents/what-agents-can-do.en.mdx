@@ -1,0 +1,74 @@
+---
+title: "What you can do in conversation"
+description: What you can ask an agent about and have it do in words, and what only a person does in the console.
+---
+
+These are the things about Werft you can ask an agent, or have it do. They work in Slack channels, direct messages, web conversations and work sessions. The agent checks the asker's rights each time, and does nothing in words that the person could not do in the console.
+
+Where the table says button, the agent puts up a button and nothing changes until someone with the right presses it. Here, admins are the agent's admins, its managing team and workspace admins.
+
+## Connections and access
+
+| | What | Who |
+| --- | --- | --- |
+| Ask | Whether GitHub, Slack and MCP servers are connected | Anyone. Names are given only to admins in a direct message |
+| Ask | The addresses and packages blocked in this work, and why | Anyone |
+| Ask | All allowed addresses and the names of secrets (never their values) | Admins, in a direct message |
+| Do | [Ask to allow](/agents/network-access) a blocked address (button) | Admins. Only a workspace admin allows it |
+
+## Routines and waiting
+
+| | What | Who |
+| --- | --- | --- |
+| Ask | The [routines](/integrations/slack-use#routine), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
+| Ask | What the agent is waiting for now | Anyone |
+| Do | Create a routine or turn one back on (button) | Admins |
+| Do | Pause a routine | Admins and the person who created it |
+| Do | [Wait for a PR, CI or an answer and carry on](/sessions/waiting-and-resume#waits), or stop waiting | Anyone |
+
+## Work and records
+
+| | What | Who |
+| --- | --- | --- |
+| Ask | This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
+| Do | Start a work session, or have one carry on | Anyone who can use this agent |
+
+## Handing work to other agents
+
+| | What | Who |
+| --- | --- | --- |
+| Ask | Which agents can be handed work, what they do, and how handed-over work is going | Only agents you can use are listed |
+| Do | [Hand work to another agent](/sessions/waiting-and-resume#handoffs) | Anyone who can also use the agent that takes it |
+
+## Approvals and budget
+
+| | What | Who |
+| --- | --- | --- |
+| Ask | Approvals that are waiting, and who can answer them | Anyone |
+| Ask | Whether the budget is fine, over 80% or used up (never the amount) | Admins, in a direct message |
+
+## GitHub and help
+
+| | What | Who |
+| --- | --- | --- |
+| Do | [Push, pull requests and reviews](/integrations/github#agent-tools) | Anyone who can use this agent. What it can do follows its GitHub settings and approval rules |
+| Ask | How to use Werft | Anyone |
+
+In a channel that guests or people from another organization can read, the agent says only whether things are connected and asks you to use a direct message for the rest.
+
+## What only a person does in the console
+
+An agent cannot lift its own limits, so it does not do these even when asked.
+
+- Allow an address, or change package settings, permissions or secrets
+- Change a budget, answer an approval, or lift an emergency stop
+- Connect an MCP server, or install a skill
+- Edit or delete a routine
+
+When something is blocked, the agent says who can change it and on which screen.
+
+## Read next
+
+- [Permissions](/agents/permissions): the tools an agent can use, and approvals
+- [Allowed addresses](/agents/network-access): allow addresses and handle requests
+- [Use agents in Slack](/integrations/slack-use): call it in channels and direct messages

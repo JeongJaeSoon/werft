@@ -368,7 +368,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
   3. 끊은 Pod·hostname은 다시 등록하지 못한다. 런타임을 다시 돌리려면 새로 만든다. Kubernetes는 `kubectl -n <namespace> delete pod <seat>`, 단일 서버는 `docker stop <seat>`, `docker rm -v <seat>` 뒤 `scripts/test-ops.sh start`다.
 - **상태와 자동 정리**: 콘솔의 응답 서버 화면은 "연결됨", "응답 없음"(마지막으로 요청한 때를 함께 보인다), "연결 끊김"(사람이 끊었거나 다른 프로세스가 써서 거둔 것)을 보인다. 내려가며 연결을 끊은 서버와 같은 자리(같은 Pod나 컨테이너)가 다시 등록해 앞의 연결이 거둬진 서버는 처리 중인 턴이 없으면 목록에 나오지 않는다. 말없이 꺼진 서버는 새 서버가 떠도 "응답 없음"으로 남고, 어드민이 그 줄에서 연결을 끊는다. Kubernetes로 등록한 런타임이 하루 동안 api를 부르지 않고 처리 중인 턴이 없으면 reconciler가 목록에서 지우고 등록을 끝낸다. 다시 뜬 런타임은 새로 등록한다. 운영자가 끊은 줄, 다른 프로세스가 써서 거둔 줄, Compose(소켓)와 env 값의 줄은 저절로 빠지지 않는다. 등록과 자동 정리는 감사 기록에 남는다.
 - **엔진과 등록 자격**: 엔진 자식 프로세스는 런타임과 같은 사용자(`uid 1000`)라 등록 토큰 파일이나 등록 소켓에 닿을 수 있다. 막지는 못하지만 남는다. 같은 자리가 다시 등록하면 앞 bearer는 거둬지고 그 bearer가 쥔 턴은 끝나며, 등록한 bearer를 다른 `runtime_id`로 쓰면 api가 거둔다.
-- **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 셋(`read_thread`·`read_channel_summary`·`read_turns`, 결과 최대 `12` KiB), 이 에이전트의 작업을 찾는 `find_work`, 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
+- **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 셋(`read_thread`·`read_channel_summary`·`read_turns`, 결과 최대 `12` KiB), 이 에이전트의 작업을 찾는 `find_work`, 지금 상태를 읽는 `get_status`, Werft 문서를 찾는 `search_docs`와 사용법을 읽는 `read_skill`, 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
 - **메모리·종료·시계**: 주제 세션은 `10`분 유휴 또는 `96` KiB 초과 시 초기화되며 기본 `2560Mi` 컨테이너에서 `8`개 세션을 유지한다. SIGTERM 시 진행 중 턴을 최대 `150`초 lease까지 마치고 종료한다(유예 `165`초). `api`·`slack`·DB 호스트 시계는 NTP로 맞춘다.
 
 ## 설정 문서 가져오기·내보내기

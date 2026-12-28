@@ -44,8 +44,11 @@ flowchart TD
 | 여러 세션을 읽기 전에 볼 수 있는 곳을 모으기 | `session-viewer.ts`의 `viewerFor` |
 | 대화의 문을 조회 조건으로 바꾸기 | `conversation-visibility.ts`의 `conversationSeenBy` |
 | 세션의 문과 공유 범위를 조회 조건으로 바꾸기 | `session-shares.ts`의 `sessionVisibleTo` |
+| 답이 올라갈 자리의 모두가 볼 수 있는 것만 고르기 | `place-readers.ts`의 `sessionToldTo`, `conversationToldTo` |
 
 세션 하나의 판정과 목록은 `sessionVisibleTo` 하나를 쓴다. 그래서 목록에 나오는 것과 상세가 여는 것이 어긋나지 않는다.
+
+에이전트가 다른 대화나 세션에서 있던 일을 말할 때는 부탁한 사람만 볼 수 있어서는 모자라다. 답을 읽는 사람이 모두 볼 수 있어야 한다. `sessionToldTo`와 `conversationToldTo`는 답이 올라갈 자리와 부탁한 사람을 받아, 그 자리의 모두에게 열린 것인지와 부탁한 사람이 볼 수 있는 것인지(`sessionVisibleTo`, `conversationSeenBy`)를 함께 묻는다. 에이전트의 지난 작업을 찾는 `find_work`가 이 조건을 `WHERE`에 넣는다. 받은 작업은 `agent_work_reads`에 남기고, 답을 올리기 직전에 그 자리에 회사 밖 사람이 생겼는지 다시 본다.
 
 ## 에이전트와의 관계가 여는 것
 

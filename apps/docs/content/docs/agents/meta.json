@@ -2,6 +2,7 @@
   "title": "에이전트",
   "pages": [
     "create",
+    "what-agents-can-do",
     "instructions-and-roles",
     "permissions",
     "network-access",
