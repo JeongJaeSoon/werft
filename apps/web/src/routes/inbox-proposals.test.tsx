@@ -363,7 +363,7 @@ test("a start that fails keeps both buttons to press again", async () => {
   const user = await setupUser();
   const detail = await panel();
   await user.click(await within(detail).findByRole("button", { name: "시작" }));
-  await within(detail).findByRole("alert");
+  await screen.findByRole("alert");
   expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
   await user.click(within(detail).getByRole("button", { name: "시작" }));
   await waitFor(() =>
@@ -559,7 +559,7 @@ test("a refused skip leaves the row and says so", async () => {
   await user.click(
     await within(detail).findByRole("button", { name: "넘기기" }),
   );
-  expect(await within(detail).findByRole("alert")).toBeTruthy();
+  expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByRole("link", { name: /보안 경고/ })).toBeTruthy();
 });
 

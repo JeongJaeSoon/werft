@@ -1867,7 +1867,7 @@ describe("둘러보기의 열린 제안", () => {
     const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     const user = await setupUser();
     await user.click(within(row).getByRole("button", { name: "시작" }));
-    await within(row).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(within(row).getByRole("button", { name: "시작" }));
     expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
     const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
@@ -1906,7 +1906,7 @@ describe("둘러보기의 열린 제안", () => {
     const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     const user = await setupUser();
     await user.click(within(row).getByRole("button", { name: "시작" }));
-    expect((await within(row).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
     );
   });
@@ -1942,7 +1942,7 @@ describe("둘러보기의 열린 제안", () => {
     );
     const row = await rowOf("남을 것");
     await user.click(within(row).getByRole("button", { name: "넘기기" }));
-    expect(await within(row).findByRole("alert")).toBeDefined();
+    expect(await screen.findByRole("alert")).toBeDefined();
     expect(screen.getByText("남을 것")).toBeDefined();
   });
 });

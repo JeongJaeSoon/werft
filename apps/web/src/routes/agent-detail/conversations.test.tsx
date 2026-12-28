@@ -1256,7 +1256,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       });
       const { user, part } = await openDetail();
       await user.click(within(part).getByRole("button", { name: "시작" }));
-      expect((await within(part).findByRole("alert")).textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
       );
     });

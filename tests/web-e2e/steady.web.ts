@@ -256,9 +256,8 @@ describe("a proposal's [시작] and [넘기기]", () => {
   const boxes = async (page: Page) => {
     const place = buttons(page);
     return Promise.all(
-      ["시작", "넘기기"].map((name) =>
-        place.getByRole("button", { name, exact: true }).boundingBox(),
-      ),
+      // By place: one at work is read by what it does, not by its label.
+      [0, 1].map((at) => place.getByRole("button").nth(at).boundingBox()),
     );
   };
   const said = (result: string, reason?: string) => (route: Route) =>
@@ -288,18 +287,42 @@ describe("a proposal's [시작] and [넘기기]", () => {
             });
             await button.waitFor();
             await page.evaluate(() => document.fonts.ready);
+            await page.waitForTimeout(500);
             const write = holdWrite(page);
             const before = await boxes(page);
             await button.click();
             const route = await await write;
             expect(await boxes(page)).toEqual(before);
             await answer(route);
-            await place.locator("[role=status], [role=alert]").waitFor();
+            // A press that can be made again is answered in a note.
+            const again = answer === failed || answer === forbidden;
+            await (again
+              ? note(page)
+              : place.locator("[role=status]")
+            ).waitFor();
             expect(await boxes(page)).toEqual(before);
           } finally {
             await page.context().close();
           }
         }, 30_000);
+
+  test("a proposal from before titles is cut to one line, within a phone's width", async () => {
+    const page = await open(linked, PLACES["on its routine"], 390);
+    try {
+      const list = page.getByRole("region", { name: /^열린 제안/ });
+      await list.getByRole("listitem").nth(1).waitFor();
+      expect(
+        await list.evaluate((it) =>
+          [...it.querySelectorAll("li, li *")].flatMap((part) => {
+            const { right, height } = part.getBoundingClientRect();
+            return right > innerWidth - 16 ? [part.textContent, height] : [];
+          }),
+        ),
+      ).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
   test("on a phone they share the window's width, and an account not linked is told before a press without moving them", async () => {
     const shown = [];

@@ -896,6 +896,10 @@ function OpenProposals({
 }
 
 /** What a proposal says, when it was made and where its run looked. */
+// A column that may wrap is as wide as its longest line, not as the row.
+const PROPOSAL_ROW =
+  "flex-col flex-nowrap items-stretch px-0 text-control" as const;
+
 function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   const { t, locale } = useI18n();
   const goal = goalPastTitle(proposal);
@@ -1019,10 +1023,7 @@ function UnpostedProposals({
               const reason = item.unposted_reason ?? null;
               const why = labelOf(UNPOSTED_REASON, reason);
               return (
-                <RowListItem
-                  key={item.id}
-                  className="flex-col items-stretch px-0 text-control"
-                >
+                <RowListItem key={item.id} className={PROPOSAL_ROW}>
                   <ProposalWords proposal={item} />
                   <Alert>
                     <AlertDescription>
@@ -1068,7 +1069,7 @@ function ProposalRow({
 }) {
   const { t } = useI18n();
   return (
-    <RowListItem className="flex-col items-stretch px-0 text-control">
+    <RowListItem className={PROPOSAL_ROW}>
       <ProposalWords proposal={proposal} />
       <ProposalAnswers
         agentId={agentId}

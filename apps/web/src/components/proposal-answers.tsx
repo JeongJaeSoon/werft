@@ -6,7 +6,7 @@ import type {
   TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Button, Link, Text } from "@werft-ai/ui";
+import { Button, Link, RefusalNote, Text } from "@werft-ai/ui";
 import { type ReactNode, useId, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import {
@@ -58,7 +58,8 @@ function useUnlinked(teamId: string | undefined): boolean | undefined {
  * presses it in its thread, and its [Skip]. What is known to stand in the way
  * is said before a press. The buttons keep their place and size whatever the
  * answer is: what it came to is said beside them, and stays once the proposal
- * is read again as started.
+ * is read again as started. A press that failed can be made again, so a note
+ * says that.
  */
 export function ProposalAnswers({
   agentId,
@@ -87,14 +88,14 @@ export function ProposalAnswers({
   const queryClient = useQueryClient();
   const noteId = useId();
   const unlinked = useUnlinked(teamId);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"start" | "skip" | null>(null);
   const [said, setSaid] = useState<StartTaskProposalResponse | null>(null);
   const [failed, setFailed] = useState<MessageKey | null>(null);
   // Someone who has to link their account presses again after.
   const ended = said !== null && said.reason !== "unlinked";
 
-  const send = async (press: () => Promise<void>) => {
-    setBusy(true);
+  const send = async (which: "start" | "skip", press: () => Promise<void>) => {
+    setBusy(which);
     setSaid(null);
     setFailed(null);
     try {
@@ -106,7 +107,7 @@ export function ProposalAnswers({
           : "error.UNKNOWN",
       );
     }
-    setBusy(false);
+    setBusy(null);
   };
   const readAgain = () =>
     Promise.all(
@@ -118,7 +119,7 @@ export function ProposalAnswers({
     );
   const start = async () => {
     let answer: StartTaskProposalResponse | null = null;
-    await send(async () => {
+    await send("start", async () => {
       answer = await unwrap(
         client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
           params: { path: { id: agentId, proposal_id: proposalId } },
@@ -135,7 +136,7 @@ export function ProposalAnswers({
     await readAgain();
   };
   const skip = () =>
-    send(async () => {
+    send("skip", async () => {
       await unwrap(
         client.POST("/v1/task-proposals/{proposal_id}/skip", {
           params: { path: { proposal_id: proposalId } },
@@ -145,26 +146,24 @@ export function ProposalAnswers({
       await readAgain();
     });
 
-  const note: { role?: "alert" | "status"; text: ReactNode } | null = failed
-    ? { role: "alert", text: t(failed) }
-    : ended
-      ? { role: "status", text: startResultText(t, said.result) }
-      : open && (unlinked || said)
-        ? {
-            ...(said && { role: "status" as const }),
-            text: (
-              <>
-                {t("agent.conversations.proposal.start.unlinked")}{" "}
-                <Link asChild underline="always">
-                  <RouterLink to="/account" hash="linked-accounts">
-                    {t("dm.composer.slackLink")}
-                  </RouterLink>
-                </Link>
-              </>
-            ),
-          }
-        : null;
-  const held = busy || ended || !open;
+  const note: { role?: "status"; text: ReactNode } | null = ended
+    ? { role: "status", text: startResultText(t, said.result) }
+    : open && (unlinked || said)
+      ? {
+          ...(said && { role: "status" as const }),
+          text: (
+            <>
+              {t("agent.conversations.proposal.start.unlinked")}{" "}
+              <Link asChild underline="always">
+                <RouterLink to="/account" hash="linked-accounts">
+                  {t("dm.composer.slackLink")}
+                </RouterLink>
+              </Link>
+            </>
+          ),
+        }
+      : null;
+  const held = busy !== null || ended || !open;
   const startHeld = held || unlinked === true;
   return (
     <div data-window-answers className="flex min-w-0 flex-col gap-1.5">
@@ -177,6 +176,7 @@ export function ProposalAnswers({
           <Button
             type="button"
             size="sm"
+            busy={busy === "start" && t("common.working")}
             aria-disabled={startHeld || undefined}
             aria-describedby={note ? noteId : undefined}
             once={true}
@@ -191,6 +191,7 @@ export function ProposalAnswers({
               type="button"
               size="sm"
               variant="secondary"
+              busy={busy === "skip" && t("common.working")}
               aria-disabled={held || undefined}
               // The next proposal's [Skip] takes this one's place.
               once={true}
@@ -209,6 +210,7 @@ export function ProposalAnswers({
           {note.text}
         </Text>
       ) : null}
+      {failed ? <RefusalNote>{t(failed)}</RefusalNote> : null}
     </div>
   );
 }
