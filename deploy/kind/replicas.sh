@@ -594,7 +594,7 @@ left_off() {
 drained() {
   local saved="$1" told="$2" turn=1 sid node cause="" left="" _
   # A repository made inside the workspace is what no checkpoint takes.
-  local nested='{"id":"drain-nested","final":"nested","steps":[{"tool":"Bash","input":{"description":"make a repository","command":"git init -q nested && git -C nested -c user.name=kind -c user.email=kind@example.invalid commit -q --allow-empty -m nested"}}]}'
+  local nested='{"id":"drain-nested","final":"nested","steps":[{"tool":"Bash","input":{"description":"make a repository","command":"git init -q nested && touch nested/file"}}]}'
   if [ "$saved" = t ]; then
     sid="$(post "$PORT_A" /v1/sessions "$(jq -nc --arg r "$KIND_AGENT_ID" \
       '{agent_id: $r, repository_id: "sample-app", message: "GATE-SPEC {\"id\":\"drain-saved\",\"steps\":[],\"final\":\"saved\"}"}')" | jq -r .session_id)"
