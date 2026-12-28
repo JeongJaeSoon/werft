@@ -5,11 +5,11 @@ const isLetter = (code: number) => (code | 32) >= 97 && (code | 32) <= 122;
 const isVowel = (code: number) => "aeiouy".includes(String.fromCharCode(code));
 
 /**
- * Meant to be no fewer tokens than a Claude model reads `text` as. A token is at least a
- * byte of UTF-8, and only a word's letters are counted as fewer: three to two
- * tokens where it is written as words are, in small letters and with vowels
- * among them. English took a third of a token a letter when measured. The
- * space before a word is part of it.
+ * Meant to be no fewer tokens than a Claude model reads `text` as. A token is
+ * at least a byte of UTF-8, and only a word's letters are counted as fewer:
+ * three to two tokens where it is written as words are, in small letters and
+ * with vowels among them. A page of English and numbers took a third of a
+ * token a character when measured. The space before a word is part of it.
  */
 export function textTokens(text: string): number {
   let tokens = 0;

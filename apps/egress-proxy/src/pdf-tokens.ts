@@ -52,13 +52,14 @@ type Font = {
 };
 type TextState = { font: Font | undefined; size: number; spacing: number };
 
-/** Text for the longest prompt was read: what is left cannot add to it. */
-class PromptFilled extends Error {}
-
 class PdfText {
   private readonly fonts = new Map<Dict, Font>();
   private readonly shown = new Set<Stream>();
   private counted = 0;
+  /** Text for the longest prompt was read: what is left cannot add to it. */
+  get fillsPrompt(): boolean {
+    return this.counted >= MAX_PROMPT_TOKENS;
+  }
 
   constructor(private readonly file: PdfFile) {}
 
@@ -258,7 +259,7 @@ class PdfText {
     }
     const tokens = 1 + textTokens(line);
     this.counted += tokens;
-    if (this.counted >= MAX_PROMPT_TOKENS) throw new PromptFilled();
+    if (this.fillsPrompt) throw new Error("a whole prompt");
     return tokens;
   }
 
@@ -434,9 +435,11 @@ export function pdfTokenBound(
   bytes: Buffer,
   budget: ReadingBudget,
 ): number | null {
+  let text: PdfText | undefined;
   try {
-    return FILE_TOKENS + new PdfText(new PdfFile(bytes, budget)).tokens();
-  } catch (error) {
-    return error instanceof PromptFilled ? MAX_PROMPT_TOKENS : null;
+    text = new PdfText(new PdfFile(bytes, budget));
+    return FILE_TOKENS + text.tokens();
+  } catch {
+    return text?.fillsPrompt ? MAX_PROMPT_TOKENS : null;
   }
 }
