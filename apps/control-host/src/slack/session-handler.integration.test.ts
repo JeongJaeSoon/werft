@@ -14441,6 +14441,11 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   test("a member who may stop the running turn and no more is told that the work may go on", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER", "member");
+    // Nothing else is in line.
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")));
     await deliver(
       fixture,
       post(at(1), { user: "U0MEMBER", text: `<@${BOT_USER}> 그만` }),
