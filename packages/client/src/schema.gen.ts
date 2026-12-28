@@ -14289,6 +14289,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
                 session_allow?: {
                     tool_name: string;
@@ -14408,6 +14415,13 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                classifier_limit?: {
+                    /** @enum {string} */
+                    kind: "in_a_row" | "in_all";
+                    count: number;
+                    reason: string;
+                };
                 /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
                 session_allow?: {
                     tool_name: string;
@@ -14524,6 +14538,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */
@@ -14680,6 +14701,13 @@ export interface components {
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
+                        reason: string;
+                    };
+                    /** @description Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then. */
+                    classifier_limit?: {
+                        /** @enum {string} */
+                        kind: "in_a_row" | "in_all";
+                        count: number;
                         reason: string;
                     };
                     /** @description What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field. */

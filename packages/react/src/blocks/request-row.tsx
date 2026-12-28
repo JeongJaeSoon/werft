@@ -31,7 +31,12 @@ import {
 } from "../components/session/question-card.tsx";
 import { ToAgentNote } from "../components/session/to-agent-note.tsx";
 import { sessionRuleWords } from "./request-rules.ts";
-import { openedTitle, requestTitle, waitedWords } from "./request-words.tsx";
+import {
+  classifierMessages,
+  openedTitle,
+  requestTitle,
+  waitedWords,
+} from "./request-words.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
 const MINUTE = 60_000;
@@ -130,8 +135,11 @@ function Lapsed({
 /** What a call would do, the whole of it, with why it is asked. */
 export function RequestCall({
   request,
+  over = false,
 }: {
   readonly request: PermissionRequest;
+  /** Nobody can answer it any more: nothing is said of what an allow does. */
+  readonly over?: boolean;
 }) {
   const { t } = useBlockText();
   const place = request.summary?.folder;
@@ -139,14 +147,8 @@ export function RequestCall({
   return (
     <>
       <ClassifierNote
-        classifier={request.classifier}
-        messages={{
-          blocked: t("session.pending.classifierBlocked"),
-          unavailable: t("session.pending.classifierUnavailable"),
-          reason: (reason) => t("session.pending.classifierReason", { reason }),
-          unavailableReason: t("session.pending.classifierUnavailableReason"),
-          once: t("session.pending.classifierOnce"),
-        }}
+        request={request}
+        messages={classifierMessages(t, over)}
       />
       <CallView
         tool={request.tool}
@@ -365,7 +367,7 @@ export function PermissionRow({
         />
       }
     >
-      <RequestCall request={request} />
+      <RequestCall request={request} over={expired} />
       {expired ? null : <Waits request={request} now={now} />}
     </RequestLine>
   );

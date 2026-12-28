@@ -112,7 +112,7 @@ export function SettledRequestLine({
         )}
       >
         {request.kind === "permission" ? (
-          <RequestCall request={request} />
+          <RequestCall request={request} over={true} />
         ) : (
           request.questions.map((question) => (
             <p

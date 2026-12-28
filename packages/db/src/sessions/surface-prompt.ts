@@ -1,4 +1,6 @@
 import {
+  type ClassifierLimit,
+  classifierLimitSchema,
   type PermissionClassifier,
   pendingQuestionSchema,
   permissionClassifierSchema,
@@ -31,6 +33,7 @@ export async function surfacePromptOf(
     questions?: unknown;
     remember_offer?: unknown;
     classifier?: unknown;
+    classifier_limit?: unknown;
     folder?: unknown;
   };
   if (stored.kind !== "permission" || typeof stored.tool !== "string") {
@@ -59,7 +62,7 @@ export async function surfacePromptOf(
       folder: stored.folder,
     }),
     ...rememberOfferOf(stored.remember_offer),
-    ...classifierOf(stored.classifier),
+    ...classifierOf(stored),
     expiresAt: expiresAt.toISOString(),
   };
 }
@@ -81,9 +84,15 @@ function rememberOfferOf(
   };
 }
 
-function classifierOf(
-  stored: unknown,
-): { classifier: PermissionClassifier } | object {
-  const parsed = permissionClassifierSchema.safeParse(stored);
-  return parsed.success ? { classifier: parsed.data } : {};
+function classifierOf(stored: {
+  classifier?: unknown;
+  classifier_limit?: unknown;
+}): { classifier?: PermissionClassifier; classifierLimit?: ClassifierLimit } {
+  const parsed = permissionClassifierSchema.safeParse(stored.classifier);
+  if (!parsed.success) return {};
+  const limit = classifierLimitSchema.safeParse(stored.classifier_limit).data;
+  return {
+    classifier: parsed.data,
+    ...(limit === undefined ? {} : { classifierLimit: limit }),
+  };
 }

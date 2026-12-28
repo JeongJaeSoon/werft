@@ -346,10 +346,15 @@ describe("what the session lists of its requests", () => {
     const { sessionId } = await askingSession({
       ...REMEMBERED_PERMISSION,
       classifier: { verdict: "blocked", reason: "it reaches outside" },
+      classifier_limit: { kind: "in_a_row", count: 3, reason: "outside" },
     });
     const [item] = (await service().listPendingRequests(owner, sessionId))
       .items;
     expect(item).not.toHaveProperty("session_allow");
+    expect(item).toMatchObject({
+      classifier: { verdict: "blocked", reason: "it reaches outside" },
+      classifier_limit: { kind: "in_a_row", count: 3, reason: "outside" },
+    });
   });
 
   test.each([

@@ -93,6 +93,16 @@ export const permissionClassifierSchema = z
   })
   .strict();
 
+// The engine asks a person once this many of its refusals came. Beside the
+// classifier, not in it: a server or a page older than this reads that one
+// whole.
+export const classifierLimitSchema = z.object({
+  kind: z.enum(["in_a_row", "in_all"]),
+  count: z.number().int().positive(),
+  reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
+});
+export type ClassifierLimit = z.infer<typeof classifierLimitSchema>;
+
 /**
  * The folder a tool call was made in, as a worker sends it: a path within the
  * session's workspace, `WORKSPACE_ROOT` for the workspace itself, null for any
@@ -141,6 +151,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     classifier: permissionClassifierSchema.optional().meta({
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
+    }),
+    classifier_limit: classifierLimitSchema.optional().meta({
+      description:
+        "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
     }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:

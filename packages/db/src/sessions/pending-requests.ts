@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  classifierLimitSchema,
   type InputWait,
   PENDING_REQUEST_KIND_VALUES,
   type PendingQuestion,
@@ -151,6 +152,7 @@ type StoredPayload =
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
+      classifier_limit?: unknown;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -514,6 +516,7 @@ function publicPendingRequest(row: {
   const classifier = permissionClassifierSchema.safeParse(
     payload.classifier,
   ).data;
+  const limit = classifierLimitSchema.safeParse(payload.classifier_limit).data;
   const offer = rememberRuleSchema
     .array()
     .min(1)
@@ -530,6 +533,7 @@ function publicPendingRequest(row: {
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(limit === undefined ? {} : { classifier_limit: limit }),
     ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
   };
 }
