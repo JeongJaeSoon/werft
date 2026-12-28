@@ -9,6 +9,7 @@
  *   bun run scripts/lib/object-store-cli.ts upload <dir> [<skip-keys-file>]
  *   bun run scripts/lib/object-store-cli.ts count
  *   bun run scripts/lib/object-store-cli.ts versions
+ *   bun run scripts/lib/object-store-cli.ts read <key> <version> <out-file>
  *   bun run scripts/lib/object-store-cli.ts create-only-check
  *
  * Environment: S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
@@ -426,6 +427,21 @@ async function main(argv: readonly string[]): Promise<number> {
         console.log(`${count} ${bytes}`);
         return 0;
       }
+      // Bytes to <out-file>, the legal hold (ON or OFF) on stdout; exit 1
+      // when that version is not there. tests/e2e/restore-resume.sh reads by it.
+      case "read": {
+        const [key, version, out] = args;
+        if (!key || !version || !out) return usage();
+        const chunks = await objects.stream(key, version);
+        if (chunks === undefined) {
+          console.error(`read: ${key} has no version ${version}`);
+          return 1;
+        }
+        await writeChunks(chunks, out);
+        const head = await objects.head(key, version);
+        console.log(head?.held === true ? "ON" : "OFF");
+        return 0;
+      }
       case "create-only-check":
         return await createOnlyCheck(client, bucket);
       default:
@@ -438,7 +454,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: object-store-cli.ts download <dir> [<prefix>] | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | versions | create-only-check",
+    "usage: object-store-cli.ts download <dir> [<prefix>] | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | versions | read <key> <version> <out> | create-only-check",
   );
   return 2;
 }
