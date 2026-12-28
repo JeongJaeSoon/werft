@@ -12,7 +12,6 @@ export type {
   ApprovalLayout,
   SessionAction,
   SessionActionProps,
-  SessionHostMenu,
 } from "./session-actions.tsx";
 export {
   CarriedConversation,
@@ -37,6 +36,7 @@ export {
   SessionGlanceRename,
   SessionGlanceShare,
 } from "./session-glance.tsx";
+export type { SessionHostMenu } from "./session-host-menu.ts";
 export { CarryingSessionInfo } from "./session-info.tsx";
 export {
   type NamedSessionListProps,

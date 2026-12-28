@@ -63,6 +63,7 @@ import {
   QuestionRow,
 } from "./request-row.tsx";
 import { requestTitle, waitedWords } from "./request-words.tsx";
+import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -1033,20 +1034,6 @@ export interface SessionControlsProps extends SessionActionProps {
       }
     | undefined;
 }
-
-/**
- * The host's items in the ⋯ menu of a session's head. `close` closes the menu
- * and returns its button, for a dialog the item opens to focus on close.
- */
-export interface SessionHostMenu {
-  /** Among the session's commands, ahead of the one that ends it. */
-  readonly beforeEnd?: SessionMenuItems | undefined;
-  readonly items?: SessionMenuItems | undefined;
-  /** An admin's, under a line of their own. */
-  readonly adminItems?: SessionMenuItems | undefined;
-}
-type MenuClose = () => HTMLButtonElement | null;
-type SessionMenuItems = (close: MenuClose) => ReactNode;
 
 const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 

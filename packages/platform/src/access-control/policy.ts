@@ -47,7 +47,6 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approval, approvesEach } from "./approvers.ts";
-import type { Caller } from "./caller.ts";
 import {
   channelCeilingAdmits,
   channelCeilingScopes,
@@ -70,6 +69,7 @@ import {
   type IdentityReader,
   type IdentityReading,
   noAgentAuthority,
+  SEES_NO_CONVERSATION,
   type SessionAccess,
   workspaceWideSessions,
 } from "./policy-readers.ts";
@@ -115,27 +115,6 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 };
 
 export const POLICY_VERSION = "m17";
-
-const SEES_NO_CONVERSATION: ConversationViewer = {
-  userId: null,
-  agentIds: [],
-  presentIn: [],
-};
-
-/** conversationViewerOf for a caller; a policy without it lets none be seen. */
-export async function conversationViewerFor(
-  authorization: Pick<AuthorizationPolicy, "conversationViewerOf">,
-  caller: Pick<Caller, "subject" | "ownerId">,
-  agentIds: readonly string[],
-): Promise<ConversationViewer> {
-  return (
-    (await authorization.conversationViewerOf?.(
-      caller.subject,
-      caller.ownerId,
-      agentIds,
-    )) ?? SEES_NO_CONVERSATION
-  );
-}
 
 export interface AuthorizationPolicy {
   /**

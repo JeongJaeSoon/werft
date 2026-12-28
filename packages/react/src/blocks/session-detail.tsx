@@ -91,7 +91,6 @@ import {
   type SessionActionProps,
   SessionComposer,
   SessionControls,
-  type SessionHostMenu,
 } from "./session-actions.tsx";
 import { SessionCarried } from "./session-carry.tsx";
 import {
@@ -110,6 +109,7 @@ import {
   handedCost,
   wentOnFrom,
 } from "./session-handoffs.tsx";
+import type { SessionHostMenu } from "./session-host-menu.ts";
 import {
   type RoutineScheduleText,
   SessionHeadLine,

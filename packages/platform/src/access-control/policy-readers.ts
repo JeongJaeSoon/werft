@@ -6,9 +6,33 @@ import type {
   WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { SessionShareStore } from "../sessions/ports/session-share-store.ts";
+import type { Caller } from "./caller.ts";
+import type { AuthorizationPolicy } from "./policy.ts";
 import type { AgentAuthority } from "./ports/agent-usage-store.ts";
+import type { ConversationViewer } from "./ports/conversation-access.ts";
 
 // What the policy reads for a decision, and what it goes by without a store.
+
+export const SEES_NO_CONVERSATION: ConversationViewer = {
+  userId: null,
+  agentIds: [],
+  presentIn: [],
+};
+
+/** conversationViewerOf for a caller; a policy without it lets none be seen. */
+export async function conversationViewerFor(
+  authorization: Pick<AuthorizationPolicy, "conversationViewerOf">,
+  caller: Pick<Caller, "subject" | "ownerId">,
+  agentIds: readonly string[],
+): Promise<ConversationViewer> {
+  return (
+    (await authorization.conversationViewerOf?.(
+      caller.subject,
+      caller.ownerId,
+      agentIds,
+    )) ?? SEES_NO_CONVERSATION
+  );
+}
 
 export type IdentityReading =
   | {

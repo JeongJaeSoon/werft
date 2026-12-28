@@ -125,9 +125,8 @@ export const sessions = pgTable(
     })
       .notNull()
       .default("user"),
-    // When a person last changed the title: `user` alone also says one given
-    // at create. Null on a session renamed before this column; archiving a
-    // routine's session carries the time over from its status event.
+    // When a person last changed the title, not one given at create. Null if
+    // before this column; archiving a routine's session fills it from events.
     titleRenamedAt: timestamp("title_renamed_at", { withTimezone: true }),
     // 'none' marks a session accepted without a repository. A null
     // repository_id alone cannot say that: it already means a row from
