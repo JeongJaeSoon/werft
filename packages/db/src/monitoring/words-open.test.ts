@@ -106,6 +106,34 @@ describe("[보안] the words of a conversation's turn may leave Werft", () => {
     }
   });
 
+  test("and of its session, while no bot is recorded to be out of its channel, nor the channel disconnected", async () => {
+    const { turnId, sessionId } = await hidingThread(db, world, thread());
+    const now = async () => [
+      ...(await open(turnId)),
+      (await wordsOpenIn(db, [{ kind: "session", id: sessionId }])).size === 1,
+    ];
+    const membership = (state: string | null, of = world) =>
+      db.execute(sql`UPDATE surface_bindings SET membership = ${state}
+        WHERE id = ${of.bindingId}::uuid`);
+    // Not recorded.
+    expect(await now()).toEqual([true, true]);
+    await membership("joined");
+    expect(await now()).toEqual([true, true]);
+    for (const out of ["awaiting_invite", "join_failed", "config_error"]) {
+      await membership(out);
+      expect(await now()).toEqual([false, false]);
+    }
+    const beside = await besideAgent(db, world);
+    expect(await now()).toEqual([false, false]);
+    // Another agent's bot is in it.
+    await membership("joined", beside);
+    expect(await now()).toEqual([true, true]);
+    await db.execute(sql`UPDATE surface_bindings
+      SET status = 'revoked', revoked_at = now()
+      WHERE id IN (${world.bindingId}::uuid, ${beside.bindingId}::uuid)`);
+    expect(await now()).toEqual([false, false]);
+  });
+
   test("not once its thread is hidden, by whichever agent it was, to the end of its deletion", async () => {
     const ts = thread();
     const mine = await hidingThread(db, world, ts);
@@ -159,11 +187,12 @@ describe("[보안] the words of what read only what every admin may open leave W
   // Public when a bot was last in it, or it was last bound.
   const LEFT_CHANNEL = "C0LEFT";
   const REVOKED_CHANNEL = "C0GONE";
+  const UNRECORDED_CHANNEL = "C0UNSAID";
 
   const bound = (
     channelId: string,
     kind: string | null,
-    membership: string,
+    membership: string | null,
     status = "ready",
     by = world,
   ) =>
@@ -183,6 +212,7 @@ describe("[보안] the words of what read only what every admin may open leave W
       [ALSO_PUBLIC_CHANNEL, "public_channel", "joined", "ready"],
       [LEFT_CHANNEL, "public_channel", "awaiting_invite", "ready"],
       [REVOKED_CHANNEL, "public_channel", "joined", "revoked"],
+      [UNRECORDED_CHANNEL, "public_channel", null, "ready"],
     ] as const) {
       await bound(channelId, kind, membership, status);
     }
@@ -437,6 +467,7 @@ describe("[보안] the words of what read only what every admin may open leave W
       UNBOUND_CHANNEL,
       LEFT_CHANNEL,
       REVOKED_CHANNEL,
+      UNRECORDED_CHANNEL,
     ]) {
       expect(
         await open(
@@ -856,6 +887,21 @@ describe("[보안] the words of what read only what every admin may open leave W
     await db.execute(sql`UPDATE routine_runs SET session_id = NULL
       WHERE id = ${runId}::uuid`);
     expect(await session(begun)).toBe(false);
+  });
+
+  test("of a session no turn began, while no bot is recorded to be out of its channel, nor the channel disconnected", async () => {
+    const { conversationId } = await hidingThread(db, world, thread());
+    const run = await openedSession(db, world, world.member, conversationId);
+    await routine(run);
+    expect(await session(run)).toBe(true);
+    for (const change of [
+      sql`membership = 'awaiting_invite'`,
+      sql`membership = NULL, status = 'revoked', revoked_at = now()`,
+    ]) {
+      await db.execute(sql`UPDATE surface_bindings SET ${change}
+        WHERE id = ${world.bindingId}::uuid`);
+      expect(await session(run)).toBe(false);
+    }
   });
 
   test("of a routine's run, while what the turn that wrote the routine read is open", async () => {

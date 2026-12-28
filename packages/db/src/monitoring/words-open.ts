@@ -23,29 +23,42 @@ export type WordsPlace = {
   readonly id: string;
 };
 
+/**
+ * Whether the Slack channel of `ch`, a row with a workspace_id, team_id and
+ * channel_id, is known to be public now: a live binding says so, and a bot is
+ * in it. `unrecorded` is what it comes to where no live binding says whether
+ * one is.
+ */
+const publicNow = (ch: SQL, unrecorded: boolean): SQL => sql`(
+  ${channelKindOf(ch)} IS NOT DISTINCT FROM 'public_channel'
+  AND (SELECT count(*) > 0
+      AND coalesce(bool_or(b.membership = 'joined'), ${sql.raw(String(unrecorded))})
+    FROM surface_bindings b
+    JOIN slack_installations i ON i.id = b.installation_id
+    WHERE b.workspace_id = ${ch}.workspace_id AND i.team_id = ${ch}.team_id
+      AND b.external_surface_id = ${ch}.channel_id
+      AND b.surface_kind = 'public_channel' AND b.revoked_at IS NULL))`;
+
 // What `sessionVisibleTo` comes to for every admin of the workspace, whoever
 // they are and whichever channels they are in: the one scope that names nobody,
 // asked for in a public channel, or in none and left to a team that is still
-// there. A scope or a channel kind not known here is closed.
+// there. A scope or a channel kind not known here is closed, and so is a
+// channel no bot is in now.
 const sessionOpen: SQL = sql`(${shareScope} = 'workspace'
-  AND (${inPublicChannel} OR (${sessions}.parent_conversation_id IS NULL
+  AND ((${inPublicChannel} AND EXISTS (SELECT 1 FROM conversations pc
+      WHERE pc.id = ${sessions}.parent_conversation_id
+        AND ${publicNow(sql`pc`, true)}))
+    OR (${sessions}.parent_conversation_id IS NULL
     AND (${openToWorkspace()} OR ${openedToLiveTeam})))
   AND ${codeChannelOpenTo(sql`${sessions}.id`, [])}
   AND NOT ${sessionCleanedUp(sql`sessions.id`)})`;
 
 /**
  * Whether a row of `of` names a Slack channel that is not known to be public
- * now, by a live binding whose bot is in it; one a search found posts in too.
+ * now, one a search found posts in too.
  */
 const closedChannelIn = (of: SQL): SQL => sql`EXISTS (
-  SELECT 1 FROM (${of}) ch
-  WHERE ${channelKindOf(sql`ch`)} IS DISTINCT FROM 'public_channel'
-    OR NOT EXISTS (SELECT 1 FROM surface_bindings b
-      JOIN slack_installations i ON i.id = b.installation_id
-      WHERE b.workspace_id = ch.workspace_id AND i.team_id = ch.team_id
-        AND b.external_surface_id = ch.channel_id
-        AND b.surface_kind = 'public_channel'
-        AND b.revoked_at IS NULL AND b.membership = 'joined'))`;
+  SELECT 1 FROM (${of}) ch WHERE NOT ${publicNow(sql`ch`, false)})`;
 
 /** The ids of the channels a search found posts in, of a `found_by_search`. */
 const searchedIn = (found: SQL): SQL => sql`(
@@ -191,7 +204,7 @@ async function turnReads(
   const rows = rowsOf<{ id: string; closed: boolean; earlier: string[] }>(
     await db.execute(sql`
       SELECT t.id::text AS id, NOT (
-          ${channelKindOf(sql`oc`)} IS NOT DISTINCT FROM 'public_channel'
+          ${publicNow(sql`oc`, true)}
           AND NOT ${topicHidden("tp")}) OR ${turnGivenClosed} AS closed,
         ARRAY((SELECT p.id::text FROM conversation_turns p
           WHERE p.topic_id = t.topic_id AND p.id <> t.id
