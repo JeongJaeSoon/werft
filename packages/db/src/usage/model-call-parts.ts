@@ -25,6 +25,7 @@ import {
   readArchiveLines,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { inTurn } from "./in-turn.ts";
 import {
   askedIn,
   type Calls,
@@ -322,6 +323,27 @@ function refuseOverADay({ since, until }: ModelCallPeriod): void {
 }
 
 /**
+ * A read of moved calls keeps its connection until it has read its last part.
+ * These at once are what one screen asks, and leave the pool's other
+ * connections to every other request.
+ */
+const movedReads = inTurn(3);
+
+/**
+ * `read` at one moment, with the parts `partsAt` finds there. Whether there
+ * are any is asked first, as a read of some waits its turn before it has a
+ * connection.
+ */
+export async function withParts<T>(
+  db: Database,
+  partsAt: (db: Database) => Promise<CallPart[]>,
+  read: (tx: Database, parts: CallPart[]) => Promise<T>,
+): Promise<T> {
+  const work = () => oneMoment(db, async (tx) => read(tx, await partsAt(tx)));
+  return (await partsAt(db)).length === 0 ? work() : movedReads(work);
+}
+
+/**
  * `read` of a period, with its shelves when some of its calls were moved, and
  * without when none was.
  */
@@ -343,17 +365,20 @@ export async function withMoved<T>(
   } = {},
 ): Promise<T> {
   if (!mayBeMoved(period.since)) return read(db);
-  return oneMoment(db, async (tx) => {
-    // Of every part: a refusal must not tell that `named`, which the reader
-    // may not see, has calls.
-    const all = await partsInPeriod(tx, reader, period);
-    if (all.length === 0) return read(tx);
-    if (!anyLength) refuseOverADay(asked);
-    const parts =
-      named === undefined
+  return withParts(
+    db,
+    async (at) => {
+      // Of every part: a refusal must not tell that `named`, which the reader
+      // may not see, has calls.
+      const all = await partsInPeriod(at, reader, period);
+      if (all.length > 0 && !anyLength) refuseOverADay(asked);
+      return named === undefined
         ? all
         : all.filter(({ namedIds }) => namedIds.includes(named));
-    if (parts.length === 0) return read(tx);
-    return read(tx, await shelvesOf(tx, reader, lines, parts, named));
-  });
+    },
+    async (tx, parts) =>
+      parts.length === 0
+        ? read(tx)
+        : read(tx, await shelvesOf(tx, reader, lines, parts, named)),
+  );
 }
