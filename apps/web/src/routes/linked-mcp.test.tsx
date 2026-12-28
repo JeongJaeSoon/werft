@@ -18,6 +18,8 @@ import { markMcpSignIn, mcpSignInOf } from "./mcp-sign-in-mark.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
+type User = Awaited<ReturnType<typeof setupUser>>;
+
 const LIST = "/v1/linked-accounts/mcp-servers";
 const DOCS = randomUUID();
 const AT = "2026-12-24T00:00:00.000Z";
@@ -42,10 +44,13 @@ const server = (
   tool_count: null,
   ...over,
 });
-const signedIn = (over: Parameters<typeof server>[0] = {}) =>
+const signedIn = (
+  over: Parameters<typeof server>[0] = {},
+  connection: Parameters<typeof server>[1] = {},
+) =>
   server(
     { tool_count: 7, ...over },
-    { state: "active", auth_kind: "oauth", connected_at: AT },
+    { state: "active", auth_kind: "oauth", connected_at: AT, ...connection },
   );
 
 const routes = (items: readonly PersonalMcpConnection[]) => ({
@@ -53,14 +58,29 @@ const routes = (items: readonly PersonalMcpConnection[]) => ({
   "GET /v1/auth/me": () => json(200, me()),
   [`GET ${LIST}`]: () => json(200, { items }),
 });
-const rowOf = async (name: string) =>
-  (await screen.findByText(name)).closest("li") as HTMLElement;
-const buttonsOf = (row: HTMLElement) =>
-  within(row)
-    .queryAllByRole("button")
-    .map((button) => button.textContent);
 const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
+
+const rowOf = async (name: string) =>
+  (await screen.findByRole("button", { name })).closest("li") as HTMLElement;
+/** Opens a connected server's row. */
+async function openRow(user: User, name: string) {
+  await user.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("dialog", { name });
+}
+/** Opens the list of what is left to connect. */
+async function pick(user: User) {
+  await user.click(
+    await screen.findByRole("button", { name: /^계정 연결 \(\d+\)$/ }),
+  );
+  return screen.findByRole("dialog", { name: "계정 연결" });
+}
+/** Picks a server there, which opens what the person agrees to. */
+async function agreement(user: User, name = "docs") {
+  const left = await pick(user);
+  await user.click(within(left).getByRole("button", { name }));
+  return screen.findByRole("dialog", { name: `${name}에 내 계정 연결` });
+}
 
 const CONSENT = [
   "내 계정은 DM과 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다. 채널의 답은 내가 올리기를 눌러야 스레드에 올라갑니다.",
@@ -69,31 +89,29 @@ const CONSENT = [
   "내가 워크스페이스에서 나가면 내 연결은 지워집니다.",
 ];
 
-describe("내 계정 연결의 MCP 서버", () => {
-  test("each connection says how it stands and offers only what can be done with it", async () => {
-    const rows: [PersonalMcpConnection, string[], string[]][] = [
-      [server({ name: "both" }), ["연결 안 됨"], ["로그인", "토큰 붙여 넣기"]],
-      [
-        server({ name: "login-only", accepted_auth_kinds: ["oauth"] }),
-        ["연결 안 됨"],
-        ["로그인"],
-      ],
+describe("연동 계정의 MCP 서버", () => {
+  test("each connection's window says how it stands and offers only what can be done with it", async () => {
+    const rows: [
+      item: PersonalMcpConnection,
+      /** On its row beside the name; null when it works. */
+      state: string | null,
+      says: string[],
+      offers: string[],
+    ][] = [
       [
         signedIn({ name: "signed-in" }),
-        ["연결됨", "로그인으로 연결", "도구 7개"],
-        ["도구 다시 읽기", "연결 해제"],
+        null,
+        ["로그인으로 연결", "7"],
+        ["닫기", "도구 다시 읽기", "연결 해제"],
       ],
       [
         server(
           { name: "pasted", bearer_last4: "abcd" },
           { state: "active", auth_kind: "bearer", connected_at: AT },
         ),
-        [
-          "연결됨",
-          "토큰으로 연결 · 끝 네 글자 abcd",
-          "도구 목록을 아직 읽지 못해",
-        ],
-        ["도구 다시 읽기", "연결 해제"],
+        "도구를 읽지 못함",
+        ["토큰으로 연결", "abcd", "도구 목록을 아직 읽지 못해"],
+        ["닫기", "도구 다시 읽기", "연결 해제"],
       ],
       [
         server(
@@ -104,18 +122,21 @@ describe("내 계정 연결의 MCP 서버", () => {
             reauth_reason: "invalid_grant",
           },
         ),
-        ["다시 로그인 필요", "저장한 로그인을 더 쓸 수 없습니다"],
-        ["다시 로그인", "연결 해제"],
+        "다시 로그인 필요",
+        ["저장한 로그인을 더 쓸 수 없습니다"],
+        ["닫기", "다시 로그인", "연결 해제"],
       ],
       [
         signedIn({ name: "no-agent", unusable: "no_agent" }),
-        ["지금 쓸 수 없음", "에이전트가 이 서버를 쓰지 않습니다"],
-        ["연결 해제"],
+        "지금 쓸 수 없음",
+        ["에이전트가 이 서버를 쓰지 않습니다"],
+        ["닫기", "연결 해제"],
       ],
       [
         signedIn({ name: "layer-off", unusable: "layer_off" }),
-        ["지금 쓸 수 없음", "이 서버의 개인 계정을 껐습니다"],
-        ["연결 해제"],
+        "지금 쓸 수 없음",
+        ["이 서버의 개인 계정을 껐습니다"],
+        ["닫기", "연결 해제"],
       ],
       [
         server(
@@ -126,8 +147,9 @@ describe("내 계정 연결의 MCP 서버", () => {
             reauth_reason: "invalid_grant",
           },
         ),
-        ["지금 쓸 수 없음"],
-        ["연결 해제"],
+        "지금 쓸 수 없음",
+        ["에이전트가 이 서버를 쓰지 않습니다"],
+        ["닫기", "연결 해제"],
       ],
     ];
     const items = rows.map(([item]) => ({ ...item, server_id: randomUUID() }));
@@ -135,18 +157,62 @@ describe("내 계정 연결의 MCP 서버", () => {
       expect(personalMcpConnectionSchema.safeParse(item).success).toBe(true);
     }
     renderAt("/account", routes(items));
-    for (const [{ name }, says, offers] of rows) {
-      const row = await rowOf(name);
-      for (const text of says) expect(row.textContent).toContain(text);
-      expect([name, buttonsOf(row)]).toEqual([name, offers]);
+    const user = await setupUser();
+    for (const [{ name }, state, says, offers] of rows) {
+      const status = (await rowOf(name)).querySelector(
+        '[data-slot="status-text"]',
+      );
+      expect([name, status?.textContent ?? null]).toEqual([name, state]);
+      const dialog = await openRow(user, name);
+      for (const text of says) expect(dialog.textContent).toContain(text);
+      expect([
+        name,
+        within(dialog)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ]).toEqual([name, offers]);
+      await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
   });
 
-  test("without a server to connect to, it says so", async () => {
-    renderAt("/account", routes([]));
-    expect(
-      await screen.findByText("내 계정을 연결할 수 있는 서버가 없습니다."),
-    ).toBeTruthy();
+  test("a server an admin has not made ready is listed with the reason, and cannot be picked", async () => {
+    const { api } = renderAt(
+      "/account",
+      routes([
+        server({
+          name: "google-drive",
+          accepted_auth_kinds: ["oauth"],
+          icon: { kind: "brand", brand: "google_drive" },
+          sign_in_ready: false,
+        }),
+        server({
+          server_id: randomUUID(),
+          name: "calendar",
+          accepted_auth_kinds: ["oauth"],
+          sign_in_ready: false,
+        }),
+      ]),
+    );
+    const user = await setupUser();
+    const dialog = await pick(user);
+    for (const name of ["Google Drive", "calendar"]) {
+      const button = within(dialog).getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.closest("li")?.textContent).toContain(
+        "어드민이 먼저 준비해야 합니다",
+      );
+      await user.click(button);
+      expect(screen.getByRole("dialog") === dialog).toBe(true);
+    }
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("a sign-in an admin has not made ready leaves a token to paste", async () => {
+    renderAt("/account", routes([server({ sign_in_ready: false })]));
+    const dialog = await agreement(await setupUser());
+    expect(within(dialog).getByLabelText("내 토큰")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "로그인" })).toBeNull();
   });
 
   test("signing in reads out what it is for, then leaves for the server's sign-in as the person", async () => {
@@ -157,11 +223,7 @@ describe("내 계정 연결의 MCP 서버", () => {
         json(200, { authorization_url: authorization, expires_at: AT }),
     });
     const user = await setupUser();
-    const row = await rowOf("docs");
-    await user.click(
-      within(row).getByRole("button", { name: "docs에 내 계정으로 로그인" }),
-    );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await agreement(user);
     expect(
       within(dialog)
         .getAllByRole("listitem")
@@ -175,7 +237,7 @@ describe("내 계정 연결의 MCP 서버", () => {
     expect(mcpSignInOf(DOCS)).toEqual({ kind: "person" });
   });
 
-  test("a pasted token goes out once, under the same consent, and the row is read again", async () => {
+  test("a pasted token goes out once, under the same consent, and the list is read again", async () => {
     const token = randomUUID();
     let items = [server()];
     const { api, services } = renderAt("/account", {
@@ -192,12 +254,10 @@ describe("내 계정 연결의 MCP 서버", () => {
       },
     });
     const user = await setupUser();
+    const dialog = await agreement(user);
     await user.click(
-      within(await rowOf("docs")).getByRole("button", {
-        name: "docs에 내 토큰 붙여 넣기",
-      }),
+      within(dialog).getByRole("button", { name: "토큰 붙여 넣기" }),
     );
-    const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByRole("listitem")).toHaveLength(4);
     await user.type(within(dialog).getByLabelText("내 토큰"), token);
     await user.click(
@@ -207,9 +267,13 @@ describe("내 계정 연결의 MCP 서버", () => {
       await screen.findByText("docs에 내 계정을 연결했습니다."),
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect((await rowOf("docs")).textContent).toContain(token.slice(-4));
+    expect(await rowOf("docs")).toBeTruthy();
     expect(writes(api.calls).map(({ body }) => body)).toEqual([{ token }]);
     expect(services.queryClient.getMutationCache().getAll()).toEqual([]);
+    // The button it started from is still there for the keyboard.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toStartWith("계정 연결"),
+    );
   });
 
   test("a sign-in the key service stopped says so in the dialog", async () => {
@@ -218,12 +282,7 @@ describe("내 계정 연결의 MCP 서버", () => {
       [`POST ${LIST}/${DOCS}/oauth/start`]: () => keyServiceError(),
     });
     const user = await setupUser();
-    await user.click(
-      within(await rowOf("docs")).getByRole("button", {
-        name: "docs에 내 계정으로 로그인",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await agreement(user);
     await user.click(
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
@@ -239,12 +298,7 @@ describe("내 계정 연결의 MCP 서버", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(
-      within(await rowOf("docs")).getByRole("button", {
-        name: "docs에 내 계정으로 로그인",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await agreement(user);
     await user.click(
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
@@ -256,7 +310,12 @@ describe("내 계정 연결의 MCP 서버", () => {
   });
 
   test("disconnecting asks first, and says when the service kept the permission", async () => {
-    let items = [signedIn()];
+    let items = [
+      signedIn(
+        {},
+        { account: { email: "sy@example.com", service_account: false } },
+      ),
+    ];
     const { api } = renderAt("/account", {
       ...routes([]),
       [`GET ${LIST}`]: () => json(200, { items }),
@@ -266,18 +325,48 @@ describe("내 계정 연결의 MCP 서버", () => {
       },
     });
     const user = await setupUser();
+    expect((await rowOf("docs")).textContent).toContain("sy@example.com");
+    const details = await openRow(user, "docs");
     await user.click(
-      within(await rowOf("docs")).getByRole("button", {
-        name: "docs에서 내 계정 연결 해제",
-      }),
+      within(details).getByRole("button", { name: "연결 해제" }),
     );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", {
+      name: "docs에서 내 계정 연결을 해제할까요?",
+    });
     expect(writes(api.calls)).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
     expect(
       await screen.findByText(/연결된 앱 설정에서 권한을 직접 지우세요/),
     ).toBeTruthy();
-    expect((await rowOf("docs")).textContent).toContain("연결 안 됨");
+    expect(await screen.findByText("연결한 계정이 없습니다")).toBeTruthy();
+  });
+
+  test("reading the tools again says so and refuses in the window", async () => {
+    let refuse = true;
+    renderAt("/account", {
+      ...routes([signedIn()]),
+      [`POST ${LIST}/${DOCS}/tools/refresh`]: () =>
+        refuse
+          ? apiError(400, "BAD_REQUEST", "refused", false, {
+              reason_code: "layer_off",
+            })
+          : json(200, signedIn()),
+    });
+    const user = await setupUser();
+    const details = await openRow(user, "docs");
+    const again = within(details).getByRole("button", {
+      name: "도구 다시 읽기",
+    });
+    await user.click(again);
+    expect(
+      await within(details).findByText("이 서버는 개인 계정을 받지 않습니다."),
+    ).toBeTruthy();
+    refuse = false;
+    await user.click(again);
+    expect(
+      await screen.findByText("docs의 도구를 다시 읽었습니다."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("the person's sign-in finishes on their own connection and comes back here", async () => {

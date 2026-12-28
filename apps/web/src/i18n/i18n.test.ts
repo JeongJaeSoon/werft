@@ -132,6 +132,7 @@ import {
   githubUserLinkJa,
   githubUserLinkKo,
 } from "./github-user-link.ts";
+import { googleDriveEn, googleDriveJa, googleDriveKo } from "./google-drive.ts";
 import {
   hiddenConversationsEn,
   hiddenConversationsJa,
@@ -368,8 +369,53 @@ describe("i18n", () => {
         expect(catalog[key]).not.toContain(platformGuidance[locale]);
         expect(catalog[key]).toContain(notSeen[locale]);
       }
-      expect(catalog["agent.card.identityHint"]).toContain("CLAUDE.md");
     }
+  });
+
+  // An agent may have no repository, so a sentence that sends someone to a
+  // repository file first names the agent's instructions or says "if".
+  test("agent guidance names the instructions, and a repository only as a condition", () => {
+    const words = {
+      ko: {
+        instructions: "에이전트 지침",
+        ifRepository: /저장소를 (쓰는|연결)/,
+      },
+      en: {
+        instructions: "agent instructions",
+        ifRepository: /[Ii]f the agent works in|connect a repository/i,
+      },
+      ja: {
+        instructions: "エージェントへの指示",
+        ifRepository: /リポジトリを(使う|接続)/,
+      },
+    } as const;
+    for (const locale of LOCALES) {
+      const catalog = catalogs[locale];
+      for (const key of [
+        "agent.card.identityHint",
+        "slack.judgments.knobs",
+        "slack.judgments.noRepository",
+      ] as const)
+        expect(catalog[key].toLowerCase(), `${locale} ${key}`).toContain(
+          words[locale].instructions.toLowerCase(),
+        );
+      for (const key of [
+        "agent.instructions.intro",
+        "slack.judgments.noRepository",
+      ] as const) {
+        const [before = "", after] = catalog[key].split("AGENTS.md");
+        expect(after, `${locale} ${key}`).toBeDefined();
+        expect(before, `${locale} ${key}`).toMatch(words[locale].ifRepository);
+      }
+    }
+  });
+
+  test("files a session made are named as result files, not by their folder", () => {
+    for (const locale of LOCALES)
+      for (const [key, text] of Object.entries(catalogs[locale]))
+        expect(text, `${locale} ${key}`).not.toMatch(
+          /out\/ ?(の)?(파일|files?|ファイル)/,
+        );
   });
 
   test("every locale has exactly the Korean keys", () => {
@@ -957,6 +1003,7 @@ describe("i18n", () => {
         githubKo,
         githubDeliveriesKo,
         githubUserLinkKo,
+        googleDriveKo,
         agentGitHubKo,
         agentInstructionsKo,
         agentAccessKo,
@@ -1047,6 +1094,7 @@ describe("i18n", () => {
         githubJa,
         githubDeliveriesJa,
         githubUserLinkJa,
+        googleDriveJa,
         agentGitHubJa,
         agentInstructionsJa,
         agentAccessJa,
@@ -1137,6 +1185,7 @@ describe("i18n", () => {
         githubEn,
         githubDeliveriesEn,
         githubUserLinkEn,
+        googleDriveEn,
         agentGitHubEn,
         agentInstructionsEn,
         agentAccessEn,

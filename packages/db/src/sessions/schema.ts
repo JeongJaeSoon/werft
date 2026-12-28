@@ -607,6 +607,8 @@ export const turns = pgTable(
     slackMessage: jsonb("slack_message").$type<SlackMessageRef>(),
     /** W3C traceparent of the API request span that queued the turn; null before 0263 or when the request was untraced. */
     traceContext: text("trace_context"),
+    /** The IANA zone of the browser the input was sent from; null off the web and when it named none that is known. */
+    timeZone: text("time_zone"),
     // Why the person or key that queued the turn could use the agent, and who
     // they were. Null before 0267, for a session without an agent, and for a
     // caller with no workspace. No foreign keys: the row is a record of what

@@ -31,7 +31,10 @@ export type PullRequestWritable = Pick<
   "maxBodyLength" | "createPullRequest" | "updatePullRequest"
 >;
 
-export type PullRequestMergeable = Pick<GitHubApi, "mergePullRequest">;
+export type PullRequestMergeable = Pick<
+  GitHubApi,
+  "getMergeConditions" | "mergePullRequest"
+>;
 
 export type Commentable = Pick<GitHubApi, "maxBodyLength" | "upsertComment">;
 

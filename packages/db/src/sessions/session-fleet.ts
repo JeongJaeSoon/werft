@@ -179,6 +179,18 @@ export const lastTurnCutOff = (
       ? LAST_TURN_CUT_OFF
       : not(LAST_TURN_CUT_OFF);
 
+/** Those of the sessions `ids` whose last turn was cut off. */
+export async function cutOffSessions(
+  db: Database,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF));
+  return new Set(rows.map(({ id }) => id));
+}
+
 /**
  * GET /v1/sessions/counts' figures over the sessions `listed` keeps: the live
  * statuses are counted to the end, the ones that pile up (idle, cut off,

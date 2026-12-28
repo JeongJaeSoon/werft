@@ -48,7 +48,7 @@ export type SlackPostFootReader = (
   rendered: SurfacePostFoot["rendered"];
   /** Null when there is nothing to say under it. */
   foot: FootLine | null;
-  /** What the post says in place of its own words. */
+  /** What Werft says in place of the post's own words. */
   instead?: SlackSaid;
   /** The post was to stand until its answer came, which it did. */
   gone?: true;

@@ -17,7 +17,7 @@ import { OpenAPIPage } from "@/components/api-page";
 import { HomeHero } from "@/components/home-hero";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
-import { MovedRedirect } from "@/components/moved-redirect";
+import { AnchorRedirect, MovedRedirect } from "@/components/moved-redirect";
 import mascot from "@/images/werft-mascot-480.webp";
 import {
   i18n,
@@ -38,9 +38,10 @@ export default async function Page(props: Props) {
   const { lang, slug = [] } = await props.params;
   if (!isLocale(lang)) return <LocaleRedirect path={legacyPath(lang, slug)} />;
   const page = source.getPage(slug, lang);
+  const move = moveAt(slug);
   if (!page) {
-    const move = moveAt(slug);
-    if (move) return <MovedRedirect move={move} lang={lang} />;
+    if (move?.to)
+      return <MovedRedirect move={{ ...move, to: move.to }} lang={lang} />;
     notFound();
   }
 
@@ -95,6 +96,7 @@ export default async function Page(props: Props) {
         </>
       )}
       <DocsBody>
+        {move ? <AnchorRedirect move={move} lang={lang} /> : null}
         {fallback ? (
           <Callout type="info">{messages[lang].untranslated}</Callout>
         ) : null}
@@ -159,10 +161,19 @@ function legacyPath(first: string, rest: string[]): string {
 }
 
 export function generateStaticParams() {
-  checkMoves(
-    (slugs) => source.getPage(slugs, i18n.defaultLanguage) !== undefined,
-  );
-  const moved = [...moves.keys()].map(slugsOf);
+  checkMoves((slugs) => {
+    if (!source.getPage(slugs, i18n.defaultLanguage)) return undefined;
+    return i18n.languages.flatMap((lang) => {
+      const data = source.getPage(slugs, lang)?.data;
+      return data && "toc" in data
+        ? data.toc.map((item) => item.url.slice(1))
+        : [];
+    });
+  });
+  // An entry without `to` is a page that stays; it is generated as one.
+  const moved = [...moves]
+    .filter(([, move]) => move.to !== undefined)
+    .map(([from]) => slugsOf(from));
   const legacy = [
     ...source.getPages(i18n.defaultLanguage).map((page) => page.slugs),
     ...moved,

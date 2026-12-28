@@ -39,6 +39,7 @@ import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
+import { googleDriveEn } from "./google-drive.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
 import { inboxEn } from "./inbox.ts";
@@ -300,7 +301,7 @@ export const slackEn = {
   "slack.judgments.hintOn":
     "A conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
-    "If judgments come too often or too rarely, adjust Propose first or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
+    "If judgments come too often or too rarely, adjust Propose first or the agent instructions. The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
     "Only workspace admins and this agent's admins see its judgments.",
   "slack.judgments.loading": "Loading judgments",
@@ -348,7 +349,7 @@ export const slackEn = {
   "slack.judgments.noSnapshot":
     "The current settings were made before instructions were kept, so judgments use the fixed criteria only. Saving a change to the settings picks up the repository's instructions.",
   "slack.judgments.noRepository":
-    "Judgment instructions come from the repository's AGENTS.md. Connect a repository to use them.",
+    "Judgments use the agent instructions. If you connect a repository, its AGENTS.md is used as well.",
   "slack.judgments.instructions":
     "M1 instructions: settings {settings}, commit {commit}",
   "slack.judgments.instructionsAbsent":
@@ -561,6 +562,7 @@ export const en: Record<MessageKey, string> = {
   ...githubEn,
   ...githubDeliveriesEn,
   ...githubUserLinkEn,
+  ...googleDriveEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
   ...agentAccessEn,

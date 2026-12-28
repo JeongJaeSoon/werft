@@ -167,6 +167,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
 | `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエスト用プールで DB 接続を受け取るために並んだ時間。空いている接続をすぐに受け取れば 0 で、待つのをやめたものも数えます。worker の heartbeat 用プールは数えません。この時間が延びたら、リクエストは DB ではなく接続を待っています。プールの大きさは[データベース接続](/run-server/self-hosting/reference/database#api-풀의-크기)にあります |
 | `werft_malicious_packages_blocked_total` | counter | なし | セッションが取得しようとして拒否された、[悪意があると知られているパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)のバージョンの数。セッションの実行試行一つにつき、同じバージョンは一度だけ数えます。どのパッケージかは失敗した `fetch_package` receipt にあります |
+| `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンのエンジンを別の応答サーバーが持っていたため、新しいエンジンで始めたスレッドの次のターンの数。その応答サーバーが再起動した場合も数えます。答えは変わらず、エンジンの起動時間が余分にかかります |
 
 <a id="otlp-이름" />
 ## OTLP の名前
@@ -236,6 +237,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
 | `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
+| `werft_conversation_topic_sessions_moved_total` | `werft.conversation.topic_sessions.moved` | `{turn}` |
 
 <a id="라벨-규칙" />
 ## label の規則

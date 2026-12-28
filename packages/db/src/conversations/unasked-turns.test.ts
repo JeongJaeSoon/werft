@@ -353,24 +353,33 @@ describe("the unasked turn of a judgment that spoke", () => {
     ).toBe("issued");
   });
 
-  test("a post a person handed to an agent makes none; another post of its batch handed on does not matter", async () => {
+  test("a post an agent took up from a person's emoji makes none; one only handed to it, or another post of its batch taken up, does not matter", async () => {
     const at = await place();
     const judgmentId = await spoke(at);
-    const hand = (postTs: string) =>
-      createPostgresSlackEmojiStore(db).claim({
+    const hand = async (postTs: string, taken: boolean) => {
+      const ask = { ts: `2${postTs}`, agentId: randomUUID() };
+      await createPostgresSlackEmojiStore(db).claim({
         workspaceId: WORKSPACE,
         teamId: TEAM,
         channelId: CHANNEL,
         postTs,
         ask: "take",
-        ts: "200.000001",
-        agentId: randomUUID(),
+        ...ask,
       });
-    await hand("100.000001");
+      if (!taken) return;
+      await client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+           channel_id, ts, kind, session_id)
+         VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+        [WORKSPACE, ask.agentId, TEAM, CHANNEL, ask.ts, randomUUID()],
+      );
+    };
+    await hand("100.000001", true);
     expect((await issue(at, judgmentId).issued).outcome).toBe("handed");
     expect((await turnsOf()).rows).toEqual([]);
     await client.exec("DELETE FROM slack_emoji_asks");
-    await hand("100.000002");
+    await hand("100.000001", false);
+    await hand("100.000002", true);
     expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
   });
 
@@ -1593,13 +1602,13 @@ describe("a reply that calls another agent alone", () => {
         body: BODY,
         slackUserId: "U0P",
         rule: { decision: "skip", reason: "addressed_to_other_user" },
-        waitMs: 30_000,
+        waitMs: 0,
         sessionId: randomUUID(),
         stopKeyPrefix: "slack-stop:",
         ...(mentioned ? { mentioned } : {}),
       });
     const other = randomUUID();
-    for (const postTs of [REPLY, "100.000006"]) {
+    for (const postTs of [REPLY, "100.000006", "100.000007"]) {
       await createPostgresSlackEmojiStore(db).claim({
         workspaceId: WORKSPACE,
         teamId: TEAM,
@@ -1610,14 +1619,29 @@ describe("a reply that calls another agent alone", () => {
         agentId: other,
       });
     }
-    // Not taken up yet: it may still come to nothing.
-    expect(await look(REPLY)).toBe("waiting");
+    // Not with its agent yet: judged as any other, no longer than that takes.
+    expect(await look("100.000007")).toBe("waiting");
+    expect(await look("100.000007")).toBe("session");
+    const turnId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6)`,
+      [turnId, WORKSPACE, other, at.conversationId, at.topicId, randomUUID()],
+    );
     await client.query(
       `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
          channel_id, ts, kind, conversation_turn_id)
        SELECT workspace_id, agent_id, team_id, channel_id, ts, 'mention', $1
        FROM slack_emoji_asks`,
-      [randomUUID()],
+      [turnId],
+    );
+    expect(await look(REPLY)).toBe("waiting");
+    expect(await look(REPLY)).toBe("waiting");
+    await client.query(
+      `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+         ended_at = now() WHERE id = $1`,
+      [turnId],
     );
     expect(await look(REPLY)).toBe("quiet");
     expect(await look("100.000006", true)).not.toBe("quiet");

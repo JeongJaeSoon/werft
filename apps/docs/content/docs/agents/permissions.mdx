@@ -46,6 +46,8 @@ GitHub로 가는 `git push`는 서버가 받아 판정한다. 첨부 저장소 p
 - **자동 거절**: 키·인증서 파일 쓰기, 비밀 파일 이름을 적은 읽기·`git add`·`git commit`·`cp`·`mv`, `git -c`·`git config` 범위/파일/별칭(`alias.*`, 작업 공간의 `git config user.name` 등은 허용), `gh` 인증·별칭·확장·클론·내려받기·파일 전송 `gh api`, 감싼 셸(`bash -c` 등).
 - **사람에게 묻기**: `.git`·`.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기, 그 밖의 `.env.*`·`credentials` 파일 쓰기, `sed -i`·`w`, 다른 폴더·저장소를 가리키거나 파일을 밖에 쓰는 `git`·`git add -f`, 숨김 파일을 뒤지는 `rg`, 다른 폴더를 가리키는 테스트·빌드.
 
+셸 명령이 거절되면 에이전트는 어떤 까닭으로 막혔고 대신 무엇을 쓰면 되는지를 함께 받아, 되는 방법이 있으면 되묻지 않고 그 방법으로 이어 간다. 없으면 무엇을 하지 못했고 사람이 무엇을 하면 되는지를 한 번 말한다. 이 안내에는 명령에 적힌 값이 들어가지 않고, 거절되던 명령이 허용되지도 않는다.
+
 셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`, `cp .env.example app.local`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. 견본(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`)은 Read로 읽히고, `auto`에서는 견본이라는 이유로 묻지 않는다. 다른 모드에서는 셸로 읽거나 복사할 때와 쓸 때 묻는다.
 
 엔진이 쪼갤 수 없는 긴 줄(heredoc 포함)은 줄 전체를 목록과 맞춘다. 목록 밖 명령(`curl`, `python`, `tee`), 끝까지 해석하지 못하는 복합 줄(`&&` 뒤 리다이렉션·heredoc, 치환, pipe), 작업 공간 밖이나 `.claude/`·`.vscode/`·`.mcp.json` 같은 dot 경로 쓰기는 모두 사람에게 권한 요청으로 간다. 플랫폼이 대신 승인하지 않으며, 실제 경계 보호는 작업 공간 컨테이너 격리, egress authorizer, GitHub 브랜치 보호가 맡는다.
@@ -317,7 +319,29 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 ## 워크스페이스 MCP 서버 [#workspace-mcp-servers]
 
-워크스페이스 어드민이 **설정 › 연결·도구 › MCP 서버**에 등록한 원격 MCP 서버는 웹·API·Slack을 포함해 모든 에이전트가 기본으로 쓴다. 에이전트 관리자는 에이전트 **연결** 탭에서 서버를 끌 수 있으며, 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켜거나 새로 등록한 서버는 새 세션에는 바로, 이미 시작한 세션에는 다음 턴부터 적용된다(돌고 있는 턴은 시작할 때의 서버 목록으로 끝난다). 호출자 제한에 MCP 서버 목록이 있으면 목록 밖 서버는 세션을 시작할 때와 턴마다 빠진다.
+워크스페이스 어드민이 **설정 › 연결·도구 › MCP 서버**에 등록한 원격 MCP 서버는 웹·API·Slack을 포함해 모든 에이전트가 기본으로 쓴다. 에이전트 관리자는 에이전트 **연결** 탭에서 서버를 끌 수 있으며, 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켜거나 새로 등록한 서버는 새 세션에는 바로, 이미 시작한 세션에는 다음 턴부터 적용된다(돌고 있는 턴은 시작할 때의 서버 목록으로 끝난다). 호출자 제한에 MCP 서버 목록이 있으면 목록 밖 서버는 세션을 시작할 때와 턴마다 빠진다. Google Drive를 연결하는 순서와 Google이 묻는 확인 요청은 [Google Drive 연동](/integrations/google-drive)에 있다.
+
+### 업무 도구 붙이기 [#common-mcp-servers]
+
+자주 쓰는 업무 도구는 만든 회사가 MCP 서버를 운영한다. 아래 주소는 2026년 12월에 각 회사의 문서에서 확인한 것이다. 연결이 되지 않으면 그 문서에서 지금 주소를 본다.
+
+| 도구 | 서버 URL | client | 출처 |
+| --- | --- | --- | --- |
+| Notion | `https://mcp.notion.com/mcp` | 저절로 만들어진다 | [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
+| Linear | `https://mcp.linear.app/mcp` | 저절로 만들어진다 | [Linear](https://linear.app/docs/mcp) |
+| Jira, Confluence | `https://mcp.atlassian.com/v2/mcp` | 저절로 만들어진다 | [Atlassian](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) |
+| Intercom | `https://mcp.intercom.com/mcp` (유럽은 `https://mcp.eu.intercom.com/mcp`) | 저절로 만들어진다 | [Intercom](https://developers.intercom.com/docs/guides/mcp) |
+| Asana | `https://mcp.asana.com/v2/mcp` | 직접 만든다 | [Asana](https://developers.asana.com/docs/using-asanas-mcp-server) |
+| HubSpot | `https://mcp.hubspot.com` | 직접 만든다 | [HubSpot](https://developers.hubspot.com/ai-tools/mcp) |
+
+어드민이 다음 순서로 붙인다.
+
+1. **설정 › 연결·도구 › MCP 서버**에서 **서버 등록**을 누른다. **서버 URL**에 주소를 넣고 **탐색**을 누르면 서버가 요구하는 인증이 나온다.
+2. **이름**을 `notion`처럼 소문자 영문으로 적고 **등록**을 누른다. 목록에서 그 이름을 눌러 서버 화면을 연다.
+3. client를 직접 만들어야 하는 도구는 그 회사의 화면에서 OAuth client를 만들고, 서버의 **client 설정**에 client id와 secret을 넣는다. 그 창에 보이는 redirect URI를 그 회사의 client에 등록한다.
+4. **연결**을 누르고 에이전트가 쓸 계정으로 로그인한다. 모든 에이전트가 이 계정으로 읽고 쓰므로, 구성원 누구나 봐도 되는 것만 볼 수 있는 계정을 쓴다.
+5. 서버 화면의 **도구 권한**에서 메일 보내기나 일정 만들기처럼 **쓰는 도구를 허용**으로 바꾸고 **도구 권한 저장**을 누른다. 새로 등록한 서버는 읽는 도구만 쓸 수 있어, 이것을 하지 않으면 에이전트는 찾아보기만 하고 만들거나 보내지 못한다.
+6. 에이전트에게 "새 작업으로 시작해서 …"라고 시켜 본다.
 
 ### 작업 세션에만 실린다
 
@@ -410,7 +434,7 @@ Slack DM과 웹 세션은 그 턴에 말을 보탠 사람이 모두 지금 에�
 
 ### 내 계정 [#workspace-mcp-personal-account]
 
-내 Slack DM과 나만 보는 웹 세션에서 에이전트가 내 계정으로 MCP 서버를 쓰게 할 수 있다. 채널 스레드에서는 [먼저 물은 뒤](#slack-account-card) 쓴다. **내 계정 › 내 계정 연결**의 **MCP 서버**에서 로그인하거나 token을 넣어 연결하고, 같은 자리에서 해제한다. 목록에는 내가 쓸 수 있는 에이전트가 쓰는 서버가 나온다. 연결해 둔 서버는 지금 쓸 수 없어도 까닭과 함께 나오며, 그때는 연결 해제만 할 수 있다. 저장한 로그인 정보는 어드민도 보거나 바꿀 수 없고, 내 계정에만 있는 도구의 이름은 다른 사람의 화면에 나오지 않는다. 그런 도구에는 서버의 미설정 도구 기본값이 적용된다.
+내 Slack DM과 나만 보는 웹 세션에서 에이전트가 내 계정으로 MCP 서버를 쓰게 할 수 있다. 채널 스레드에서는 [먼저 물은 뒤](#slack-account-card) 쓴다. **내 계정 › 연동 계정**에서 **계정 연결**을 누르고 서버를 골라 로그인하거나 token을 넣어 연결하고, 해제는 목록에서 그 줄을 눌러 한다. 고르는 창에는 내가 쓸 수 있는 에이전트가 쓰는 서버가 나온다. 연결해 둔 서버는 지금 쓸 수 없어도 목록에 까닭과 함께 나오며, 그때는 연결 해제만 할 수 있다. 저장한 로그인 정보는 어드민도 보거나 바꿀 수 없고, 내 계정에만 있는 도구의 이름은 다른 사람의 화면에 나오지 않는다. 그런 도구에는 서버의 미설정 도구 기본값이 적용된다.
 
 내 계정은 아래가 모두 맞는 호출에만 쓴다. 하나라도 아니거나 확인하지 못하면 위 표의 다음 계정을 쓴다.
 

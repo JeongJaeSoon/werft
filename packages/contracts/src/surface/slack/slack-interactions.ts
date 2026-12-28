@@ -20,6 +20,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * before only tells the presser to use Allow or Deny.
    */
   permissionAllowNote: "permission.allow_note",
+  /**
+   * An option of the MCP server that asks about the call, numbered; the
+   * value's `o` is the option. So is `permissionAllow`'s on such a card.
+   */
+  permissionAllowChoice: "permission.allow_choice",
   permissionDeny: "permission.deny",
   questionOption: "question.option",
   questionOpen: "question.open",

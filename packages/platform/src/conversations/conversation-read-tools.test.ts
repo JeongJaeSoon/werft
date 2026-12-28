@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BUDGET_SHORT_EVENT_MESSAGE,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationChannelRead,
   type ConversationDecision,
   type ConversationReadTool,
@@ -16,7 +17,8 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { REDACTED } from "@werft-ai/system";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import {
   type GitHubConversationReadGate,
   GitHubGateError,
@@ -145,6 +147,7 @@ function setup(
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
     withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
+    locale: "en" as "ko" | "en" | "ja",
   };
   const seen = {
     admitted: [] as unknown[],
@@ -309,6 +312,7 @@ function setup(
     sharingOf: async () => state.sharing,
     channels: {
       recheck: async () => state.withheld,
+      localeOf: async () => state.locale,
       searchCopied: async () => "look it up",
       call: async () => ({ outcome: "not_holder" }),
     },
@@ -400,6 +404,50 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
         decision: { tool: "no_reply", reason: "channel_read_withheld" },
       }),
     ]);
+  });
+});
+
+describe("a secret in what a decision says", () => {
+  test("is hidden before it is kept, and a mark with no words is in its thread's language", async () => {
+    const pat = fakeSecret("github-pat");
+    for (const [said, kept] of [
+      [`The key is ${pat}`, "The key is [Hidden key: GitHub]"],
+      [REDACTED, "[伏せた値]"],
+    ] as const) {
+      for (const decision of [
+        { tool: "reply", body: said, reason: said },
+        {
+          tool: "propose_routine",
+          body: said,
+          name: "n",
+          instructions: "i",
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          reason: said,
+        },
+        { tool: "no_reply", reason: said },
+      ] satisfies ConversationDecision[]) {
+        const s = setup();
+        s.state.locale = "ja";
+        expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+        expect(unsaid(JSON.stringify(s.seen.decisions), pat)).toContain(
+          JSON.stringify({
+            ...decision,
+            reason: kept,
+            ...("body" in decision ? { body: kept } : {}),
+          }),
+        );
+      }
+    }
+  });
+
+  test("keeps the length its row takes, though a marker is longer than a value", async () => {
+    const s = setup();
+    const body = `${"word ".repeat(3_197)}token: ${fakeSecret("strong-password").slice(0, 8)}`;
+    await s.decide({ tool: "reply", body, reason: "asked" });
+    expect(body).toHaveLength(CONVERSATION_TURN_TEXT_MAX);
+    const kept = `${body.slice(0, -8)}[Hidden `;
+    expect(s.seen.decisions).toMatchObject([{ decision: { body: kept } }]);
   });
 });
 
@@ -2086,7 +2134,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 
-  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+  test("a web turn may answer, stay quiet or start a task, and is refused a hand-off", async () => {
     const web = () =>
       turnOf({
         installationId: null,
@@ -2095,7 +2143,7 @@ describe("the decision tools as the control host answers them", () => {
     for (const decision of ALL) {
       const s = setup(web());
       s.state.tasks = [task(taskId)];
-      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
+      const allowed = decision.tool !== "route_to_task";
       expect(await s.decide(decision)).toEqual(
         allowed
           ? { outcome: "accepted" }

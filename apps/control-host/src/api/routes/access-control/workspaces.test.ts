@@ -18,6 +18,7 @@ import {
   type ChannelReadingSettingStore,
   createAuthorizationPolicy,
   type DecisionLog,
+  type GitHubSetupSkipSettingStore,
   guestUse,
   type NewAgentPackagesSettingStore,
   type Principal,
@@ -151,6 +152,14 @@ const newAgentPackages: NewAgentPackagesSettingStore = {
   },
 };
 
+const githubSkips: { workspaceId: string; skipped: boolean }[] = [];
+const githubSetupSkip: GitHubSetupSkipSettingStore = {
+  async setGitHubSetupSkipped({ workspaceId, skipped }) {
+    githubSkips.push({ workspaceId, skipped });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const channelReadingWrites: unknown[] = [];
 const channelReading: ChannelReadingSettingStore = {
   async setChannelReading({ workspaceId, setting }) {
@@ -201,6 +210,7 @@ const app = createApiApp({
       webSearch,
       publicWebRead,
       newAgentPackages,
+      githubSetupSkip,
       channelReading,
       sharedChannels,
     }),
@@ -853,6 +863,40 @@ test("[보안] what new agents start with is refused to a member before the body
   expect(newAgentPackagesWrites).toEqual([]);
 });
 
+test("[보안] only the workspace's own admin leaves GitHub out of its first steps, and a member is refused before the body is read", async () => {
+  githubSkips.length = 0;
+  const send = (cookie: string | null, body: string, workspaceId = WORKSPACE) =>
+    app.request(`/v1/workspaces/${workspaceId}/github-setup-skip`, {
+      method: "POST",
+      headers: {
+        ...(cookie === null ? {} : { Cookie: cookie }),
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body,
+    });
+  const body = JSON.stringify({ github_setup_skipped: true });
+  const statuses = [];
+  for (const sent of [
+    send(cookieFor("member"), body),
+    send(cookieFor("member"), "not json"),
+    send(null, body),
+    send(cookieFor("admin"), body, OTHER_WORKSPACE),
+    send(cookieFor("admin"), "{}"),
+    send(cookieFor("admin"), " ".repeat(REQUEST_BODY_MAX_BYTES) + body),
+  ])
+    statuses.push((await sent).status);
+  expect(statuses).toEqual([403, 403, 401, 404, 400, 413]);
+  expect(githubSkips).toEqual([]);
+
+  const saved = await send(cookieFor("admin"), body);
+  expect(await saved.json()).toEqual({
+    github_setup_skipped: true,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(githubSkips).toEqual([{ workspaceId: WORKSPACE, skipped: true }]);
+});
+
 test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
   channelReadingWrites.length = 0;
   const setting = {
@@ -970,6 +1014,7 @@ test("an API key is refused the shared channels' switches even by a policy that 
         webSearch,
         publicWebRead,
         newAgentPackages,
+        githubSetupSkip,
         channelReading,
         sharedChannels,
       }),

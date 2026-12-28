@@ -6,6 +6,14 @@ import {
   type OperationKey,
 } from "./contract.ts";
 import type { paths } from "./schema.gen.ts";
+import {
+  fetchUpload,
+  sendUpload,
+  type UploadedFile,
+  type UploadOptions,
+  type Uploads,
+  type UploadTransport,
+} from "./upload.ts";
 
 export type ApiClient = Client<paths>;
 
@@ -21,6 +29,8 @@ export interface ApiClientOptions extends ContractOptions {
   readonly credentials?: "omit" | "same-origin" | "include";
   /** Sent with every request and every event stream. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** Defaults to `fetch`, which cannot say how much of a file is sent. */
+  readonly upload?: UploadTransport;
 }
 
 export const CSRF_HEADER_NAME = "x-requested-with";
@@ -83,24 +93,33 @@ function csrfPerCall(client: ApiClient, fallback: Credentials): ApiClient {
   return wrapped as unknown as ApiClient;
 }
 
-const policies = new WeakMap<ApiClient, ContractPolicy>();
+type Made = { readonly policy: ContractPolicy; readonly uploads: Uploads };
+const made = new WeakMap<object, Made>();
 
-/** The contract policy a client was made with; streams apply it too. */
-export function policyOf(client: ApiClient): ContractPolicy {
-  let policy: ContractPolicy | undefined;
+/** What a client was made with. */
+function madeWith(client: ApiClient): Made {
   // A client derived with Object.create (a query scope) keeps its source's.
-  for (
-    let c: object | null = client;
-    c && !policy;
-    c = Object.getPrototypeOf(c)
-  ) {
-    policy = policies.get(c as ApiClient);
+  for (let c: object | null = client; c; c = Object.getPrototypeOf(c)) {
+    const found = made.get(c);
+    if (found) return found;
   }
   // Falling back to "off" would turn a strict test client into an unchecked
   // one without a word.
-  if (!policy) throw new TypeError("client was not made by createApiClient");
-  return policy;
+  throw new TypeError("client was not made by createApiClient");
 }
+
+/** The contract policy a client was made with; streams apply it too. */
+export const policyOf = (client: ApiClient): ContractPolicy =>
+  madeWith(client).policy;
+
+/** Keeps a file with the server, to be sent with a message by its `id`. */
+export const uploadFile = (
+  client: ApiClient,
+  file: Blob,
+  name: string,
+  options: UploadOptions = {},
+): Promise<UploadedFile> =>
+  sendUpload(madeWith(client).uploads, file, name, options);
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const credentials = options.credentials ?? "same-origin";
@@ -112,7 +131,25 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   });
   const client = csrfPerCall(base, credentials);
   const policy = contractPolicy(options);
-  policies.set(client, policy);
+  made.set(client, {
+    policy,
+    uploads: {
+      request: () =>
+        new Request(`${options.baseUrl ?? ""}/v1/files`, {
+          method: "POST",
+          credentials,
+          headers: {
+            ...options.headers,
+            ...(credentials === "omit"
+              ? {}
+              : { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE }),
+          },
+        }),
+      send:
+        options.upload ??
+        fetchUpload(options.fetch ?? ((request) => fetch(request))),
+    },
+  });
   if (policy.mode !== "off") client.use(contractCheck(policy));
   return client;
 }

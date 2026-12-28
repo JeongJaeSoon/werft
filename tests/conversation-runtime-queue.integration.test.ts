@@ -69,6 +69,10 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
     const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
     // When each turn's run started and ended, on this process's clock.
     const spans = new Map<string, { start: number; end: number }>();
+    // On that clock too: when the queue had given each turn out, and when it
+    // was asked to end it.
+    const leasedAt = new Map<string, number>();
+    const endAskedAt = new Map<string, number>();
     const reported: string[] = [];
     let beats = 0;
     let host: ConversationHost | undefined;
@@ -79,12 +83,16 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
         });
-        if (turn !== null) return turn;
+        if (turn !== null) {
+          leasedAt.set(turn.turn_id, performance.now());
+          return turn;
+        }
         if (reported.length === 3) host?.stop("every turn reported");
         else await Bun.sleep(5);
         return null;
       },
       async report(turn, result) {
+        endAskedAt.set(turn.turn_id, performance.now());
         const recorded = await queue.report({
           turnId: turn.turn_id,
           leaseId: turn.lease_id,
@@ -164,20 +172,29 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
     // One topic: the second started after the first ended.
     expect(a2.start >= a1.end).toBe(true);
 
-    // The queue's rows say the same of the leases: the other topic's was
-    // taken while the first turn was out, the same topic's after it ended.
+    // The queue itself held them so: the other topic's was given out while the
+    // first turn was out, the same topic's only once its end was asked for. The
+    // times in the rows are read before their statements, which wait for one
+    // another, so they do not tell.
+    const at = (times: Map<string, number>, turn: { turn_id: string }) => {
+      const found = times.get(turn.turn_id);
+      if (found === undefined) throw new Error(`no time of ${turn.turn_id}`);
+      return found;
+    };
+    expect([
+      at(leasedAt, other) < at(endAskedAt, first),
+      at(leasedAt, first) < at(endAskedAt, other),
+      at(leasedAt, second) > at(endAskedAt, first),
+    ]).toEqual([true, true, true]);
+
     // A beat moved each lease's end; the end it was given was kept.
     const { rows } = await pool.query<{
       turn_id: string;
       state: string;
       outcome: unknown;
-      leased_at: Date;
-      ended_at: Date;
       beaten: boolean;
     }>(
-      `SELECT turn_id, state, outcome,
-              coalesce(lease_ends_by, lease_expires_at) - ${CONVERSATION_TURN_LEASE_MS} * interval '1 millisecond' AS leased_at,
-              ended_at, lease_ends_by IS NOT NULL AS beaten
+      `SELECT turn_id, state, outcome, lease_ends_by IS NOT NULL AS beaten
        FROM conversation_turn_queue ORDER BY seq`,
     );
     // Each turn was told as it was taken, before its run's end.
@@ -190,14 +207,5 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
         { outcome: "completed", text: "answer" },
       ]),
     );
-    const [rowA1, rowA2, rowB1] = rows;
-    if (rowA1 === undefined || rowA2 === undefined || rowB1 === undefined) {
-      throw new Error("three rows were expected");
-    }
-    expect([
-      rowB1.leased_at < rowA1.ended_at,
-      rowA1.leased_at < rowB1.ended_at,
-    ]).toEqual([true, true]);
-    expect(rowA2.leased_at >= rowA1.ended_at).toBe(true);
   }, 120_000);
 });

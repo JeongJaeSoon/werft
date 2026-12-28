@@ -153,7 +153,9 @@ function gatewayAt(
   const served =
     place === undefined
       ? memoryOf()
-      : createMemoryService(createMemoryStoreWith(db, readers, "disabled"));
+      : createMemoryService(
+          createMemoryStoreWith(db, readers, "disabled", async () => {}),
+        );
   return testWorkerGateway(db, CATALOG, {
     ...(memory ? { memory: served } : {}),
     ...(place === undefined
@@ -166,6 +168,7 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,

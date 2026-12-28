@@ -5,6 +5,7 @@ import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
 import {
   answerLanguage,
   hidingIsAskedFor,
+  MEMORY_SEEN_FROM_HERE,
   resumeNotice,
 } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -106,7 +107,7 @@ describe("the answer language", () => {
       });
       const { append } = systemPrompt as { append?: string };
       expect(append).toBe(
-        `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${answerLanguage(setting)}`,
+        `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${answerLanguage(setting)}`,
       );
       for (const text of [...said, PIECE]) expect(append).toContain(text);
       expect(Object.hasOwn(settings as object, "language")).toBe(

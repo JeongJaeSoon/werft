@@ -103,6 +103,11 @@ import {
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
 import { type Allowed, createOwnerCardPresses } from "./slack-owner-card.ts";
+import {
+  cardActionKind,
+  permissionAnswerOf,
+  type SlackPermissionAnswer,
+} from "./slack-permission-press.ts";
 import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
 import {
   slackAlreadySaid,
@@ -227,6 +232,7 @@ const CLEAR: SlackInteractionResponse = { response_action: "clear" };
 const CARD_ACTIONS: ReadonlySet<string> = new Set([
   SLACK_INTERACTION_ACTIONS.permissionAllow,
   SLACK_INTERACTION_ACTIONS.permissionAllowSession,
+  SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
   SLACK_INTERACTION_ACTIONS.permissionDeny,
   SLACK_INTERACTION_ACTIONS.questionOption,
   SLACK_INTERACTION_ACTIONS.pushApprove,
@@ -637,11 +643,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     { caller, pressed }: Allowed,
     value: SlackInteractionValue,
     body:
-      | {
-          kind: "permission";
-          decision: "allow" | "deny";
-          remember?: "session";
-        }
+      | SlackPermissionAnswer
       | { kind: "question"; answers: QuestionAnswer[] },
     card: SettleCard,
   ): Promise<string> {
@@ -1100,12 +1102,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         await notice(pressed, "noteRetired");
         return ok("note_retired");
       }
-      // Option buttons share a block, where Slack wants each id once.
-      const kind = actionId.startsWith(
-        `${SLACK_INTERACTION_ACTIONS.questionOption}:`,
-      )
-        ? SLACK_INTERACTION_ACTIONS.questionOption
-        : actionId;
+      const kind = cardActionKind(actionId);
       if (!CARD_ACTIONS.has(kind)) return ok("ignored");
       // A press names its request, so the policy reads where a tool
       // permission or question was asked. A retired push button names none.
@@ -1122,27 +1119,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
       const card = cardOf(pressed, payload)(value);
+      const permission = permissionAnswerOf(kind, value);
+      if (permission !== null) {
+        return ok(await answer(admitted, value, permission, card));
+      }
       switch (kind) {
-        case SLACK_INTERACTION_ACTIONS.permissionAllow:
-        case SLACK_INTERACTION_ACTIONS.permissionAllowSession:
-        case SLACK_INTERACTION_ACTIONS.permissionDeny:
-          return ok(
-            await answer(
-              admitted,
-              value,
-              {
-                kind: "permission",
-                decision:
-                  kind === SLACK_INTERACTION_ACTIONS.permissionDeny
-                    ? "deny"
-                    : "allow",
-                ...(kind === SLACK_INTERACTION_ACTIONS.permissionAllowSession
-                  ? { remember: "session" as const }
-                  : {}),
-              },
-              card,
-            ),
-          );
         case SLACK_INTERACTION_ACTIONS.questionOption: {
           const questions = await pendingQuestions(admitted.caller, value);
           const answers =

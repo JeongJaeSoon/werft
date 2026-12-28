@@ -11,7 +11,12 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireIdempotencyKey, requireParams } from "../errors.ts";
+import {
+  mapped,
+  requestTimeZone,
+  requireIdempotencyKey,
+  requireParams,
+} from "../errors.ts";
 import { requestTraceContext } from "./trace-context.ts";
 
 export function registerSessionCarryRoutes(
@@ -38,6 +43,7 @@ export function registerSessionCarryRoutes(
         idempotencyKey,
         body,
         ...requestTraceContext(),
+        ...requestTimeZone(context),
       }),
     );
     return jsonWithSchema(context, createSessionResponseSchema, created, 201);

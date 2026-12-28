@@ -46,6 +46,8 @@ In `default` mode, routine development work inside the session workspace runs wi
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
 - **Asks a person**: Writes under `.git`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
+When a shell command is refused, the agent is told why and what to use instead, and goes on that way without asking where there is one. Where there is none, it says once what it could not do and what a person can do. The note holds nothing of what the command said, and it allows no command that was refused.
+
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, `cp cache.env.local x`, or `cp .env.example app.local`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are readable with Read, and in `auto` being a sample is no reason to ask. In other modes a sample asks when it is written, or read or copied via shell.
 
 Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/`, `.vscode/`, and `.mcp.json` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
@@ -317,7 +319,29 @@ An agent card holds no keys. Manage keys for external APIs under [API connection
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Connections** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn. [Google Drive](/integrations/google-drive) covers how to connect Drive and the confirmations Google asks for.
+
+### Connect everyday work tools [#common-mcp-servers]
+
+Many everyday work tools have an MCP server run by the company that makes them. These addresses were checked in each company's own documentation in December 2026. If one does not connect, look up the current address there.
+
+| Tool | Server URL | Client | Source |
+| --- | --- | --- | --- |
+| Notion | `https://mcp.notion.com/mcp` | Made for you | [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
+| Linear | `https://mcp.linear.app/mcp` | Made for you | [Linear](https://linear.app/docs/mcp) |
+| Jira, Confluence | `https://mcp.atlassian.com/v2/mcp` | Made for you | [Atlassian](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) |
+| Intercom | `https://mcp.intercom.com/mcp` (Europe: `https://mcp.eu.intercom.com/mcp`) | Made for you | [Intercom](https://developers.intercom.com/docs/guides/mcp) |
+| Asana | `https://mcp.asana.com/v2/mcp` | You make it | [Asana](https://developers.asana.com/docs/using-asanas-mcp-server) |
+| HubSpot | `https://mcp.hubspot.com` | You make it | [HubSpot](https://developers.hubspot.com/ai-tools/mcp) |
+
+An admin connects one in this order.
+
+1. Under **Settings › Connections & tools › MCP servers**, click **Register server**. Put the address in **Server URL** and click **Discover** to see the sign-in the server asks for.
+2. Enter a **Name** in lowercase letters, such as `notion`, and click **Register**. Click that name in the list to open the server's screen.
+3. For a tool whose client you make, create an OAuth client on that company's site, then enter its client id and secret under **Set client** on the server. Register the redirect URI shown there on the company's client.
+4. Click **Connect** and sign in with the account the agents will use. Every agent reads and writes as this account, so use one that sees only what every member may see.
+5. Under **Tool access** on the server's screen, set the **tools that write**, such as sending mail or creating events, to **Allow**, and click **Save tool access**. A newly registered server has only its reading tools on, so without this step an agent can look things up but cannot create or send anything.
+6. Try it: ask an agent to "start a new task and …".
 
 ### Task sessions only
 
@@ -411,7 +435,7 @@ Per-tool allow and block goes by the tool's name, whichever account calls it. A 
 
 ### Your own account [#workspace-mcp-personal-account]
 
-In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts**, click **Connect account**, pick the server, and sign in or put in a token. To disconnect it, open its row in the list. The window you pick from has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
 
 Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, the next account in the table above is used.
 

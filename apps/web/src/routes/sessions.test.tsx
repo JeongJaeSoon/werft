@@ -7339,7 +7339,7 @@ describe("세션 상세 레이아웃", () => {
   const toneOf = (tab: HTMLElement) =>
     tab.querySelector("[data-tone]")?.getAttribute("data-tone") ?? null;
 
-  test("결과물 탭의 개수는 탭에 보이는 PR·성과·out/ 파일·GitHub 거절을 모두 세고, 거절이 있으면 위험 색과 이름으로 알린다", async () => {
+  test("결과물 탭의 개수는 탭에 보이는 PR·성과·결과 파일·GitHub 거절을 모두 세고, 거절이 있으면 위험 색과 이름으로 알린다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       ...outputsRoutes(SESSION_ID, 1, 1),

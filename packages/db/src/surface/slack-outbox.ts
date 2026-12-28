@@ -167,7 +167,7 @@ import {
   stopEndsRetry,
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
-import { unaskedOfHanded } from "./handed-posts.ts";
+import { unaskedOfHanded, unaskedOfTaken } from "./handed-posts.ts";
 import {
   ANSWER_LATE_CODE,
   lateAnswer,
@@ -342,7 +342,7 @@ export const addressed = (
   AND (${row}.kind = 'channel_notice' OR ${channelNotWaiting(row)})
   AND NOT ${endedByStop(row)}
   AND NOT ${silenced(row)}
-  AND NOT ${unaskedOfHanded(row)}
+  AND NOT ${unaskedOfTaken(row)}
   AND NOT ${lateOfGone(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL AND NOT ${lookAroundRowKept(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
@@ -2075,6 +2075,7 @@ export function createPostgresSlackOutboxStore(
                     SELECT coalesce(ci.team_id, ci.id::text)
                     FROM slack_installations ci WHERE ci.id = c.installation_id)))
               AND ${addressed(db, "c", noticeVersions)}
+              AND NOT ${unaskedOfHanded(sql.raw("c"))}
               -- Held while its channel is not one the agent reads.
               AND (c.kind <> 'channel_notice'
                 OR ${channelNoticeListening(sql.raw("c"), noticeVersions)})
@@ -2196,8 +2197,8 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
-              // Silenced, or its post handed to an agent, since the claim:
-              // left for closeUnaddressed to end.
+              // Silenced since the claim: left for closeUnaddressed to end.
+              // Its post handed to an agent since: that, or a later claim's.
               sql`NOT ${silenced(outboxRow('"slack_outbox"'))}`,
               sql`NOT ${unaskedOfHanded(outboxRow('"slack_outbox"'))}`,
             ),

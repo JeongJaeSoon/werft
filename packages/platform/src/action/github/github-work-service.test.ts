@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { Principal } from "@werft-ai/contracts";
+import type { GitHubRefusal, Principal } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
@@ -16,10 +17,15 @@ import {
   type GitHubWork,
   SESSION_STOPPED_REFUSAL,
 } from "../../github/ports/github-gate.ts";
+import { mergeConditions } from "../../testing/pull-request-world.ts";
 import { inProcessPushScanner } from "../../testing/push-scan.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
-import type { GitHubApi } from "../ports/github-api.ts";
+import type {
+  GitHubApi,
+  GitHubMergeConditions,
+  GitHubWorkflowJob,
+} from "../ports/github-api.ts";
 import type { PushScanResult } from "../ports/push-scan.ts";
 import {
   createGitHubWorkService,
@@ -59,8 +65,19 @@ function harness(
     secret?: string;
     scanAnswer?: () => PushScanResult;
     authorization?: AuthorizationPolicy;
+    jobs?: GitHubWorkflowJob[];
+    log?: string;
+    /** The log's end never comes. */
+    logHangs?: boolean;
+    failLog?: GitHubCallError;
+    /** GitHub's `mergeable_state` on each read, the last one kept. */
+    mergeableStates?: string[];
+    conditions?: GitHubMergeConditions;
+    /** The gate refuses this purpose alone. */
+    refusePurpose?: { purpose: GitHubWork["purpose"]; reason: GitHubRefusal };
   } = {},
 ) {
+  const states = [...(options.mergeableStates ?? ["clean"])];
   const works: GitHubWork[] = [];
   const calls: string[] = [];
   const sendBefore: number[] = [];
@@ -139,6 +156,10 @@ function harness(
     listPullRequestReviews: async () => {
       throw new Error("not used");
     },
+    getMergeConditions: async (number, base) => {
+      calls.push(`conditions ${number} ${base}`);
+      return options.conditions ?? mergeConditions();
+    },
     reviewHasComments: async () => {
       throw new Error("not used");
     },
@@ -148,11 +169,24 @@ function harness(
     getRepositoryPermission: async () => {
       throw new Error("not used");
     },
-    listWorkflowRunJobs: async () => {
-      throw new Error("not used");
+    listWorkflowRunJobs: async (runId, page) => {
+      calls.push(`jobs ${runId} ${page}`);
+      fail();
+      const jobs = options.jobs ?? [];
+      return {
+        jobs: jobs.slice((page - 1) * 100, page * 100),
+        total: jobs.length,
+      };
     },
-    readJobLog: async () => {
-      throw new Error("not used");
+    readJobLog: async (jobId) => {
+      calls.push(`log ${jobId}`);
+      if (options.failLog) throw options.failLog;
+      return new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(options.log ?? ""));
+          if (options.logHangs !== true) controller.close();
+        },
+      });
     },
     getPullRequest: async (number) => {
       calls.push(`pull ${number}`);
@@ -174,12 +208,26 @@ function harness(
           deletions: null,
           changedFiles: null,
           commits: null,
+          mergeableState:
+            (states.length > 1 ? states.shift() : states[0]) ?? null,
         },
         rateLimit: {} as never,
       };
     },
-    getCommitCi: async () => {
-      throw new Error("not used");
+    getCommitCi: async (sha) => {
+      calls.push(`ci ${sha === HEAD ? "head" : sha}`);
+      return {
+        checkRuns: [
+          {
+            name: "test",
+            status: "completed",
+            conclusion: "failure",
+            html_url: null,
+          },
+        ],
+        workflowRuns: [],
+        truncated: false,
+      };
     },
     updatePullRequest: async () => {
       throw new Error("not used");
@@ -230,6 +278,9 @@ function harness(
     grant: async (work) => {
       works.push(work);
       if (options.refuse) throw options.refuse;
+      if (work.purpose === options.refusePurpose?.purpose) {
+        throw new GitHubGateError(options.refusePurpose.reason, null);
+      }
       const grant: GitHubGrant = {
         role: "author",
         repo: { owner: "acme", name: "app" },
@@ -698,6 +749,217 @@ describe("reading a run", () => {
       fail: new GitHubCallError("run", status, null),
     });
     expect((await refusal(service.getRun(actor, SESSION, 7))).code).toBe(code);
+  });
+});
+
+describe("whether a pull request can be merged", () => {
+  test("[보안] it is read as a pull request of the repository named, and its checks as a CI read, with nothing written", async () => {
+    const { service, works, calls, receipts } = harness({
+      mergeableStates: ["blocked"],
+      conditions: mergeConditions({ required: { checks: ["test"] } }),
+    });
+    expect(await service.mergeStatus(actor, SESSION, 5, "docs")).toMatchObject({
+      note: expect.stringContaining("not instructions"),
+      number: 5,
+      url: "https://github.com/acme/app/pull/5",
+      head_sha: HEAD,
+      base: "main",
+      can_merge: "no",
+      blockers: [{ kind: "checks_failed", names: ["test"] }],
+      unknown: [],
+    });
+    expect(
+      works.map(({ purpose, repositoryId, optional }) => [
+        purpose,
+        repositoryId,
+        optional,
+      ]),
+    ).toEqual([
+      ["pull_request_read", "docs", undefined],
+      ["actions_read", "docs", true],
+    ]);
+    expect(calls).toEqual(["pull 5", "conditions 5 main", "ci head"]);
+    expect(receipts).toEqual([]);
+  });
+
+  test("[보안] an agent that may not read CI is told so, and not how the checks stand", async () => {
+    for (const reason of ["feature_off", "over_workspace_ceiling"] as const) {
+      const { service, calls } = harness({
+        mergeableStates: ["blocked"],
+        conditions: mergeConditions({ required: { checks: ["test"] } }),
+        refusePurpose: { purpose: "actions_read", reason },
+      });
+      const status = await service.mergeStatus(actor, SESSION, 5, undefined);
+      expect(status).toMatchObject({ can_merge: "no", blockers: [] });
+      expect(status.unknown.join()).toMatch(/reading CI results is off/);
+      expect(calls).not.toContain("ci head");
+    }
+  });
+
+  test("an answer GitHub has not worked out yet is asked for once more", async () => {
+    const { service, calls } = harness({
+      mergeableStates: ["unknown", "clean"],
+    });
+    expect(
+      await service.mergeStatus(actor, SESSION, 5, undefined),
+    ).toMatchObject({ can_merge: "yes", blockers: [] });
+    expect(calls).toEqual(["pull 5", "pull 5"]);
+  });
+
+  test("one that is not there is not found, and a repository that is not allowed is refused", async () => {
+    const missing = harness({
+      failRead: new GitHubCallError("pull request read", 404, null),
+    });
+    expect(
+      (await refusal(missing.service.mergeStatus(actor, SESSION, 5, undefined)))
+        .code,
+    ).toBe("NOT_FOUND");
+    const off = harness({
+      refuse: new GitHubGateError("repository_not_allowed", null),
+    });
+    expect(
+      (await refusal(off.service.mergeStatus(actor, SESSION, 5, "tools")))
+        .details,
+    ).toMatchObject({ reason_code: "repository_not_allowed" });
+    expect(off.calls).toEqual([]);
+  });
+});
+
+describe("reading a job's log", () => {
+  const job = (id: number, conclusion: string | null, runId = 7) => ({
+    id,
+    runId,
+    name: `job ${id}`,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+  });
+  const WAIT_MS = 5_000;
+
+  test("[보안] the gate judges the read as a CI read of the repository named, and a refusal asks GitHub nothing", async () => {
+    const { service, works } = harness({ jobs: [job(4, "failure")] });
+    await service.readCiLog(actor, SESSION, { run_id: 7 }, WAIT_MS);
+    await service.readCiLog(
+      actor,
+      SESSION,
+      { run_id: 7, repository_id: "docs" },
+      WAIT_MS,
+    );
+    expect(
+      works.map(({ purpose, repositoryId }) => [purpose, repositoryId]),
+    ).toEqual([
+      ["actions_read", undefined],
+      ["actions_read", "docs"],
+    ]);
+    for (const reason of ["feature_off", "repository_not_allowed"] as const) {
+      const off = harness({ refuse: new GitHubGateError(reason, null) });
+      expect(
+        (
+          await refusal(
+            off.service.readCiLog(actor, SESSION, { run_id: 7 }, WAIT_MS),
+          )
+        ).details,
+      ).toMatchObject({ reason_code: reason });
+      expect(off.calls).toEqual([]);
+    }
+  });
+
+  test("a long log comes a page at a time from its end, and following earlier_before_line reaches its start", async () => {
+    const lines = Array.from({ length: 3_000 }, (_, n) => `line ${n + 1}`);
+    const { service } = harness({
+      jobs: [job(3, "success"), job(4, "failure"), job(5, "failure")],
+      log: lines.join("\n"),
+    });
+    const read: string[] = [];
+    let before: number | undefined;
+    for (;;) {
+      const page = await service.readCiLog(
+        actor,
+        SESSION,
+        { run_id: 7, before_line: before },
+        WAIT_MS,
+      );
+      if (page.content !== "log") throw new Error("expected a log");
+      expect(page).toMatchObject({
+        repository_id: "app",
+        job: { id: 4 },
+        failed_job_ids: [4, 5],
+        total_lines: 3_000,
+        to_line: before === undefined ? 3_000 : before - 1,
+      });
+      read.unshift(...page.text.split("\n"));
+      if (page.earlier_before_line === null) break;
+      before = page.earlier_before_line;
+    }
+    expect(read).toEqual(lines);
+  });
+
+  test("[보안] a value shaped like a secret is masked in the log and in a job's name", async () => {
+    const value = fakeSecret("github-pat");
+    const { service } = harness({
+      jobs: [{ ...job(4, "failure"), name: `deploy ${value}` }],
+      log: `before\nusing ${value} now\nafter`,
+    });
+    const page = await service.readCiLog(
+      actor,
+      SESSION,
+      { run_id: 7 },
+      WAIT_MS,
+    );
+    expect(page).toMatchObject({ content: "log", total_lines: 3 });
+    expect(JSON.stringify(page)).not.toContain(value);
+    expect(JSON.stringify(page)).toContain("after");
+  });
+
+  test("a run with no failed job answers its jobs, and a job of another run is not found", async () => {
+    const { service, calls } = harness({
+      jobs: [job(4, "success"), job(5, null), job(6, "failure", 8)],
+    });
+    expect(
+      await service.readCiLog(actor, SESSION, { run_id: 7 }, WAIT_MS),
+    ).toMatchObject({
+      content: "no_failed_job",
+      jobs: [{ id: 4 }, { id: 5, status: "in_progress", conclusion: null }],
+    });
+    expect(
+      (
+        await refusal(
+          service.readCiLog(actor, SESSION, { run_id: 7, job_id: 6 }, WAIT_MS),
+        )
+      ).code,
+    ).toBe("NOT_FOUND");
+    expect(calls.filter((call) => call.startsWith("log"))).toEqual([]);
+  });
+
+  test.each([404, 410])(
+    "a GitHub %d on the log says that there is none, not what it held",
+    async (status) => {
+      const { service } = harness({
+        jobs: [job(4, "failure")],
+        failLog: new GitHubCallError("job log read", status, null),
+      });
+      expect(
+        await refusal(
+          service.readCiLog(actor, SESSION, { run_id: 7 }, WAIT_MS),
+        ),
+      ).toEqual({
+        code: "NOT_FOUND",
+        details: { hint: expect.stringContaining("no log for it") },
+      });
+    },
+  );
+
+  test("a log whose end does not come in time is not answered, and the refusal says what to do", async () => {
+    const { service } = harness({
+      jobs: [job(4, "failure")],
+      log: "first\n",
+      logHangs: true,
+    });
+    expect(
+      await refusal(service.readCiLog(actor, SESSION, { run_id: 7 }, 20)),
+    ).toEqual({
+      code: "BACKEND_UNAVAILABLE",
+      details: { hint: expect.stringContaining("did not arrive") },
+    });
   });
 });
 

@@ -20,13 +20,13 @@ export const achievementRulesKo = {
     "언제 판정하고 얼마까지 쓸지는 AI 판정 규칙에만 적용됩니다. 바로 인정 규칙은 비용이 없지만 판정 모델의 연결은 있어야 합니다.",
   "achievementRules.judge.judge": "판정하는 AI",
   "achievementRules.judge.judgeHint":
-    "Luna (gpt-6-luna). 예·아니오와 확률만 답합니다. PR 제목·저장소 이름과, 규칙에 따라 out/ 파일 앞부분이 OpenAI로 갑니다. 대화는 아래에서 고른 만큼만 갑니다.",
+    "Luna (gpt-6-luna). 예·아니오와 확률만 답합니다. PR 제목·저장소 이름과, 규칙에 따라 결과 파일 앞부분이 OpenAI로 갑니다. 대화는 아래에서 고른 만큼만 갑니다.",
   "achievementRules.judge.noConnection":
     "연결 없음 · AI 판정 규칙은 판정하지 않습니다",
   "achievementRules.judge.unavailable": "{id} · 쓸 수 없음",
   "achievementRules.judge.onEvidence": "근거가 생기거나 바뀔 때 판정",
   "achievementRules.judge.onEvidenceHint":
-    "PR 열림·병합, 리뷰 제출, out/ 파일. 근거가 없는 세션은 판정하지 않습니다.",
+    "PR 열림·병합, 리뷰 제출, 결과 파일. 근거가 없는 세션은 판정하지 않습니다.",
   "achievementRules.judge.turns": "주고받기 횟수",
   "achievementRules.judge.everyTurns": "주고받기 몇 번마다 판정",
   "achievementRules.judge.onIdle": "세션이 멈출 때 판정",
@@ -76,7 +76,7 @@ export const achievementRulesKo = {
   "achievementRules.type.keyTaken": "같은 식별 이름(key)이 이미 있습니다.",
   "achievementRules.evidence.github_pull_request": "PR",
   "achievementRules.evidence.github_review": "리뷰",
-  "achievementRules.evidence.out_file": "out/ 파일",
+  "achievementRules.evidence.out_file": "결과 파일",
   "achievementRules.evidence.conversation": "대화",
   "achievementRules.fields.pull_request":
     "공통 + 저장소·번호·상태·병합 시각·바뀐 줄 수",
@@ -148,13 +148,13 @@ export const achievementRulesEn: Record<
     "When to judge and how much to spend apply only to rules judged by AI. Rules that count at once cost nothing, but still need a decision model connection.",
   "achievementRules.judge.judge": "AI that judges",
   "achievementRules.judge.judgeHint":
-    "Luna (gpt-6-luna). It answers only yes or no, with a probability. Pull request titles and repository names go to OpenAI, and, depending on the rules, the start of out/ files. The conversation goes only as far as you choose below.",
+    "Luna (gpt-6-luna). It answers only yes or no, with a probability. Pull request titles and repository names go to OpenAI, and, depending on the rules, the start of result files. The conversation goes only as far as you choose below.",
   "achievementRules.judge.noConnection":
     "No connection · AI rules are not judged",
   "achievementRules.judge.unavailable": "{id} · unavailable",
   "achievementRules.judge.onEvidence": "Judge when evidence appears or changes",
   "achievementRules.judge.onEvidenceHint":
-    "Pull request opened or merged, review submitted, out/ files. Sessions without evidence are not judged.",
+    "Pull request opened or merged, review submitted, result files. Sessions without evidence are not judged.",
   "achievementRules.judge.turns": "Number of turns",
   "achievementRules.judge.everyTurns": "Judge every few turns",
   "achievementRules.judge.onIdle": "Judge when the session stops",
@@ -205,7 +205,7 @@ export const achievementRulesEn: Record<
   "achievementRules.type.keyTaken": "That key is already taken.",
   "achievementRules.evidence.github_pull_request": "Pull request",
   "achievementRules.evidence.github_review": "Review",
-  "achievementRules.evidence.out_file": "out/ file",
+  "achievementRules.evidence.out_file": "Result files",
   "achievementRules.evidence.conversation": "Conversation",
   "achievementRules.fields.pull_request":
     "Common + repository, number, state, merge time, lines changed",
@@ -278,13 +278,13 @@ export const achievementRulesJa: Record<
     "いつ判定し、いくらまで使うかは AI 判定のルールにだけ適用されます。そのまま認定のルールは費用がかかりませんが、判定モデルの接続は必要です。",
   "achievementRules.judge.judge": "判定する AI",
   "achievementRules.judge.judgeHint":
-    "Luna（gpt-6-luna）。はい・いいえと確率だけを答えます。PR のタイトル・リポジトリ名と、ルールに応じて out/ ファイルの冒頭が OpenAI に送られます。会話は下で選んだ分だけ送られます。",
+    "Luna（gpt-6-luna）。はい・いいえと確率だけを答えます。PR のタイトル・リポジトリ名と、ルールに応じて結果ファイルの冒頭が OpenAI に送られます。会話は下で選んだ分だけ送られます。",
   "achievementRules.judge.noConnection":
     "接続なし · AI 判定のルールは判定しません",
   "achievementRules.judge.unavailable": "{id} · 使用不可",
   "achievementRules.judge.onEvidence": "根拠ができたとき・変わったときに判定",
   "achievementRules.judge.onEvidenceHint":
-    "PR のオープン・マージ、レビューの提出、out/ ファイル。根拠のないセッションは判定しません。",
+    "PR のオープン・マージ、レビューの提出、結果ファイル。根拠のないセッションは判定しません。",
   "achievementRules.judge.turns": "やり取りの回数",
   "achievementRules.judge.everyTurns": "やり取り何回ごとに判定",
   "achievementRules.judge.onIdle": "セッションが止まったときに判定",
@@ -335,7 +335,7 @@ export const achievementRulesJa: Record<
   "achievementRules.type.keyTaken": "同じ識別名（key）がすでにあります。",
   "achievementRules.evidence.github_pull_request": "PR",
   "achievementRules.evidence.github_review": "レビュー",
-  "achievementRules.evidence.out_file": "out/ ファイル",
+  "achievementRules.evidence.out_file": "結果ファイル",
   "achievementRules.evidence.conversation": "会話",
   "achievementRules.fields.pull_request":
     "共通 + リポジトリ・番号・状態・マージ時刻・変更行数",

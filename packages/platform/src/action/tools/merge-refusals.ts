@@ -82,7 +82,7 @@ const GATE_HINTS: Partial<Record<GitHubRefusal, string>> = {
 const hintOf = ({ code, by, details }: ActionRefusal): string | null => {
   if (code === "merge_blocked") {
     return by === "github"
-      ? "GitHub stopped the merge, by the repository's own rules or the state of the pull request: `reason` is GitHub's own. Tell the person that GitHub stopped it, that reason, and what has to happen first. Do not send the merge again until that has changed."
+      ? "GitHub stopped the merge, by the repository's own rules or the state of the pull request. Tell the person that GitHub stopped it, and everything in `blockers`, each with its number or names: all of it has to be settled first. With no `blockers`, `reason` is all GitHub said; when that does not say why either, say that you do not know why, and give the pull request's `url`. Name nothing else as the reason: a failed check that is not in `blockers` is not it, and what `unknown` lists is not known. Do not send the merge again until that has changed."
       : "Werft stopped the merge, not GitHub: `reason` says why. When the reason lasts only for a time, call again after that time. Otherwise tell the person that Werft stopped it, that reason, and that a person can merge it on GitHub.";
   }
   const reason =

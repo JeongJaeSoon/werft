@@ -292,14 +292,13 @@ async function guardedRow(
   };
 }
 
-/** A reply whose words give way to Werft's own line, as escaped mrkdwn. */
-export const slackReplyInstead = ({
-  tells,
-  text,
-}: SlackSaid): { text: string; blocks: unknown[] } => ({
-  text,
-  blocks: slackWerftSaid(tells, text) ?? [],
-});
+/** A reply whose words give way to Werft's own notice, as escaped mrkdwn. */
+export function slackReplyInstead({ tells, text }: SlackSaid): {
+  text: string;
+  blocks: unknown[];
+} {
+  return { text, blocks: slackWerftSaid(tells, text) ?? [] };
+}
 
 /** A sent reply as it is drawn again, with the line it should carry now. */
 export async function slackReplyAgain(

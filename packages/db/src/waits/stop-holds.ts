@@ -14,14 +14,13 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { wokenTurnCause } from "./held-cause.ts";
+import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import {
   nextLookColumns,
   reviewDealtWith,
   type SessionWait,
   type TopicWait,
 } from "./wait-store.ts";
-import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 // The waits an emergency stop holds. Turning on again what was stopped lifts
 // none of them: each goes on once a person who may have the agent work there
@@ -45,16 +44,11 @@ export const lastWoken = sql`(
   ORDER BY e.settled_at DESC LIMIT 1)`;
 
 /** Whether the turn `w` woke last did its work, so the wait is over. */
-const wokenTurnDone = () => sql`(w.state = 'waking' AND coalesce(
+export const wokenTurnDone = () => sql`(w.state = 'waking' AND coalesce(
   CASE WHEN w.topic_id IS NOT NULL THEN (
     SELECT t.state = 'decided' FROM conversation_turns t
     WHERE t.id = ${lastWoken})
-  ELSE (
-    SELECT t.status = 'completed' AND ${wokenTurnCause} IS NULL
-    FROM ${wokenSessionTurns()} t
-    WHERE t.session_id = w.session_id
-      AND t.requester_auth ->> 'wait_id' = w.id::text
-    ORDER BY t.sequence DESC LIMIT 1) END, false))`;
+  ELSE ${lastWokenTurnOf(sql.raw("w"), didItsWork)} END, false))`;
 
 /** Held from now; once it goes on, its writers are asked of anew too. */
 const HOLD_FOR_STOP = sql`state = 'held',

@@ -222,6 +222,7 @@ import { slackRoutineDigestPass } from "./routine-digests.ts";
 import { slackSessionServices } from "./session-services.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
+import { webTaskSpawn } from "./web-tasks.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -676,6 +677,7 @@ export function slackConversationTasks(deps: {
   fetch?: typeof fetch;
 }): {
   spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
+  spawnWeb(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
@@ -757,6 +759,7 @@ export function slackConversationTasks(deps: {
   };
   return {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
+    spawnWeb: webTaskSpawn(db, { ...tasks, sessions }),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
 }

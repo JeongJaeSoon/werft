@@ -2,6 +2,7 @@ import {
   type AuthorizationSubject,
   type BoundaryStopReason,
   type DeciderKey,
+  type McpConfirmView,
   type ParkDeclinedRequest,
   type ParkedDelivery,
   type PendingQuestion,
@@ -27,6 +28,7 @@ import type {
   WorkerFence,
   WorkerTokenHash,
 } from "../../workers/ports/worker-unit-of-work.ts";
+import type { StoredMcpConfirm } from "../mcp-confirm.ts";
 import type {
   ApprovalPlace,
   RequestPlace,
@@ -198,6 +200,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The MCP server itself asks about the call, with its own options. */
+      confirm?: McpConfirmView;
       expiresAt: string;
     }
   | {
@@ -220,6 +224,10 @@ export type PendingRequestDisplay = (
       context: ToolSummaryContext;
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The MCP server itself asked about the call. */
+      confirm?: McpConfirmView;
+      /** The option it was allowed with. */
+      choice?: string;
     }
   | {
       kind: "question";
@@ -343,6 +351,12 @@ export interface PendingRequestStore {
     requestId: string;
     deciderKey: DeciderKey | null;
   }): Promise<string>;
+  /** What an MCP server asked in the request; undefined for any other. */
+  confirmOf(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<StoredMcpConfirm | undefined>;
 }
 
 export type RegisterPendingInput = {
@@ -369,6 +383,10 @@ export type RegisterPendingInput = {
   // once per request; a replay of a row already written stands. `unattended`:
   // no one was there to ask at all, which the session's record alone says.
   noApprover?: { place: ApprovalPlace; unattended?: true };
+  // An MCP server's question. Only a turn a person asked for waits on one: a
+  // new row of any other is refused with `no_approver`, and nobody is told,
+  // since the turn goes on and says so itself.
+  confirm?: StoredMcpConfirm;
   // The tool's switch is off, so an allow would run nothing: a new row is
   // refused with `switched_off`; a replay of a row already written stands.
   switchedOff?: true;
@@ -425,6 +443,8 @@ export type DeliveredAnswer = {
     refusedCall?: boolean;
     withdrawn?: boolean;
     ended?: boolean;
+    /** The MCP server's question the allow answers. */
+    confirm?: StoredMcpConfirm | undefined;
   };
 };
 

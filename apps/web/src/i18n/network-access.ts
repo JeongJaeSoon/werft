@@ -18,8 +18,8 @@ export const networkAccessKo = {
   "networkAccess.notice.directCalls":
     "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
-  "networkAccess.preset.open": "묶음 가져오기",
-  "networkAccess.preset.title": "묶음 가져오기",
+  "networkAccess.preset.open": "개발 패키지 묶음 가져오기",
+  "networkAccess.preset.title": "개발 패키지 묶음 가져오기",
   "networkAccess.preset.body":
     '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
   "networkAccess.preset.sets": "묶음",
@@ -404,8 +404,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.directCalls":
     "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
-  "networkAccess.preset.open": "Import a set",
-  "networkAccess.preset.title": "Import a set",
+  "networkAccess.preset.open": "Import a developer package set",
+  "networkAccess.preset.title": "Import a developer package set",
   "networkAccess.preset.body":
     "The addresses of the sets you pick come into the table as unsaved rows. Fix or drop rows, then select Save to open them. A saved row is the same as one you typed in, and it does not change when a later release changes the set.",
   "networkAccess.preset.sets": "Sets",
@@ -793,8 +793,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.directCalls":
     "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
-  "networkAccess.preset.open": "セットを取り込む",
-  "networkAccess.preset.title": "セットを取り込む",
+  "networkAccess.preset.open": "開発パッケージのセットを取り込む",
+  "networkAccess.preset.title": "開発パッケージのセットを取り込む",
   "networkAccess.preset.body":
     "選んだセットのアドレスが「未保存」の行として表に入ります。行を直すか外してから［保存］を押すと開きます。保存した行は手で入れた行と同じで、次のリリースでセットが変わっても変わりません。",
   "networkAccess.preset.sets": "セット",

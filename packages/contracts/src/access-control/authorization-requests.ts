@@ -350,6 +350,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // An answer to work in a code channel, by someone not known to be in both
   // that channel and the one the work came from.
   "code_channel_only",
+  // A choice that goes on past the call on an MCP server's side, by someone
+  // who does not manage the account it would hold for.
+  "lasting_choice",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",
@@ -564,6 +567,17 @@ export const authorizationResourceSchema = z
     pending_request_id: requestIdSchema.optional(),
     /** The allow asked for is kept past the one call it answers. */
     lasting: z.literal(true).optional(),
+    /**
+     * Whose account at an MCP server the allow changes for good: only those
+     * who manage that account may.
+     */
+    lasting_account: z
+      .discriminatedUnion("owner", [
+        z.object({ owner: z.literal("workspace") }).strict(),
+        z.object({ owner: z.literal("agent") }).strict(),
+        z.object({ owner: z.literal("user"), user_id: userIdSchema }).strict(),
+      ])
+      .optional(),
   })
   .strict()
   .superRefine((resource, ctx) => {
@@ -603,6 +617,16 @@ export const authorizationResourceSchema = z
         code: "custom",
         path: ["lasting"],
         message: "only an answer to a request is kept",
+      });
+    }
+    if (
+      resource.lasting_account !== undefined &&
+      resource.lasting === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lasting_account"],
+        message: "only a lasting allow names an account",
       });
     }
     for (const key of ["agent_id", "release_id"] as const) {

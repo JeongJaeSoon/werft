@@ -50,7 +50,7 @@ const { rows } = await pool.query(
 );
 console.log(JSON.stringify(rows[0]));
 await pool.end();'
-# {"statement_timeout":"10s","idle_in_transaction":"30s","application_name":"werft:api"}
+# {"statement_timeout":"10s","idle_in_transaction":"30s","application_name":"werft:api+moved-calls"}
 ```
 
 3. Helm 設置では `docker exec -w /app/apps/control-host "$API_CONTAINER"` の代わりに `kubectl -n werft exec deploy/werft-api -- sh -c 'cd /app/apps/control-host && bun -e …'` で同じスクリプトを実行します。release 名が `werft` でない場合は namespace と deployment 名を設置に合わせて変えます。

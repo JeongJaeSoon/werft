@@ -20,7 +20,7 @@ export type GitHubMcpServices = {
   >;
   githubWork: Pick<
     GitHubWorkService,
-    "dispatch" | "hasBranch" | "rerun" | "review"
+    "dispatch" | "hasBranch" | "mergeStatus" | "readCiLog" | "rerun" | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
   /** Has the session go on with the reviews of a pull request it opened. */

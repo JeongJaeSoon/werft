@@ -64,6 +64,7 @@ import type {
   MemoryAccessService,
   MemoryFileService,
   MemoryRefusalListService,
+  MessageFileService,
   ModelCallService,
   OverviewService,
   PendingRequestService,
@@ -181,6 +182,7 @@ import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
+import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
 import {
   registerInstallationSettingsRoutes,
   registerSettingsConsoleRoutes,
@@ -389,6 +391,7 @@ function apiApp() {
       registerUsageRoutes(router, {} as UsageService);
       registerModelCallRoutes(router, {} as ModelCallService);
       registerSessionOutputRoutes(router, {} as SessionOutputService);
+      registerMessageFileRoutes(router, {} as MessageFileService);
       registerTurnToolCallRoutes(router, {} as never);
       registerSessionHandoffRoutes(router, {} as never);
       registerOverviewRoutes(router, {} as OverviewService);

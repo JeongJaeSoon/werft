@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RequesterAuth, WaitId } from "@werft-ai/contracts";
-import type { WaitArmRequest, WaitReading } from "@werft-ai/platform";
+import type { RequesterAuth, WaitId, WebSessionId } from "@werft-ai/contracts";
+import {
+  askedInLine,
+  type WaitArmRequest,
+  type WaitReading,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentEmergencyStopStore,
+  createPostgresSessionRestartStore,
+  createPostgresSessionStops,
   createPostgresWaitArmStore,
   createPostgresWaitReadStore,
   runWaitWakes,
@@ -15,6 +21,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentWaits, slackOutbox, turns } from "../schema.ts";
+import { askedLanguageLine } from "../surface/asked-language.ts";
 import { createPostgresSlackFinishTells } from "../surface/slack-finish-tells.ts";
 import { slackRequestMarksDue } from "../surface/slack-request-marks.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
@@ -237,6 +244,16 @@ describe("a review", () => {
     expect(await wokenTurns()).toHaveLength(2);
   });
 
+  test("is answered in the language the pull request was asked for in", async () => {
+    await follow(await says("표에 GET /health도 넣어 줘"));
+    await endLast();
+    await read(reviewed(5));
+    await wake();
+    const [woken] = await wokenTurns();
+    if (woken === undefined) throw new Error("no woken turn");
+    expect(await askedLanguageLine(db, woken)).toBe(askedInLine("ko"));
+  });
+
   test("whose event an earlier version wrote is told by when it came", async () => {
     await opened();
     const before = Date.now() - 1_000;
@@ -256,11 +273,9 @@ describe("a review", () => {
     const call = await says("when a review comes, translate it");
     expect((await asks(call)).outcome).toBe("armed");
     await endLast();
-    // A review that came in between is not passed over.
     expect(await wait()).toMatchObject({
       followsReviews: true,
       note: "translate what the review says",
-      baseline: {},
     });
     expect((await read(reviewed(5))).look).toMatchObject({ unasked: false });
     expect((await wake()).woken).toBe(1);
@@ -275,6 +290,119 @@ describe("a review", () => {
     await wake();
     expect((await wokenTurns())[1]?.message).not.toContain("translate");
   });
+});
+
+describe("armed again, it goes on after the last review dealt with", () => {
+  const stops = () => createPostgresAgentEmergencyStopStore(db);
+  const FIRST = {};
+  const AFTER_5 = { review_id: 5, submitted_at: SUBMITTED + 5 };
+  const woken = async () => {
+    await read(reviewed(5));
+    await wake();
+  };
+  const ended = async (status: "completed" | "failed" | "cancelled") =>
+    endTurn(db, world.sessionId, (await lastTurn()).sequence, status);
+
+  test.each([
+    ["before any review came", async () => {}, FIRST],
+    [
+      "with one read that woke no turn yet",
+      async () => {
+        await read(reviewed(5));
+      },
+      FIRST,
+    ],
+    [
+      "once the turn one woke is done",
+      async () => {
+        await woken();
+        await ended("completed");
+      },
+      AFTER_5,
+    ],
+    [
+      "once the turn one woke failed",
+      async () => {
+        await woken();
+        await ended("failed");
+      },
+      FIRST,
+    ],
+    [
+      "once the turn one woke was cancelled",
+      async () => {
+        await woken();
+        await ended("cancelled");
+      },
+      FIRST,
+    ],
+    [
+      "held by an emergency stop with one read",
+      async () => {
+        await read(reviewed(5));
+        const by = {
+          principal: world.asker,
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          reason: "a leak suspected",
+        };
+        await stops().stop(by);
+        await stops().reenable(by);
+      },
+      FIRST,
+    ],
+  ])("%s", async (_, before, baseline) => {
+    await opened();
+    await before();
+    const call = await says("when a review comes, translate it");
+    expect((await asks(call)).outcome).toBe("armed");
+    const row = await wait();
+    expect(row.state).toBe("waiting");
+    expect(row.baseline).toEqual(baseline);
+  });
+
+  test("by the turn one woke, while the next one came", async () => {
+    await opened();
+    await woken();
+    expect((await asks(await running())).outcome).toBe("armed");
+    expect((await wait()).baseline).toEqual(AFTER_5);
+  });
+
+  test.each([
+    ["done", "completed", AFTER_5],
+    ["not run yet", null, FIRST],
+  ] as const)(
+    "by a person after a restart, the turn one woke %s",
+    async (_, status, baseline) => {
+      const { id } = await opened();
+      await woken();
+      if (status !== null) await ended(status);
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: world.asker,
+        sessionId: world.sessionId,
+        idempotencyKey: randomUUID(),
+        restart: true,
+      });
+      const { asker } = world;
+      if (asker.actor === undefined) throw new Error("the asker has no actor");
+      const armed = await createPostgresSessionRestartStore(db).rearm({
+        principal: {
+          ...asker,
+          actor: {
+            ...asker.actor,
+            webSessionId: randomUUID() as WebSessionId,
+          },
+        },
+        sessionId: world.sessionId,
+        type: "wait",
+        id,
+        receiptId: randomUUID(),
+      });
+      expect(armed.outcome).toBe("armed");
+      const again = (await rows()).find(({ state }) => state !== "ended");
+      expect(again?.baseline).toEqual(baseline);
+    },
+  );
 });
 
 describe("it is over", () => {

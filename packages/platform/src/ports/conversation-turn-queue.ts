@@ -139,6 +139,9 @@ export interface ConversationTurnQueue {
    * first open turn is of another origin hands out none until that one ends. How many turns are out at once is the
    * runtime's to say, by asking only while it has room for one; judgments
    * take none of it. A runtime may hold turns of several topics at once.
+   * A turn whose topic's engine another runtime holds is left to that one for
+   * its head start (`holderGoesFirst`), and no turn of a lower class goes in
+   * its place meanwhile.
    * The turn's permit lasts from here to the lease's end, however long it
    * waited. The lease records the caller's token.
    * With `firstBeatMs` it runs out that soon unless a beat comes for it first;
@@ -223,7 +226,9 @@ export interface ConversationTurnQueue {
   /**
    * When the queue next changes with time alone, were nothing else to happen:
    * the first lease to run out, or the first waiting turn to go untaken. Null
-   * when nothing in it is timed. A queue that cannot tell leaves this out.
+   * when nothing in it is timed. With `after`, when the caller last asked for
+   * a lease, the end of a waiting turn's head start past that counts too. A
+   * queue that cannot tell leaves this out.
    */
-  nextTimedChange?(): Promise<Date | null>;
+  nextTimedChange?(after?: Date): Promise<Date | null>;
 }

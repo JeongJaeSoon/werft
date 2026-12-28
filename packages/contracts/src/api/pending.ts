@@ -19,6 +19,7 @@ import {
   TOOL_DETAIL_NAMES,
   TOOL_VERB_VALUES,
 } from "../shared/present-action.ts";
+import { mcpConfirmViewSchema } from "./mcp-confirm.ts";
 
 export const pendingQuestionOptionSchema = z.object({
   option_id: z.string().min(1),
@@ -141,6 +142,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
+    confirm: mcpConfirmViewSchema.optional().meta({
+      description:
+        "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+    }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:
         'What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.',
@@ -187,6 +192,10 @@ export const settledRequestSchema = z.object({
     )
     .optional()
     .meta({ description: "Only for `answered`: what was picked." }),
+  choice: z.string().optional().meta({
+    description:
+      "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+  }),
 });
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),

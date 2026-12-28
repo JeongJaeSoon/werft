@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { WAIT_SAME_FAILURE_TIMES } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 /** Why a woken turn did none of its work. */
 export type WokenTurnCause = Exclude<WaitHeldCause, "mixed"> | "failed";
@@ -30,6 +31,20 @@ export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
     WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN 'session_limit'
     WHEN t.status = 'failed' THEN 'failed'
   END)`;
+
+/**
+ * What `is` says of `t`, the turn the wait on the row `wait` woke last in its
+ * session; null when it woke none.
+ */
+export const lastWokenTurnOf = (wait: SQL, is: SQL) => sql`(
+  SELECT ${is} FROM ${wokenSessionTurns()} t
+  WHERE t.session_id = ${wait}.session_id
+    AND t.requester_auth ->> 'wait_id' = ${wait}.id::text
+  ORDER BY t.sequence DESC LIMIT 1)`;
+
+/** Whether a woken turn `t` ended with its work done. */
+export const didItsWork = sql`(
+  t.status = 'completed' AND ${wokenTurnCause} IS NULL)`;
 
 /**
  * Why the woken turns of a `same_failure` hold did nothing, when the model

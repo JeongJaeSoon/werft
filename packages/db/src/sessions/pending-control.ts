@@ -26,6 +26,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   ALLOW_WITHDRAWN,
+  mcpConfirmOf,
   publicStatus,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
 } from "@werft-ai/platform";
@@ -394,6 +395,9 @@ export function createPostgresWorkerPendingStore(
           if (noted) await countBlocked();
           return { outcome: "no_approver" };
         }
+        if (input.confirm !== undefined && !personAsked(turn.requesterKind)) {
+          return { outcome: "no_approver" };
+        }
         const ttlMs = input.ttlMs();
         const terms = timedParkTerms({
           settings: input.timedPark,
@@ -457,7 +461,10 @@ export function createPostgresWorkerPendingStore(
           turnId: turn.id,
           attemptId: fence.attemptId,
           kind: input.request.kind,
-          payload: input.request,
+          payload:
+            input.confirm === undefined
+              ? input.request
+              : { ...input.request, confirm: input.confirm },
           inputHash: input.inputHash,
           expiresAt,
           parkAt:
@@ -796,6 +803,7 @@ export function createPostgresWorkerPendingStore(
             answerSurface: pendingRequests.answerSurface,
             allowSubject: pendingRequests.allowSubject,
             refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
+            confirm: sql<unknown>`${pendingRequests.payload} -> 'confirm'`,
             settledReason: pendingRequests.settledReason,
             stands: sql<boolean>`COALESCE(${allowRunsOwnCall(tx)}, false)`,
           })
@@ -972,6 +980,7 @@ export function createPostgresWorkerPendingStore(
               refusedCall: row.refusedCall,
               withdrawn: row.settledReason === ALLOW_WITHDRAWN,
               ended: !row.stands,
+              confirm: mcpConfirmOf({ confirm: row.confirm ?? undefined }),
             },
           })),
         };

@@ -581,6 +581,24 @@ describe("a press of a proposal's [Start]", () => {
     expect(opened[1]?.opening.message).toBe(draftText());
   });
 
+  test.each([true, false])(
+    "with no repository to work in, it is told where its files are got and nothing of a pull request (changes: %p)",
+    async (changes) => {
+      const [only] = usable.splice(0);
+      try {
+        proposal.draft.changes = changes;
+        expect(await run()).toBe("started");
+      } finally {
+        if (only) usable.push(only);
+      }
+      const message = opened[0]?.opening.message ?? "";
+      expect(message.split("\n\n")[1]).toBe(
+        "This work has no repository. Put every file people should get in `out/`: they can download it from this session's page in the web console. Name those files in your answer.",
+      );
+      expect(message).not.toMatch(/pull request|branch|push/i);
+    },
+  );
+
   test.each([
     ["야간 빌드가 계속 실패해요. 원인을 찾아볼까요?", "Korean"],
     ["夜間ビルドが失敗し続けています。原因を調べましょうか？", "Japanese"],

@@ -11,6 +11,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  type CallPart,
   type Moved,
   type PartLines,
   partsInPeriod,
@@ -18,6 +19,7 @@ import {
   recordset,
   type Shelf,
   shelvesOf,
+  withParts,
 } from "./model-call-parts.ts";
 import { inPeriod, inReach } from "./model-call-reach.ts";
 import {
@@ -199,19 +201,14 @@ export async function movedNumbered(
   return movedInOrder(moved, where, page);
 }
 
-/** Counts, on every shelf, which of its turn's calls each of `rows` was. */
-export async function withTurnCalls(
-  tx: Database,
-  reader: ModelCallReader,
-  lines: PartLines,
-  rows: ModelCallRow[],
-): Promise<ModelCallRow[]> {
-  const inTurns = rows.filter(
+const ofTurns = (rows: readonly ModelCallRow[]) =>
+  rows.filter(
     ({ kind, turnSequence }) => kind === "session" && turnSequence !== null,
   );
-  if (inTurns.length === 0) return rows;
-  const given = recordset(
-    inTurns.map((row) => ({
+
+const turnsOf = (rows: readonly ModelCallRow[]) =>
+  recordset(
+    ofTurns(rows).map((row) => ({
       id: row.exchangeId,
       session: row.sessionId,
       turn: row.turnSequence,
@@ -219,13 +216,30 @@ export async function withTurnCalls(
     })),
     "id text, session uuid, turn integer, at timestamptz",
   );
-  const parts = await partsOfTurns(tx, reader, given);
+
+/** The parts `withTurnCalls` counts `rows` in. */
+export const partsOfRows = async (
+  db: Database,
+  reader: ModelCallReader,
+  rows: readonly ModelCallRow[],
+) =>
+  ofTurns(rows).length === 0 ? [] : partsOfTurns(db, reader, turnsOf(rows));
+
+/** Counts, on every shelf, which of its turn's calls each of `rows` was. */
+export async function withTurnCalls(
+  tx: Database,
+  reader: ModelCallReader,
+  lines: PartLines,
+  rows: ModelCallRow[],
+  parts: readonly CallPart[],
+): Promise<ModelCallRow[]> {
   if (
     parts.length === 0 &&
-    inTurns.every(({ turnCall }) => turnCall !== null)
+    ofTurns(rows).every(({ turnCall }) => turnCall !== null)
   ) {
     return rows;
   }
+  const given = turnsOf(rows);
   const { shelves } = await shelvesOf(tx, reader, lines, parts);
   const calls = new Map<string, number>();
   for (const { read } of shelves) {
@@ -254,7 +268,7 @@ export async function withTurnCalls(
  * count, place or row here.
  */
 export async function modelCallsNear(
-  tx: Database,
+  db: Database,
   reader: ModelCallReader,
   lines: PartLines,
   row: ModelCallRow,
@@ -266,45 +280,54 @@ export async function modelCallsNear(
   const { sessionId, conversationId } = row;
   const period = sessionId === null ? day : ever;
   const place = sessionId ?? conversationId ?? "";
-  const parts = await partsInPeriod(tx, reader, period, place);
-  const { shelves } = await shelvesOf(tx, reader, lines, parts, place);
-  const read = sql`${await inReach(tx, reader)} AND ${inPeriod(period)} AND ${
-    sessionId === null
-      ? sql`c.conversation_id = ${conversationId}::uuid`
-      : sql`c.session_id = ${sessionId}::uuid`
-  }`;
-  const upTo = sql`(c.ended_at, c.exchange_id) <= (${row.endedAt}::timestamptz, ${row.exchangeId})`;
-  const told = { calls: 0, position: 0 };
-  let about: ModelCallRow[] = [];
-  for (const shelf of shelves) {
-    const [count] = await shelf.read<typeof told>(
-      read,
-      ({ from, where }) => sql`SELECT count(*)::integer AS calls,
+  return withParts(
+    db,
+    (at) => partsInPeriod(at, reader, period, place),
+    async (tx, parts) => {
+      const { shelves } = await shelvesOf(tx, reader, lines, parts, place);
+      const read = sql`${await inReach(tx, reader)} AND ${inPeriod(period)} AND ${
+        sessionId === null
+          ? sql`c.conversation_id = ${conversationId}::uuid`
+          : sql`c.session_id = ${sessionId}::uuid`
+      }`;
+      const upTo = sql`(c.ended_at, c.exchange_id) <= (${row.endedAt}::timestamptz, ${row.exchangeId})`;
+      const told = { calls: 0, position: 0 };
+      let about: ModelCallRow[] = [];
+      for (const shelf of shelves) {
+        const [count] = await shelf.read<typeof told>(
+          read,
+          ({ from, where }) => sql`SELECT count(*)::integer AS calls,
           (count(*) FILTER (WHERE ${upTo}))::integer AS position
         FROM ${from} WHERE ${where}`,
-    );
-    told.calls += count?.calls ?? 0;
-    told.position += count?.position ?? 0;
-    about.push(
-      ...(await shelf.read<ModelCallRow>(
-        read,
-        ({ from, where }) => sql`
+        );
+        told.calls += count?.calls ?? 0;
+        told.position += count?.position ?? 0;
+        about.push(
+          ...(await shelf.read<ModelCallRow>(
+            read,
+            ({ from, where }) => sql`
           (${columnsOf(sql`${where} AND ${upTo}`, from, sql`ORDER BY c.ended_at DESC, c.exchange_id DESC`, limit)})
           UNION ALL
           (${columnsOf(sql`${where} AND NOT ${upTo}`, from, sql`ORDER BY c.ended_at, c.exchange_id`, limit)})`,
-      )),
-    );
-  }
-  about = about.sort(compare("recent"));
-  const before = Math.max(
-    0,
-    Math.min(told.position - 1 - Math.floor(limit / 2), told.calls - limit),
+          )),
+        );
+      }
+      about = about.sort(compare("recent"));
+      const before = Math.max(
+        0,
+        Math.min(told.position - 1 - Math.floor(limit / 2), told.calls - limit),
+      );
+      const own = about.findIndex(
+        ({ exchangeId }) => exchangeId === row.exchangeId,
+      );
+      // `about` begins with the call of this place among all of them.
+      const first = told.position - 1 - own;
+      const rows = about.slice(before - first, before - first + limit);
+      const turns = await partsOfRows(tx, reader, rows);
+      return {
+        ...told,
+        rows: await withTurnCalls(tx, reader, lines, rows, turns),
+      };
+    },
   );
-  const own = about.findIndex(
-    ({ exchangeId }) => exchangeId === row.exchangeId,
-  );
-  // `about` begins with the call of this place among all of them.
-  const first = told.position - 1 - own;
-  const rows = about.slice(before - first, before - first + limit);
-  return { ...told, rows: await withTurnCalls(tx, reader, lines, rows) };
 }

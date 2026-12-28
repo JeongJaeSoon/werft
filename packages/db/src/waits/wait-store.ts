@@ -12,7 +12,10 @@ import type {
   WaitState,
   WorkspaceId,
 } from "@werft-ai/contracts";
-import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
+import {
+  UNFINISHED_TURN_STATUSES,
+  WAIT_STATE_VALUES,
+} from "@werft-ai/contracts";
 import { type PullRequestWaitKind, waitMoveAllowed } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
@@ -22,7 +25,9 @@ import {
   storedWaitKind,
   textArrayLiteral,
 } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import { TIME_WAIT_NAMES } from "./schema.ts";
 
 /** A push an earlier version's wait hangs on, and the branch it goes to. */
@@ -389,9 +394,14 @@ export async function armWait(
         commit_sha = EXCLUDED.commit_sha,
         push_intent_id = EXCLUDED.push_intent_id,
         push_branch = EXCLUDED.push_branch,
-        -- A review one that follows them has yet to go on with is still to come.
-        baseline = CASE WHEN agent_waits.follows_reviews AND agent_waits.state <> 'waking'
-          THEN agent_waits.baseline ELSE EXCLUDED.baseline END,
+        -- One that follows reviews passes over none: it goes on after the one
+        -- its turn deals with, or before the one a turn left undone.
+        baseline = CASE WHEN NOT agent_waits.follows_reviews THEN EXCLUDED.baseline
+          WHEN agent_waits.state = 'waking' AND ${lastWokenTurnOf(
+            sql.raw("agent_waits"),
+            sql`t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}) OR ${didItsWork}`,
+          )} THEN ${reviewDealtWith}
+          ELSE agent_waits.baseline END,
         note = EXCLUDED.note,
         state = 'waiting', ${LEAVES_STOP},
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,

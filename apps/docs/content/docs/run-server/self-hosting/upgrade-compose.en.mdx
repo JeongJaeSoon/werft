@@ -60,13 +60,15 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
+An installation with many sessions is down for a long time in the worker step, while `upgrade` checks the saved sessions one by one. On a test server, 52 took 4 minutes and 269 took 24 minutes. Installations on S3 were not measured. Allow plenty of time.
+
 When the api stops with notice (`compose stop`, an upgrade), a running turn carries on for up to about 65 seconds while the api is away. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
 
 - **The egress proxy holds the requests that start in that time.** That covers model calls, MCP, git, package downloads and outside requests such as `curl`. Once the api answers again, the proxy asks for authorization afresh and only then sends the request; a refusal is refused at once. Nothing goes out before that.
 - **The wait is 75 seconds in all for one absence.** A request that is still not authorized by then is answered 503, and the turn ends in an error that says why. When a person stops the turn, the requests that wait end at once.
 - **The api is ready once it can judge outbound requests.** Until it knows the installation's own addresses and where the object store is, `/readyz` answers 503 (`config`). If it does not know within 20 seconds, it becomes ready all the same so that the cause can be fixed in the console, and says why in the api log line `Ready without being able to judge every outbound request` and in `detail.authorization_pending` of `/readyz`. In that case, a request that cannot be judged may still get a 503 after the api is ready.
 
-If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
+If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)). To give up an upgrade when there is no `pending.json`, run `start` in the folder the installation was started from, not in the target checkout.
 
 ### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]
 
@@ -361,6 +363,7 @@ scripts/test-ops.sh upgrade release-v0.6.21.json
 - **An installation upgraded from `v0.6.21` can be rolled back to `v0.6.21`.** The earlier release's migrate also finishes with nothing to do.
 - **A database this release installed cannot run `v0.6.21` or earlier.** The earlier release's migrate stops with `the database is missing migration 0000_gifted_morg, though it has later ones`, and `/readyz` stays not ready for the same reason. The database is not changed, so start this release again.
 - [Restore](/run-server/self-hosting/backup-and-restore) a backup taken on `v0.6.21` with `v0.6.21`, then upgrade to this release. Restore a backup of an earlier release with that release, then upgrade through `v0.6.21`.
+- Restore a backup taken after going back from `v0.7.0` to `v0.6.21` with `v0.7.0`. The `restore-drill` and `restore.sh` of `v0.6.21` refuse it with exit code `3`. Once it is restored and running on `v0.7.0`, you can bring it up on `v0.6.21` again.
 - The postgres container is recreated once on the first upgrade, because the mounts that loaded SQL on its first start are gone. The data volume is kept.
 
 #### Release that clears up the old push approval and Slack link settings [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]

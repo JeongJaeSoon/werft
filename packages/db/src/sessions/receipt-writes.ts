@@ -207,8 +207,8 @@ export async function insertAcceptance(
   await insertIdempotencyKey(tx, { ...key, receiptId: receipt.id });
 }
 
-/** The acceptance of a turn of a session, under the key it was asked with. */
-export async function recordAcceptance(
+/** The acceptance of a session's input, by the turn it became. */
+export async function recordInputAcceptance(
   tx: Database,
   scope: IdempotencyScope,
   payloadHash: string,
@@ -218,16 +218,14 @@ export async function recordAcceptance(
     result: unknown;
   },
 ): Promise<void> {
-  const { principal, operation, resource, key } = scope;
+  const { principal, actor, operation, resource, key } = scope;
   await insertAcceptance(
     tx,
     principalReceipt(scope, {
-      id: receipt.id,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      operation: scope.operation,
-      targetRef: receipt.targetRef,
-      result: receipt.result,
+      ...receipt,
+      ownerId: principal,
+      actor,
+      operation,
     }),
     { principal, operation, resource, key, payloadHash },
   );

@@ -107,6 +107,13 @@ export const WORKSPACE_SETTINGS = defineSettings({
     move: { file: true },
     widens: (on: boolean) => on,
   },
+  github_setup_skipped: {
+    ...kept("github_setup_skipped"),
+    change: "workspace.manage",
+    applies: "now",
+    receipt: "set_github_setup_skipped",
+    move: { file: false, why: "state" },
+  },
   audit_retention_days: {
     ...kept("audit_retention_days"),
     change: "audit_retention.manage",
