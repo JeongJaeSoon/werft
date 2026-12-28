@@ -448,6 +448,7 @@ describe("성과", () => {
         (cell) => cell.textContent,
       ),
     ).toEqual(["병합된 PR", "7", "$17.14"]);
+    expect(document.body.textContent).not.toContain("내가 시작한 세션만");
     const asked = () =>
       api.calls
         .filter((call) => call.path === "/v1/usage/outcomes")
@@ -513,6 +514,38 @@ describe("성과", () => {
       api.calls.find((call) => call.path === "/v1/usage/outcomes")?.search,
     ).toStartWith("?scope=me&");
   });
+
+  test.each([
+    ["ko", "내가 시작한 세션만 셉니다. 이 기간에"],
+    ["en", "Counts only sessions you started. The cost"],
+    ["ja", "自分が開始したセッションだけを数えます。この期間に"],
+  ] as const)(
+    "%s: 에이전트 관리자의 성과는 에이전트 전체이고, 병합된 PR당 비용은 자기 세션만이라고 말한다",
+    async (locale, note) => {
+      setSystemTime(NOW);
+      const { api } = renderAt(
+        `/achievements?agent_id=${AGENT}`,
+        {
+          "GET /v1/auth/me": () => json(200, memberMe()),
+          "GET /v1/administered-agents": () =>
+            json(200, {
+              items: [{ ...agentServer().detail().agent, id: AGENT }],
+            }),
+          ...routes,
+        },
+        locale,
+      );
+      await screen.findByText(note, { exact: false });
+      const scopeOf = (path: string) =>
+        new URLSearchParams(
+          api.calls.find((call) => call.path === path)?.search,
+        ).get("scope");
+      await waitFor(() =>
+        expect(scopeOf("/v1/usage/achievements")).toBe("agent"),
+      );
+      expect(scopeOf("/v1/usage/outcomes")).toBe("me");
+    },
+  );
 
   test("비용이 덜 모였으면 세션 비용과 성과당 비용 카드에 사용량 화면의 안내를 붙인다", async () => {
     setSystemTime(NOW);
