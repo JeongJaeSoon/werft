@@ -61,7 +61,6 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTurnInterrupts,
-  createPostgresWaitArmStore,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -105,9 +104,7 @@ import {
   createCatalogRegistry,
   createConversationRuntimeTurns,
   createExtensionBundleService,
-  createFollowReviews,
   createGitHubAppService,
-  createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
@@ -162,12 +159,12 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
-  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
   wireGitHubGate,
   wireGitHubManifestConverter,
+  wireGitHubMcp,
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
@@ -1467,20 +1464,16 @@ const repositoryAttachments = createRepositoryAttachmentService({
   context: githubGateStore,
   catalog,
 });
-const followReviews = createFollowReviews({
-  store: createPostgresWaitArmStore(db),
+const githubMcp = wireGitHubMcp({
+  db,
   logger,
-});
-const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   tools,
   authorization,
-  ...githubMcpLogs(logger),
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
     attachments: repositoryAttachments,
-    followReviews,
   }),
 });
 const pushes = wirePushes({
