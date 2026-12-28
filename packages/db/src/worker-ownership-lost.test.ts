@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type Caller,
   createPendingRequestService,
-  type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
   WORKER_OWNERSHIP_LOST_REASON,
   type WorkerGateway,
@@ -46,10 +45,10 @@ import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
  * A turn whose worker went away. The turn fails with `worker_ownership_lost`
@@ -60,25 +59,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * then the turn is `outcome_unknown` and an operator decides, as before.
  */
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;

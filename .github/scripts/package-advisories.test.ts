@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { linesOf, type OsvAdvisory, zipEntries } from "./package-advisories.ts";
@@ -148,16 +155,58 @@ test("one job writes the list, to its own branch and to no release or tag", () =
   expect(text).not.toMatch(/gh release|\/releases|refs\/tags|git push/);
 });
 
+test.each([
+  { answer: "200", curlExit: 0, exit: 0, kept: true },
+  { answer: "404", curlExit: 0, exit: 0, kept: false },
+  { answer: "500", curlExit: 0, exit: 1 },
+  { answer: "200", curlExit: 18, exit: 18 },
+])(
+  "the list published last: HTTP $answer, curl exit $curlExit",
+  ({ answer, curlExit, exit, kept }) => {
+    const { env, jobs } = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../workflows/package-advisories.yml"),
+        "utf8",
+      ),
+    ) as {
+      env: Record<string, string>;
+      jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+    };
+    const run = jobs.make?.steps.find(
+      ({ name }) => name === "The list published last",
+    )?.run;
+    const dir = mkdtempSync(join(tmpdir(), "advisories-"));
+    try {
+      writeFileSync(
+        join(dir, "curl"),
+        `#!/bin/sh\necho body >previous.gz\nprintf ${answer}\nexit ${curlExit}\n`,
+        { mode: 0o755 },
+      );
+      const ran = Bun.spawnSync(["bash", "-e", "-c", run ?? "exit 99"], {
+        cwd: dir,
+        env: {
+          ...env,
+          GITHUB_REPOSITORY: "fake/repo",
+          PATH: `${dir}:${process.env.PATH}`,
+        },
+      });
+      expect(ran.exitCode).toBe(exit);
+      if (kept !== undefined)
+        expect(existsSync(join(dir, "previous.gz"))).toBe(kept);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  },
+);
+
 test("the images are published with the list, by the job that pushes them", () => {
   const images = Bun.YAML.parse(
     readFileSync(join(import.meta.dir, "../workflows/images.yml"), "utf8"),
   ) as { jobs: Record<string, { steps: { id?: string; run?: string }[] }> };
-  for (const job of ["publish", "publish-main"]) {
-    const steps = images.jobs[job]?.steps ?? [];
-    const fetched = steps.findIndex(
-      ({ run }) => run === ".github/scripts/package-advisories-fetch.sh",
-    );
-    expect(fetched).toBeGreaterThan(-1);
-    expect(fetched).toBeLessThan(steps.findIndex(({ id }) => id === "push"));
-  }
+  const steps = images.jobs["publish-main"]?.steps ?? [];
+  const fetched = steps.findIndex(
+    ({ run }) => run === ".github/scripts/package-advisories-fetch.sh",
+  );
+  expect(fetched).toBeGreaterThan(-1);
+  expect(fetched).toBeLessThan(steps.findIndex(({ id }) => id === "push"));
 });

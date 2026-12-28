@@ -11,7 +11,6 @@ import {
   type ManagedExecution,
   runScheduler,
   SEAT_RULES,
-  type SessionCatalog,
   seatHandoversWanted,
   type TerminateExecutionResult,
   type WarmLaunchIntent,
@@ -43,13 +42,13 @@ import {
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { planLaunchFor } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
 import {
   claimedSession,
   moveToPartition,
   newPartitionedSession,
 } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE, stoppedBackgroundLine } from "./cut-off-input.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
 
@@ -61,25 +60,6 @@ import { turnPersonFlags } from "./queue-keys.ts";
  * and a poll that hands a turn out race for real, and on PGlite without one.
  */
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIMITS = { storageLimitBytes: 1e15 };
 const BUDGET = { costUsd: 1_000, tokens: null };
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };
