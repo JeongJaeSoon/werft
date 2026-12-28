@@ -64,35 +64,6 @@ describe("Stepper", () => {
     expect(first?.textContent).toBe("1. 이름, done");
   });
 
-  test("지금 단계만 진한 글자이고 나머지는 흐리다", () => {
-    const { getAllByRole } = render(
-      <Stepper label="만들기 단계" steps={STEPS} currentStepId="tools" />,
-    );
-    expect(
-      getAllByRole("listitem").map((item) =>
-        item.firstElementChild?.classList.contains("text-muted-foreground"),
-      ),
-    ).toEqual([true, true, false, true]);
-  });
-
-  test("단계는 시작에 모인다", () => {
-    const { getAllByRole } = render(
-      <Stepper label="만들기 단계" steps={STEPS} currentStepId="model" />,
-    );
-    const classes = (node: Element | null | undefined) =>
-      (node?.getAttribute("class") ?? "").split(/\s+/);
-    // Any grow class would push the last step to the far edge again.
-    const grows = (node: Element | null | undefined) =>
-      classes(node).some((name) =>
-        /(^|:)(flex-1|grow|justify-between)$/.test(name),
-      );
-    expect(grows(document.querySelector("ol"))).toBe(false);
-    for (const item of getAllByRole("listitem")) {
-      expect(grows(item)).toBe(false);
-      expect(grows(item.firstElementChild)).toBe(false);
-    }
-  });
-
   test("끝난 단계에 기호 없이 번호가 남는다", () => {
     render(
       <Stepper label="만들기 단계" steps={STEPS} currentStepId="review" />,

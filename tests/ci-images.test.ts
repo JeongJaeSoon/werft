@@ -132,32 +132,20 @@ describe("images.yml", () => {
       );
     }
     const builds = steps("docker/build-push-action");
-    expect(builds.length).toBe(3);
+    expect(builds.length).toBe(2);
     const common = (version: string) =>
       `BUN_IMAGE=${expression("env.BUN_IMAGE")}\n` +
       `BUILDKIT_SYNTAX=${expression("env.DOCKERFILE_FRONTEND_IMAGE")}\n` +
       `APT_UPGRADE_KEY=${expression("steps.meta.outputs.apt-upgrade-key")}\n` +
       // The version the built-in MCP server reports and links its docs at,
-      // and the image's version label. The publish jobs build as the release
-      // their run makes (release-auto.sh image-version); `build` ships nothing.
+      // and the image's version label. publish-main builds as the release
+      // its run makes (release-auto.sh image-version); `build` ships nothing.
       `WERFT_VERSION=${version}\n`;
     const args = builds.map((build) => build.with?.["build-args"]);
-    expect(
-      args.filter(
-        (value) =>
-          value ===
-          common(
-            expression(
-              "github.ref_type == 'tag' && github.ref_name || github.sha",
-            ),
-          ),
-      ).length,
-    ).toBe(1);
-    expect(
-      args.filter(
-        (value) => value === common(expression("steps.meta.outputs.version")),
-      ).length,
-    ).toBe(2);
+    expect(args).toEqual([
+      common(expression("github.sha")),
+      common(expression("steps.meta.outputs.version")),
+    ]);
   });
 
   test("runs BuildKit from the mirror wherever buildx is set up", () => {
@@ -167,7 +155,7 @@ describe("images.yml", () => {
       mirrored: true,
     });
     const setups = steps("docker/setup-buildx-action");
-    expect(setups.length).toBe(8);
+    expect(setups.length).toBe(6);
     for (const setup of setups)
       expect(setup.with?.["driver-opts"]).toBe(
         `image=${expression("env.BUILDKIT_IMAGE")}`,

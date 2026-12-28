@@ -367,7 +367,7 @@ describe("the banner for a linked Slack account that could not be checked", () =
 
   test("says what is known, and goes with the lists read again once the account is told", async () => {
     let state: keyof typeof TEXTS | undefined = "unconfirmed";
-    const { api, services } = renderAt("/", {
+    const { api, services } = renderAt("/sessions", {
       [ME]: () =>
         json(200, { ...memberMe(), ...(state && { slack_account: state }) }),
     });
@@ -567,7 +567,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
   }
 
   test("a member is shown nothing and the notices are not asked for", async () => {
-    const { api } = renderAt("/", {
+    const { api } = renderAt("/sessions", {
       [ME]: () => json(200, memberMe()),
       [NOTICES]: () => json(200, twoStarts),
     });

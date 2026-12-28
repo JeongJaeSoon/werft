@@ -199,6 +199,7 @@ export function answerable(at: Date | typeof DB_NOW) {
 export function actionableOfSession(
   db: Database,
   kind?: "permission" | "question",
+  also?: SQL,
 ) {
   return db
     .select({ one: sql`1` })
@@ -210,6 +211,7 @@ export function actionableOfSession(
         eq(pendingRequests.sessionId, sessions.id),
         actionable(STATEMENT_NOW),
         kind === undefined ? undefined : eq(pendingRequests.kind, kind),
+        also,
       ),
     );
 }

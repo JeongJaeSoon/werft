@@ -86,4 +86,4 @@ Slack 앱을 만드는 토큰을 쓸 수 없으면 앱 설정을 보내지 못�
 1. `SLACK_FEATURES`에 `held: true`로 더하고, 이름을 `SLACK_FEATURE_ID_VALUES`에도 더합니다. 둘이 다르면 타입 검사가 실패합니다. 이 문서의 표와 콘솔의 글(`apps/web/src/i18n/slack-approvals.ts`)에도 더합니다. 콘솔의 글은 한국어, 영어, 일본어 가운데 하나라도 빠지면 타입 검사가 실패합니다.
 2. 기능의 코드는 `slackAppCan`이나 `slackAppCanSql`로만 켜고 끕니다. 권한 이름을 다시 적지 않습니다.
 3. 여러 기능의 권한을 묻게 되면 `held`를 PR 하나에서 함께 풉니다. 그러면 사람이 앱마다 한 번만 승인합니다.
-4. 그 PR에는 변경 기록의 "운영자가 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.
+4. 그 PR에는 변경 기록의 "운영자가 꼭 할 일"이 있어야 합니다. 새로 묻는 권한과 다시 승인하라는 말이 없으면 `tests/slack-reapproval-notice.test.ts`가 실패합니다.

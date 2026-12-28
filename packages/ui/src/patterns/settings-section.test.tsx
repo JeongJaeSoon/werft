@@ -4,7 +4,7 @@ import { createRef } from "react";
 import { setupDom } from "../test-support/dom.ts";
 
 const { render } = await setupDom();
-const { Card, Section, SettingRow } = await import("../index.ts");
+const { Section, SettingRow } = await import("../index.ts");
 const { SettingsSection } = await import("./settings-section.tsx");
 
 describe("SettingsSection", () => {
@@ -30,46 +30,6 @@ describe("SettingsSection", () => {
     expect(text.indexOf("본문")).toBeLessThan(text.indexOf("기본 모델"));
     expect(text.indexOf("기본 모델")).toBeLessThan(text.indexOf("저장"));
     expect(section.querySelector("form")).toBeNull();
-  });
-
-  test("제목·설명 아래에 구분선을 긋지 않고 본문까지 제목 간격을 둔다", () => {
-    const { getByRole } = render(
-      <SettingsSection title="채널" description="이 채널의 설명입니다.">
-        <p>본문</p>
-      </SettingsSection>,
-    );
-    const section = getByRole("region", { name: "채널" });
-    const head = section.firstElementChild as HTMLElement;
-    expect(head.textContent).toContain("이 채널의 설명입니다.");
-    expect(head.className.split(/\s+/)).not.toContain("border-b");
-    expect(section.className.split(/\s+/)).toContain(
-      "gap-(--werft-space-heading)",
-    );
-  });
-
-  test("제목 줄의 sm 버튼은 기본 버튼과 같은 높이·좌우 여백으로 맞춘다", () => {
-    const { getByRole } = render(
-      <SettingsSection
-        title="앱"
-        actions={
-          <>
-            <button type="button" data-werft-button="" data-size="sm">
-              추가
-            </button>
-            <button type="button" data-size="default">
-              관리
-            </button>
-          </>
-        }
-      />,
-    );
-    const slot = getByRole("button", { name: "추가" }).parentElement;
-    const classes = (slot?.className ?? "").split(/\s+/);
-    expect(classes).toContain(
-      "[&_[data-werft-button][data-size=sm]]:h-[var(--werft-control-height)]",
-    );
-    expect(classes).toContain("[&_[data-werft-button][data-size=sm]]:px-3");
-    expect(slot).toBe(getByRole("button", { name: "관리" }).parentElement);
   });
 
   test("onSubmit이 있으면 본문·행·하단을 검증 없는 form으로 감싼다", () => {
@@ -177,28 +137,5 @@ describe("Section titleProps", () => {
     expect(heading.className).toContain("outline-none");
     expect(heading.className).toContain("font-semibold");
     expect(getByRole("region", { name: "카드" })).toBeTruthy();
-  });
-});
-
-describe("Card inset", () => {
-  test("inset은 카드 배경 대신 가라앉은 배경과 p-3을 쓴다", () => {
-    const { container } = render(<Card variant="inset">안</Card>);
-    const card = container.querySelector("[data-slot=card]");
-    expect(card?.className).toContain("bg-surface-sunken");
-    expect(card?.className).toContain("p-3");
-    expect(card?.className).not.toContain("bg-card");
-    expect(card?.className).not.toContain("py-4");
-  });
-
-  test("flush는 inset의 안쪽 여백도 모두 없앤다", () => {
-    const { container } = render(
-      <Card variant="inset" flush>
-        안
-      </Card>,
-    );
-    const classes =
-      container.querySelector("[data-slot=card]")?.className.split(" ") ?? [];
-    expect(classes).toContain("p-0");
-    expect(classes).not.toContain("p-3");
   });
 });

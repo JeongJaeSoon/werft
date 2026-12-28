@@ -2273,6 +2273,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was done today and what stands now
+         * @description What the console's overview shows. `day` counts what was done at or after `since`; `agents` splits the same figures by agent, the last to work first. A workspace admin reads them of every agent, anyone else of the agents they administer. Only sessions and conversations the caller can read are counted, named or dated, so each figure is as long as the list it stands for: `finished`, `failed`, `running` and `queued` that of `GET /v1/sessions` with `finished_since`, `failed_since` or `status` (and `relation=administered` for anyone but a workspace admin), `replies` that of `GET /v1/conversation-replies`. A session is in `finished` or `failed` once, by its last turn that ended. Costs and execution slots are not told here. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversation-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The messages agents answered in a conversation
+         * @description Lists, the last first, the messages an agent answered at or after `since` where they were asked, with no session. A workspace admin reads every agent's, anyone else those of the agents they administer, and either only of the conversations they may see: public channels, the private channels they are in now, and their own DMs. An item says when, where and who asked, never what was said; read the turn itself with `GET /v1/agents/{id}/conversation-turns/{turn_id}`. `agent_id` keeps one agent's. `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor` with the same `since` for the next page. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listConversationReplies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/timeline": {
         parameters: {
             query?: never;
@@ -9813,6 +9857,21 @@ export interface components {
              * @constant
              */
             requester_departed?: "true";
+            /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
         };
         ListAgentsQuery: {
             cursor?: string;
@@ -10106,10 +10165,41 @@ export interface components {
              */
             requester_departed?: "true";
             /**
+             * Format: date-time
+             * @description Keeps the sessions that finished their work at or after this time and have not gone on since: the last turn that ended is `completed`, and the session is neither running, queued nor waiting for an answer. A session closed afterwards is kept. Each item then says in `asked_person` whether it asked a person since that time.
+             */
+            finished_since?: string;
+            /**
+             * Format: date-time
+             * @description As `finished_since`, for a last turn that ended as `failed` or `outcome_unknown`. A turn a person stopped, or that gave up its place, is neither.
+             */
+            failed_since?: string;
+            /**
+             * @description Keeps the sessions in `needs_input` whose oldest open request was raised more than 30 minutes ago.
+             * @constant
+             */
+            long_wait?: "true";
+            /**
              * @description `agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.
              * @enum {string}
              */
             by?: "agent";
+        };
+        OverviewQuery: {
+            /**
+             * Format: date-time
+             * @description When the reader's day began, by their own clock.
+             */
+            since: string;
+        };
+        ListConversationRepliesQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: uuid */
+            agent_id?: string;
         };
         TimelineQuery: {
             cursor?: string;
@@ -11997,7 +12087,7 @@ export interface components {
             next_cursor: string | null;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed`, `finished_since`, `failed_since`, `long_wait` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -12011,7 +12101,7 @@ export interface components {
                  */
                 cut_off: number;
             };
-            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Nor is it present with `finished_since`, `failed_since` or `long_wait`. Absent from a server older than the field. */
             out_of_view?: {
                 queued: number;
                 running: number;
@@ -12282,6 +12372,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -12544,6 +12636,8 @@ export interface components {
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
             cost_usd?: string;
+            /** @description Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it. */
+            asked_person?: boolean;
             last_event_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -16241,6 +16335,117 @@ export interface components {
             /** @enum {string} */
             view: "home";
             seen_at: string | null;
+        };
+        OverviewResponse: {
+            day: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                /** @description Of `finished`, the sessions that asked nobody for a permission or an answer since `since`. */
+                finished_without_asking: number;
+                queued: number;
+            };
+            /** @description Up to 5 agents, the last to work first. One that never worked where the reader may see is left out. */
+            agents: {
+                /** @description Sessions `GET /v1/sessions` lists with the same `finished_since`. */
+                finished: number;
+                /** @description Sessions `GET /v1/sessions` lists with the same `failed_since`. */
+                failed: number;
+                /** @description Messages answered in the conversation itself, with no session: what `GET /v1/conversation-replies` lists for the same time. */
+                replies: number;
+                running: number;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** Format: date-time */
+                last_active_at: string;
+            }[];
+            /** @description Sessions whose request has waited over 30 minutes, as `long_wait` of `GET /v1/sessions` lists them, and whom they wait for: who asked for the work or, when that is no live member, the agent's admins. */
+            long_waits: {
+                sessions: number;
+                oldest_at: string | null;
+                people: {
+                    /** Format: uuid */
+                    user_id: string;
+                    /** @description Null for a person with no display name of their own. */
+                    display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
+                    sessions: number;
+                }[];
+            };
+            /** @description Routines that stopped without a person pausing them. */
+            stopped_routines: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
+            }[];
+        };
+        ListConversationRepliesResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                at: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                place: "channel" | "dm";
+                slack_channel: {
+                    name: string | null;
+                    is_private: boolean;
+                } | null;
+                requester: ({
+                    /** @constant */
+                    kind: "user";
+                    /** Format: uuid */
+                    user_id: string;
+                } | {
+                    /** @constant */
+                    kind: "slack_user";
+                } | {
+                    /** @constant */
+                    kind: "slack_bot";
+                } | {
+                    /** @constant */
+                    kind: "operator";
+                } | {
+                    /** @constant */
+                    kind: "agent";
+                } | {
+                    /** @constant */
+                    kind: "routine";
+                }) | {
+                    kind: string;
+                };
+            }[];
+            next_cursor: string | null;
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
+            }[];
         };
         TimelineResponse: {
             items: {
@@ -43821,6 +44026,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
             };
             header?: never;
             path?: never;
@@ -44156,6 +44364,9 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                finished_since?: string;
+                failed_since?: string;
+                long_wait?: "true";
                 by?: "agent";
             };
             header?: never;
@@ -44219,6 +44430,261 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readOverview: {
+        parameters: {
+            query: {
+                since: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The day's figures, and what waits for a person. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "day": {
+                     *         "finished": 12,
+                     *         "finished_without_asking": 9,
+                     *         "failed": 1,
+                     *         "replies": 34,
+                     *         "running": 2,
+                     *         "queued": 0
+                     *       },
+                     *       "agents": [
+                     *         {
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "finished": 12,
+                     *           "failed": 1,
+                     *           "replies": 34,
+                     *           "running": 2,
+                     *           "last_active_at": "2026-10-12T08:30:00Z"
+                     *         }
+                     *       ],
+                     *       "long_waits": {
+                     *         "sessions": 1,
+                     *         "oldest_at": "2026-10-12T07:10:00Z",
+                     *         "people": [
+                     *           {
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *             "display_name": "Ada",
+                     *             "sessions": 1
+                     *           }
+                     *         ]
+                     *       },
+                     *       "stopped_routines": [
+                     *         {
+                     *           "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *           "name": "Nightly dependency check",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "paused_reason": "misses"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listConversationReplies: {
+        parameters: {
+            query: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of answered messages. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0b9d6f7e-3c1a-4f58-8e2d-7a4c5b6d8e90",
+                     *           "at": "2026-10-12T08:30:00Z",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "place": "channel",
+                     *           "slack_channel": {
+                     *             "name": "releases",
+                     *             "is_private": false
+                     *           },
+                     *           "requester": {
+                     *             "kind": "user",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "people": [
+                     *         {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada",
+                     *           "active": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListConversationRepliesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. A query its schema refuses, or a `cursor` this list did not hand out. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

@@ -16,6 +16,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { settledAdmin } from "../test-support/fake-overview.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
@@ -250,27 +251,25 @@ describe("승인 대기 표시", () => {
   });
 
   test("관리자의 홈 할 일에 승인 대기가 보이고 라이브러리로 간다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      ...pendingList,
-    });
-    const todo = await screen.findByRole("region", { name: /^할 일/ });
-    expect(within(todo).getByText("스킬 승인 대기 2개")).toBeDefined();
+    renderAt("/", { ...settledAdmin, ...pendingList });
+    const todo = await screen.findByRole("region", { name: "볼 일" });
     expect(
       within(todo)
-        .getByRole("link", { name: "스킬 승인 대기 검토" })
+        .getByRole("link", { name: /스킬 승인 대기 2개/ })
         .getAttribute("href"),
     ).toBe("/settings/workspace/skills");
   });
 
-  test("구성원에게는 홈에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
+  test("에이전트 관리자에게는 홈에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
     const { api } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": () =>
+        json(200, { items: [agentServer().detail().agent] }),
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(rail).findByRole("link", { name: "에이전트 관리" });
-    await screen.findByRole("heading", { name: "지금" });
+    await screen.findByRole("region", { name: "볼 일" });
     expect(screen.queryByText(/스킬 승인 대기/)).toBe(null);
     expect(screen.queryByText(/승인 대기 2개/)).toBe(null);
     expect(

@@ -139,11 +139,6 @@ import {
 } from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
-  homeTimelineEn,
-  homeTimelineJa,
-  homeTimelineKo,
-} from "./home-timeline.ts";
-import {
   errorKey,
   initialLocale,
   LOCALE_NAMES,
@@ -511,6 +506,8 @@ describe("i18n", () => {
     "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
+    "home.todo.keyRefused",
+    "home.todo.modelsRefused",
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
@@ -891,7 +888,6 @@ describe("i18n", () => {
         shellKo,
         authKo,
         homeKo,
-        homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -980,7 +976,6 @@ describe("i18n", () => {
         shellJa,
         authJa,
         homeJa,
-        homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -1069,7 +1064,6 @@ describe("i18n", () => {
         shellEn,
         authEn,
         homeEn,
-        homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,

@@ -4,6 +4,7 @@ import {
   type CountSessionsResponse,
   CUT_OFF_TURN_REASONS,
   FLEET_COST_DAYS,
+  type ListSessionsQuery,
   SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
   type SessionStatus,
@@ -31,6 +32,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, events, sessions, turns } from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
@@ -103,6 +105,13 @@ function filterSessions(
             ),
         ),
     query.requester_departed === undefined ? undefined : requesterDeparted(db),
+    query.finished_since === undefined
+      ? undefined
+      : restsSince(db, FINISHED, query.finished_since),
+    query.failed_since === undefined
+      ? undefined
+      : restsSince(db, FAILED, query.failed_since),
+    query.long_wait === undefined ? undefined : waitsLong(db),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),
@@ -159,6 +168,16 @@ export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
   WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
   ORDER BY t.sequence DESC LIMIT 1
 ), false)`;
+
+/** What `last_turn_cut_off` of a list's query keeps: all when not given. */
+export const lastTurnCutOff = (
+  asked: ListSessionsQuery["last_turn_cut_off"],
+) =>
+  asked === undefined
+    ? undefined
+    : asked === "true"
+      ? LAST_TURN_CUT_OFF
+      : not(LAST_TURN_CUT_OFF);
 
 /**
  * GET /v1/sessions/counts' figures over the sessions `listed` keeps: the live

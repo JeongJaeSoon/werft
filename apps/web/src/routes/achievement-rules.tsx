@@ -76,7 +76,8 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
+import { AchievementTabs } from "./achievements.tsx";
+import { achievementPeriod } from "./achievements-data.ts";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,
@@ -213,13 +214,10 @@ function useCatalog() {
  * The workspace's figures for a period, or `readable: false` for a caller who
  * cannot read them: their own sessions would pass for the workspace's spend.
  */
-function useUsage(period: "1" | "30" | "month") {
+function useUsage(span: "1" | "30" | "month") {
   const { client } = useWerft();
   const allowed = useHasPermission("usage.installation_read");
-  const query = {
-    scope: "installation",
-    ...achievementPeriod(period),
-  } as const;
+  const query = { scope: "installation", ...achievementPeriod(span) } as const;
   const figures = useQuery({
     queryKey: scopedKey(client, "usage-achievements", query),
     queryFn: () =>

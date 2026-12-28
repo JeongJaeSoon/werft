@@ -19,7 +19,7 @@ set -euo pipefail
 
 # The names of what each commit added; no file is read.
 git fetch --quiet --tags --unshallow --filter=blob:none origin main
-release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+release=$("$(dirname "$0")/../../scripts/lib/release-tags.sh" newest)
 added=$(git log --first-parent --reverse --no-renames --diff-filter=A \
   --format=%H "$release..HEAD" -- ':(glob)packages/db/migrations/*.sql')
 if [ -z "$added" ]; then
