@@ -118,9 +118,62 @@ export function dmWork(db: Database, world: World) {
     };
   }
 
+  /** Where each of the DM's messages went, with the thread's work and place. */
+  const threadsOf = async (dm: Dm) =>
+    rowsOf<{
+      message_id: ConversationInputId;
+      topic_id: ConversationTopicId;
+      session_id: string;
+      slack_thread_ts: string | null;
+      link_thread: string | null;
+    }>(
+      await db.execute(sql`
+        SELECT mt.message_id, th.id AS topic_id, th.session_id,
+          th.slack_thread_ts, l.thread_id AS link_thread
+        FROM conversation_message_threads mt
+        JOIN conversation_topics th ON th.id = mt.topic_id
+        LEFT JOIN session_links l ON l.session_id = th.session_id
+        WHERE th.conversation_id = ${dm.conversationId}::uuid
+        ORDER BY mt.placed_at`),
+    );
+
   return {
     createSession,
+    appendMessage,
     effects,
+    threadsOf,
+
+    /** A web message whose work a thread of its own does. */
+    async askedFor(dm: Dm, text: string) {
+      const { receipt, turnId } = await dm.writeOnWeb(text);
+      await dm.askedForWork(turnId);
+      await effects(dm).spawn(turnId);
+      const thread = (await threadsOf(dm)).find(
+        (each) => each.message_id === receipt.inputId,
+      );
+      if (thread === undefined) throw new Error("no thread");
+      return {
+        messageId: receipt.inputId,
+        topicId: thread.topic_id,
+        sessionId: thread.session_id,
+      };
+    },
+
+    /** The work's turn came to its end, with `result` as its answer. */
+    async ended(
+      sessionId: string,
+      turn: number,
+      result: string | null,
+      status = "completed",
+    ) {
+      await db.execute(sql`
+        UPDATE turns SET status = ${status}, started_at = now(),
+          ended_at = now(),
+          result_json = ${JSON.stringify(result === null ? {} : { result })}::jsonb
+        WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
+      await db.execute(sql`
+        UPDATE sessions SET status = 'idle' WHERE id = ${sessionId}::uuid`);
+    },
 
     /** A message written inside the thread's work itself. */
     saidInThread: (dm: Dm, sessionId: string, message: string) =>
@@ -128,24 +181,5 @@ export function dmWork(db: Database, world: World) {
         idempotencyKey: crypto.randomUUID(),
         body: { message, mode: "enqueue" },
       }),
-
-    /** Where each of the DM's messages went, with the thread's work and place. */
-    threadsOf: async (dm: Dm) =>
-      rowsOf<{
-        message_id: ConversationInputId;
-        topic_id: ConversationTopicId;
-        session_id: string;
-        slack_thread_ts: string | null;
-        link_thread: string | null;
-      }>(
-        await db.execute(sql`
-          SELECT mt.message_id, th.id AS topic_id, th.session_id,
-            th.slack_thread_ts, l.thread_id AS link_thread
-          FROM conversation_message_threads mt
-          JOIN conversation_topics th ON th.id = mt.topic_id
-          LEFT JOIN session_links l ON l.session_id = th.session_id
-          WHERE th.conversation_id = ${dm.conversationId}::uuid
-          ORDER BY mt.placed_at`),
-      ),
   };
 }

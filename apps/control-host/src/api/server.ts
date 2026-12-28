@@ -156,6 +156,7 @@ import {
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
+import { wireDmMoves } from "../wiring/dm-moves.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
@@ -806,6 +807,13 @@ const conversationConsole = conversationConsoleRoutes({
   ...inboxNotices,
   deletionRecords,
   channels: slackLookups.startChannels,
+  moves: wireDmMoves({
+    ...slackReads,
+    authorization,
+    sessions,
+    slack: slackBotApi,
+    postTexts: slackLookups.postTexts.postTexts,
+  }),
 });
 const agentSettings = agentSettingRoutes({
   ...slackReads,

@@ -774,6 +774,7 @@ describe("OpenAPI document", () => {
         "/v1/routines/{id}/run",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
+        "/v1/agents/{id}/dm/messages/{message_id}/move",
         "/v1/agents/{id}/dm/talk",
         "/v1/agents/{id}/dm/threads",
         "/v1/agents/{id}/dm/topics",

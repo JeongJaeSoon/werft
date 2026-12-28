@@ -1,15 +1,18 @@
 import {
   type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnId,
   DM_THREAD_GROUP_VALUES,
   type DmMessage,
   type DmTalkItem,
   type DmThread,
   type MessageThreadPlacer,
+  type SessionId,
   type SessionStatus,
   type TERMINAL_TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import {
+  type DmTalkMessage,
   type DmTalkReadStore,
   IN_FLIGHT_STATUSES,
   publicStatus,
@@ -54,7 +57,7 @@ import {
   withBodies,
 } from "./direct-message-reads.ts";
 import { inputTexts } from "./input-texts.ts";
-import { answersTalk } from "./message-threads.ts";
+import { answersTalk, talkMessageVersion } from "./message-threads.ts";
 import { threadWorkSession } from "./session-work.ts";
 
 type Input = Parameters<DmTalkReadStore["talk"]>[0];
@@ -67,7 +70,11 @@ const idOf = (name: SQL) => sql`overlay(overlay(md5(${name})
  * The DM's threads whose work its person sees: a `topic_id` and its
  * `session_id` each.
  */
-const visibleWork = (db: Database, input: Input, person: string | null) => {
+const visibleWork = (
+  db: Database,
+  input: Omit<Input, "cursor" | "limit">,
+  person: string | null,
+) => {
   const s = sessionAlias("sessions");
   return sql`SELECT th.topic_id, ${s}.id AS session_id
     ${fromSessions("sessions")}
@@ -386,11 +393,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         title: string | null;
         status: SessionStatus | null;
         needs_input: boolean | null;
-        from_talk: {
-          turn_id: string;
-          message_id: ConversationInputId;
-          moved: boolean;
-        }[];
+        from_talk: DmThread["from_talk"];
       }>(
         await db.execute(sql`
           WITH work AS (${visibleWork(db, input, person)}),
@@ -441,7 +444,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             ) AS first_other_at,
             coalesce((SELECT jsonb_agg(jsonb_build_object(
                 'turn_id', mt.session_turn::text, 'message_id', mt.message_id,
-                'moved', mt.moved_at IS NOT NULL) ORDER BY mt.session_turn)
+                'moved', mt.moved_at IS NOT NULL,
+                'undo_turn_id', mt.undo_turn::text) ORDER BY mt.session_turn)
               FROM conversation_message_threads mt
               WHERE mt.topic_id = tp.id AND mt.session_turn IS NOT NULL
                 AND tp.session_id IS NOT NULL), '[]'::jsonb) AS from_talk
@@ -492,6 +496,68 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             ? encodeRankedCursor({ rank: last.rank, us: last.us, id: last.id })
             : null,
       };
+    },
+
+    async message(input) {
+      const [floor] = await topicHeads(
+        db,
+        input,
+        rowsOf<{ id: ConversationTopicId }>(
+          await db.execute(sql`
+            SELECT id FROM conversation_topics
+            WHERE conversation_id = ${input.conversationId}::uuid AND floor`),
+        ).map(({ id }) => id),
+      );
+      if (floor === undefined) return null;
+      const [message] = await withBodies(
+        db,
+        await placedMessages(db, [floor], [input.messageId]),
+      );
+      if (message === undefined) return null;
+      const [turn] = rowsOf<{ id: ConversationTurnId; busy: boolean }>(
+        await db.execute(sql`
+          SELECT ct.id, ct.state = 'running' OR (ct.task_effect IS NULL
+            AND coalesce(ct.decision IN ('spawn_task', 'route_to_task'), false))
+            AS busy
+          FROM ${TURN_FROM}
+          WHERE q.input_id = ${input.messageId}::uuid
+            AND ct.topic_id = ${floor.id}::uuid AND ct.origin = 'm2'
+          ORDER BY q.attempt DESC LIMIT 1`),
+      );
+      // Before the threads: one moved in between is refused, not missed.
+      const version = await talkMessageVersion(db, input.messageId);
+      const threads = rowsOf<DmTalkMessage["threads"][number]>(
+        await db.execute(sql`
+          SELECT mt.topic_id AS "topicId", th.session_id AS "sessionId",
+            mt.session_turn::text AS turn
+          FROM conversation_message_threads mt
+          JOIN conversation_topics th ON th.id = mt.topic_id
+          WHERE mt.message_id = ${input.messageId}::uuid
+            AND mt.moved_at IS NULL
+          ORDER BY mt.placed_at`),
+      );
+      return {
+        message,
+        topicId: floor.id,
+        place: placeOf(floor),
+        turnId: turn === undefined || turn.busy ? null : turn.id,
+        version,
+        threads,
+      };
+    },
+
+    async workOf(input) {
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
+      const [work] = rowsOf<{ session_id: SessionId }>(
+        await db.execute(sql`
+          SELECT work.session_id FROM (${visibleWork(db, input, person)}) work
+          WHERE work.topic_id = ${input.topicId}::uuid`),
+      );
+      return work?.session_id ?? null;
     },
   };
 }

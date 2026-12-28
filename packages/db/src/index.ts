@@ -1285,6 +1285,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export { createPostgresDmMoveStore } from "./surface/dm-moves.ts";
 export {
   EDITED_TEXT_RETENTION_MS,
   type EditedTexts,

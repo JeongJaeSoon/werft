@@ -36,6 +36,7 @@ import {
   createSessionRestartService,
   createThreadPostTexts,
   createWatchService,
+  type DmMoves,
   type EndingNoticeService,
   type SessionCatalog,
   type SessionStartChannels,
@@ -89,6 +90,7 @@ export function conversationConsoleRoutes(deps: {
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
+  moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   /** For a sign-in that comes back with the proof a deletion asks for. */
@@ -167,6 +169,7 @@ export function conversationConsoleRoutes(deps: {
     dms,
     inputs: createPostgresConversationInputStore(db),
     turns: webTurns,
+    moves: deps.moves,
   });
   return {
     scheduleDeletion: hiding.scheduleDeletion,

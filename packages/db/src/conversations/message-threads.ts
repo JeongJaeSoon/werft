@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  ConversationInputId,
   ConversationTopicId,
   ConversationTurnId,
   MessageThreadPlacer,
@@ -141,6 +142,38 @@ export async function placeTurnMessage(
     WHERE t.id = ${turnId}::uuid AND q.input_id IS NOT NULL
     ON CONFLICT (message_id, topic_id) DO UPDATE SET
       placed_by = excluded.placed_by, placed_at = now(), moved_at = NULL,
-      session_turn = excluded.session_turn
+      session_turn = excluded.session_turn, undo_turn = NULL
     WHERE conversation_message_threads.moved_at IS NOT NULL`);
+}
+
+/** Notes that a message is in the thread no more, and what undoes it there. */
+export async function moveOutOfThread(
+  tx: Database,
+  moved: {
+    messageId: ConversationInputId;
+    topicId: ConversationTopicId;
+    undoTurn: string | null;
+  },
+): Promise<void> {
+  const undoTurn = moved.undoTurn === null ? null : Number(moved.undoTurn);
+  await tx.execute(sql`
+    UPDATE conversation_message_threads
+    SET moved_at = now(), undo_turn = ${undoTurn}::int
+    WHERE message_id = ${moved.messageId}::uuid
+      AND topic_id = ${moved.topicId}::uuid AND moved_at IS NULL`);
+}
+
+/** Another one each time the message is placed in a thread or moved out. */
+export async function talkMessageVersion(
+  db: Database,
+  messageId: ConversationInputId,
+): Promise<string> {
+  const [row] = rowsOf<{ version: string }>(
+    await db.execute(sql`
+      SELECT coalesce(max(extract(epoch FROM greatest(placed_at, moved_at))
+        * 1000000), 0)::bigint::text AS version
+      FROM conversation_message_threads
+      WHERE message_id = ${messageId}::uuid`),
+  );
+  return row?.version ?? "0";
 }

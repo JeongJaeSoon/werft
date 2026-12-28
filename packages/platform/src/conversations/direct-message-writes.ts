@@ -1,6 +1,8 @@
 import {
   type ConversationInputId,
   type DmNotStartedReason,
+  type MoveDmMessageRequest,
+  type MoveDmMessageResponse,
   type PostDmMessageRequest,
   type PostDmMessageResponse,
   parseUserId,
@@ -23,6 +25,7 @@ import {
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import { agentBudgetZeroError } from "../sessions/index.ts";
+import type { DmMoves } from "./dm-moves.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
 import type { ConversationStore } from "./ports/conversation-store.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
@@ -190,6 +193,7 @@ export function createDirectMessageWriteService(deps: {
   dms: Pick<DirectMessageReadStore, "dmConversation">;
   inputs: ConversationInputStore;
   turns: WebInputTurns;
+  moves: DmMoves;
 }) {
   const { authorization } = deps;
   const web = createWebInputService({
@@ -228,6 +232,30 @@ export function createDirectMessageWriteService(deps: {
     return { action: "conversation.post", conversationId, decision };
   }
 
+  /** The agent, for a person whose DM with it takes what they write now. */
+  async function reached(
+    caller: Caller,
+    agentId: string,
+    principal: Parameters<typeof dmReach>[3],
+  ): Promise<AgentRecord> {
+    const { record, reach } = await dmReach(
+      deps,
+      caller.ownerId,
+      agentId,
+      principal,
+    );
+    if (!reach.allowed && reach.reason !== "dm_off") {
+      const sees = await permitted(authorization, caller, "agent.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      throw sees ? agentPrivateError() : NOT_FOUND();
+    }
+    if (record === null) throw NOT_FOUND();
+    if (!reach.allowed) throw dmOff();
+    return record;
+  }
+
   return {
     /** `body` is read once the caller is a person. */
     async post(
@@ -246,22 +274,8 @@ export function createDirectMessageWriteService(deps: {
         throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
       }
       const workspaceId = caller.ownerId;
-      const { record, reach } = await dmReach(
-        deps,
-        workspaceId,
-        agentId,
-        principal,
-      );
-      if (!reach.allowed && reach.reason !== "dm_off") {
-        const sees = await permitted(authorization, caller, "agent.read", {
-          kind: "agent",
-          id: agentId,
-        });
-        throw sees ? agentPrivateError() : NOT_FOUND();
-      }
-      if (record === null) throw NOT_FOUND();
-      // Before the row: off, nothing is kept, the conversation included.
-      if (!reach.allowed) throw dmOff();
+      // Before the row: refused, nothing is kept, the conversation included.
+      const record = await reached(caller, agentId, principal);
       // A budget lowered to 0 after this read is refused at the turn's call.
       if (record.agent.awaiting_budget) throw agentBudgetZeroError();
       const conversation = await deps.conversations.findOrCreateConversation({
@@ -329,6 +343,44 @@ export function createDirectMessageWriteService(deps: {
               );
           }
       }
+    },
+
+    /**
+     * Moves the person's own message of the talk to a thread, to a new one, or
+     * back to the talk. `body` is read once the caller is a person.
+     */
+    async move(
+      caller: Caller,
+      agentId: string,
+      messageId: ConversationInputId,
+      body: () => Promise<MoveDmMessageRequest>,
+    ): Promise<MoveDmMessageResponse> {
+      const principal = await person(caller);
+      const request = await body();
+      const record = await reached(caller, agentId, principal);
+      if (request.to.kind !== "talk" && record.agent.awaiting_budget) {
+        throw agentBudgetZeroError();
+      }
+      const workspaceId = caller.ownerId;
+      const conversationId = await deps.dms.dmConversation({
+        workspaceId,
+        agentId,
+        personUserId: principal.id,
+      });
+      if (conversationId === null) throw NOT_FOUND();
+      await grantOn(caller, conversationId);
+      return deps.moves.move(
+        caller,
+        {
+          workspaceId,
+          agentId,
+          conversationId,
+          userId: parseUserId(principal.id),
+          releaseId: record.active_settings?.id ?? null,
+        },
+        messageId,
+        request,
+      );
     },
 
     /** "다시 보내기" on the person's own `unconfirmed` web message. */

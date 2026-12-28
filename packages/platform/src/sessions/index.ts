@@ -18,6 +18,7 @@ export {
   coAuthorOfLink,
   sessionUrlOf,
 } from "./git-attribution.ts";
+export type { InterruptService } from "./interrupt-service.ts";
 export { levelOfRuntime } from "./launch-record-read.ts";
 export type { SessionStartRequest } from "./named-release.ts";
 export { agentBudgetZeroError } from "./not-runnable.ts";

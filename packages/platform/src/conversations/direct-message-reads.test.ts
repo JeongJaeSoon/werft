@@ -121,6 +121,12 @@ const NO_TALKS: DmTalkReadStore = {
   threads: async () => {
     throw new Error("not expected");
   },
+  message: async () => {
+    throw new Error("not expected");
+  },
+  workOf: async () => {
+    throw new Error("not expected");
+  },
 };
 
 type SlackAsk = Parameters<ThreadPostTexts["texts"]>[0];
@@ -258,6 +264,7 @@ function world(
     },
   };
   const talks: DmTalkReadStore = {
+    ...NO_TALKS,
     // The same messages, with a thread's answer after the first.
     async talk(input) {
       const { places, messages: said } = await store.messages(input);

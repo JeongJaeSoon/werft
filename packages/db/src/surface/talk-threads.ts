@@ -43,31 +43,25 @@ export async function threadOfWebWork(
     topicId: ConversationTopicId;
     inputId: ConversationInputId;
     sessionId: string;
+    /** Where the message is in Slack, for one written there. */
+    post?: SlackPlace | null;
   },
 ): Promise<ConversationTopicId> {
-  const [asked] = rowsOf<{
-    floor: boolean;
-    team_id: string | null;
-    channel_id: string | null;
-    ts: string | null;
-  }>(
+  // Held while it is on no post yet too: its mirror is placed after this.
+  const [web] = rowsOf<{ [Part in keyof SlackPlace]: string | null }>(
     await tx.execute(sql`
-      SELECT tp.floor, i.slack_team_id AS team_id,
-        i.slack_channel_id AS channel_id, i.slack_ts AS ts
-      FROM conversation_inputs i, conversation_topics tp
-      WHERE i.id = ${ask.inputId}::uuid AND tp.id = ${ask.topicId}::uuid
-      FOR UPDATE OF i`),
+      SELECT i.slack_team_id AS "teamId", i.slack_channel_id AS "channelId",
+        i.slack_ts AS ts
+      FROM conversation_inputs i WHERE i.id = ${ask.inputId}::uuid
+      FOR UPDATE`),
   );
+  const post =
+    web?.teamId && web.channelId && web.ts
+      ? { teamId: web.teamId, channelId: web.channelId, ts: web.ts }
+      : (ask.post ?? null);
   const under =
-    asked?.floor && asked.team_id && asked.channel_id && asked.ts
-      ? await threadUnderPost(tx, ask.topicId, {
-          teamId: asked.team_id,
-          channelId: asked.channel_id,
-          ts: asked.ts,
-        })
-      : null;
-  const own = under ?? (asked?.floor ? null : ask.topicId);
-  if (own !== null) await threadWorks(tx, own, ask.sessionId);
+    post === null ? null : await threadUnderPost(tx, ask.topicId, post);
+  await threadWorks(tx, under ?? ask.topicId, ask.sessionId);
   const topicId = await threadOfSession(tx, ask.topicId, ask.sessionId);
   await linkThreadWork(tx, { ...ask, topicId });
   return topicId;

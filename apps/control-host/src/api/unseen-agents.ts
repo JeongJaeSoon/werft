@@ -20,6 +20,7 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
   "listDmThreads",
   "postDmMessage",
   "resendDmMirror",
+  "moveDmMessage",
   "reenableSlackBinding",
 ]);
 

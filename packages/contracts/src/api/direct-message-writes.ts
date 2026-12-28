@@ -21,7 +21,7 @@ export function storesAsSent(text: string): boolean {
 
 export const postDmMessageRequestSchema = z
   .object({
-    /** Null opens a new topic. */
+    /** Null writes in the talk itself. */
     topic_id: conversationTopicIdSchema.nullable(),
     client_message_id: clientMessageIdSchema,
     body: z

@@ -30,12 +30,15 @@ let client: PGlite;
 let db: Database;
 let world: Awaited<ReturnType<typeof dmTalkWorld>>;
 let work: ReturnType<typeof dmWork>;
+let askedFor: typeof work.askedFor;
+let ended: typeof work.ended;
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await dmTalkWorld(db);
   work = dmWork(db, world);
+  ({ askedFor, ended } = work);
 }, 60_000);
 
 afterAll(() => client.close());
@@ -99,43 +102,6 @@ const threadsOf = async (
       ...query,
     }),
   );
-
-/** A web message whose work a thread of its own does. */
-async function askedFor(dm: Dm, text: string) {
-  const { receipt, turnId } = await dm.writeOnWeb(text);
-  await dm.askedForWork(turnId);
-  await work.effects(dm).spawn(turnId);
-  const thread = (await work.threadsOf(dm)).find(
-    (each) => each.message_id === receipt.inputId,
-  );
-  if (thread === undefined) throw new Error("no thread");
-  return {
-    messageId: receipt.inputId,
-    topicId: thread.topic_id,
-    sessionId: thread.session_id,
-  };
-}
-
-async function ended(
-  sessionId: string,
-  turn: number,
-  result: string | null,
-  status = "completed",
-) {
-  await client.query(
-    `UPDATE turns SET status = $3, ended_at = now(), result_json = $4::jsonb
-     WHERE session_id = $1 AND sequence = $2`,
-    [
-      sessionId,
-      turn,
-      status,
-      JSON.stringify(result === null ? {} : { result }),
-    ],
-  );
-  await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
-    sessionId,
-  ]);
-}
 
 const linesOf = (read: Awaited<ReturnType<typeof talkOf>>) =>
   read.items.map((item) =>
@@ -294,7 +260,12 @@ describe("a DM's threads", () => {
       [rested.topicId, "resting", "idle", "rested"],
     ]);
     expect(items[0]?.from_talk).toEqual([
-      { turn_id: "1", message_id: waits.messageId, moved: false },
+      {
+        turn_id: "1",
+        message_id: waits.messageId,
+        moved: false,
+        undo_turn_id: null,
+      },
     ]);
 
     const paged: string[] = [];

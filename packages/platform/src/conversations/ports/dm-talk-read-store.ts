@@ -1,9 +1,13 @@
 import type {
   ConversationId,
+  ConversationInputId,
   ConversationTopicId,
+  ConversationTurnId,
+  DmMessage,
   DmTalkItem,
   DmThread,
   ReadDmTalkResponse,
+  SessionId,
 } from "@werft-ai/contracts";
 import type { DirectMessageTopicPlace } from "./direct-message-read-store.ts";
 
@@ -35,4 +39,29 @@ export interface DmTalkReadStore {
   threads(
     input: OwnDm & Page,
   ): Promise<{ items: DmThread[]; nextCursor: string | null }>;
+  /** One message written in the talk itself; null when none is there. */
+  message(
+    input: OwnDm & { messageId: ConversationInputId },
+  ): Promise<DmTalkMessage | null>;
+  /** The session a thread of the DM works in, where its person sees it. */
+  workOf(
+    input: OwnDm & { topicId: ConversationTopicId },
+  ): Promise<SessionId | null>;
 }
+
+export type DmTalkMessage = {
+  message: DmMessage;
+  /** The talk, and where its messages' Slack text is read. */
+  topicId: ConversationTopicId;
+  place: DirectMessageTopicPlace;
+  /** The turn that settled where it went; null while none has. */
+  turnId: ConversationTurnId | null;
+  /** Another one once the message is placed or moved again. */
+  version: string;
+  /** The threads it is in, with the turn of each one's work it became. */
+  threads: {
+    topicId: ConversationTopicId;
+    sessionId: SessionId | null;
+    turn: string | null;
+  }[];
+};

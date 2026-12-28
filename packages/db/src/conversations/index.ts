@@ -179,7 +179,9 @@ export {
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export {
   answersTalk,
+  moveOutOfThread,
   placeTurnMessage,
+  talkMessageVersion,
   threadOfSession,
   threadUnderPost,
   threadWorks,

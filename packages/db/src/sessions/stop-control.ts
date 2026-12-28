@@ -40,6 +40,7 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import {
+  askedAsTurn,
   cancelQueuedInput,
   closeSessionRow,
   resumableFromStopped,
@@ -262,7 +263,15 @@ export function createPostgresSessionStops(
             startsOver: true,
           });
         }
-        const ownInputOf = writer.turnOnly();
+        const requestedBy = writer.turnOnly();
+        const askedAs =
+          input.turn === undefined ? undefined : Number(input.turn);
+        // One message's input is its person's alone, whatever they control.
+        const ownInputOf =
+          askedAs === undefined
+            ? requestedBy
+            : (writer.requester?.userId ?? null);
+        const wholeWork = ownInputOf === null && askedAs === undefined;
         const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
@@ -277,13 +286,14 @@ export function createPostgresSessionStops(
             message: "input cancelled by a stop before it ran",
           },
           now,
-          inputOnly: true,
-          ...(ownInputOf === null
+          inputOnly: askedAs === undefined,
+          ...(requestedBy === null
             ? {}
-            : { requestedBy: ownInputOf, alone: true as const }),
+            : { requestedBy, alone: true as const }),
+          ...(askedAs === undefined ? {} : { askedAs }),
         });
         const othersWait =
-          ownInputOf !== null && (await anyTurnQueued(tx, sessionId));
+          requestedBy !== null && (await anyTurnQueued(tx, sessionId));
         const [running] = await tx
           .select({
             id: turns.id,
@@ -296,12 +306,13 @@ export function createPostgresSessionStops(
             and(
               eq(turns.sessionId, sessionId),
               inArray(turns.status, OPEN_TURN_STATUSES),
+              askedAs === undefined ? undefined : askedAsTurn(askedAs),
             ),
           )
           .orderBy(desc(turns.sequence))
           .limit(1);
         const closed =
-          ownInputOf === null &&
+          wholeWork &&
           running === undefined &&
           cancelled.length > 0 &&
           session.taskClosing !== null &&
@@ -313,10 +324,12 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
-        const handedOnStopped = await participation.handingSessionStopped(tx, {
-          sessionId,
-          askedBy: ownInputOf,
-        });
+        const handedOnStopped =
+          askedAs === undefined &&
+          (await participation.handingSessionStopped(tx, {
+            sessionId,
+            askedBy: ownInputOf,
+          }));
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         if (input.restart) {
           restarted = {
@@ -351,9 +364,11 @@ export function createPostgresSessionStops(
         // What it only waited for is work too: a question, answered later,
         // or a pull request's checks would start it again.
         const given =
-          ownInputOf === null && !closed
-            ? await cancelParkedRequests(tx, { sessionId }, now)
-            : 0;
+          askedAs !== undefined
+            ? await cancelParkedOf(tx, { sessionId, askedAs }, now)
+            : wholeWork && !closed
+              ? await cancelParkedRequests(tx, { sessionId }, now)
+              : 0;
         await settleStatus(tx, { sessionId, now });
         await announceInputWaitEnded(tx, {
           sessionId,
@@ -363,8 +378,9 @@ export function createPostgresSessionStops(
         });
         const waits =
           Number(handedOnStopped) +
-          (ownInputOf === null
-            ? given + (await participation.waitsTakenBack(tx, sessionId, now))
+          given +
+          (wholeWork
+            ? await participation.waitsTakenBack(tx, sessionId, now)
             : 0);
         const result = {
           cancelled: cancelled.length,
@@ -433,6 +449,27 @@ export function createPostgresSessionStops(
 }
 
 type SessionRow = typeof sessions.$inferSelect;
+
+/** Ends what the asked turn waits for an answer on; how many. */
+async function cancelParkedOf(
+  tx: Database,
+  { sessionId, askedAs }: { sessionId: string; askedAs: number },
+  now: Date,
+): Promise<number> {
+  const asked = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), askedAsTurn(askedAs)));
+  let cancelled = 0;
+  for (const { id } of asked) {
+    cancelled += await cancelParkedRequests(
+      tx,
+      { sessionId, turnRowId: id },
+      now,
+    );
+  }
+  return cancelled;
+}
 
 async function lastTurnOf(tx: Database, sessionId: string): Promise<number> {
   const [last] = await tx

@@ -261,6 +261,10 @@ async function writeReceipt(
   return { receipt_id: receiptId, receipt_status: "succeeded" };
 }
 
+/** The turn that was asked, and those that go on with it. */
+export const askedAsTurn = (sequence: number) =>
+  sql`coalesce(${turns.askedSequence}, ${turns.sequence}) = ${sequence}`;
+
 export async function cancelQueuedInput(
   tx: Database,
   input: {
@@ -279,6 +283,8 @@ export async function cancelQueuedInput(
     alone?: true;
     /** Only the turns this wait woke. */
     wokenBy?: string;
+    /** Only this turn, and those that go on with it. */
+    askedAs?: number;
   },
 ) {
   const cancelled = await tx
@@ -309,6 +315,7 @@ export async function cancelQueuedInput(
           ? undefined
           : sql`${turns.requesterAuth} ->> 'method' = 'wait'
               AND ${turns.requesterAuth} ->> 'wait_id' = ${input.wokenBy}`,
+        input.askedAs === undefined ? undefined : askedAsTurn(input.askedAs),
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });
