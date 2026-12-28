@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import type { AccessKey } from "./access-report.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -33,15 +34,15 @@ function counts() {
 }
 
 describe("what a credential route counts", () => {
-  const servers: Array<{ stop(force?: boolean): void }> = [];
+  const servers: Array<{ stop(): void }> = [];
   afterEach(() => {
-    for (const server of servers.splice(0)) server.stop(true);
+    for (const server of servers.splice(0)) server.stop();
   });
 
-  function serve(handle: (request: Request) => Response | Promise<Response>) {
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handle });
+  function serve(answer: Parameters<typeof startFakeEgressAuthorizer>[0]) {
+    const server = startFakeEgressAuthorizer(answer);
     servers.push(server);
-    return server.port ?? 0;
+    return Number(new URL(server.url).port);
   }
 
   function proxy(port: number, granted: Record<string, unknown>) {
@@ -78,10 +79,10 @@ describe("what a credential route counts", () => {
 
   test("a clone's requests, with what went out and what came back", async () => {
     const pack = "p".repeat(300_000);
-    const port = serve(async (request) => {
-      await request.arrayBuffer();
-      return new Response(request.method === "POST" ? pack : "refs");
-    });
+    const port = serve(
+      ({ path }) =>
+        new Response(path.endsWith("/git-upload-pack") ? pack : "refs"),
+    );
     const { access, ask, token } = proxy(port, { counted: repository });
     const refs = await ask(
       "/repository/docs/.git/info/refs?service=git-upload-pack",
@@ -147,13 +148,8 @@ describe("what a credential route counts", () => {
   });
 
   test("a request that reached no upstream, with no bytes", async () => {
-    const closed = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () => new Response(),
-    });
-    const port = closed.port ?? 0;
-    closed.stop(true);
+    const port = serve(() => new Response());
+    servers.pop()?.stop();
     const { access, ask } = proxy(port, { counted: repository });
     const answer = await ask(
       "/repository/docs/.git/info/refs?service=git-upload-pack",

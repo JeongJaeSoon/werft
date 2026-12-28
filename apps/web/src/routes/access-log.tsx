@@ -535,15 +535,18 @@ function ReachedFacts({ line }: { readonly line: EgressLogReached }) {
   );
 }
 
+const KEY_RULES_FIX = {
+  workspace: "networkAccess.denied.fix.key_rules.workspace",
+  agent: "networkAccess.denied.fix.key_rules.agent",
+} as const;
+
 /** Of a secret's own limits, by where the ones that hold it off are kept. */
 function fixOf(line: EgressLogDenied): MessageKey | null {
   const fix = denialFix(line);
   if (fix !== "networkAccess.denied.fix.key_rules.unknown") return fix;
   const [level, ...others] = line.secret_levels;
   if (level === undefined) return null;
-  return others.length > 0
-    ? fix
-    : `networkAccess.denied.fix.key_rules.${level}`;
+  return others.length > 0 ? fix : KEY_RULES_FIX[level];
 }
 
 function DeniedFacts({ line }: { readonly line: EgressLogDenied }) {

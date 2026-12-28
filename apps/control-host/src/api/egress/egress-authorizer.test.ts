@@ -178,6 +178,7 @@ describe("egress authorizer", () => {
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
       upstream: { url: "https://registry.npmjs.org", headers: [] },
+      counted: { route: "packages", route_ref: "npm" },
     });
     const gosum = await ask({
       token: packages,
