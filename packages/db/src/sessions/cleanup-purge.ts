@@ -98,6 +98,8 @@ export const PURGED_BY = {
   session_package_versions: "session_id",
   session_sent_files: "session_id",
   unassigned_sessions: "session_id",
+  web_addresses: "session_id",
+  web_read_grants: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
   retired_catalog_mcp_notices: "session_id",

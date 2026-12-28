@@ -121,6 +121,9 @@ export const SESSION_TABLES_ON_PURGE = {
   tool_descriptions: "keep",
   turn_continuations: "purge",
   unassigned_sessions: "purge",
+  // Digests of web addresses, and the few reads under way.
+  web_addresses: "purge",
+  web_read_grants: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",
   // Operator record of an image; its execution_id names no session row.

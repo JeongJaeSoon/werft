@@ -402,6 +402,8 @@ describe("database schema", () => {
       "user_photos",
       "users",
       "view_marks",
+      "web_addresses",
+      "web_read_grants",
       "web_sessions",
       "worker_credentials",
       "worker_image_packages",

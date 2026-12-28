@@ -475,6 +475,8 @@ export const SESSION_TABLE_ITEM = {
   turn_continuations: "asks",
   turns: ["conversation", "waiting_input", "history"],
   unassigned_sessions: "lifecycle",
+  web_addresses: "conversation",
+  web_read_grants: "lifecycle",
   worker_credentials: "worker",
   worker_image_refusals: "audit",
   worker_launches: "worker",

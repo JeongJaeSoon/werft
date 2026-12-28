@@ -162,6 +162,7 @@ export const GROWING_TABLES: readonly string[] = [
   "tool_descriptions",
   "turn_continuations",
   "turns",
+  "web_addresses",
   "web_sessions",
   "worker_credentials",
   "worker_launches",
@@ -220,6 +221,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "slack_install_states",
     "telemetry_sender_tokens",
     "unassigned_sessions",
+    "web_read_grants",
   ],
   "one per person, their account, or their group": [
     "budget_accounts",
