@@ -6705,7 +6705,7 @@ describe("세션 상세 레이아웃", () => {
         }),
     });
     const meta = await sessionMeta();
-    await waitFor(() => expect(meta.textContent).toContain("지정한 사람"));
+    await waitFor(() => expect(meta.textContent).toContain("고른 사람"));
     expect(meta.textContent).not.toContain("7");
   });
 
@@ -7706,9 +7706,9 @@ describe("세션 공유 범위", () => {
     ],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
-      "지정한 사람 3명",
+      "고른 사람 3명",
     ],
-    [share({ scope: "team", team_ids: [TEAM(1), TEAM(2)] }), "지정한 팀 2개"],
+    [share({ scope: "team", team_ids: [TEAM(1), TEAM(2)] }), "고른 팀 2개"],
   ])(
     "머리의 메타 줄 끝에 공유 범위를 읽기 전용으로 보인다: %o → %s",
     async (body, text) => {
@@ -7905,7 +7905,7 @@ describe("세션 공유 범위", () => {
       // The other session's share never answers.
       ...otherRoutes(() => new Promise<Response>(() => {})),
     });
-    await within(await sessionMeta()).findByText(/지정한 사람 1명/);
+    await within(await sessionMeta()).findByText(/고른 사람 1명/);
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),

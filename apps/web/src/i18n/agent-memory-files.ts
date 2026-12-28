@@ -93,7 +93,7 @@ export const agentMemoryFilesKo = {
     "폴더를 정하기 전에는 어떤 답에도 쓰지 않습니다",
   "agent.memory.files.unplacedPickAll": "모두 고르기",
   "agent.memory.files.unplacedSeenBy":
-    "에이전트 관리자와 어드민만 이 파일을 봅니다",
+    "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 어드민만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
 
   // Picking
   "agent.memory.files.pickMany": "여러 개 고르기",
@@ -239,6 +239,10 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.movedMany":
     "{count}개를 “{folder}” 폴더로 옮겼습니다. 새 세션부터 읽습니다.",
   "agent.memory.files.tells": "{channels}에 알립니다.",
+  "agent.memory.files.tellsNot":
+    "{channel}에는 쓰기를 꺼 두어 알리지 않습니다.",
+  "agent.memory.files.toldNot":
+    "{channels}에는 쓰기를 꺼 두어 알리지 않았습니다.",
   "agent.memory.files.undo": "되돌리기",
   "agent.memory.files.undone": "옮기기 전으로 되돌렸습니다.",
   "agent.memory.files.tellsToo": "{channels}에도 알립니다.",
@@ -277,7 +281,7 @@ export const agentMemoryFilesKo = {
     "{agent} 에이전트가 나에 관해 적은 파일입니다. 나와 하는 개인 대화와 나만 보는 세션에서만 읽습니다. 다른 구성원과 어드민에게는 보이지 않습니다.",
   "agent.memory.own.none": "아직 적은 파일이 없습니다.",
   "agent.memory.own.unplacedWhy":
-    "나와 한 개인 대화에서 적었지만 폴더를 정하지 못한 파일입니다. “나” 폴더로 옮기면 개인 대화에서 다시 씁니다. 그때까지는 에이전트 관리자와 어드민도 볼 수 있습니다.",
+    "나와 한 개인 대화에서 적었지만 폴더를 정하지 못한 파일입니다. “나” 폴더로 옮기면 개인 대화에서 다시 씁니다. 옮기기 전에도 나만 볼 수 있습니다.",
 } as const;
 
 export const agentMemoryFilesEn: Record<
@@ -377,7 +381,7 @@ export const agentMemoryFilesEn: Record<
     "Not used in any answer until it has a folder",
   "agent.memory.files.unplacedPickAll": "Pick all",
   "agent.memory.files.unplacedSeenBy":
-    "Only agent admins and admins see this file",
+    "Seen only by agent admins and admins who can now see every place this file came from. One from a 1:1 conversation is seen only by the person in it.",
 
   "agent.memory.files.pickMany": "Pick several",
   "agent.memory.files.pickFolder": "Pick every file in the {folder} folder",
@@ -521,6 +525,10 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.movedMany":
     "Moved {count} files to the “{folder}” folder. New sessions read them there.",
   "agent.memory.files.tells": "{channels} will be told.",
+  "agent.memory.files.tellsNot":
+    "{channel} will not be told, because posting there is turned off.",
+  "agent.memory.files.toldNot":
+    "{channels}: not told, because posting there is turned off.",
   "agent.memory.files.undo": "Undo",
   "agent.memory.files.undone": "Moved back.",
   "agent.memory.files.tellsToo": "{channels} will be told too.",
@@ -559,7 +567,7 @@ export const agentMemoryFilesEn: Record<
     "Files {agent} wrote about you. They are read only in your 1:1 conversation and in sessions only you see. Other members and admins do not see them.",
   "agent.memory.own.none": "No files yet.",
   "agent.memory.own.unplacedWhy":
-    "Written in your 1:1 conversation, but a folder could not be chosen for them. Move them to the “Me” folder to use them there again. Until then agent admins and admins can see them too.",
+    "Written in your 1:1 conversation, but a folder could not be chosen for them. Move them to the “Me” folder to use them there again. Only you can see them before that too.",
 };
 
 export const agentMemoryFilesJa: Record<
@@ -656,7 +664,7 @@ export const agentMemoryFilesJa: Record<
     "フォルダを決めるまで、どの回答にも使いません",
   "agent.memory.files.unplacedPickAll": "すべて選ぶ",
   "agent.memory.files.unplacedSeenBy":
-    "エージェント管理者と管理者だけがこのファイルを見ます",
+    "このファイルの出どころを今すべて見られるエージェント管理者と管理者だけが見られます。1対1の会話から来たファイルは、その会話の本人だけが見られます。",
 
   "agent.memory.files.pickMany": "複数選ぶ",
   "agent.memory.files.pickFolder": "{folder}フォルダのファイルをすべて選ぶ",
@@ -802,6 +810,10 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.movedMany":
     "{count}件を「{folder}」フォルダへ移しました。新しいセッションから読みます。",
   "agent.memory.files.tells": "{channels}に知らせます。",
+  "agent.memory.files.tellsNot":
+    "{channel}では投稿をオフにしているため、知らせません。",
+  "agent.memory.files.toldNot":
+    "{channels}では投稿をオフにしているため、知らせていません。",
   "agent.memory.files.undo": "元に戻す",
   "agent.memory.files.undone": "移す前に戻しました。",
   "agent.memory.files.tellsToo": "{channels}にも知らせます。",
@@ -839,5 +851,5 @@ export const agentMemoryFilesJa: Record<
     "{agent} が自分について書いたファイルです。自分との1対1の会話と、自分だけが見るセッションでのみ読みます。ほかのメンバーや管理者には表示されません。",
   "agent.memory.own.none": "まだファイルはありません。",
   "agent.memory.own.unplacedWhy":
-    "自分との1対1の会話で書いたものの、フォルダを決められなかったファイルです。「自分」フォルダへ移すと、1対1の会話でまた使います。それまではエージェント管理者と管理者も見られます。",
+    "自分との1対1の会話で書いたものの、フォルダを決められなかったファイルです。「自分」フォルダへ移すと、1対1の会話でまた使います。移す前も、見られるのは自分だけです。",
 };

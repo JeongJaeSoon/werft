@@ -54,14 +54,15 @@ export function useShareAccess(
   sessionId: string,
   named: { userIds: readonly string[]; teamIds: readonly string[] },
   enabled: boolean,
-): SessionShareAccess | undefined {
+): { access: SessionShareAccess | undefined; failed: boolean } {
   const { client } = useWerft();
-  return useQuery({
+  const read = useQuery({
     ...sessionShareAccessQuery(client, sessionId, named),
     enabled: enabled && named.userIds.length + named.teamIds.length > 0,
     // One more tick keeps the others' words until the new answer comes.
     placeholderData: keepPreviousData,
-  }).data;
+  });
+  return { access: read.data, failed: read.isError };
 }
 
 function AccessText({
@@ -443,11 +444,14 @@ export function ShareNotes({
   managing,
   teamIds,
   access,
+  failed,
 }: {
   readonly choice: "team" | "people" | null;
   readonly managing: ManagingTeam | undefined;
   readonly teamIds: readonly string[];
   readonly access: SessionShareAccess | undefined;
+  /** Who could go on could not be read: they are said to read only. */
+  readonly failed: boolean;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -458,12 +462,11 @@ export function ShareNotes({
       : choice === "people"
         ? access?.users
         : [];
-  const views = rows?.some((row) => row.access === "view") === true;
-  const outside =
-    views ||
-    (choice === "team" &&
-      managing !== undefined &&
-      teamIds.some((id) => id !== managing.id));
+  const beyond = choice === "team" && teamIds.some((id) => id !== managing?.id);
+  const views =
+    rows?.some((row) => row.access === "view") === true ||
+    (failed && (beyond || choice === "people"));
+  const outside = views || beyond;
   const names = (access?.memory_team_ids ?? []).flatMap(
     (id) => teams.data?.items.find((team) => team.id === id)?.name ?? [],
   );

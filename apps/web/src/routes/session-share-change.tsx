@@ -134,7 +134,7 @@ function ShareChange({
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
   const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
   const [missing, setMissing] = useState(false);
-  const access = useShareAccess(
+  const { access, failed } = useShareAccess(
     sessionId,
     {
       teamIds: choice === "team" ? teamIds : [],
@@ -317,6 +317,7 @@ function ShareChange({
             managing={managing}
             teamIds={teamIds}
             access={access}
+            failed={failed}
           />
           {failure ? <FormError>{failure}</FormError> : null}
           <DialogFooter>

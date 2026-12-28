@@ -266,7 +266,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         { scope: "team", team_ids: [TEAM_ID], expected_revision: 2 },
       ]),
     );
-    expect(await shareLine("지정한 팀 1개")).not.toHaveLength(0);
+    expect(await shareLine("고른 팀 1개")).not.toHaveLength(0);
   });
 
   test("내가 속하지 않은 팀도 고를 수 있고, 보기만 하게 될 팀과 바뀌는 것을 저장하기 전에 말한다", async () => {
@@ -306,6 +306,30 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
           team_ids: [TEAM_ID, elsewhere.id],
           expected_revision: 2,
         },
+      ]),
+    );
+  });
+
+  test("누가 이어 갈 수 있는지 읽지 못했으면, 담당 팀 밖의 팀을 고를 때 읽기만 한다고 말한다", async () => {
+    const elsewhere = { ...TEAM, id: crypto.randomUUID(), name: "가맹" };
+    const served = await routes();
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...served,
+      [`GET ${SHARE_PATH}/access`]: () => apiError(403, "FORBIDDEN", "no"),
+      [`GET /v1/agents/${AGENT_ID}`]: () => apiError(403, "FORBIDDEN", "no"),
+      "GET /v1/teams": () =>
+        json(200, { items: [elsewhere, TEAM], next_cursor: null }),
+    });
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(
+      await within(dialog).findByRole("checkbox", { name: "가맹" }),
+    );
+    await waitFor(() =>
+      expect(notesOf(dialog)).toEqual([
+        "‘보기만’인 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+        "새 세션으로 이어받은 대화는 공유를 거둔 뒤에도 그 사람에게 남습니다.",
+        "공유하는 동안 이 세션에서는 ‘모두’ 폴더의 기억만 읽고, 새로 기억하지 않습니다.",
       ]),
     );
   });

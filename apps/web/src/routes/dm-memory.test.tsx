@@ -185,6 +185,7 @@ describe("one's own memory beside the conversation", () => {
                 receipt_id: receipt,
               },
             ],
+            notices: [],
           });
         },
       }),
@@ -193,6 +194,8 @@ describe("one's own memory beside the conversation", () => {
     const waiting = await panel.findByRole("region", {
       name: "폴더를 정할 기억",
     });
+    expect(waiting.textContent).toContain("옮기기 전에도 나만 볼 수 있습니다.");
+    expect(waiting.textContent).not.toContain("어드민");
     await user.click(
       within(waiting).getByRole("button", { name: /예전에 적은 것/ }),
     );
