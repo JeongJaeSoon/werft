@@ -15,7 +15,11 @@ import {
 import { Pool } from "pg";
 import { migrateDatabase } from "./migrate.ts";
 import { migrationFolderProblems } from "./migration-folder.ts";
-import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
+import {
+  MIGRATIONS_FOLDER,
+  readBaseline,
+  readJournal,
+} from "./migration-journal.ts";
 import { diffCatalogs, readCatalog } from "./schema-drift.ts";
 import {
   mergedOrderProblems,
@@ -80,18 +84,34 @@ async function schemaAfter(...steps: string[]): Promise<string[]> {
 
 const SAME = { migrationsOnly: [], schemaOnly: [] };
 
+/** The baseline, then `sql` by the times given. */
+const folderWith = (sql: Record<string, string>) => {
+  const folder = only(({ tag }) => tag === baseline.tag);
+  for (const [time, statement] of Object.entries(sql)) {
+    addMigration(folder, "change", statement, time);
+  }
+  return folder;
+};
+
 const root = join(import.meta.dir, "../../..");
 function git(...args: string[]): string {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8" });
   if (run.status !== 0) throw new Error(`git ${args[0]}: ${run.stderr}`);
   return run.stdout.trim();
 }
-const migrationsAt = (ref: string) =>
-  new Set(
+const baseline = readBaseline(MIGRATIONS_FOLDER);
+/** The migrations at a commit; the ones the baseline replaces are the baseline. */
+const migrationsAt = (ref: string) => {
+  const tags = new Set(
     git("ls-tree", "--name-only", `${ref}:packages/db/migrations`)
       .split("\n")
       .map((file) => file.replace(/\.sql$/, "")),
   );
+  if (baseline.migrations.every(({ tag }) => tags.has(tag))) {
+    tags.add(baseline.tag);
+  }
+  return tags;
+};
 
 /**
  * Pairs of migrations that came into main without having been tested together
@@ -155,14 +175,6 @@ integration("the migrations main does not have yet", () => {
 });
 
 integration("two migrations merged in the other order than their times", () => {
-  /** The first numbered migration, then `sql` by the times given. */
-  const folderWith = (sql: Record<string, string>) => {
-    const folder = only(({ idx }) => idx === 0);
-    for (const [time, statement] of Object.entries(sql)) {
-      addMigration(folder, "change", statement, time);
-    }
-    return folder;
-  };
   const EARLIER = "20270101000000";
   const LATER = "20270102000000";
   const bothWays = async (earlier: string, later: string) => {
@@ -217,39 +229,13 @@ integration("two migrations merged in the other order than their times", () => {
 });
 
 integration("a database another version left", () => {
-  const LAST_IN_V0_6_19 = "0725_judgment_unread_replies";
-  const numbered = readJournal(MIGRATIONS_FOLDER).filter(({ tag }) =>
-    /^\d{4}_/.test(tag),
-  );
-
-  test("from v0.6.19 or from the middle of main it ends where an empty one does", async () => {
-    const last = numbered.find(({ tag }) => tag === LAST_IN_V0_6_19);
-    if (!last) throw new Error(`no migration ${LAST_IN_V0_6_19}`);
-    const release = only(({ idx }) => idx <= last.idx);
-    const merged = "ALTER TABLE sessions ADD COLUMN merged_first text;";
-    const middle = only(() => true);
-    addMigration(middle, "merged_first", merged, "20980102000000");
-    const now = only(() => true);
-    addMigration(now, "merged_first", merged, "20980102000000");
-    addMigration(
-      now,
-      "made_first",
-      "CREATE TABLE made_first (id int);",
-      "20980101000000",
-    );
-    const [empty, fromRelease, fromMiddle] = await Promise.all([
-      schemaAfter(now),
-      schemaAfter(release, now),
-      schemaAfter(release, middle, now),
-    ]);
-    expect(diffCatalogs(fromRelease, empty)).toEqual(SAME);
-    expect(diffCatalogs(fromMiddle, empty)).toEqual(SAME);
-  }, 180_000);
+  const ONE = "20270101000000";
+  const TWO = "20270102000000";
+  const one = { [ONE]: "CREATE TABLE one (id int);" };
 
   test("an older build leaves a newer one's migrations alone, and the newer goes on", async () => {
-    const older = only(({ idx }) => idx < 2);
-    const newer = only(({ idx }) => idx < 2);
-    addMigration(newer, "newer", "CREATE TABLE newer (id int);");
+    const older = folderWith(one);
+    const newer = folderWith({ ...one, [TWO]: "CREATE TABLE two (id int);" });
     const url = await emptyDatabase();
     await migrateTo(url, newer);
 
@@ -269,35 +255,19 @@ integration("a database another version left", () => {
     expect(await migrateTo(url, newer)).toMatchObject({ applied: 0, total: 3 });
   }, 60_000);
 
-  test.each([
-    [
-      "a hole in the numbered migrations",
-      `DELETE FROM drizzle.__drizzle_migrations WHERE created_at = ${numbered[1]?.when}`,
-      `the database is missing migration ${numbered[1]?.tag}, though it has later ones`,
-    ],
-    [
-      "another file under a migration's time",
-      `UPDATE drizzle.__drizzle_migrations SET hash = 'other' WHERE created_at = ${numbered[1]?.when}`,
-      `migration ${numbered[1]?.tag} is not the file the database ran`,
-    ],
-  ])(
-    "%s stops it before anything runs",
-    async (_, change, problem) => {
-      const url = await emptyDatabase();
-      await migrateTo(
-        url,
-        only(({ idx }) => idx < 3),
-      );
-      await query(url, change);
-      const next = only(({ idx }) => idx < 3);
-      addMigration(next, "pending", "CREATE TABLE pending (id int);");
-      await expect(migrateTo(url, next)).rejects.toThrow(
-        `Refusing to migrate, nothing was changed: ${problem}`,
-      );
-      expect(
-        await query(url, "SELECT to_regclass('pending') IS NULL AS untouched"),
-      ).toEqual([{ untouched: true }]);
-    },
-    60_000,
-  );
+  // The baseline's own refusals are in baseline.integration.test.ts.
+  test("another file under a later migration's time stops it before anything runs", async () => {
+    const url = await emptyDatabase();
+    await migrateTo(url, folderWith(one));
+    const edited = folderWith({
+      [ONE]: "CREATE TABLE one (id bigint);",
+      [TWO]: "CREATE TABLE pending (id int);",
+    });
+    await expect(migrateTo(url, edited)).rejects.toThrow(
+      `Refusing to migrate, nothing was changed: migration ${ONE}_change is not the file the database ran`,
+    );
+    expect(
+      await query(url, "SELECT to_regclass('pending') IS NULL AS untouched"),
+    ).toEqual([{ untouched: true }]);
+  }, 60_000);
 });

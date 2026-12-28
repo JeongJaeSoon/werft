@@ -125,7 +125,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 | `worker` | 2 | 없음 |
 | `policy` | 2 | 없음 |
 
-**옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스가 담은 migration으로 만든 DB에 되돌리고, 나머지 migration을 적용한다. 표마다 행 수가 줄지 않는지, 끝난 schema가 빈 DB에 모두 적용한 것과 같은지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그에 든 migration을 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
+**옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스가 담은 migration으로 만든 DB에 되돌리고, 나머지 migration을 적용한다. 표마다 행 수가 줄지 않는지, 끝난 schema가 빈 DB에 모두 적용한 것과 같은지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 릴리스 뒤로 새 migration이 아직 없으면 끊는 시험은 없다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그에 든 migration을 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
 
 **shard 안에서 파일을 나란히 돌리기.** 한 shard는 시험 파일을 프로세스 셋에 나눠 돌린다(`bun test --parallel=3 --no-isolate`). runner의 CPU는 넷이지만, 넷으로 돌리면 끝나는 때는 같고 시험 하나가 최대 두 배까지 느려져 시간 제한에 걸렸다(2026-12-27). `--no-isolate`면 한 프로세스가 맡은 파일들이 전역 객체, 환경 변수, `mock.module`, 바꾼 `fetch`를 이어받는다. 프로세스 하나로 돌리던 때와 같고, 다른 프로세스의 것은 섞이지 않는다. 그래서 시험은 다음을 지킨다.
 
@@ -153,7 +153,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `d2-gate.yml` | 이 checkout으로 빌드한 이미지의 compose 스택 전체에서 D2 완료 gate 항목(A–E, R1–R2, S1–S4, H1–H5) | - | 매일 07:11 | 이슈 `ci-d2-gate-failure` |
 | `keycloak-login.yml` | 실제 Keycloak을 상대로 provider 로그인이 끝까지 된다: 추가, 시험 로그인, 켜기, 연결, 첫 가입, 미확인 계정 거절, 끄면 세션 종료, 틀린 PKCE 거절, 로그에 secret 없음 | - | 매일 18:47 | 이슈 `ci-keycloak-login-failure` |
 | `k8s-replicas.yml` | api replica 둘 중 어디에 닿아도 세션 흐름이 맞고 turn이 두 번 돌지 않는다. 대화 런타임이 둘일 때 한 주제의 턴이 겹치지 않고, 턴을 맡은 런타임이 죽어도(둘일 때와 하나일 때) 그 멘션이 답을 받는다. `compose` job은 같은 것을 이 checkout에서 만든 릴리스 번들로 옵션 없이 설치한 단일 서버와 mock Slack으로 보고, 런타임을 껐을 때 스레드의 모두에게 가는 안내도 본다(`tests/test-ops-runtime/run.sh`) | - | 매일 19:07 | 이슈 `ci-k8s-replicas-failure` |
-| `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올리는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 공개 패키지 받기는 올린 설치에서 있던 에이전트의 값이 그대로이고 새 에이전트도 꺼진 채인지, 새 설치에서는 켜진 채인지 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선 가장 새 릴리스). 대화 런타임 하나로 올리는 길은 `-f runtimes=1`로만 돈다(job 하나가 약 23분 더 든다. 하나뿐인 런타임이 없는 틈은 `k8s-replicas.yml`이 매일 본다) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다 |
+| `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올린 뒤 `helm rollback`으로 그 릴리스에 되돌려 답하는지까지 보는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 공개 패키지 받기는 올린 설치에서 있던 에이전트의 값이 그대로이고 새 에이전트도 꺼진 채인지, 새 설치에서는 켜진 채인지 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선 가장 새 릴리스). 대화 런타임 하나로 올리는 길은 `-f runtimes=1`로만 돈다(job 하나가 약 23분 더 든다. 하나뿐인 런타임이 없는 틈은 `k8s-replicas.yml`이 매일 본다) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다 |
 | `k8s-netpol.yml` | chart의 NetworkPolicy가 실제 cluster에서 지켜진다. 정책을 끄면 열리고 다시 켜면 닫힌다 | - | 매일 20:17 | 이슈 `ci-k8s-netpol-failure` |
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 빨간 run뿐 |
 | `worker-baseline.yml` | worker protocol baseline이 가장 새 릴리스 태그의 것이다. 태그가 생긴 뒤 갱신 PR이 병합될 때까지 main과, worker protocol을 바꾸는 PR(PR의 base와 head에서 만든 protocol이 다르거나 만들지 못하는 PR)에서 실패한다. 다른 PR에는 notice만 남긴다 | 모든 PR. main push마다도 | 없음 | 빨간 run뿐 |
@@ -327,7 +327,11 @@ bun run check:fast
 
 ### DB를 바꾸는 PR
 
-`schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다. `0000`–`0734`는 `meta/_journal.json`에 적힌 채로 닫혔다.
+`schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다.
+
+**baseline.** 가장 앞의 `20261226193415_baseline.sql`은 v0.6.21까지의 migration 607개가 만든 것을 파일 하나로 만든다. 빈 DB는 이 파일부터 돌고, v0.6.21까지 올라온 DB에는 돌지 않는다. `baseline.json`에 그 607개의 이름, 시각, hash가 있다. DB의 적용 기록이 이 목록과 모두 같거나 baseline 하나일 때만 `db:migrate`가 이어 가고, 아니면 아무것도 바꾸지 않고 거절한다. 두 파일은 고치지 않는다. 두 길의 결과가 같은지는 `baseline.integration.test.ts`가 v0.6.21의 파일을 태그에서 꺼내 실제 PostgreSQL에서 견준다.
+
+**baseline이 들어오기 전에 만든 브랜치**는 main을 merge하면 된다. 옛 파일 607개는 충돌 없이 지워지고 자기 migration은 남는다. 자기 migration의 시각이 baseline보다 앞서면 `migration-folder.test.ts`가 그 파일 이름과 돌릴 `git mv` 명령을 낸다. 그 명령을 한 번 돌리면 끝난다. 옛 migration 파일을 읽던 시험이 브랜치에 있으면 `migratedPGlite()`나 `createTempDatabase()`가 주는 지금 schema 위에서 시험하게 고친다.
 
 충돌이 없다고 두 변경이 맞는 것은 아니다. 맞지 않는 짝은 아래에서 막힌다.
 

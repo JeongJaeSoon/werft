@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -9,126 +7,10 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  listUpgradeSessions,
-  readPointerRuntime,
-} from "./checkpoints/checkpoint-runtime.ts";
-import { migrate } from "./migrate.ts";
+import { listUpgradeSessions } from "./checkpoints/checkpoint-runtime.ts";
 import * as schema from "./schema.ts";
-import {
-  BEFORE_PROFILE_REMOVAL,
-  migrationsThrough,
-} from "./testing/migrations-through.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-// Up to the profile removal: 0270 empties the session tables these rows sit in.
-async function migrateBeforeRemoval(db: Parameters<typeof migrate>[0]) {
-  const folder = migrationsThrough(BEFORE_PROFILE_REMOVAL);
-  try {
-    await migrate(db, { migrationsFolder: folder });
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
-
-integration("checkpoint runtime columns, expand", () => {
-  let database: TempDatabase;
-  let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
-  let before: string;
-
-  beforeEach(async () => {
-    database = await createTempDatabase({
-      migrate: false,
-      prefix: "checkpoint_runtime_it",
-    });
-    pool = new Pool({ connectionString: database.url, max: 2 });
-    db = drizzle(pool, { schema });
-    before = await migrationsThrough("0195_github_workflow_dispatches");
-  }, 60_000);
-
-  afterEach(async () => {
-    await pool.end();
-    await database.drop();
-    await rm(before, { recursive: true, force: true });
-  }, 60_000);
-
-  test("a pointer committed before the columns reads as no recorded runtime", async () => {
-    await migrate(db, { migrationsFolder: before });
-    const sessionId = randomUUID();
-    await pool.query(
-      `INSERT INTO sessions (id, owner_id, repo_url, branch, repository_id)
-       VALUES ($1, 'owner', 'https://example.invalid/a.git', 'main', 'repo-a')`,
-      [sessionId],
-    );
-    await pool.query(
-      `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256)
-       VALUES ($1, 0, 'sessions/s/checkpoints/0/manifest.json', $2)`,
-      [sessionId, "a".repeat(64)],
-    );
-    await pool.query(
-      "UPDATE sessions SET checkpoint_revision = 0 WHERE id = $1",
-      [sessionId],
-    );
-
-    await migrateBeforeRemoval(db);
-
-    expect(
-      (
-        await pool.query(
-          `SELECT runtime_engine, runtime_sdk_version, runtime_cli_version, runtime_profile_sha256
-           FROM checkpoints WHERE session_id = $1`,
-          [sessionId],
-        )
-      ).rows,
-    ).toEqual([
-      {
-        runtime_engine: null,
-        runtime_sdk_version: null,
-        runtime_cli_version: null,
-        runtime_profile_sha256: null,
-      },
-    ]);
-    expect(await readPointerRuntime(db, sessionId)).toBeNull();
-  }, 60_000);
-
-  test("a session from before its pin columns keeps them null", async () => {
-    const through = await migrationsThrough("0197_github_app_client_id");
-    try {
-      await migrate(db, { migrationsFolder: through });
-    } finally {
-      await rm(through, { recursive: true, force: true });
-    }
-    const sessionId = randomUUID();
-    await pool.query(
-      `INSERT INTO sessions (id, owner_id, repo_url, branch, repository_id)
-       VALUES ($1, 'owner', 'https://example.invalid/a.git', 'main', 'repo-a')`,
-      [sessionId],
-    );
-
-    await migrateBeforeRemoval(db);
-
-    expect(
-      (
-        await pool.query(
-          `SELECT first_worker_image, runtime_engine, runtime_sdk_version,
-                  runtime_cli_version, runtime_profile_sha256
-           FROM sessions WHERE id = $1`,
-          [sessionId],
-        )
-      ).rows,
-    ).toEqual([
-      {
-        first_worker_image: null,
-        runtime_engine: null,
-        runtime_sdk_version: null,
-        runtime_cli_version: null,
-        runtime_profile_sha256: null,
-      },
-    ]);
-  }, 60_000);
-});
 
 integration("listUpgradeSessions", () => {
   let database: TempDatabase;
