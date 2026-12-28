@@ -64,6 +64,8 @@ export function checkMoves(
       );
     const ids = idsOf(slugsOf(from));
     if (to === undefined) {
+      if (Object.keys(anchors).length === 0)
+        throw new Error(`redirects.json: ${from} has neither to nor anchors`);
       if (!ids) throw new Error(`redirects.json: ${from} is not a page`);
       const kept = Object.keys(anchors).find((id) => ids.includes(id));
       if (kept) throw new Error(`redirects.json: ${from} still has #${kept}`);

@@ -226,6 +226,7 @@ describe("a kept page that gave sections away", () => {
   test("the build takes it only for a page that no longer has the fragment", () => {
     expect(() => check("/kept", move)).not.toThrow();
     expect(() => check("/gone", move)).toThrow("is not a page");
+    expect(() => check("/kept", { anchors: {} })).toThrow("neither to nor");
     expect(() => check("/kept", { anchors: { stays: "/new#moved" } })).toThrow(
       "still has #stays",
     );
