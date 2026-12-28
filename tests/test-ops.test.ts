@@ -2492,7 +2492,7 @@ exec "${bun}" "$@"
         .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
         .replace(
           "esac\nexit 0",
-          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; esac\nexit 0',
+          'esac\ncase "$*" in *" ps -q localstack") echo running ;; *" port localstack 4566") echo 127.0.0.1:4566 ;; *" config --hash localstack") echo "localstack same" ;; *config-hash*) echo same ;; esac\nexit 0',
         ),
       { mode: 0o755 },
     );
