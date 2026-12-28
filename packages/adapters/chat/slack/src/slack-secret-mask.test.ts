@@ -187,6 +187,8 @@ describe("what the outbox posts", () => {
     );
     const proposal = { ...body, proposal_id: crypto.randomUUID() } as never;
     expect(slackMaskedBody(proposal).text).toBe(shown);
+    const sent = slackMaskedRow(rowOf("task_proposal", proposal));
+    expect(sent.body.text).toBe(shown);
     const offered = slackMaskedBody({
       ...body,
       routine_proposal: {

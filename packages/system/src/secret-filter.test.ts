@@ -492,6 +492,7 @@ describe("the values that follow a secret name", () => {
         for (const [side, text] of [
           ["behind", `${name} = "${value}${more}"`],
           ["before", `${name} = "${before}${value}"`],
+          ["and a name", `${name}=${value}${more}API_KEY="${word(name)}"`],
         ] as const) {
           const refused = findSecrets(text, "file").length > 0;
           expect([name, more, side, refused]).toEqual([name, more, side, true]);
@@ -518,13 +519,17 @@ describe("the values that follow a secret name", () => {
     for (const [what, form] of Object.entries({
       "a comment": (first: string) =>
         `api_key = "${first}" // real one: ${value}`,
+      "a long comment": (first: string) =>
+        `api_key = "${first}" // this is the one: ${value}`,
+      "a comment in Korean": (first: string) =>
+        `api_key = "${first}" // 운영 서버의 진짜 값은: ${value}`,
+      "a mark behind": (first: string) =>
+        `password = ${first}; this is the new one: ${value}`,
       "words between": (first: string) => `api_key: - ${first} url: ${value}`,
-      "a name glued on": (first: string) =>
-        `api_key=${first}-API_KEY="${value}"`,
-      "a name behind a dot": (first: string) =>
-        `password=${first}.api_key="${value}"`,
+      "behind several": (first: string) =>
+        `${`api_key = "${first}"\n`.repeat(5)}// real one: ${value}`,
     })) {
-      for (const first of ["x".padEnd(36), uuidOfDigits(what, 7)]) {
+      for (const first of ["changeme", uuidOfDigits(what, 7)]) {
         const text = form(first);
         const at = text.indexOf(value);
         const found = findSecrets(text, "file");

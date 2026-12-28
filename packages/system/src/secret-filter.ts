@@ -96,6 +96,7 @@ const PLACEHOLDER_DIGITS = 7;
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const WHOLE_UUID = new RegExp(`^${UUID}$`, "i");
 const EACH_UUID = new RegExp(UUID, "gi");
+const UUID_LENGTH = 36;
 
 /**
  * Whether what was found is an example's UUID. It refuses no push and no file;
@@ -115,20 +116,36 @@ function refusedIn(
   found: Found[],
   searched: (text: string) => Found[],
 ): Found[] {
-  const kept = found.filter(
-    ({ start, end }) => !isPlaceholder(text.slice(start, end)),
-  );
-  const read = text.replace(EACH_UUID, (uuid) =>
-    isPlaceholder(uuid) ? "x".padEnd(uuid.length) : uuid,
-  );
-  if (read === text) return kept;
+  const refuses = ({ start, end }: Found) =>
+    !isPlaceholder(text.slice(start, end));
+  const kept = found.filter(refuses);
+  // The word is one character, so a place in `read` is one in `text` once the
+  // words before it have their length back.
+  const words: number[] = [];
+  const read = text.replace(EACH_UUID, (uuid, at: number) => {
+    if (!isPlaceholder(uuid)) return uuid;
+    words.push(at - words.length * (UUID_LENGTH - 1));
+    return "x";
+  });
+  if (words.length === 0) return kept;
+  const inText = (at: number): number => {
+    let low = 0;
+    for (let high = words.length; low < high; ) {
+      const middle = (low + high) >> 1;
+      if ((words[middle] ?? 0) < at) low = middle + 1;
+      else high = middle;
+    }
+    return at + low * (UUID_LENGTH - 1);
+  };
   const placeOf = ({ rule, start, end }: Found) => `${rule} ${start} ${end}`;
   const known = new Set(kept.map(placeOf));
-  const more = searched(read).filter(
-    (item) =>
-      !isPlaceholder(text.slice(item.start, item.end)) &&
-      !known.has(placeOf(item)),
-  );
+  const more = searched(read)
+    .map((item) => ({
+      ...item,
+      start: inText(item.start),
+      end: inText(item.end),
+    }))
+    .filter((item) => refuses(item) && !known.has(placeOf(item)));
   return byStart([...kept, ...more]);
 }
 
