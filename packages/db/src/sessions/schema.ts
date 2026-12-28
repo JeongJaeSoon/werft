@@ -1175,6 +1175,10 @@ export const receipts = pgTable(
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
     memberNoticeIndex(table),
+    // The package security screen lists the refused downloads alone.
+    index("receipts_fetch_package_idx")
+      .on(table.ownerId, table.createdAt)
+      .where(sql`${table.operation} = 'fetch_package'`),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.
