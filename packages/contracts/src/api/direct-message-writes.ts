@@ -8,6 +8,14 @@ import { DM_NOT_STARTED_REASON_VALUES } from "./direct-messages.ts";
 
 // A person's own message to an agent in their DM, written in the console.
 
+/**
+ * Whether Postgres keeps the text as sent: it takes no NUL, and stores a
+ * lone surrogate as U+FFFD.
+ */
+export function storesAsSent(text: string): boolean {
+  return !text.includes("\u0000") && !/\p{Cs}/u.test(text);
+}
+
 export const postDmMessageResponseSchema = z
   .object({
     id: conversationInputIdSchema,

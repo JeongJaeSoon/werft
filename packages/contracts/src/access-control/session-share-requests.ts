@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { storesAsSent } from "../api/direct-message-requests.ts";
+import { storesAsSent } from "../api/direct-message-writes.ts";
 import { conversationTopicIdSchema } from "../domain/conversation.ts";
 import {
   opaqueCursorSchema,

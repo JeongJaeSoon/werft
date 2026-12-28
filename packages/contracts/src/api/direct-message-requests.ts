@@ -10,17 +10,10 @@ import {
 } from "../domain/message-files-input.ts";
 import { agentIdSchema } from "../shared/ids.ts";
 import { CONVERSATION_TURN_TEXT_MAX } from "../worker-protocol/conversation-turn.ts";
+import { storesAsSent } from "./direct-message-writes.ts";
 
 // What a client sends of a DM message. Apart from direct-message-writes.ts so
 // a browser that only reads answers does not download these.
-
-/**
- * Whether Postgres keeps the text as sent: it takes no NUL, and stores a
- * lone surrogate as U+FFFD.
- */
-export function storesAsSent(text: string): boolean {
-  return !text.includes("\u0000") && !/\p{Cs}/u.test(text);
-}
 
 export const postDmMessageRequestSchema = z
   .object({
