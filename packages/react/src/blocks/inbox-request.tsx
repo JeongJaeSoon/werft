@@ -5,6 +5,7 @@ import {
   FieldError,
   formatTimestamp,
   LINK_TOUCH_CLASS,
+  RefusalNote,
   RequestAnswer,
   RequestAnswers,
   Text,
@@ -16,7 +17,7 @@ import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
-import { AllowAnswer, RequestCall } from "./request-row.tsx";
+import { AllowAnswer, RequestCall, useArrival } from "./request-row.tsx";
 import { openedTitle, requestTitle } from "./request-words.tsx";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
@@ -35,13 +36,19 @@ export interface InboxRequestProps extends SessionActionProps {
   readonly titled?: boolean;
   /** Ends the row of a permission's buttons, and stands alone once they are gone. */
   readonly beside?: ReactNode;
-  /** An answer is on its way: the request has left the lists but stays here until it settles. */
-  readonly onSend?: (() => void) | undefined;
   /**
-   * The answer settled: taken, or refused with these words, which this request
-   * keeps too.
+   * An answer is on its way, and the request leaves the cached lists. Keep
+   * this drawn until it settles: a button that goes from under the finger
+   * moves the page.
    */
-  readonly onSettled?: ((taken: boolean, refused?: string) => void) | undefined;
+  readonly onSend?: (() => void) | undefined;
+  /** The answer was taken, or refused; why is said beside its button. */
+  readonly onSettled?: ((taken: boolean) => void) | undefined;
+  /**
+   * It took the place of one just answered: a press in its first half second
+   * was meant for that one.
+   */
+  readonly takesOver?: boolean | undefined;
 }
 
 /** Sends one answer at a time and keeps why the last was refused. */
@@ -71,9 +78,8 @@ function useRequestAnswer(
       .then(
         () => onSettled?.(true),
         (failure: ApiError) => {
-          const words = refused(failure);
-          setError(words);
-          onSettled?.(false, words);
+          setError(refused(failure));
+          onSettled?.(false);
         },
       )
       .finally(() => {
@@ -97,8 +103,10 @@ export function InboxRequest({
   refusal,
   onSend,
   onSettled,
+  takesOver = false,
 }: InboxRequestProps): JSX.Element {
   const { t, locale } = useBlockText();
+  const arrival = useArrival({ asFirst: !takesOver });
   const { send, error, pending } = useRequestAnswer(sessionId, {
     refusal,
     onSend,
@@ -118,6 +126,7 @@ export function InboxRequest({
       data-window-part
       aria-busy={pending || undefined}
       className="flex min-w-0 flex-col gap-3 text-control"
+      {...arrival}
     >
       {titled && request.kind === "permission" ? (
         <h3 className="m-0 font-medium text-control leading-5 break-keep wrap-anywhere">
@@ -198,13 +207,19 @@ export function InboxRowAnswer({
   refusal,
   onSend,
   onSettled,
-}: Omit<InboxRequestProps, "titled" | "beside">): JSX.Element | null {
+  at,
+}: Omit<InboxRequestProps, "titled" | "beside" | "takesOver"> & {
+  /** Where its row stands in the list. */
+  readonly at: number;
+}): JSX.Element | null {
   const { t } = useBlockText();
-  const { send, pending } = useRequestAnswer(sessionId, {
+  const { send, error, pending } = useRequestAnswer(sessionId, {
     refusal,
     onSend,
     onSettled,
   });
+  const [denying, setDenying] = useState(false);
+  const arrival = useArrival({ at });
   const expired = useExpired(request, Date.now());
   if (
     request.kind !== "permission" ||
@@ -215,8 +230,9 @@ export function InboxRowAnswer({
     return null;
   const { text } = requestTitle(t, request);
   const answer = (action: "allow" | "deny") => () => {
-    if (!pending)
-      send({ request_id: request.request_id, kind: "permission", action });
+    if (pending) return;
+    setDenying(action === "deny");
+    send({ request_id: request.request_id, kind: "permission", action });
   };
   return (
     <>
@@ -228,6 +244,8 @@ export function InboxRowAnswer({
         aria-disabled={pending || undefined}
         aria-label={t("request.deny", { request: text })}
         once={true}
+        busy={pending && denying && t("session.answer.deny")}
+        {...arrival}
         onClick={answer("deny")}
       >
         {t("session.answer.deny")}
@@ -239,10 +257,13 @@ export function InboxRowAnswer({
         aria-disabled={pending || undefined}
         aria-label={t("request.allow", { request: text })}
         once={true}
+        busy={pending && !denying && t("session.answer.allow")}
+        {...arrival}
         onClick={answer("allow")}
       >
         {t("session.answer.allow")}
       </Button>
+      <RefusalNote>{error}</RefusalNote>
     </>
   );
 }
@@ -319,7 +340,7 @@ function PermissionBody({
             </RequestAnswers>
             {beside}
           </div>
-          <FieldError>{error}</FieldError>
+          <RefusalNote>{error}</RefusalNote>
         </div>
       )}
     </>
