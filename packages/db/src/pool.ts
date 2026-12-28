@@ -69,11 +69,19 @@ export const KEPT_FROM_CHARS = 2_000;
 // that differs by its values pushes older ones out instead of piling up.
 export const KEPT_CHARS = 200_000;
 
+// How many connections of one pool keep statements at a time, so a process
+// takes some 210 MB of the server at most however large its pool grows. The
+// others send theirs as before. Not a smaller share for each instead: one that
+// does not hold what a request sends pushes out each statement before its next
+// use.
+export const KEEPING_CONNECTIONS = 8;
+
 // "cached plan must not change result type"
 const RESULT_TYPE_CHANGED = "0A000";
 
-// pg-pool opens each client with the pool's own options.
-type KeepingConfig = PoolConfig & { keepStatements?: boolean };
+// pg-pool opens each client with the pool's own options, so the clients of a
+// pool share the set of those that keep statements.
+type KeepingConfig = PoolConfig & { keeping?: Set<Client> };
 
 // pg's own, which its types leave out.
 interface ClientInternals {
@@ -159,13 +167,13 @@ interface Checkout {
 export class EvictOnReadTimeoutClient extends Client {
   private checkout: Checkout | undefined;
   private evicted = false;
-  private keeps: boolean;
+  /** Those of its pool that keep statements, until this one has asked to. */
+  private keeping: Set<Client> | undefined;
   private kept: KeptStatements | undefined;
 
   constructor(...args: ConstructorParameters<typeof Client>) {
     super(...args);
-    this.keeps =
-      (args[0] as KeepingConfig | undefined)?.keepStatements === true;
+    this.keeping = (args[0] as KeepingConfig | undefined)?.keeping;
     // pg-pool takes its idle listener off at checkout, so a backend that dies
     // while a caller holds the client between statements — a DB restart, an
     // admin kill — would be an uncaught "error" that takes the process down.
@@ -234,14 +242,18 @@ export class EvictOnReadTimeoutClient extends Client {
    * where the statement was never parsed, and gives its clients a process
    * number of its own; PostgreSQL gives the one it answers with.
    */
-  private startKeeping(): void {
-    this.keeps = false;
+  private startKeeping(keeping: Set<Client>): void {
+    this.keeping = undefined;
+    keeping.add(this);
+    this.once("end", () => keeping.delete(this));
     const internals = this as unknown as ClientInternals;
     super.query<{ pid: number }>(
       "SELECT pg_backend_pid() AS pid",
       (error, result) => {
         if (!error && result.rows[0]?.pid === internals.processID) {
           this.kept = new KeptStatements(internals);
+        } else {
+          keeping.delete(this);
         }
       },
     );
@@ -310,8 +322,13 @@ export class EvictOnReadTimeoutClient extends Client {
     // Asked ahead of the first large statement, which still goes without a
     // name, and not as the connection opens: a server that takes connections
     // and answers nothing would hold up the opening.
-    if (this.keeps && text !== undefined && text.length >= KEPT_FROM_CHARS) {
-      this.startKeeping();
+    if (
+      this.keeping !== undefined &&
+      this.keeping.size < KEEPING_CONNECTIONS &&
+      text !== undefined &&
+      text.length >= KEPT_FROM_CHARS
+    ) {
+      this.startKeeping(this.keeping);
     }
     const name = text === undefined ? undefined : this.kept?.nameFor(text);
     if (name !== undefined) {
@@ -744,7 +761,7 @@ export function createEnforcedPool(
       {
         ...config,
         max,
-        keepStatements,
+        ...(keepStatements ? { keeping: new Set() } : {}),
         ...(settings.length > 0
           ? {
               options: [config.options, ...settings].filter(Boolean).join(" "),
