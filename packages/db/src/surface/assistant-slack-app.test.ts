@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  AGENT_CHARACTER_KIND_VALUES,
+  type AgentCharacter,
   missingSlackFeatures,
   SLACK_ASSISTANT_SETTING,
   SLACK_FEATURES,
@@ -12,6 +14,7 @@ import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { characterFor, newCharacter } from "../agents/agent-character.ts";
 import { nameAssistants } from "../agents/assistant.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -92,6 +95,23 @@ test("an app of the assistant's that holds them waits for no approval of what ag
   expect(await waiting(agent)).toBe(1);
   const own = await store().find(world.workspaceId, world.slackAppId);
   expect(own && missingSlackFeatures(own)).toEqual([]);
+});
+
+test("a new agent is not given the assistant's face, before there is an assistant too", async () => {
+  // The id that is given a lifebuoy where nobody wears one.
+  const start = AGENT_CHARACTER_KIND_VALUES.indexOf("lifebuoy")
+    .toString(16)
+    .padStart(8, "0");
+  const agentId = `${start}${randomUUID().slice(8)}`;
+  expect(characterFor(agentId).kind).toBe("lifebuoy");
+  const given = (character?: AgentCharacter) =>
+    newCharacter(db, { workspaceId: agent.workspaceId, character }, agentId);
+  expect((await given()).characterKind).not.toBe("lifebuoy");
+  // A person may still choose it.
+  expect(await given({ kind: "lifebuoy", color: "orange" })).toEqual({
+    characterKind: "lifebuoy",
+    characterColor: "orange",
+  });
 });
 
 test("the workspace's notice app tells of the assistant while it is on, and of no other workspace's", async () => {
