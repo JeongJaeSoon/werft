@@ -6,7 +6,11 @@ import type {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { assistantKo } from "../i18n/assistant.ts";
-import { CONNECTIONS, TEAM } from "../test-support/fake-agents.ts";
+import {
+  agentListItem,
+  CONNECTIONS,
+  TEAM,
+} from "../test-support/fake-agents.ts";
 import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import {
   ASSISTANT_ID,
@@ -117,7 +121,7 @@ async function pickModel(form: HTMLElement, pick: typeof SET) {
 }
 
 describe("비서 설정", () => {
-  test("멤버에게는 열리지 않고, 멤버의 에이전트 목록에도 없다", async () => {
+  test("멤버에게는 열리지 않는다", async () => {
     const { api } = renderAt(AT, assistantWorld(ON));
     await waitFor(() =>
       expect(screen.queryByText("이 화면을 볼 권한이 없습니다")).toBeTruthy(),
@@ -296,7 +300,7 @@ describe("비서 설정", () => {
     expect(history.location.hash).toBe("#set-budget");
   });
 
-  test("에이전트 목록의 첫 줄에 어드민에게만 있다", async () => {
+  test("에이전트가 하나도 없는 목록에서도 어드민은 설정으로 간다", async () => {
     renderAt(
       "/agents",
       admin(null, { "GET /v1/auth/me": () => json(200, me()) }),
@@ -304,6 +308,29 @@ describe("비서 설정", () => {
     const link = await screen.findByRole("link", { name: "비서 설정" });
     expect(link.getAttribute("href")).toBe(AT);
   });
+
+  for (const [who, world, rows, asked] of [
+    ["어드민에게는 첫 줄에 있다", admin, ["비서", "문서 정리"], true],
+    ["멤버에게는 없다", assistantWorld, ["문서 정리"], false],
+  ] as const)
+    test(`에이전트 목록에서 ${who}`, async () => {
+      const { api } = renderAt("/agents", {
+        ...world(ON),
+        "GET /v1/agents": () =>
+          json(200, {
+            items: [agentListItem({ name: "문서 정리" })],
+            next_cursor: null,
+          }),
+      });
+      await screen.findByRole("link", { name: "문서 정리" });
+      await waitFor(() => {
+        const links = within(screen.getByRole("table")).getAllByRole("link");
+        expect(links.map(({ textContent }) => textContent)).toEqual([...rows]);
+      });
+      expect(api.calls.some(({ path }) => path === "/v1/assistant")).toBe(
+        asked,
+      );
+    });
 });
 
 describe("이번 달 사용의 셈", () => {
