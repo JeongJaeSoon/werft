@@ -5,14 +5,19 @@ import {
   MAX_UNRESTORED_PATHS,
   UNRESTORED_PATH_PATTERN,
 } from "@werft-ai/contracts";
-import { OutsideError } from "@werft-ai/runtime-core";
-import { type Git, GitOutputLimitError, type GitResult } from "./workspace.ts";
+import { loggedAs, type Quoting, quoting } from "./message-of.ts";
+import {
+  type Git,
+  GitOutputLimitError,
+  type GitResult,
+  gitFailed,
+} from "./workspace.ts";
 
 /** Why `add -u` against this repository would not stage what is on disk. */
 export async function unrepresentable(
   git: Git,
   gitDirectory: string,
-): Promise<string | undefined> {
+): Promise<string | Quoting | undefined> {
   const shallow = await git(["rev-parse", "--is-shallow-repository"]);
   if (shallow.code !== 0 || shallow.stdout.trim() !== "false") {
     return "the workspace is a shallow clone";
@@ -44,9 +49,12 @@ export async function unrepresentable(
     if (entry === "") continue;
     const [meta = "", path = ""] = entry.split("\t");
     const [mode, , stageNumber] = meta.split(" ");
-    if (stageNumber !== "0") return `${path} has unresolved merge conflicts`;
+    const why = (what: string) => quoting((quote) => `${quote(path)} ${what}`);
+    if (stageNumber !== "0") return why("has unresolved merge conflicts");
     if (mode === "160000") {
-      return `${path} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`;
+      return why(
+        "is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+      );
     }
   }
   const tagged = await required(git(["ls-files", "-z", "-v"]), "ls-files");
@@ -54,8 +62,10 @@ export async function unrepresentable(
     if (entry === "") continue;
     const tag = entry.slice(0, 1);
     const path = entry.slice(2);
-    if (tag === "S") return `${path} is marked skip-worktree`;
-    if (tag !== tag.toUpperCase()) return `${path} is marked assume-unchanged`;
+    const marked = (as: string) =>
+      quoting((quote) => `${quote(path)} is marked ${as}`);
+    if (tag === "S") return marked("skip-worktree");
+    if (tag !== tag.toUpperCase()) return marked("assume-unchanged");
   }
   return undefined;
 }
@@ -114,11 +124,9 @@ export async function required(
   result: Promise<GitResult>,
   step: string,
 ): Promise<string> {
-  const { code, stderr, stdout } = await result;
-  if (code !== 0) {
-    throw new Error(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
-  }
-  return stdout;
+  const answer = await result;
+  if (answer.code !== 0) throw gitFailed(step, answer);
+  return answer.stdout;
 }
 
 /**
@@ -134,14 +142,9 @@ export async function lineEndingProblem(
   git: (
     args: string[],
   ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<string | undefined> {
+): Promise<string | Quoting | undefined> {
   const listed = await git(["ls-files", "--eol", "-z"]);
-  if (listed.code !== 0) {
-    throw new OutsideError(
-      "git",
-      `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-    );
-  }
+  if (listed.code !== 0) throw gitFailed("ls-files", listed);
   const entries = namesOf(listed.stdout);
   if (entries === undefined) return "a tracked file's name is not valid UTF-8";
   for (const entry of entries.split("\0")) {
@@ -149,7 +152,11 @@ export async function lineEndingProblem(
     const tab = entry.indexOf("\t");
     const info = /^i\/(\S*)\s+w\/(\S*)\s+attr\/(.*)$/.exec(entry.slice(0, tab));
     if (tab < 0 || info === null) {
-      throw new Error(`git ls-files --eol printed ${JSON.stringify(entry)}`);
+      const printed = "git ls-files --eol printed";
+      throw loggedAs(
+        new Error(`${printed} ${JSON.stringify(entry)}`),
+        `${printed} a line of another shape`,
+      );
     }
     const [, staged, disk, attributes] = info as unknown as [
       string,
@@ -171,7 +178,10 @@ export async function lineEndingProblem(
         ? disk === "crlf" || disk === "mixed"
         : disk === "lf" || disk === "mixed";
     if (differs) {
-      return `${entry.slice(tab + 1)} has ${disk} line endings on disk, and a restore would write ${written}`;
+      return quoting(
+        (quote) =>
+          `${quote(entry.slice(tab + 1))} has ${disk} line endings on disk, and a restore would write ${written}`,
+      );
     }
   }
   return undefined;

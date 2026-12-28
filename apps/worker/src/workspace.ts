@@ -45,7 +45,13 @@ import {
   type Secret,
 } from "./git-environment.ts";
 import { type Collected, collect, collectTail } from "./git-output.ts";
-import { messageOf } from "./message-of.ts";
+import {
+  loggedAs,
+  loggedMessageOf,
+  loggedOf,
+  type Quoting,
+  textOf,
+} from "./message-of.ts";
 import {
   childOf,
   entriesIn,
@@ -1046,7 +1052,7 @@ export async function readCommittedInstructions(
     if (signal.aborted) throw error;
     return {
       kind: "refused",
-      reason: messageOf(error),
+      reason: loggedMessageOf(error),
     };
   }
 }
@@ -1165,11 +1171,7 @@ export async function filterOverrides(
   ]);
   // Exit 1 is "no such key"; anything else leaves the drivers unknown.
   if (listed.code === 1) return [];
-  if (listed.code !== 0) {
-    throw gitFailed(
-      `git config failed (exit ${listed.code}): ${listed.stderr}`,
-    );
-  }
+  if (listed.code !== 0) throw gitFailed("config", listed);
   const drivers = new Set(
     listed.stdout
       .split("\n")
@@ -1278,9 +1280,11 @@ const FILE_SIZE_LIMIT = /SIGXFSZ|signal 25\b|file too large/i;
  */
 export class GitResourceLimitError extends OutsideError {
   readonly limit: "file_size" | "other";
-  constructor(detail: string) {
-    super("git", `git ran out of its resource limits: ${detail}`);
-    this.limit = FILE_SIZE_LIMIT.test(detail) ? "file_size" : "other";
+  constructor(detail: string | Quoting) {
+    const why = (said: string) => `git ran out of its resource limits: ${said}`;
+    super("git", why(textOf(detail)));
+    loggedAs(this, why(loggedOf(detail)));
+    this.limit = FILE_SIZE_LIMIT.test(textOf(detail)) ? "file_size" : "other";
   }
 }
 
@@ -1405,7 +1409,10 @@ export async function runGitBytes(
         .split("\n")
         .slice(-2)
         .find((line) => LIMIT_MESSAGES.test(line));
-      if (verdict !== undefined) throw new GitResourceLimitError(verdict);
+      if (verdict !== undefined) {
+        const limit = LIMIT_MESSAGES.exec(verdict)?.[0] ?? "";
+        throw new GitResourceLimitError({ text: verdict, logged: limit });
+      }
     }
   }
   return {
@@ -1419,15 +1426,32 @@ export async function check(
   result: Promise<GitResult>,
   step: string,
 ): Promise<void> {
-  const { code, stderr } = await result;
-  if (code !== 0) {
-    // What a progress line showed before it was written over says nothing.
-    const said = stderr.replace(/^.*\r/gm, "").trim();
-    throw gitFailed(`git ${step} failed (exit ${code}): ${said}`);
-  }
+  const answer = await result;
+  if (answer.code !== 0) throw gitFailed(step, answer);
 }
 
-const gitFailed = (message: string) => new OutsideError("git", message);
+/** What git says may repeat a file or a commit, so a log line has the rest. */
+export function gitFailed(
+  step: string,
+  { code, stderr }: { code: number; stderr: string },
+): OutsideError {
+  // What a progress line showed before it was written over says nothing.
+  const said = stderr.replace(/^.*\r/gm, "").trim();
+  const failed = `git ${step} failed (exit ${code})`;
+  return loggedAs(
+    new OutsideError("git", `${failed}: ${said}`),
+    `${failed}${causeIn(said)}`,
+  );
+}
+
+/** What a log line keeps of git's own words: a status or a passed deadline. */
+export function causeIn(said: string): string {
+  const [cause, status] =
+    /returned error: (\d{3})\b|git ran past its \d+ms deadline/.exec(said) ??
+    [];
+  if (cause === undefined) return "";
+  return status === undefined ? `: ${cause}` : ` (HTTP ${status})`;
+}
 
 /** Replaces the URL, the credential, and any userinfo git echoes back. */
 export function redactor(

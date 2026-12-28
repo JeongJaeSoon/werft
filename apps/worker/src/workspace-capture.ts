@@ -14,7 +14,6 @@ import {
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
-  OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
@@ -39,12 +38,22 @@ import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
+  loggedMessageOf,
+  loggedOf,
+  type Quoting,
+  quoting,
+  quotingOf,
+  textOf,
+  withoutPath,
+} from "./message-of.ts";
+import {
   check,
   filterOverrides,
   type Git,
   GitOutputLimitError,
   GitResourceLimitError,
   type GitResult,
+  gitFailed,
   LOCAL_DEADLINE_MS,
   runGit,
   runGitBytes,
@@ -117,6 +126,8 @@ export type WorkspaceCaptureResult =
   | { capture: WorkspaceCapture; status: "captured" }
   | {
       reason: string;
+      /** What a log line says, where `reason` names a file or repeats git. */
+      logged?: string;
       status: "refused";
       /**
        * Set when what the workspace holds is too large to pin: the untracked
@@ -128,9 +139,23 @@ export type WorkspaceCaptureResult =
       overLimit?: true;
     };
 
-type WorkspaceMarker =
-  | { digest: string; status: "marked" }
-  | { reason: string; status: "refused" };
+type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
+
+function refused(
+  reason: string | Quoting,
+  overLimit: boolean = false,
+): CaptureRefused {
+  return {
+    status: "refused",
+    reason: textOf(reason),
+    ...(loggedOf(reason) === textOf(reason)
+      ? {}
+      : { logged: loggedOf(reason) }),
+    ...(overLimit ? { overLimit: true } : {}),
+  };
+}
+
+type WorkspaceMarker = { digest: string; status: "marked" } | CaptureRefused;
 
 export type WorkspaceCaptureLimits = {
   /**
@@ -429,7 +454,7 @@ export async function captureWorkspace(
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   if (input.markNewFiles === true) {
     const marked = await markNewFiles(input.root, input.signal, limits);
-    if (marked !== undefined) return { status: "refused", reason: marked };
+    if (marked !== undefined) return refused(marked);
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const before = await workspaceMarker(input.root, input.signal, limits);
@@ -455,10 +480,9 @@ export async function captureWorkspace(
     }
     await rm(input.bundlePath, { force: true });
   }
-  return {
-    status: "refused",
-    reason: "the workspace changed during both checkpoint capture attempts",
-  };
+  return refused(
+    "the workspace changed during both checkpoint capture attempts",
+  );
 }
 
 /**
@@ -472,7 +496,7 @@ async function markNewFiles(
   root: string,
   signal: AbortSignal,
   limits: WorkspaceCaptureLimits,
-): Promise<string | undefined> {
+): Promise<Quoting | undefined> {
   const gitDirectory = join(root, ".git");
   const found = await lstat(gitDirectory).catch(() => null);
   if (found?.isDirectory() !== true) return undefined;
@@ -495,7 +519,7 @@ async function markNewFiles(
     { ...options, maxStdoutBytes: OUTPUT_LIMIT_BYTES },
   );
   if (listed.code !== 0) {
-    return `new files cannot be listed: ${lastLine({ ...listed, stdout: "" })}`;
+    return withLastLine("new files cannot be listed", listed);
   }
   if (listed.stdout.byteLength === 0) return undefined;
   const pathspec = await withoutLargeFiles(root, listed.stdout);
@@ -517,7 +541,7 @@ async function markNewFiles(
     );
     return marked.code === 0
       ? undefined
-      : `new files cannot be marked intent-to-add: ${lastLine(marked)}`;
+      : withLastLine("new files cannot be marked intent-to-add", marked);
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
@@ -550,15 +574,6 @@ async function captureWorkspaceOnce(
 ): Promise<WorkspaceCaptureResult> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-  const refused = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-  });
-  const tooLarge = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-    overLimit: true,
-  });
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) {
@@ -625,7 +640,7 @@ async function captureWorkspaceOnce(
       added = await stage(["add", "--renormalize", "--", ":/"]);
     }
     if (added.code !== 0) {
-      return refused(`the working tree cannot be staged: ${lastLine(added)}`);
+      return refused(withLastLine("the working tree cannot be staged", added));
     }
     const endings = await lineEndingProblem((args) => runBytes(args, staging));
     if (endings !== undefined) return refused(endings);
@@ -646,7 +661,10 @@ async function captureWorkspaceOnce(
     const identFile = expanded.split("\n").find((path) => path !== "");
     if (identFile !== undefined) {
       return refused(
-        `${identFile} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+        quoting(
+          (quote) =>
+            `${quote(identFile)} has the ident attribute and changed, and a restore would rewrite its $Id$`,
+        ),
       );
     }
     const tree = (await required(stage(["write-tree"]), "write-tree")).trim();
@@ -701,7 +719,11 @@ async function captureWorkspaceOnce(
       const name = branch.stdout.trim();
       const valid = await workspace(["check-ref-format", name]);
       if (!name.startsWith("refs/heads/") || valid.code !== 0) {
-        return refused(`HEAD is on a ref git would not restore: ${name}`);
+        return refused(
+          quoting(
+            (quote) => `HEAD is on a ref git would not restore: ${quote(name)}`,
+          ),
+        );
       }
       refs.push([name, headCommit]);
       const upstream = await originUpstream(
@@ -775,10 +797,7 @@ async function captureWorkspaceOnce(
           },
         );
         if (created.code !== 0) {
-          throw new OutsideError(
-            "git",
-            `git bundle create failed (exit ${created.code}): ${created.stderr.trim()}`,
-          );
+          throw gitFailed("bundle create", created);
         }
       } catch (error) {
         if (
@@ -844,12 +863,7 @@ async function captureWorkspaceOnce(
         if (error instanceof GitOutputLimitError) return undefined;
         throw error;
       }
-      if (packed.code !== 0) {
-        throw new OutsideError(
-          "git",
-          `git pack-objects failed (exit ${packed.code}): ${packed.stderr.trim()}`,
-        );
-      }
+      if (packed.code !== 0) throw gitFailed("pack-objects", packed);
       await writeFile(
         input.bundlePath,
         Buffer.concat([Buffer.from(header), packed.stdout]),
@@ -972,8 +986,9 @@ async function captureWorkspaceOnce(
       built = await build();
     }
     if (built === undefined) {
-      return tooLarge(
+      return refused(
         `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
+        true,
       );
     }
 
@@ -989,12 +1004,14 @@ async function captureWorkspaceOnce(
           ? {}
           : { fdDirectory: input.fdDirectory }),
       });
-      if (opened.status === "refused") return refused(opened.reason);
-      const over = () => ({
-        status: "refused" as const,
-        reason: `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
-        overLimit: true as const,
-      });
+      if (opened.status === "refused") {
+        return refused(withoutPath(opened.reason, path));
+      }
+      const over = () =>
+        refused(
+          `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
+          true,
+        );
       try {
         // Only a file of a size seen before can be stored bytes already
         // counted; any other is refused unread.
@@ -1012,7 +1029,10 @@ async function captureWorkspaceOnce(
         );
         if (parts === undefined) {
           return refused(
-            `untracked file ${JSON.stringify(path)} changed while it was read`,
+            quoting(
+              (quote) =>
+                `untracked file ${quote(JSON.stringify(path))} changed while it was read`,
+            ),
           );
         }
         for (const part of parts) {
@@ -1085,7 +1105,7 @@ async function captureWorkspaceOnce(
       error instanceof GitResourceLimitError ||
       error instanceof GitOutputLimitError
     ) {
-      return refused(error.message);
+      return refused(quotingOf(error));
     }
     throw error;
   } finally {
@@ -1099,8 +1119,6 @@ type Written = {
   sha256: string;
   light?: { carried: string[]; needs: string[] };
 };
-
-type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
 type CaptureGit = (
   args: string[],
@@ -1145,10 +1163,6 @@ async function beforeStaging(
   signal: AbortSignal,
 ): Promise<string | CaptureRefused> {
   const gitDirectory = join(root, ".git");
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   const env = { GIT_DIR: gitDirectory, GIT_WORK_TREE: root };
   const head = await runBytes(
     ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
@@ -1167,7 +1181,7 @@ async function beforeStaging(
   }, gitDirectory);
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
-  if (staged !== undefined) return refused(staged.reason, staged.overLimit);
+  if (staged !== undefined) return staged;
   return new TextDecoder().decode(head.stdout).trim();
 }
 
@@ -1182,10 +1196,6 @@ async function untrackedPaths(
   index: string,
   limits: WorkspaceCaptureLimits,
 ): Promise<string[] | CaptureRefused> {
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   let listed: Uint8Array;
   try {
     // Against the workspace's repository: a file its own excludes leave
@@ -1199,12 +1209,7 @@ async function untrackedPaths(
       },
       (limits.maxUntrackedFiles + 1) * PATH_BYTES,
     );
-    if (others.code !== 0) {
-      throw new OutsideError(
-        "git",
-        `git ls-files failed (exit ${others.code}): ${others.stderr.trim()}`,
-      );
-    }
+    if (others.code !== 0) throw gitFailed("ls-files", others);
     listed = others.stdout;
   } catch (error) {
     if (!(error instanceof GitOutputLimitError)) throw error;
@@ -1221,7 +1226,10 @@ async function untrackedPaths(
   const nested = paths.find((path) => path.endsWith("/"));
   if (nested !== undefined) {
     return refused(
-      `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+      quoting(
+        (quote) =>
+          `untracked ${quote(nested)} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+      ),
     );
   }
   if (paths.length > limits.maxUntrackedFiles) {
@@ -1237,7 +1245,8 @@ async function untrackedPaths(
  * Why a capture of the workspace would be refused, judged now from what it
  * checks before writing anything (the workspace is only read; the index is
  * read through a copy). Undefined is no promise the capture succeeds:
- * staging, line endings and the bundle's size are judged only by one.
+ * staging, line endings and the bundle's size are judged only by one. Read by
+ * the worker's log alone, so it names no file.
  */
 export async function workspaceRefusal(input: {
   root: string;
@@ -1264,16 +1273,16 @@ export async function workspaceRefusal(input: {
     );
     const index = join(scratch, "index");
     const early = await beforeStaging(runBytes, root, index, limits, signal);
-    if (typeof early !== "string") return early.reason;
+    if (typeof early !== "string") return early.logged ?? early.reason;
     if (input.untracked === false) return undefined;
     const paths = await untrackedPaths(runBytes, root, index, limits);
-    return Array.isArray(paths) ? undefined : paths.reason;
+    return Array.isArray(paths) ? undefined : (paths.logged ?? paths.reason);
   } catch (error) {
     if (
       error instanceof GitResourceLimitError ||
       error instanceof GitOutputLimitError
     ) {
-      return error.message;
+      return loggedMessageOf(error);
     }
     throw error;
   } finally {
@@ -1290,10 +1299,7 @@ async function workspaceMarker(
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "marker");
   if (scratch === undefined) {
-    return {
-      status: "refused",
-      reason: "the workspace .git is not a directory",
-    };
+    return refused("the workspace .git is not a directory");
   }
   const run = (args: string[], index?: string) =>
     runGitBytes(args, {
@@ -1320,12 +1326,10 @@ async function workspaceMarker(
       "--quiet",
       "HEAD^{commit}",
     ]);
-    if (head.code !== 0) {
-      return { status: "refused", reason: "HEAD has no commit yet" };
-    }
+    if (head.code !== 0) return refused("HEAD has no commit yet");
     const index = join(scratch, "index");
     const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
-    if (copied !== undefined) return { status: "refused", reason: copied };
+    if (copied !== undefined) return refused(copied);
     const result = await run(
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       index,
@@ -1385,15 +1389,10 @@ async function trackedSizes(
   root: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-): Promise<{ overLimit: boolean; reason: string } | undefined> {
+): Promise<CaptureRefused | undefined> {
   const listing = async (args: string[]) => {
     const listed = await git(["ls-files", "-z", ...args]);
-    if (listed.code !== 0) {
-      throw new OutsideError(
-        "git",
-        `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-      );
-    }
+    if (listed.code !== 0) throw gitFailed("ls-files", listed);
     return listed.stdout;
   };
   const rules = await listing([
@@ -1409,10 +1408,7 @@ async function trackedSizes(
   const modified =
     rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
   if (tracked === undefined || modified === undefined) {
-    return {
-      overLimit: false,
-      reason: "a tracked file's name is not valid UTF-8",
-    };
+    return refused("a tracked file's name is not valid UTF-8");
   }
   const changed = new Set(modified.split("\0"));
   let total = 0;
@@ -1425,23 +1421,31 @@ async function trackedSizes(
       continue;
     }
     if (found.size > limits.maxFileBytes) {
-      return {
-        overLimit: true,
-        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
-      };
+      return refused(
+        quoting(
+          (quote) =>
+            `${quote(path)} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
+        ),
+        true,
+      );
     }
     if (!changed.has(path)) continue;
     total += found.size;
     if (total > limits.maxStagedBytes) {
-      return {
-        overLimit: true,
-        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
-      };
+      return refused(
+        `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
+        true,
+      );
     }
   }
   return undefined;
 }
 
-function lastLine(result: GitResult): string {
-  return result.stderr.trim().split("\n").at(-1) ?? `exit ${result.code}`;
+/** `what`, with the last line git said: a log line has git's exit code. */
+function withLastLine(
+  what: string,
+  { code, stderr }: { code: number; stderr: string },
+): Quoting {
+  const said = stderr.trim().split("\n").at(-1) ?? `exit ${code}`;
+  return { text: `${what}: ${said}`, logged: `${what} (exit ${code})` };
 }

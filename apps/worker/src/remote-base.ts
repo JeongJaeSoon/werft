@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
-import { messageOf } from "./message-of.ts";
+import { loggedAs, messageOf } from "./message-of.ts";
 import {
+  causeIn,
   check,
   type Git,
   redactor,
@@ -25,14 +26,18 @@ export type RepositoryAccess = {
 /** The remote would not let this session read its repository. */
 export class RemoteBaseRefused extends OutsideError {
   constructor(said: string) {
-    super("git", `The repository refused the fetch: ${said}`);
+    const refused = "The repository refused the fetch";
+    super("git", `${refused}: ${said}`);
+    loggedAs(this, `${refused}${causeIn(said)}`);
   }
 }
 
 /** The remote did not answer; the restore waits and asks again. */
 export class RemoteBaseUnreachable extends OutsideError {
   constructor(said: string) {
-    super("git", `The repository did not answer: ${said}`);
+    const unanswered = "The repository did not answer";
+    super("git", `${unanswered}: ${said}`);
+    loggedAs(this, `${unanswered}${causeIn(said)}`);
   }
 }
 

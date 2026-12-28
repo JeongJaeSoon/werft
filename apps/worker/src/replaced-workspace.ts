@@ -18,6 +18,7 @@ import {
   localGit,
   stagedRefs,
 } from "./checkpoint-restore.ts";
+import { unwritten } from "./restore-plan-parts.ts";
 import { check, type Git } from "./workspace.ts";
 
 /** What merging a checkpoint onto a branch that moved on could not settle. */
@@ -520,7 +521,7 @@ export async function mergeOntoClone(input: {
       workspaceRoot: root,
     });
     if (refusal !== undefined) {
-      throw new CheckpointBundleRefused(refusal.reason);
+      throw new CheckpointBundleRefused(unwritten(refusal.reason));
     }
   }
   await rm(repository, { force: true, recursive: true });

@@ -808,7 +808,7 @@ describe("SessionCheckpoints", () => {
     expect(ref).toBeNull();
     expect(h.warnings[0]?.fields).toMatchObject({
       stage: "transcript",
-      reason: "Transcript mirror dropped a root batch",
+      reason: "the engine gave up on a transcript batch",
     });
     expect(h.gateway.checkpointRequests.at(-1)?.preparation).toEqual({
       status: "rejected",
@@ -1016,9 +1016,33 @@ describe("SessionCheckpoints", () => {
     await git(join(workspace, "vendor/lib"), "init", "--quiet");
     const before = await git(workspace, "status", "--porcelain");
     expect(await h.port.workspaceRefused()).toMatch(
-      /^untracked vendor\/lib\/ is a nested repository/,
+      /^untracked … is a nested repository/,
     );
     expect(await git(workspace, "status", "--porcelain")).toBe(before);
+  });
+
+  test("a workspace it refuses is told to the server by the file's name, and logged without it", async () => {
+    const h = harness();
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const name = `harbour-${crypto.randomUUID()}`;
+    await mkdir(join(workspace, name));
+    await writeFile(join(workspace, name, "x"), "x\n");
+    await git(join(workspace, name), "init", "--quiet");
+
+    expect(
+      await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      }),
+    ).toBeNull();
+
+    expect(JSON.stringify(h.gateway.checkpointRequests)).toContain(name);
+    expect(h.warnings[0]?.fields).toMatchObject({
+      stage: "workspace",
+      reason: expect.stringMatching(/^untracked … is a nested repository/),
+    });
+    expect(JSON.stringify([h.infos, h.warnings, h.errors])).not.toContain(name);
   });
 
   test("a failed publish logs the stages it reached, up to the one that failed", async () => {

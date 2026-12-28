@@ -24,7 +24,6 @@ import {
   OBJECT_UPLOAD_BYTES_IN_FLIGHT,
   ObjectIntegrityError,
   type ObjectRef,
-  openWorkspaceFile,
   type ReadyCheckpoint,
   type RejectedCheckpoint,
   type RuntimeFingerprint,
@@ -88,12 +87,20 @@ import {
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
-import { messageOf as describe } from "./message-of.ts";
+import {
+  messageOf as describe,
+  failedWith,
+  loggedAs,
+  loggedMessageOf,
+  type Quoting,
+  quotingOf,
+} from "./message-of.ts";
 import {
   isObjectStoreOutage,
   LONGEST_RETRY_WAIT_MS,
   retryAfterMs,
 } from "./object-store.ts";
+import { PublishFailure, untrackedPart } from "./publish-failure.ts";
 import {
   fetchBesideTree,
   fetchRemoteBase,
@@ -121,6 +128,7 @@ import {
   storeWait,
   transcriptsWith,
   unavailableAs,
+  unwritten,
   versionsOf,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
@@ -149,8 +157,6 @@ import {
 import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
-/** One read of an untracked part on its way to the store. */
-const PART_READ_BYTES = 1024 * 1024;
 /**
  * An object-store operation needed at startup is redone after 1s, doubling to
  * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
@@ -266,27 +272,13 @@ type PublishedCheckpoint = BundleChain & {
 export { RestoreRefused };
 
 /**
- * A publish that stopped short. Never thrown past the port: it is logged and
- * reported as the advisory `publish_failed`, so the session shows that its
- * last turn went without a checkpoint.
- */
-class PublishFailure extends Error {
-  constructor(
-    readonly stage: string,
-    reason: string,
-  ) {
-    super(reason);
-  }
-}
-
-/**
  * The transcript is missing entries nobody can name. Unlike the other
  * failures this outlives the publish and is blocking: the session must not
  * report a turn complete without a checkpoint, so the gateway is told before
  * the port answers.
  */
 class MirrorLost extends PublishFailure {
-  constructor(reason: string) {
+  constructor(reason: string | Quoting) {
     super("transcript", reason);
   }
 }
@@ -302,7 +294,7 @@ class MirrorLost extends PublishFailure {
  * `publish_failed`; the worker keeps the session until a capture fits.
  */
 class WorkspaceLimitReached extends PublishFailure {
-  constructor(reason: string) {
+  constructor(reason: string | Quoting) {
     super("workspace", reason);
   }
 }
@@ -413,7 +405,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               LONGEST_RETRY_WAIT_MS,
             );
             this.#options.logger.warn("worker.checkpoint.restore_unavailable", {
-              reason: describe(caught),
+              reason: loggedMessageOf(caught),
               retries,
               retry_in_ms: retryInMs,
               revision: pointer.revision,
@@ -428,14 +420,14 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           const error =
             caught instanceof ObjectIntegrityError ||
             caught instanceof CheckpointBundleRefused
-              ? damaged(caught.message)
+              ? damaged(quotingOf(caught))
               : caught instanceof RemoteBaseRefused
-                ? new RestoreRefused("REMOTE_BASE_REFUSED", caught.message)
+                ? new RestoreRefused("REMOTE_BASE_REFUSED", quotingOf(caught))
                 : caught;
           if (error instanceof RestoreRefused) {
             this.#options.logger.error("worker.checkpoint.restore_refused", {
               code: error.code,
-              reason: error.message,
+              reason: loggedMessageOf(error),
               revision: pointer.revision,
               manifest_ref: pointer.manifest_ref,
             });
@@ -487,7 +479,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           LONGEST_RETRY_WAIT_MS,
         );
         this.#options.logger.warn("worker.checkpoint.store_unavailable", {
-          reason: describe(caught),
+          reason: loggedMessageOf(caught),
           retries,
           retry_in_ms: retryInMs,
           execution_generation: claim.execution_generation,
@@ -640,7 +632,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         // below empties it.
         if (signal.aborted) throw error;
         this.#options.logger.warn("worker.workspace.reuse_failed", {
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         });
         reportReuseDeclined(this.#options.logger, "error");
         return undefined;
@@ -750,7 +742,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             path: file.path,
             workspaceRoot,
           });
-          if (refusal !== undefined) throw unavailableAs(refusal);
+          if (refusal !== undefined) {
+            const reason = unwritten(refusal.reason);
+            throw unavailableAs({ ...refusal, reason });
+          }
           for (const part of file.parts) {
             const left = (uses.get(part.key) ?? 1) - 1;
             uses.set(part.key, left);
@@ -946,9 +941,14 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
     const files = untrackedFiles(manifest.workspace.untracked);
-    if ("problem" in files) throw damaged(`untracked files: ${files.problem}`);
+    const refusedFiles = (problem: string) =>
+      damaged({
+        text: `untracked files: ${problem}`,
+        logged: "untracked files: the manifest names one no restore writes",
+      });
+    if ("problem" in files) throw refusedFiles(files.problem);
     const paths = workspacePathsProblem(files.files.map(({ path }) => path));
-    if (paths !== undefined) throw damaged(`untracked files: ${paths}`);
+    if (paths !== undefined) throw refusedFiles(paths);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
     const oversized = workspaceOnly
@@ -1047,7 +1047,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           context.refused?.({ reason: answer.reason, infrastructure: false });
           log.warn("worker.checkpoint.blocked", {
             reason: answer.reason,
-            detail: answer.detail,
           });
         } else {
           revision = answer.revision;
@@ -1075,7 +1074,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         log.warn("worker.checkpoint.failed", {
           stage: failedAt,
           category: error instanceof PublishFailure ? "refused" : "error",
-          reason: describe(error),
+          reason: loggedMessageOf(error),
           revision,
           manifest_ref: manifestRef,
           ...timer.fields(),
@@ -1203,7 +1202,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       sizes = await bound.store.transcriptSizes(resume);
     } catch (error) {
       if (isOwnershipLost(error)) throw error;
-      return `The transcript could not be measured: ${describe(error)}`;
+      return `The transcript could not be measured: ${loggedMessageOf(error)}`;
     }
     if (sizes === null) return undefined;
     return transcriptSizeProblem(sizes, this.#limits())?.detail;
@@ -1316,10 +1315,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // A transcript limit holds new turns back too, so it has to land as well.
       if (unrecorded !== null) {
         const told = `${unrecorded} and the gateway did not record it`;
-        throw new Error(`${told}: ${describe(error)}`, { cause: error });
+        const { text, logged } = failedWith(told, error);
+        throw loggedAs(new Error(text, { cause: error }), logged);
       }
       log.warn("worker.checkpoint.report_failed", {
-        reason: describe(error),
+        reason: loggedMessageOf(error),
       });
     }
   }
@@ -1529,9 +1529,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         }),
       );
       if (captured.status === "refused") {
+        const { reason: text, logged = text } = captured;
         throw captured.overLimit === true
-          ? new WorkspaceLimitReached(captured.reason)
-          : new PublishFailure("workspace", captured.reason);
+          ? new WorkspaceLimitReached({ text, logged })
+          : new PublishFailure("workspace", { text, logged });
       }
       const { fingerprint } = captured.capture;
       stillReads = async () => {
@@ -1736,7 +1737,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     const now = await timer.time("recheck", () => context.recheck());
     if (now.status === "rejected" && now.reason === "mirror_error") {
-      throw new MirrorLost(now.detail);
+      throw new MirrorLost({
+        text: now.detail,
+        logged: "the engine gave up on a transcript batch",
+      });
     }
 
     const oversized = transcriptSizeProblem(
@@ -1852,7 +1856,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         if (isOwnershipLost(error)) throw error;
         this.#captureLogger(context).warn(
           "worker.checkpoint.ignored_paths_failed",
-          { reason: describe(error) },
+          { reason: loggedMessageOf(error) },
         );
       });
     }
@@ -1950,55 +1954,8 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
-const damaged = (reason: string) =>
+const damaged = (reason: string | Quoting) =>
   new RestoreRefused("CHECKPOINT_DAMAGED", reason);
-
-/**
- * `bytes` of the untracked file at `offset`, read again through the
- * capture's confined open on every call, so a store can retry the upload.
- * The store checks the digest the capture took; a file whose size moved
- * since is refused here first.
- */
-async function* untrackedPart(
-  workspaceRoot: string,
-  file: UntrackedCapture,
-  offset: number,
-  bytes: number,
-): AsyncGenerator<Uint8Array> {
-  const opened = await openWorkspaceFile({ path: file.path, workspaceRoot });
-  if (opened.status === "refused") {
-    throw new PublishFailure("workspace", opened.reason);
-  }
-  try {
-    if (opened.size !== file.bytes) {
-      throw new PublishFailure(
-        "workspace",
-        `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
-      );
-    }
-    let position = offset;
-    const end = offset + bytes;
-    while (position < end) {
-      const chunk = new Uint8Array(Math.min(PART_READ_BYTES, end - position));
-      const { bytesRead } = await opened.file.read(
-        chunk,
-        0,
-        chunk.byteLength,
-        position,
-      );
-      if (bytesRead === 0) {
-        throw new PublishFailure(
-          "workspace",
-          `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
-        );
-      }
-      position += bytesRead;
-      yield chunk.subarray(0, bytesRead);
-    }
-  } finally {
-    await opened.file.close().catch(() => undefined);
-  }
-}
 
 function refOf(key: string, bytes: Uint8Array): ObjectRef {
   return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };

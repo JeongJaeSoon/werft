@@ -194,7 +194,7 @@ export async function repairAttribution(input: {
       return { status: "nested_merge", protectedCommits: commits };
     }
     input.logger.warn("worker.attribution_repair.failed", {
-      detail: (failure.stdout ?? "").trim().slice(0, 200),
+      exit_code: failure.code ?? null,
     });
     return {
       status: "failed",

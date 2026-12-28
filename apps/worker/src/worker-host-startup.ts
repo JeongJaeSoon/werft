@@ -19,7 +19,7 @@ import {
 } from "@werft-ai/runtime-core";
 import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
-import { messageOf as describe } from "./message-of.ts";
+import { fromEngine, loggedMessageOf } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import type { SecretScrubber } from "./secret-scrubber.ts";
@@ -120,7 +120,7 @@ export class WorkerStartup {
       this.earlierDropped = memory.earlierDropped();
     } catch (error) {
       this.deps.logger.warn("worker.memory.not_mounted", {
-        reason: describe(error),
+        reason: loggedMessageOf(error),
       });
     }
   }
@@ -155,7 +155,7 @@ export class WorkerStartup {
           )
           .catch((error: unknown) =>
             this.deps.logger.warn("worker.instruction_files.not_placed", {
-              reason: describe(error),
+              reason: loggedMessageOf(error),
             }),
           ),
       );
@@ -239,7 +239,7 @@ export class WorkerStartup {
         .repositoryRoutes?.(claim.workspace, token)
         .catch((error: unknown) => {
           this.deps.logger.warn("worker.repository_routes.not_written", {
-            reason: describe(error),
+            reason: loggedMessageOf(error),
           });
           return false;
         })) ?? false;
@@ -255,7 +255,7 @@ export class WorkerStartup {
       )
       .catch((error: unknown) => {
         this.deps.logger.warn("worker.package_managers.not_written", {
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         });
         return undefined;
       });
@@ -346,7 +346,7 @@ export class WorkerStartup {
       this.deps.logger.warn("worker.workspace.attach_failed", {
         repository_id: order.id,
         failure: result.failure,
-        reason: describe(error),
+        reason: loggedMessageOf(error),
       });
     }
     this.deps.logger.info("worker.workspace.repository_attached", {
@@ -372,7 +372,7 @@ export class WorkerStartup {
       // Without it they stay in HOME, where a large install may not fit.
       await this.deps.options.packageDirectories?.().catch((error: unknown) =>
         this.deps.logger.warn("worker.package_directories.not_placed", {
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         }),
       );
     }
@@ -392,7 +392,7 @@ export class WorkerStartup {
       });
     const releasing = this.deps.options
       .releasePackageDirectories?.()
-      .catch((error: unknown) => warn(describe(error)));
+      .catch((error: unknown) => warn(loggedMessageOf(error)));
     const within = this.deps.withinGrace(PACKAGE_RELEASE_MS);
     if (!(await settledWithin(Promise.resolve(releasing), within))) {
       warn(`Not done within ${Math.round(within)} ms`);
@@ -618,7 +618,11 @@ export class WorkerStartup {
     plan: RuntimeResumePlan,
     claim: BootstrapClaimResponse,
   ): Promise<boolean> {
-    const negotiated = await this.deps.untilStopped(run.ready());
+    const negotiated = await this.deps.untilStopped(
+      run.ready().catch((error: unknown) => {
+        throw fromEngine(error);
+      }),
+    );
     if (negotiated === undefined || this.deps.stopping !== undefined)
       return false;
     const unmet = unmetFeatures(
@@ -741,7 +745,7 @@ export class WorkerStartup {
       })
       .catch((error: unknown) => {
         this.deps.logger.warn("worker.startup.not_reported", {
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         });
       });
   }

@@ -22,7 +22,7 @@ import {
 import type { CaptureRefusal, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EventPublisher } from "./event-publisher.ts";
-import { messageOf as describe } from "./message-of.ts";
+import { messageOf as describe, loggedMessageOf } from "./message-of.ts";
 import {
   restartStartServers,
   startServerProcesses,
@@ -249,7 +249,10 @@ export class OwedCapture {
       if (preparation.status === "rejected") {
         this.deps.logger.warn("worker.checkpoint.rejected", {
           reason: preparation.reason,
-          detail: preparation.detail,
+          // A mirror error's detail is the engine's words.
+          ...(preparation.reason === "mirror_error"
+            ? {}
+            : { detail: preparation.detail }),
         });
       }
       const capturing = this.deps.checkpoints.capture(preparation, {
@@ -465,7 +468,7 @@ export class OwedCapture {
       this.deps.logger.warn("worker.checkpoint.failed", {
         stage: "capture",
         capture_kind: kind,
-        reason: describe(error),
+        reason: loggedMessageOf(error),
         turn_id: owed.turnId,
       });
       this.owedFailed(owed, { reason: "publish_failed", infrastructure: true });
@@ -514,7 +517,7 @@ export class OwedCapture {
       this.deps.logger.warn("worker.checkpoint.failed", {
         stage: "commit",
         capture_kind: kind,
-        reason: describe(error),
+        reason: loggedMessageOf(error),
         revision: ref.revision,
         manifest_ref: ref.manifest_ref,
         turn_id: owed.turnId,

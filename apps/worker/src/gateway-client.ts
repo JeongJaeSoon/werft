@@ -537,7 +537,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
         throw new WorkerGatewayRequestError(
           response.status,
           null,
-          `POST ${path} answered a body that could not be read: ${message(error)}`,
+          `POST ${path} answered a body that could not be read: ${error instanceof SyntaxError ? "not JSON" : message(error)}`,
           true,
         );
       }

@@ -1984,7 +1984,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
     expect(warned).toContainEqual({
       event: "worker.close.failed",
-      fields: { reason: "engine would not stop" },
+      fields: { reason: "The engine failed (Error)" },
     });
   });
 

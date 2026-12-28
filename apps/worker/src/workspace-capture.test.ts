@@ -769,6 +769,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt is marked assume-unchanged",
+        logged: "… is marked assume-unchanged",
       });
     });
 
@@ -778,6 +779,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt is marked skip-worktree",
+        logged: "… is marked skip-worktree",
       });
     });
 
@@ -795,6 +797,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "vendor/lib is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+        logged: expect.stringMatching(/^… is a submodule/),
       });
     });
 
@@ -808,6 +811,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toEqual({
         status: "refused",
         reason: "a.txt has unresolved merge conflicts",
+        logged: "… has unresolved merge conflicts",
       });
     });
 
@@ -843,6 +847,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "untracked vendor/lib/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+        logged: expect.stringMatching(/^untracked … is a nested repository/),
       });
     });
 
@@ -856,6 +861,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "untracked wt/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+        logged: expect.stringMatching(/^untracked … is a nested repository/),
       });
     });
 
@@ -867,6 +873,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "wt is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+        logged: expect.stringMatching(/^… is a submodule/),
       });
     });
 
@@ -1026,6 +1033,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "a.txt has crlf line endings on disk, and a restore would write lf",
+        logged: "… has crlf line endings on disk, and a restore would write lf",
       });
       // A `.gitattributes` edited since the files were written, the other way.
       await git(root, "config", "--unset", "core.eol");
@@ -1071,6 +1079,8 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "a.txt has the ident attribute and changed, and a restore would rewrite its $Id$",
+        logged:
+          "… has the ident attribute and changed, and a restore would rewrite its $Id$",
       });
     });
 
@@ -1170,6 +1180,7 @@ exit 91`);
       expect(await capture({ limits: { maxFileBytes: 50 } })).toEqual({
         status: "refused",
         reason: "big.bin is 100 bytes, over the 50 a checkpoint restores",
+        logged: "… is 100 bytes, over the 50 a checkpoint restores",
         overLimit: true,
       });
       expect((await capture({ limits: { maxFileBytes: 100 } })).status).toBe(
@@ -1430,7 +1441,7 @@ describe("workspaceRefusal", () => {
     await git(join(root, "vendor/lib"), "commit", "--quiet", "-m", "x");
 
     expect(await judge()).toBe(
-      "untracked vendor/lib/ is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
+      "untracked … is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)",
     );
     // A session whose capture marks new files first is not judged on them.
     expect(await judge(false)).toBeUndefined();
@@ -1450,7 +1461,7 @@ describe("workspaceRefusal", () => {
         signal: new AbortController().signal,
         limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxFileBytes: 4 },
       }),
-    ).toBe("a.txt is 13 bytes, over the 4 a checkpoint restores");
+    ).toBe("… is 13 bytes, over the 4 a checkpoint restores");
   });
 });
 

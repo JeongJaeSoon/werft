@@ -15,6 +15,13 @@ import {
 import { required } from "./capture-checks.ts";
 import { restoreStashes } from "./checkpoint-stash.ts";
 import {
+  loggedAs,
+  loggedOf,
+  type Quoting,
+  quoting,
+  textOf,
+} from "./message-of.ts";
+import {
   type CommittedInstructions,
   check,
   type Git,
@@ -81,9 +88,10 @@ const CLEAR_BATCH = 1024;
  * damage the checkpoint carries, which no retry of the restore mends.
  */
 export class CheckpointBundleRefused extends Error {
-  constructor(reason: string) {
-    super(reason);
+  constructor(reason: string | Quoting) {
+    super(textOf(reason));
     this.name = "CheckpointBundleRefused";
+    loggedAs(this, loggedOf(reason));
   }
 }
 
@@ -138,7 +146,10 @@ export async function stageCheckpointBundle(input: {
       const [oid, name] = line.split(" ");
       if (oid === undefined || name === undefined || refs.has(name)) {
         throw new CheckpointBundleRefused(
-          `Checkpoint bundle lists a malformed ref: ${line}`,
+          quoting(
+            (quote) =>
+              `Checkpoint bundle lists a malformed ref: ${quote(line)}`,
+          ),
         );
       }
       refs.set(name, oid);
@@ -191,7 +202,10 @@ export async function stagedRefs(
           .filter((parent) => parent !== ""),
   );
   if (checked.status === "invalid") {
-    throw new CheckpointBundleRefused(checked.reason);
+    throw new CheckpointBundleRefused({
+      text: checked.reason,
+      logged: "Checkpoint bundle's refs are not a checkpoint's",
+    });
   }
   return checked.refs;
 }

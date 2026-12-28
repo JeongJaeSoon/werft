@@ -47,7 +47,7 @@ import {
 import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
-import { messageOf } from "./message-of.ts";
+import { loggedMessageOf, messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
   isObjectStoreUnanswered,
@@ -117,9 +117,12 @@ export function createWorkerHost(
   config: WorkerConfig,
   overrides: WorkerComposition = {},
 ): WorkerHost {
-  const engines =
-    overrides.engines ?? new EngineProcesses("/proc", config.runtime.cwd);
   const logger = overrides.logger ?? createConsoleLogger();
+  const engines =
+    overrides.engines ??
+    new EngineProcesses("/proc", config.runtime.cwd, (how) =>
+      logger.info("worker.engine.exited", how),
+    );
   const imageHooks = existsSync(IMAGE_GIT_HOOKS) ? IMAGE_GIT_HOOKS : undefined;
   const warn = (message: string, fields: Record<string, unknown>) =>
     logger.warn(message, fields);
@@ -152,11 +155,11 @@ export function createWorkerHost(
     config.egressCredentialUrl,
     warn,
     async (file) =>
-      (await uv)
-        .downloaded(file)
-        .catch((error: unknown) =>
-          warn("worker.package_managers.not_written", { error }),
-        ),
+      (await uv).downloaded(file).catch((error: unknown) =>
+        warn("worker.package_managers.not_written", {
+          reason: loggedMessageOf(error),
+        }),
+      ),
   );
   const checkout = new GitWorkspace(
     config.runtime.cwd,
@@ -227,7 +230,7 @@ export function createWorkerHost(
               {
                 onHeld: (error) =>
                   checkpointLogger.warn("worker.transcript.held", {
-                    reason: messageOf(error),
+                    reason: loggedMessageOf(error),
                   }),
                 onResent: (outages) =>
                   checkpointLogger.info("worker.transcript.resent", {

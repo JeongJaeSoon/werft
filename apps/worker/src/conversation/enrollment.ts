@@ -12,7 +12,7 @@ import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import { PERMANENT_POLL_EXIT_DELAY_MS } from "./conversation-host.ts";
-import { type FetchLike, refusal } from "./turn-source.ts";
+import { bodyOf, type FetchLike, refusal } from "./turn-source.ts";
 
 const ENROLL_PATH = `/internal${CONVERSATION_RUNTIME_ROUTE_PREFIX}${CONVERSATION_RUNTIME_ENROLL_ROUTE.path}`;
 
@@ -108,7 +108,7 @@ export async function obtainRuntimeBearer(options: {
       );
       if (response.ok) {
         const enrolled = conversationRuntimeEnrollResponseSchema.parse(
-          await response.json(),
+          await bodyOf(response),
         );
         logger.info("conversation_runtime.enrolled", {
           door: socket ? "socket" : "kubernetes",

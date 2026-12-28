@@ -9,7 +9,7 @@ import {
   imagePackagesDigestSchema,
   imagePackagesSchema,
 } from "@werft-ai/contracts";
-import { messageOf as describe } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 import { within } from "./worker-host-types.ts";
 
 /** The image's package list file, as read at start. */
@@ -33,7 +33,10 @@ export function readImagePackages(
   try {
     bytes = readFileSync(path);
   } catch (error) {
-    warn("worker.image_packages.unread", { path, reason: describe(error) });
+    warn("worker.image_packages.unread", {
+      path,
+      reason: loggedMessageOf(error),
+    });
     return undefined;
   }
   const text = bytes.toString("utf8");
@@ -86,7 +89,7 @@ export async function handInImagePackages(
       (error: unknown) => {
         warn("worker.image_packages.not_sent", {
           digest: list.digest,
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         });
         return true;
       },

@@ -20,7 +20,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
-import { messageOf } from "./message-of.ts";
+import { failedWith, loggedAs } from "./message-of.ts";
 
 // Provisional until the start-latency measurement says what a bundle may cost.
 const MAX_BUNDLE_BYTES = 32 * 1024 * 1024;
@@ -33,6 +33,11 @@ export class ExtensionBundleError extends CodedError {
   constructor(message: string) {
     super("EXTENSION_INVALID", message);
   }
+}
+
+function notWritten(label: string, error: unknown): ExtensionBundleError {
+  const { text, logged } = failedWith(label, error);
+  return loggedAs(new ExtensionBundleError(text), logged);
 }
 
 export type ExtensionBundleRef = {
@@ -308,7 +313,7 @@ function place(
   } catch (error) {
     if (staged !== undefined) discard(staged);
     if (error instanceof ExtensionBundleError) throw error;
-    throw new ExtensionBundleError(`${label}: ${messageOf(error)}`);
+    throw notWritten(label, error);
   }
 }
 
@@ -380,7 +385,7 @@ function copyRenamed(
   } catch (error) {
     if (staged !== undefined) discard(staged);
     if (error instanceof ExtensionBundleError) throw error;
-    throw new ExtensionBundleError(`${label}: ${messageOf(error)}`);
+    throw notWritten(label, error);
   }
 }
 

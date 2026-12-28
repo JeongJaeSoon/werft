@@ -23,7 +23,7 @@ import {
 } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
-import { messageOf as describe } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 import { PARKED_STATE_MAX_BYTES, parkReadinessOf } from "./park-readiness.ts";
 import type {
   ApprovalCheckpointer,
@@ -379,7 +379,7 @@ export class TurnApprovals {
         allow: allow.allow,
         approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
-        error: describe(error),
+        error: loggedMessageOf(error),
       });
       return ASK;
     };
@@ -480,7 +480,10 @@ export class TurnApprovals {
       if (lease === null) {
         this.deps.logger.info("worker.approval_checkpoint.skipped", {
           reason: preparation.reason,
-          detail: preparation.detail,
+          // A mirror error's detail is the engine's words.
+          ...(preparation.reason === "mirror_error"
+            ? {}
+            : { detail: preparation.detail }),
         });
         return null;
       }
@@ -515,7 +518,7 @@ export class TurnApprovals {
       } catch (error) {
         lease.release();
         this.deps.logger.warn("worker.approval_checkpoint.failed", {
-          reason: describe(error),
+          reason: loggedMessageOf(error),
         });
         return { failed: "capture_failed" };
       }

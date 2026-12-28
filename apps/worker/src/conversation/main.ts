@@ -14,7 +14,7 @@ import {
   createConsoleLogger,
   type WorkerLogger,
 } from "../console-logger.ts";
-import { messageOf } from "../message-of.ts";
+import { loggedError, loggedMessageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
 import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
@@ -181,7 +181,10 @@ export async function exitCodeOf(
     logger.error("conversation_runtime.exited", {
       reason: refused ? "영구 오류라 종료" : "오류로 종료",
       ...(refused ? { status: error.status } : {}),
-      error: error instanceof Error ? error : new Error(messageOf(error)),
+      error:
+        error instanceof Error
+          ? loggedError(error)
+          : new Error(loggedMessageOf(error)),
     });
     return 1;
   }

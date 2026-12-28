@@ -1,3 +1,4 @@
+import type { ParkDeclinedRequest } from "@werft-ai/contracts";
 import type { AgentRun, ParkReadiness } from "@werft-ai/runtime-core";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 
@@ -6,10 +7,19 @@ import type { PendingRequestRegistry } from "./pending-requests.ts";
  * manifest, whose own limit is far above it.
  */
 export const PARKED_STATE_MAX_BYTES = 1024 * 1024;
+// A park blocked by something that passes (a tool still running) is asked
+// again a minute later, this many times; then the turn waits live.
+const PARK_NOT_NOW_MAX = 5;
 export const NOTHING_WAITING =
   "The turn is no longer waiting on a person alone";
 const REFUSED_CALL_WAITING =
   "A call auto mode refused waits on a person, which a park cannot keep";
+
+/**
+ * Why no checkpoint can be left, for a log line: a run's own `detail` repeats
+ * the engine's words about its transcript mirror.
+ */
+export const CHECKPOINT_UNAVAILABLE = "The run cannot leave a checkpoint now";
 
 /**
  * Whether the run can be cut where it stands and leave a checkpoint. A run
@@ -24,6 +34,21 @@ export function parkReadinessOf(
     return { ok: false, reason: "checkpoint_unavailable", detail: mirrorError };
   }
   return run.parkable?.() ?? { ok: false, reason: "not_supported" };
+}
+
+/** What the gateway is told of a park that cannot be, `blocked` being why. */
+export function parkDeclineReason(
+  blocked: { lasting: boolean; reason: string },
+  turn: { parkNotNow?: number },
+  takesTimedPark: boolean,
+): ParkDeclinedRequest["reason"] {
+  if (blocked.reason === NOTHING_WAITING) return "answer_applied";
+  const asked = turn.parkNotNow ?? 0;
+  if (!blocked.lasting && takesTimedPark && asked < PARK_NOT_NOW_MAX) {
+    turn.parkNotNow = asked + 1;
+    return "not_now";
+  }
+  return "checkpoint_unavailable";
 }
 
 /**
@@ -45,7 +70,7 @@ export function parkBlockedNow(input: {
 }): { lasting: boolean; reason: string } | undefined {
   const { pending, turn } = input;
   if (input.mirrorError !== undefined) {
-    return { lasting: true, reason: input.mirrorError };
+    return { lasting: true, reason: CHECKPOINT_UNAVAILABLE };
   }
   if (
     turn.closed ||
@@ -64,7 +89,7 @@ export function parkBlockedNow(input: {
   const readiness = parkReadinessOf(input.run);
   if (!readiness.ok) {
     return readiness.reason === "checkpoint_unavailable"
-      ? { lasting: true, reason: readiness.detail }
+      ? { lasting: true, reason: CHECKPOINT_UNAVAILABLE }
       : {
           lasting: readiness.reason === "not_supported",
           reason: `The runtime cannot park now (${readiness.reason})`,

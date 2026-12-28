@@ -8,7 +8,7 @@ import {
   ignoredPathsKey,
 } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "./console-logger.ts";
-import { messageOf } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 import type { WorkspaceCapture } from "./workspace-capture.ts";
 
 /** Twenty short names and a count fit many times over. */
@@ -74,7 +74,9 @@ export async function readLeftOut(
   } catch (error) {
     logger.warn("worker.checkpoint.ignored_paths_unread", {
       key,
-      reason: messageOf(error),
+      // What does not parse is named by the error it raised, not quoted.
+      reason:
+        error instanceof SyntaxError ? "not JSON" : loggedMessageOf(error),
     });
   }
   return {

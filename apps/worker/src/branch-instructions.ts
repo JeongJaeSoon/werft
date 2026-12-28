@@ -6,7 +6,7 @@ import {
   stagedInstructions,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
-import { messageOf } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 import {
   check,
   type Git,
@@ -191,7 +191,7 @@ async function refreshed(
     fresh = await refresh(input);
   } catch (error) {
     if (signal.aborted) throw error;
-    return unrefreshed(messageOf(error));
+    return unrefreshed(loggedMessageOf(error));
   }
   if (fresh === null) return kept;
   if (fresh.file.kind === "refused") return unrefreshed(fresh.file.reason);

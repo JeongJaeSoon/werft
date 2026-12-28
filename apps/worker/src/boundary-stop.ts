@@ -6,6 +6,7 @@ import {
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ParkReadiness } from "@werft-ai/runtime-core";
+import { CHECKPOINT_UNAVAILABLE } from "./park-readiness.ts";
 import type { Settlement } from "./worker-host-types.ts";
 
 /**
@@ -178,7 +179,7 @@ export function boundaryVerdict(facts: {
         ? { kind: "decline", why: "A background task is still running" }
         : { kind: "admit" };
     case "checkpoint_unavailable":
-      return { kind: "decline", why: readiness.detail };
+      return { kind: "decline", why: CHECKPOINT_UNAVAILABLE };
     default:
       return {
         kind: "decline",

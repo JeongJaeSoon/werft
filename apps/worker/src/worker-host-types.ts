@@ -59,7 +59,14 @@ import type { WorkerLogger } from "./console-logger.ts";
 import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
-import { messageOf as describe } from "./message-of.ts";
+import {
+  messageOf as describe,
+  engineLogged,
+  loggedMessageOf,
+  loggedOf,
+  type Quoting,
+  textOf,
+} from "./message-of.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
@@ -311,6 +318,8 @@ export type WorkerHostOptions = {
 export type Stop = {
   kind: "drain" | "failed" | "idle" | "lost" | "paused";
   reason: string;
+  /** What a log line says instead, where `reason` quotes. */
+  logged?: string;
   /** What the gateway answered the heartbeat that lost the lease with. */
   heartbeat?: { status: number; code: string | null };
   /**
@@ -341,6 +350,12 @@ export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
   });
   return stop;
 }
+
+/** For an interrupt nobody waits on. */
+export const interruptFailed =
+  (logger: WorkerLogger) =>
+  (error: unknown): void =>
+    logger.warn("worker.interrupt.failed", { reason: engineLogged(error) });
 
 /** Logs how a turn ended, a failed one with the error code it was stored with. */
 export function logFinalized(
@@ -629,9 +644,6 @@ export const PACKAGE_RELEASE_MS = 2_000;
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */
 export const TOOL_USE_FRAME_WAIT_MS = 10_000;
-// A park blocked by something that passes (a tool still running) is asked
-// again a minute later, this many times; then the turn waits live.
-export const PARK_NOT_NOW_MAX = 5;
 /**
  * The most an approval-wait checkpoint may take once its lease is held. Past
  * it the request is registered without one, and a crash leaves the turn unknown
@@ -874,6 +886,20 @@ export function undecidedAllow(error: unknown): boolean {
     error.status === 503 &&
     error.code === "BACKEND_UNAVAILABLE"
   );
+}
+
+export const failedFor = (why: string | Quoting): Stop => ({
+  kind: "failed",
+  reason: textOf(why),
+  logged: loggedOf(why),
+});
+
+/** The stop of a worker that failed with `error`. */
+export function failedStop(error: unknown): Stop {
+  const reason = releaseReason(error);
+  const coded = reason !== describe(error);
+  const logged = coded ? reason : loggedMessageOf(error);
+  return { kind: "failed", reason, logged };
 }
 
 export function releaseReason(error: unknown): string {

@@ -55,6 +55,11 @@ export class EngineProcesses
   constructor(
     private readonly procRoot = "/proc",
     private readonly workspaceRoot?: string,
+    /** Told how each engine ended, for the log. */
+    private readonly ended?: (how: {
+      exit_code: number | null;
+      signal: NodeJS.Signals | number | null;
+    }) => void,
   ) {}
 
   get running(): number[] {
@@ -65,7 +70,12 @@ export class EngineProcesses
     this.live.add(pid);
   }
 
-  onExit(pid: number): void {
+  onExit(
+    pid: number,
+    code: number | null = null,
+    signal: NodeJS.Signals | number | null = null,
+  ): void {
+    this.ended?.({ exit_code: code, signal });
     this.live.delete(pid);
     if (this.live.size > 0) return;
     for (const wake of this.waiters) wake();

@@ -236,7 +236,8 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       ]),
     );
     if (!response.ok) throw await refusal(response);
-    return conversationNextTurnResponseSchema.parse(await response.json()).turn;
+    return conversationNextTurnResponseSchema.parse(await bodyOf(response))
+      .turn;
   }
 
   async report(
@@ -254,7 +255,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       AbortSignal.timeout(this.options.requestTimeoutMs),
     );
     if (response.ok) {
-      conversationTurnResultResponseSchema.parse(await response.json());
+      conversationTurnResultResponseSchema.parse(await bodyOf(response));
       return "recorded";
     }
     // The control host's own verdict on this report; asking again changes nothing.
@@ -357,7 +358,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       ]),
     );
     if (response.ok) {
-      const body: unknown = await response.json();
+      const body = await bodyOf(response);
       const answer = CONVERSATION_RUNTIME_ROUTES[path].response.safeParse(body);
       if (answer.success) return answer.data as ToolAnswer<Path>;
       const refused = conversationToolRefusalReadSchema.safeParse(body);
@@ -387,7 +388,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     // The api ships first, so a field it adds to this answer is not a missed beat.
     return conversationHeartbeatResponseSchema
       .strip()
-      .parse(await response.json()).lost;
+      .parse(await bodyOf(response)).lost;
   }
 
   /** Gives the bearer up once every turn is reported; the caller ends after. */
@@ -400,6 +401,14 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     if (!response.ok) throw await refusal(response);
     await response.body?.cancel();
   }
+}
+
+/** The parser's own error would name a word of the body. */
+export function bodyOf(response: Response): Promise<unknown> {
+  return response.json().catch((error: unknown) => {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new SyntaxError("The control host's answer is not JSON");
+  });
 }
 
 /**

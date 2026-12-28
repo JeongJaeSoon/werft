@@ -6,6 +6,7 @@ import { imageVersion, startProcess } from "@werft-ai/observability";
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
+import { loggedError } from "./message-of.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
 import { createWorkerLogLines } from "./telemetry/log-lines.ts";
@@ -137,7 +138,8 @@ export function uncaughtLog(
     }),
     () => host()?.secrets ?? nonce,
   );
-  return (message, { event, error }) => logger.error(event, { message, error });
+  return (message, { event, error }) =>
+    logger.error(event, { message, error: loggedError(error) });
 }
 
 if (import.meta.main) {

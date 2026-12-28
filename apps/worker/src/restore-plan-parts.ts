@@ -12,7 +12,13 @@ import {
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "./console-logger.ts";
-import { messageOf } from "./message-of.ts";
+import {
+  loggedAs,
+  loggedMessageOf,
+  loggedOf,
+  type Quoting,
+  textOf,
+} from "./message-of.ts";
 
 /**
  * A checkpoint this worker will not resume from. The claim fails on it, as on
@@ -21,18 +27,27 @@ import { messageOf } from "./message-of.ts";
  * the restore plan's, when the gateway gave one.
  */
 export class RestoreRefused extends CodedError<RestoreRefusalCode> {
-  constructor(code: RestoreRefusalCode, reason: string) {
-    super(code, restoreRefusedReason(code, reason));
+  constructor(code: RestoreRefusalCode, reason: string | Quoting) {
+    super(code, restoreRefusedReason(code, textOf(reason)));
+    loggedAs(this, restoreRefusedReason(code, loggedOf(reason)));
   }
 }
 
 /** Of an `unavailable` answer, the gateway's or the workspace writer's. */
-export function unavailableAs(answer: RestoreRefusal): RestoreRefused {
+export function unavailableAs(
+  answer: Omit<RestoreRefusal, "reason"> & { reason: string | Quoting },
+): RestoreRefused {
   return new RestoreRefused(
     answer.damaged ? "CHECKPOINT_DAMAGED" : answer.code,
     answer.reason,
   );
 }
+
+/** The workspace writer's refusal, which names the file it did not write. */
+export const unwritten = (reason: string): Quoting => ({
+  text: reason,
+  logged: "a file could not be put back in the workspace",
+});
 
 /**
  * The gateway's plan for the claim's checkpoint, or a refusal, with the
@@ -170,7 +185,7 @@ export async function storeWait(
   await (options.sleep ?? sleepUnlessAborted)(ms, signal);
   if (!signal.aborted) return;
   options.logger.error("worker.checkpoint.store_wait_ended", {
-    reason: messageOf(caught),
+    reason: loggedMessageOf(caught),
     tries: retries + 1,
   });
   signal.throwIfAborted();

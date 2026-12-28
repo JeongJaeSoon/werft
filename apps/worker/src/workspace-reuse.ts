@@ -34,7 +34,7 @@ import {
   repositoryAccess,
   storedChain,
 } from "./light-checkpoint.ts";
-import { messageOf } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 import { fetchCommitApart } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
 import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
@@ -327,7 +327,9 @@ export async function sealBeforeRelease(
     checkpoints,
     engines,
   }).catch((error: unknown) => {
-    logger.warn("worker.workspace.unsealed", { reason: messageOf(error) });
+    logger.warn("worker.workspace.unsealed", {
+      reason: loggedMessageOf(error),
+    });
   });
   await settledWithin(sealing, budgetMs);
 }

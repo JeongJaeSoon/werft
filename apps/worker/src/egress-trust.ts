@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
-import { messageOf as describe } from "./message-of.ts";
+import { loggedMessageOf } from "./message-of.ts";
 
 /**
  * The bundle the worker image's ca-certificates installs. Read, never
@@ -63,7 +63,7 @@ export async function writeEgressTrust(
   } catch (error) {
     warn("worker.egress_trust.unwritten", {
       attempt_id: claim.attempt_id,
-      reason: describe(error),
+      reason: loggedMessageOf(error),
     });
     return undefined;
   }

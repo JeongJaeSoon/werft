@@ -102,14 +102,17 @@ describe("boundaryVerdict", () => {
     ).toBe("decline");
   });
 
-  test("declines a turn no checkpoint can hold, with the run's own reason", () => {
+  test("declines a turn no checkpoint can hold, without repeating the run's detail", () => {
     expect(
       verdict({
         ok: false,
         reason: "checkpoint_unavailable",
         detail: "The session has no transcript yet",
       }),
-    ).toEqual({ kind: "decline", why: "The session has no transcript yet" });
+    ).toEqual({
+      kind: "decline",
+      why: "The run cannot leave a checkpoint now",
+    });
   });
 
   test("declines a turn of a runtime that cannot say where it stands", () => {

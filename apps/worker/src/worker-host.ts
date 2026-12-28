@@ -45,10 +45,17 @@ import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { agentsMdPreface } from "./instruction-files.ts";
 import { droppedInputLine, harvestsTurn, unsaidOf } from "./memory-folder.ts";
-import { messageOf as describe } from "./message-of.ts";
+import {
+  messageOf as describe,
+  engineLogged,
+  failedWith,
+  loggedMessageOf as logged,
+  type Quoting,
+} from "./message-of.ts";
 import {
   NOTHING_WAITING,
   parkBlockedNow,
+  parkDeclineReason,
   parkReadinessOf,
 } from "./park-readiness.ts";
 import { PendingRequestRegistry } from "./pending-requests.ts";
@@ -84,17 +91,18 @@ import {
   countStop,
   cuttable,
   ENGINE_EXIT_GRACE_MS,
+  failedFor,
+  failedStop,
   frameTurn,
   GATEWAY_RETRY_MS,
   INTERRUPT_GRACE_MS,
   inputUuid,
+  interruptFailed,
   limitTerminal,
   logFinalized,
   MEMORY_HARVEST_BUDGET_MS,
-  PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
-  releaseReason,
   type Settlement,
   type Stop,
   TELEMETRY_SHUTDOWN_MS,
@@ -159,6 +167,8 @@ export class WorkerHost {
   private attemptState: AttemptState = "starting";
   private heartbeat: Heartbeat | undefined;
   private mirrorError: string | undefined;
+  /** `mirrorError` as a log line says it: the engine's words may quote. */
+  private mirrorErrorLogged = "Transcript mirror dropped a batch";
   private engineBudgeted = false;
   private workspaceEnforce: "warn" | "fail" | "off" = DEFAULT_WORKSPACE_ENFORCE;
   private pending: PendingRequestRegistry | undefined;
@@ -398,7 +408,7 @@ export class WorkerHost {
       // Attribution, not a boundary: commits without it still go through.
       await this.options.gitTrailers?.(claim).catch((error: unknown) =>
         this.logger.warn("worker.git_trailers.not_written", {
-          reason: describe(error),
+          reason: logged(error),
         }),
       );
     }
@@ -445,7 +455,7 @@ export class WorkerHost {
           "refused",
           "The session's events can no longer be stored",
         );
-        this.fail(`Events could not be stored: ${describe(error)}`);
+        this.fail(failedWith("Events could not be stored", error));
       },
     });
     this.publisher = publisher;
@@ -608,8 +618,8 @@ export class WorkerHost {
       // recovery does not have to wait for the lease to lapse. A loss wins
       // over a stop already under way: no durable write may follow it.
       if (isOwnershipLost(error)) this.lose(describe(error), error);
-      else this.stop({ kind: "failed", reason: releaseReason(error) });
-      this.logger.error("worker.failed", { reason: describe(error) });
+      else this.stop(failedStop(error));
+      this.logger.error("worker.failed", { reason: logged(error) });
       await this.shutdown(run);
       countStop(this.logger, this.stopping);
       return {
@@ -669,7 +679,7 @@ export class WorkerHost {
     this.announceStop();
     this.logger.info("worker.stopping", {
       kind: stop.kind,
-      reason: stop.reason,
+      reason: stop.logged ?? stop.reason,
     });
     // Tell the gateway now rather than at the next beat: a draining attempt
     // is handed no further input. A paused one has already released.
@@ -695,16 +705,17 @@ export class WorkerHost {
    * under way: first-wins `stop` would report the session as cleanly drained
    * while events it owed were never stored.
    */
-  private fail(reason: string): void {
+  private fail(why: string | Quoting): void {
+    const failed = failedFor(why);
     if (this.stopping === undefined) {
-      this.stop({ kind: "failed", reason });
+      this.stop(failed);
       return;
     }
     if (this.stopping.kind === "lost" || this.stopping.kind === "failed") {
       return;
     }
-    this.stopping = { kind: "failed", reason };
-    this.logger.error("worker.failed", { reason });
+    this.stopping = failed;
+    this.logger.error("worker.failed", { reason: failed.logged });
   }
 
   private lose(
@@ -940,7 +951,7 @@ export class WorkerHost {
               error.code === "UNAUTHORIZED" || error.code === "STALE_EPOCH"
                 ? "refused"
                 : "lost",
-            reason: describe(error),
+            reason: logged(error),
           };
         }
         if (!isRetryable(error)) {
@@ -950,7 +961,7 @@ export class WorkerHost {
           return { kind: "abandoned", reason: this.stopping.reason };
         }
         this.logger.warn("worker.activation.retry", {
-          reason: describe(error),
+          reason: logged(error),
         });
         await this.sleep(GATEWAY_RETRY_MS);
       }
@@ -1047,7 +1058,7 @@ export class WorkerHost {
         // The next turn would run on a transcript that can no longer be
         // checkpointed; the gateway blocks new turns once the heartbeat
         // records it, and this stops the one that could slip in before.
-        this.stop({ kind: "drain", reason: this.mirrorError });
+        this.stop(this.mirrorDrain(this.mirrorError));
         return;
       }
       this.owedCapture.oweForOutput();
@@ -1243,7 +1254,7 @@ export class WorkerHost {
           held = true;
           this.logger.warn("worker.pause.blocked", {
             control_id: controlId,
-            reason: describe(error),
+            reason: logged(error),
           });
         }
         await this.untilStopped(
@@ -1335,15 +1346,14 @@ export class WorkerHost {
           git: { ...claim.git, co_author: coAuthor },
         });
       } catch (error) {
-        const reason = describe(error);
         this.logger.warn("worker.git_trailers.turn_not_started", {
           turn_id: input.turn_id,
-          reason,
+          reason: logged(error),
         });
         // Left open, and this attempt stops: the same input would otherwise
         // be handed back on every poll while the lease is kept.
-        this.fail(`The trailer files could not be written: ${reason}`);
-        return;
+        const what = "The trailer files could not be written";
+        return this.fail(failedWith(what, error));
       }
       this.turnCoAuthorWritten = input.co_author !== undefined;
       if (input.co_author !== undefined) {
@@ -1358,10 +1368,11 @@ export class WorkerHost {
         this.options.memory?.turnStarts(access, writes);
       } catch (error) {
         const off = access === "off";
-        const at = { turn_id: input.turn_id, reason: describe(error) };
+        const at = { turn_id: input.turn_id, reason: logged(error) };
         const event = off ? "not_cleared" : "not_opened";
         this.logger.warn(`worker.memory.${event}`, at);
-        if (off) return this.fail(`The memory folder stayed: ${at.reason}`);
+        if (off)
+          return this.fail(failedWith("The memory folder stayed", error));
       }
     }
     this.scope.turn_id = input.turn_id;
@@ -1540,7 +1551,7 @@ export class WorkerHost {
       } catch (error) {
         this.logger.warn("worker.memory.not_harvested", {
           turn_id: turnId,
-          reason: describe(error),
+          reason: logged(error),
         });
       }
     }
@@ -1551,7 +1562,7 @@ export class WorkerHost {
     } catch (error) {
       this.logger.warn("worker.memory.not_restored", {
         turn_id: turnId,
-        reason: describe(error),
+        reason: logged(error),
       });
     }
   }
@@ -1657,11 +1668,7 @@ export class WorkerHost {
       }
       this.stop({ kind: "drain", reason });
       this.pending?.cancelAll("interrupt", "The turn ran out of time");
-      run.interrupt().catch((error) => {
-        this.logger.warn("worker.interrupt.failed", {
-          reason: describe(error),
-        });
-      });
+      run.interrupt().catch(interruptFailed(this.logger));
       // Never more than half of what is left of the drain, which may have
       // begun well before the deadline: were the drain to give the turn up
       // first, it would end with no terminal at all.
@@ -1862,7 +1869,7 @@ export class WorkerHost {
                 (error: unknown) => {
                   finishInterruptCapture({
                     outcome: "failed",
-                    reason: describe(error),
+                    reason: logged(error),
                   });
                   throw error;
                 },
@@ -2001,7 +2008,7 @@ export class WorkerHost {
               this.logInterruptStage(interruptTurn, "finalize_finished", {
                 checkpoint_present: ref !== null,
                 outcome: "failed",
-                reason: describe(error),
+                reason: logged(error),
                 terminal_status: outcome.status,
               });
             }
@@ -2051,7 +2058,7 @@ export class WorkerHost {
         checkpointSpan?.fail(describe(error));
         this.logger.warn("worker.checkpoint.failed", {
           stage: "finalize",
-          reason: describe(error),
+          reason: logged(error),
           revision: checkpoint.revision,
           manifest_ref: checkpoint.manifest_ref,
           turn_id: turnId,
@@ -2338,28 +2345,11 @@ export class WorkerHost {
       });
       await this.declinePark(
         control.control_id,
-        this.parkDeclineReason(blocked, turn),
+        parkDeclineReason(blocked, turn, this.pending?.takesTimedPark === true),
       );
       return;
     }
     this.cutForPark(run, turn, control.control_id);
-  }
-
-  private parkDeclineReason(
-    blocked: { lasting: boolean; reason: string },
-    turn: Turn,
-  ): ParkDeclinedRequest["reason"] {
-    if (blocked.reason === NOTHING_WAITING) return "answer_applied";
-    const asked = turn.parkNotNow ?? 0;
-    if (
-      !blocked.lasting &&
-      this.pending?.takesTimedPark === true &&
-      asked < PARK_NOT_NOW_MAX
-    ) {
-      turn.parkNotNow = asked + 1;
-      return "not_now";
-    }
-    return "checkpoint_unavailable";
   }
 
   private async declinePark(
@@ -2383,7 +2373,7 @@ export class WorkerHost {
       // The park stays the open pause; a pause can still commit it later.
       this.logger.warn("worker.park.decline_failed", {
         control_id: controlId,
-        reason: describe(error),
+        reason: logged(error),
       });
     }
   }
@@ -2506,6 +2496,7 @@ export class WorkerHost {
       },
       (error) => {
         turn.interruptReceipt = "refused";
+        const reason = engineLogged(error);
         this.logInterruptStage(
           turn,
           turn.closed
@@ -2513,12 +2504,10 @@ export class WorkerHost {
             : "sdk_interrupt_answered",
           {
             outcome: "refused",
-            reason: describe(error),
+            reason,
           },
         );
-        this.logger.warn("worker.interrupt.failed", {
-          reason: describe(error),
-        });
+        this.logger.warn("worker.interrupt.failed", { reason });
       },
     );
     turn.interruptAnswered = answered;
@@ -2574,7 +2563,7 @@ export class WorkerHost {
           session_id: this.scope.session_id,
           turn_id: turnId,
           control_id: turn?.controlId ?? null,
-          reason: describe(error),
+          reason: logged(error),
         });
         return none;
       },
@@ -2703,7 +2692,9 @@ export class WorkerHost {
           if (settling !== undefined) await settling;
         }
       } catch (error) {
-        this.logger.warn("worker.stream.ended", { reason: describe(error) });
+        this.logger.warn("worker.stream.ended", {
+          reason: engineLogged(error),
+        });
       } finally {
         const turn = this.turn;
         if (turn?.timedOut === true) {
@@ -2753,7 +2744,11 @@ export class WorkerHost {
     // carries it, so a poll already waiting is answered empty rather than
     // handed a turn that could not be checkpointed. A turn in flight still
     // finishes and is finalized.
-    this.stop({ kind: "drain", reason: this.mirrorError });
+    this.stop(this.mirrorDrain(this.mirrorError));
+  }
+
+  private mirrorDrain(reason: string): Stop {
+    return { kind: "drain", reason, logged: this.mirrorErrorLogged };
   }
 
   /**
@@ -2766,6 +2761,8 @@ export class WorkerHost {
   transcriptLost(error: string, unanswered: boolean): void {
     if (!unanswered) {
       const kind = "transcript_mirror_failed";
+      if (this.mirrorError === undefined)
+        this.mirrorErrorLogged += `: ${error}`;
       this.onWarning({ type: "runtime.warning", kind, detail: { error } });
       return;
     }
@@ -2932,11 +2929,7 @@ export class WorkerHost {
       if (!settledInTime) {
         // Not awaited: a wedged engine may never answer the interrupt, and
         // the terminal frame, bounded below, is what this is waiting for.
-        run.interrupt().catch((error) => {
-          this.logger.warn("worker.interrupt.failed", {
-            reason: describe(error),
-          });
-        });
+        run.interrupt().catch(interruptFailed(this.logger));
         await settledWithin(
           this.turn.settled,
           this.shutdownWait(INTERRUPT_GRACE_MS),
@@ -2948,7 +2941,7 @@ export class WorkerHost {
     // idle exit (readyToIdleOut) or a drain (captureOwedAtOnce),
     // while the lease is still plainly held.
     const closing = run?.close().catch((error) => {
-      this.logger.warn("worker.close.failed", { reason: describe(error) });
+      this.logger.warn("worker.close.failed", { reason: engineLogged(error) });
     });
     // Bounded for the same reason: a wedged engine may never end its stream
     // or finish closing, and the exit check below is what deals with that.
@@ -3028,7 +3021,9 @@ export class WorkerHost {
           );
           return;
         }
-        this.logger.warn("worker.release.failed", { reason: describe(error) });
+        this.logger.warn("worker.release.failed", {
+          reason: logged(error),
+        });
       });
     // The release keeps its reserve; past the grace the SIGKILL ends it anyway.
     const releaseBudget = this.withinGrace(
@@ -3069,7 +3064,7 @@ export class WorkerHost {
         () => true,
         (error) => {
           this.logger.warn("worker.events.undelivered", {
-            reason: describe(error),
+            reason: logged(error),
           });
           return false;
         },
@@ -3111,7 +3106,7 @@ export class WorkerHost {
     }
     if (heartbeat.mirrorErrorRecorded) return true;
     this.logger.error("worker.mirror_error.unrecorded", {
-      reason: this.mirrorError,
+      reason: this.mirrorErrorLogged,
     });
     return false;
   }
@@ -3269,7 +3264,9 @@ export class WorkerHost {
           throw error;
         }
         if (!isRetryable(error) || giveUp()) throw error;
-        this.logger.warn("worker.gateway.retry", { reason: describe(error) });
+        this.logger.warn("worker.gateway.retry", {
+          reason: logged(error),
+        });
         await this.sleep(GATEWAY_RETRY_MS);
         // What gave up during the backoff sends nothing more.
         if (giveUp()) throw error;
