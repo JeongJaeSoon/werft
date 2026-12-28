@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/db/testing/follow-ups";
 import { channelSharingNow } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import {
   followUpComesDue,
   followUpPass,
@@ -86,7 +87,7 @@ const endOf = async (id: string) =>
 
 /** The tools the API answers the woken turn with. */
 const toolsOf = () =>
-  wireConversationReads({
+  wireConversationReads(createTopicSessionsMoved(), {
     status: { version: "test" },
     db: w.db,
     catalog: w.catalog,
@@ -94,7 +95,7 @@ const toolsOf = () =>
     sharing: silent,
     gate: { conversationRepositories: async () => ({ repositories: [] }) },
     logger: { info() {}, warn() {} },
-  } as unknown as Parameters<typeof wireConversationReads>[0]);
+  } as unknown as Parameters<typeof wireConversationReads>[1]);
 
 /** What the woken turn is answered when it calls a tool. */
 async function inWokenTurn<T>(call: (held: HeldTurn) => Promise<T>) {

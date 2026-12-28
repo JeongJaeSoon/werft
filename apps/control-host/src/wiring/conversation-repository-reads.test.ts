@@ -23,6 +23,7 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "@werft-ai/db/testing/spec-pins";
+import { turnReported, turnTaken } from "@werft-ai/db/testing/topic-turn-rows";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -39,6 +40,7 @@ import { defaultSwitches } from "@werft-ai/platform/testing/session-tools";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import {
   PRESS_CATALOG,
   proposalPressStage,
@@ -84,11 +86,11 @@ const ROW: AgentGitHubSettingsRow = {
 };
 
 /** What the API wires with only these of its parts there. */
-const readsWith = (deps: object) =>
-  wireConversationReads({
+const readsWith = (deps: object, moved = createTopicSessionsMoved()) =>
+  wireConversationReads(moved, {
     status: { version: "test" },
     ...deps,
-  } as unknown as Parameters<typeof wireConversationReads>[0]);
+  } as unknown as Parameters<typeof wireConversationReads>[1]);
 
 /** The reads as the API assembles them, over a GitHub and a Slack double. */
 function wired() {
@@ -369,12 +371,19 @@ describe("wireConversationReads", () => {
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
-    const { topicSessionChecks } = readsWith({
-      db,
-      catalog: PRESS_CATALOG,
-      store: { previousTurn: () => Promise.resolve(last) },
-      logger: { warn() {} },
-    });
+    // An API process each time: what one kept of the session, the next reads.
+    const api = (
+      topicSessionsMoved: ReturnType<typeof createTopicSessionsMoved>,
+    ) =>
+      readsWith(
+        {
+          db,
+          catalog: PRESS_CATALOG,
+          store: { previousTurn: () => Promise.resolve(last) },
+          logger: { warn() {} },
+        },
+        topicSessionsMoved,
+      );
     const conversations = schema.createPostgresConversationStore(db);
     const place = { teamId: "T1", channelId: "C1" };
     const conversation = await conversations.findOrCreateConversation({
@@ -393,8 +402,12 @@ describe("wireConversationReads", () => {
       conversation_id: conversation.id,
       topic_id: topic.id,
     };
-    const told = async () => {
+    const told = async (runtime: string = scope.topic_id) => {
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const runtimeId = conversationRuntimeIdSchema.parse(runtime);
+      await turnTaken(db, { turn_id: turnId, scope }, runtimeId, new Date());
+      const topicSessionsMoved = createTopicSessionsMoved();
+      const { topicSessionChecks } = api(topicSessionsMoved);
       const out = await topicSessionChecks.handOut(
         {
           turn_id: turnId,
@@ -402,20 +415,22 @@ describe("wireConversationReads", () => {
           input: { text: "hi" },
           fresh_input: { text: "hi" },
         } as ConversationRuntimeTurn,
-        conversationRuntimeIdSchema.parse(scope.topic_id),
+        runtimeId,
         true,
       );
-      topicSessionChecks.ended(turnId, true);
+      await turnReported(db, turnId, true, new Date());
       last = {
         turnId,
         ended: true,
         sources: [],
         overflow: false,
         readInternal: false,
+        toldWork: false,
       };
       return {
         started: out.fresh_input.text,
         notice: out.instructions_notice,
+        moved: topicSessionsMoved.family().samples[0]?.value,
       };
     };
 
@@ -454,7 +469,11 @@ describe("wireConversationReads", () => {
       .update(schema.agents)
       .set({ name: "docs keeper" })
       .where(eq(schema.agents.id, agentId));
-    expect((await told()).notice).toContain('Your name is "docs keeper".');
+    expect(await told()).toMatchObject({
+      notice: expect.stringContaining('Your name is "docs keeper".'),
+      moved: 0,
+    });
+    expect((await told(crypto.randomUUID())).moved).toBe(1);
 
     expect(
       await schema.activeAgentCard(db, crypto.randomUUID(), agentId),

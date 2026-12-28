@@ -2,18 +2,25 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   CONVERSATION_TURN_LEASE_MS,
+  type ConversationRuntimeTurn,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_TOPIC_HOLDER_HEAD_START_MS,
+  type ConversationTurnWakeup,
+  createConversationRuntimeTurns,
   createM1Judge,
+  createTopicSessionChecks,
   fitContext,
   liveRuntimes,
   type M1Subject,
+  type QueuedConversationTurn,
   SecretKey,
 } from "@werft-ai/platform";
 import { conversationRuntimeTokenContract } from "@werft-ai/platform/testing/conversation-runtime-tokens";
 import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conversation-turn-queue";
+import { topicSessionChecksContract } from "@werft-ai/platform/testing/topic-session-checks";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -24,13 +31,18 @@ import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import {
   conversationTurnQueueFixture,
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { turnReported, turnTaken } from "../testing/topic-turn-rows.ts";
+import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
+import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
+import { createPostgresTopicSessionLedger } from "./topic-session-ledger.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -90,6 +102,22 @@ if (testDatabaseUrl()) {
       queue: createPostgresConversationTurnQueue(db, key),
       turn: fixture.turn,
       token: fixture.token,
+      asked: fixture.asked,
+      takeBack: fixture.takeBack,
+    };
+  });
+
+  topicSessionChecksContract("database (Postgres)", async () => {
+    const { db } = await apiProcess();
+    await db.delete(schema.conversationTopicSessions);
+    const fixture = await conversationTurnQueueFixture(db);
+    return {
+      ledger: createPostgresTopicSessionLedger(db),
+      topic: async () => (await fixture.turn()).scope,
+      taken: (turn, runtimeId, at) => turnTaken(db, turn, runtimeId, at),
+      reported: (turnId, completed, at) =>
+        turnReported(db, turnId, completed, at),
+      size: () => db.$count(schema.conversationTopicSessions),
     };
   });
 
@@ -1129,3 +1157,152 @@ integration(
     }, 120_000);
   },
 );
+
+integration("a topic's engine across API processes", () => {
+  /** An API process's half of the runtime protocol, as the API wires it. */
+  async function api(
+    options: { pollMs?: number; wakeup?: ConversationTurnWakeup } = {},
+  ) {
+    const { db } = await apiProcess();
+    const queue = createPostgresConversationTurnQueue(db, key);
+    return createConversationRuntimeTurns({
+      queue,
+      topicSessions: createTopicSessionChecks({
+        contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
+        turns: createPostgresConversationReadToolStore(db),
+        ledger: createPostgresTopicSessionLedger(db),
+        progress: async () => ({ threadOnly: false, unseen: [] }),
+        outsidersRead: async () => false,
+        instructions: async () => "",
+      }),
+      ...options,
+    });
+  }
+  type Api = Awaited<ReturnType<typeof api>>;
+
+  /** A topic, two runtimes, and what the server and a runtime do of a turn. */
+  async function scene() {
+    const { db, pool } = await apiProcess();
+    await pool.query("DELETE FROM conversation_turn_queue");
+    await pool.query("DELETE FROM conversation_runtime_tokens");
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key);
+    const seated = async (seat: string) => {
+      const token = await fixture.token(seat, "enrolled");
+      return { runtimeId: runtime(), token };
+    };
+    type Seated = Awaited<ReturnType<typeof seated>>;
+    let topic: QueuedConversationTurn | undefined;
+    return {
+      a: await seated("runtime-a"),
+      b: await seated("runtime-b"),
+      async queued() {
+        const turn = await fixture.turn(topic);
+        topic ??= turn;
+        const at = new Date();
+        await queue.enqueue(turn, {
+          ...entry(),
+          now: at,
+          takeBy: new Date(at.getTime() + 30_000),
+        });
+        return turn.turn_id;
+      },
+      async take(on: Api, by: Seated, waitMs = 0) {
+        await fixture.asked(by.token, new Date());
+        return on.nextTurn({ ...by, waitMs });
+      },
+      /** Its decision ended the turn, and then its runtime reports it. */
+      async report(on: Api, by: Seated, turn: ConversationRuntimeTurn) {
+        await endedConversationTurn(db, {
+          turnId: turn.turn_id,
+          end: {
+            state: "decided",
+            decision: "reply",
+            reason: null,
+            answer: "",
+          },
+        });
+        const recorded = await on.turnResult({
+          ...by,
+          turnId: turn.turn_id,
+          leaseId: turn.lease_id,
+          result: { outcome: "completed", text: "answer" },
+        });
+        expect(recorded).toBe("recorded");
+      },
+    };
+  }
+
+  test("two API processes keep one topic's session: handed out by one, reported to the other, kept by either", async () => {
+    const [one, two] = [await api(), await api()];
+    const s = await scene();
+    const sessions: (string | undefined)[] = [];
+    for (const [handing, told, by] of [
+      [one, two, s.a],
+      [two, one, s.a],
+      [one, two, s.a],
+      [one, one, s.a],
+      [two, two, s.a],
+      // Another runtime starts anew, and keeps it from then on.
+      [one, two, s.b],
+      [two, one, s.b],
+    ] as const) {
+      await s.queued();
+      // Another runtime takes it only once its head start is over.
+      const turn = await s.take(handing, by, 5_000);
+      if (turn === null) throw new Error("no turn was taken");
+      sessions.push(turn.topic_session);
+      await s.report(told, by, turn);
+    }
+    expect(sessions).toEqual([
+      "drop",
+      "keep",
+      "keep",
+      "keep",
+      "keep",
+      "drop",
+      "keep",
+    ]);
+  }, 60_000);
+
+  test("a topic's next turn goes to the runtime with its engine, each asking another API process, and to the other within a moment of the head start once that one stops asking", async () => {
+    // Told of no change: only the time a head start ends wakes its wait.
+    const deaf: ConversationTurnWakeup = {
+      listening: true,
+      wait: (signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        ),
+    };
+    const [one, two] = [await api({ pollMs: 20 }), await api({ pollMs: 20 })];
+    const waiting = await api({ wakeup: deaf });
+    const s = await scene();
+    await s.queued();
+    let turn = await s.take(one, s.a);
+    for (let round = 0; round < 5; round += 1) {
+      if (turn === null) throw new Error("no turn was taken");
+      await s.report(one, s.a, turn);
+      const asks = [s.take(two, s.b, 700), s.take(one, s.a, 700)] as const;
+      const next = await s.queued();
+      const [other, holder] = await Promise.all(asks);
+      expect([other, holder?.turn_id, holder?.topic_session]).toEqual([
+        null,
+        next,
+        "keep",
+      ]);
+      turn = holder;
+    }
+    if (turn === null) throw new Error("no turn was taken");
+    await s.report(one, s.a, turn);
+    const from = Date.now();
+    const last = await s.queued();
+    const moved = await s.take(waiting, s.b, 20_000);
+    const waited = Date.now() - from;
+    expect([moved?.turn_id, moved?.topic_session]).toEqual([last, "drop"]);
+    expect(waited).toBeGreaterThanOrEqual(
+      CONVERSATION_TOPIC_HOLDER_HEAD_START_MS,
+    );
+    // Well before the look a wait makes every 5 s on its own.
+    expect(waited).toBeLessThan(3_500);
+  }, 60_000);
+});

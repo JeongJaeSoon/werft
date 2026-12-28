@@ -15,6 +15,7 @@ import {
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
   ENDED_TURN_KEPT_MS,
+  holderGoesFirst,
   holdsLease,
   JUDGMENT_BATCH_DEADLINE_MS,
   type LeaseCandidate,
@@ -60,6 +61,7 @@ import {
   leaseSucceededBy,
   runtimeTokenStands,
 } from "./runtime-tokens.ts";
+import { headStartEnds, topicHolder } from "./topic-holder.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
@@ -260,9 +262,10 @@ const OPEN = ["queued", "leased"] as const;
 
 /**
  * A lease's topic pass: a turn, none, or `denied` when it stopped short of a
- * lower class whose held topic leased nothing, to read the order again.
+ * lower class whose held topic leased nothing, to read the order again, or
+ * `holder_first` for a turn left to the runtime with its topic's engine.
  */
-type Leased = ConversationRuntimeTurn | null | "denied";
+type Leased = ConversationRuntimeTurn | null | "denied" | "holder_first";
 // Passes a lease makes before it answers none: each "denied" is a race lost.
 const LEASE_PICKS = 3;
 
@@ -1127,7 +1130,7 @@ export function createPostgresConversationTurnQueue(
           tx: Database,
           topicId: ConversationTopicId,
         ) => Promise<Leased>,
-      ): Promise<Leased> {
+      ): Promise<Exclude<Leased, "holder_first">> {
         const held: ConversationTopicId[] = [];
         let stopped = false;
         const first = await inQueue(async (tx) => {
@@ -1177,9 +1180,12 @@ export function createPostgresConversationTurnQueue(
             }),
           }));
           let heldRank = Number.POSITIVE_INFINITY;
+          let waitRank = Number.POSITIVE_INFINITY;
           for (const candidate of leaseOrder(heads, out)) {
-            // A class below a topic another call holds would take the ask
-            // that topic's turn goes to first: it waits for it.
+            // A class below a turn left to the runtime with its engine would
+            // take the ask that turn goes to first: it waits for it.
+            if (leaseClassRank(candidate) > waitRank) break;
+            // Nor does one below a topic another call holds.
             if (leaseClassRank(candidate) > heldRank) {
               stopped = true;
               break;
@@ -1190,22 +1196,28 @@ export function createPostgresConversationTurnQueue(
               continue;
             }
             const turn = await onTopic(tx, candidate.topicId);
+            if (turn === "holder_first") {
+              waitRank = leaseClassRank(candidate);
+              continue;
+            }
             if (turn !== null) return turn;
           }
           return null;
         });
         if (first !== null) return first;
+        let left = false;
         for (const topicId of held) {
           const turn = await inQueue(async (tx) => {
             if (!(await stands(tx, true))) return null;
             await lockTopic(tx, topicId);
             return onTopic(tx, topicId);
           });
-          if (turn !== null && turn !== "denied") return turn;
+          if (turn === "holder_first") left = true;
+          else if (turn !== null && turn !== "denied") return turn;
         }
         // Stopped short of a lower class whose held topic leased nothing:
         // the order is read again.
-        return stopped ? "denied" : null;
+        return stopped && !left ? "denied" : null;
       }
       const key = await conversationTurnQueueKey(box);
       return pickTopic(async (tx, topicId) => {
@@ -1233,6 +1245,11 @@ export function createPostgresConversationTurnQueue(
           // Only an m2 turn is the runtime's: one of any other origin the
           // server runs itself, and the topic's later turns wait behind it.
           if (row.origin !== "m2") return null;
+          const holder = await topicHolder(tx, topicId, now);
+          const { createdAt: queuedAt } = row;
+          if (holderGoesFirst({ holder, asker: token, queuedAt, now })) {
+            return "holder_first";
+          }
           // Asked by a guest while guests could: it ends as one whose agent's
           // rollout left `on`, with nothing said, tried again or kept.
           if (await turnClosedToAsker(tx, row.turnId)) {
@@ -1426,8 +1443,8 @@ export function createPostgresConversationTurnQueue(
 
     // settleTopic()'s rules as times: when a lease runs out, when a waiting
     // turn is too late to hand out, and when a waiting turn of a free topic
-    // has waited its take time.
-    async nextTimedChange() {
+    // has waited its take time; and when a head start is over.
+    async nextTimedChange(after) {
       const [row] = rowsOf<{ at: Date | string | null }>(
         await db.execute(sql`
           SELECT min(timed.at) AS at FROM (
@@ -1438,6 +1455,7 @@ export function createPostgresConversationTurnQueue(
             UNION ALL
             SELECT ${untakenAt(sql.raw("waiting"))}
               FROM ${queue} waiting WHERE waiting.state = 'queued'
+            ${after === undefined ? sql`` : sql`UNION ALL ${headStartEnds(after)}`}
           ) timed`),
       );
       return row?.at == null ? null : new Date(row.at);

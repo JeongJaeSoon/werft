@@ -5,7 +5,6 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
-  type ConversationTopicId,
   type ConversationTurnId,
   conversationFreshTextExcess,
   conversationInstructions,
@@ -13,47 +12,13 @@ import {
 } from "@werft-ai/contracts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
 import { THREAD_ALONE, type TurnProgress } from "./conversation-read-tools.ts";
+import { createMemoryTopicSessionLedger } from "./memory-topic-session-ledger.ts";
 import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
+import type {
+  TopicSessionEntry,
+  TopicSessionLedger,
+} from "./ports/topic-session-ledger.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
-
-type Seen = {
-  topic: TopicRef;
-  /** The topic's turn this process last handed out. */
-  turnId: ConversationTurnId;
-  runtimeId: ConversationRuntimeId;
-  /** The conversation's last admin delete when the turn was handed out; NaN when unread. */
-  recordsDeletedAt: number | null;
-  handedOutAt: number;
-  /** Every source the topic's live session may hold, as far as it is known. */
-  keys: SourceKey[];
-  /** More than the set holds: what the session holds is not known whole. */
-  overflow: boolean;
-  /** Null while a turn of the topic is out. */
-  endedAt: number | null;
-  /**
-   * What the turn's agent could read of its repositories when the turn was
-   * handed out; "" for a turn given no repository read tool, null when that
-   * could not be told.
-   */
-  repositoryReads: string | null;
-  /**
-   * The digest of the instructions the topic's session holds; "" for none.
-   * Unsure when the session may be one its runtime started anew without them.
-   */
-  instructions: { digest: string; sure: boolean };
-  /** The session may hold what only an internal channel's turn is given. */
-  internal: boolean;
-  /** The session was told of the agent's work beyond its thread. */
-  toldWork: boolean;
-  /** The `key` of the memory folders the session was started with; "" for none. */
-  memory: string;
-  /** The session may hold answers of its agent that its thread was not shown. */
-  unposted: boolean;
-  /** The tasks no turn of the session could read; it may hold any other. */
-  unseen: TurnProgress["unseen"];
-  /** When the session's first turn was handed out. */
-  since: number;
-};
 
 /** How far the database's clock may be from this process's. */
 const CLOCKS_APART_MS = 60_000;
@@ -63,13 +28,13 @@ const CLOCKS_APART_MS = 60_000;
  * One made after the session's last turn ended is in none of it.
  */
 function mayBeTold(
-  entry: Seen & { endedAt: number },
+  held: Pick<TopicSessionEntry, "unseen"> & { endedAt: Date },
   unseen: TurnProgress["unseen"],
 ): boolean {
-  if (entry.unseen === "all") return true;
+  if (held.unseen === "all") return true;
   if (unseen === "all") return false;
-  const unread = new Set(entry.unseen.map(({ sessionId }) => sessionId));
-  const madeSince = entry.endedAt + CLOCKS_APART_MS;
+  const unread = new Set(held.unseen.map(({ sessionId }) => sessionId));
+  const madeSince = held.endedAt.getTime() + CLOCKS_APART_MS;
   return unseen.every(
     ({ sessionId, createdAt }) =>
       unread.has(sessionId) || createdAt.getTime() > madeSince,
@@ -87,17 +52,22 @@ export const INSTRUCTIONS_LEFT_OUT_EVENT =
 export const INSTRUCTIONS_UNSURE_EVENT =
   "Conversation turn has no room for its agent's instructions if its session starts anew";
 
-const digestOf = (instructions: string) =>
-  instructions === ""
-    ? ""
-    : createHash("sha256").update(instructions).digest("hex");
+/**
+ * Logged when a topic's session could not be read or kept in its ledger: the
+ * topic's next turn starts anew.
+ */
+export const TOPIC_SESSION_LEDGER_FAILED_EVENT =
+  "Conversation topic session ledger failed";
+
+const digestOf = (text: string) =>
+  text === "" ? "" : createHash("sha256").update(text).digest("hex");
 
 /**
  * What a session that was `told` instructions is told of the ones now;
  * undefined for nothing. One that may not hold them is told them again.
  */
 function instructionsNotice(
-  told: Seen["instructions"],
+  told: TopicSessionEntry["instructions"],
   instructions: string,
 ): string | undefined {
   const same = told.digest === digestOf(instructions);
@@ -111,8 +81,8 @@ function instructionsNotice(
 }
 
 /**
- * The control host's half of a topic session's lifetime, in this process's
- * memory: for each topic, what its live session may have read. When a
+ * The control host's half of a topic session's lifetime: for each topic, what
+ * its live session may have read, in a ledger every API process shares. When a
  * runtime takes a turn, the turn gets the context a new session would start
  * from, assembled then, and `keep` only when the topic's last turn went to
  * the same runtime, ended within the idle time, and none of what its session
@@ -136,6 +106,13 @@ export function createTopicSessionChecks(deps: {
     "assemble" | "recordsDeletedAt" | "anyDeleted"
   >;
   turns: Pick<ConversationReadToolStore, "previousTurn">;
+  /** Absent, one in this process's memory. */
+  ledger?: TopicSessionLedger;
+  /**
+   * Told of each turn that starts anew because another runtime than the one
+   * that took it holds the topic's session.
+   */
+  moved?: () => void;
   /** The agent's instructions now; "" when it has none. */
   instructions: (turn: ConversationRuntimeTurn) => Promise<string>;
   /**
@@ -166,49 +143,35 @@ export function createTopicSessionChecks(deps: {
 }) {
   const now = deps.now ?? Date.now;
   const idleMs = deps.idleMs ?? CONVERSATION_TOPIC_SESSION_IDLE_MS;
-  const seen = new Map<ConversationTopicId, Seen>();
-  // The turn each topic has out, by the turn's id.
-  const out = new Map<ConversationTurnId, ConversationTopicId>();
-
-  // A turn that never reported is swept from when it was handed out.
-  function sweep(at: number): void {
-    for (const [topicId, entry] of seen) {
-      if (at - (entry.endedAt ?? entry.handedOutAt) >= idleMs) {
-        seen.delete(topicId);
-        for (const [turnId, topic] of out)
-          if (topic === topicId) out.delete(turnId);
-      }
-    }
-  }
+  const ledger = deps.ledger ?? createMemoryTopicSessionLedger();
 
   // What the topic's live session holds, when it may go on; null when not.
   async function goesOnWith(
-    entry: Seen | undefined,
+    entry: Awaited<ReturnType<TopicSessionLedger["read"]>>,
+    workspaceId: string,
     turnId: ConversationTurnId,
     runtimeId: ConversationRuntimeId,
-    recordsDeletedAt: number | null,
-    repositoryReads: string | null,
-    memory: string,
-  ): Promise<SourceKey[] | null> {
-    // A turn still out is one that never reported: its session is gone.
-    if (entry === undefined || entry.endedAt === null || entry.overflow) {
+    basis: string | null,
+    at: number,
+  ): Promise<
+    (TopicSessionEntry & { keys: SourceKey[]; endedAt: Date }) | null
+  > {
+    // A turn never reported, or that failed, leaves no session to go on in.
+    if (entry === null || entry.endedAt === null) return null;
+    if (at - entry.endedAt.getTime() >= idleMs) return null;
+    if (entry.runtimeId !== runtimeId) {
+      deps.moved?.();
       return null;
     }
-    if (entry.runtimeId !== runtimeId) return null;
-    if (entry.memory !== memory) return null;
-    // Null, unread either time, is equal to nothing.
-    if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
-      return null;
-    }
-    // NaN, unread either time, is equal to nothing.
-    if (recordsDeletedAt !== entry.recordsDeletedAt) return null;
+    // Null, unread now, is equal to nothing.
+    if (basis !== entry.basis) return null;
     try {
       const before = await deps.turns.previousTurn({
-        workspaceId: entry.topic.workspaceId,
-        topicId: entry.topic.topicId,
+        workspaceId,
+        topicId: entry.topicId,
         turnId,
       });
-      // Another process handed out a later turn, which this one never saw.
+      // A later turn was handed out and is not in the ledger.
       if (
         before === null ||
         before.turnId !== entry.turnId ||
@@ -217,21 +180,53 @@ export function createTopicSessionChecks(deps: {
       ) {
         return null;
       }
-      // The channel may have been judged internal only while that turn ran.
-      entry.internal ||= before.readInternal;
-      entry.toldWork ||= before.toldWork;
-      if (entry.toldWork && (await deps.outsidersRead(turnId))) return null;
+      const toldWork = entry.toldWork || before.toldWork;
+      if (toldWork && (await deps.outsidersRead(turnId))) return null;
       const merged = mergeSources([entry.keys, before.sources]);
       if (merged.overflow) return null;
-      const deleted = await deps.contexts.anyDeleted(
-        entry.topic.workspaceId,
-        merged.keys,
-      );
-      return deleted ? null : merged.keys;
+      const deleted = await deps.contexts.anyDeleted(workspaceId, merged.keys);
+      // The channel may have been judged internal only while that turn ran.
+      const internal = entry.internal || before.readInternal;
+      return deleted
+        ? null
+        : {
+            ...entry,
+            endedAt: entry.endedAt,
+            keys: merged.keys,
+            internal,
+            toldWork,
+          };
     } catch {
       return null;
     }
   }
+
+  // Whatever fails here, the topic's next turn finds no entry of its last
+  // turn, and starts anew.
+  const failed = (topic: TopicRef, error: unknown) => {
+    deps.logger?.warn(TOPIC_SESSION_LEDGER_FAILED_EVENT, {
+      workspace_id: topic.workspaceId,
+      agent_id: topic.agentId,
+      topic_id: topic.topicId,
+      error,
+    });
+    return null;
+  };
+  const keepEntry = (
+    topic: TopicRef,
+    entry: Omit<TopicSessionEntry, "topicId" | "basis"> & {
+      basis: string | null;
+    },
+    /** What the session holds is known whole. */
+    whole: boolean,
+  ) => {
+    const { basis } = entry;
+    return (
+      whole && basis !== null
+        ? ledger.write({ ...entry, topicId: topic.topicId, basis })
+        : ledger.forget(topic.topicId)
+    ).catch((error) => failed(topic, error));
+  };
 
   return {
     /**
@@ -247,11 +242,6 @@ export function createTopicSessionChecks(deps: {
       takesInstructionsBytes = false,
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
-      sweep(at);
-      const since = seen.get(turn.scope.topic_id)?.since ?? at;
-      const { threadOnly, unseen } = await deps
-        .progress(turn.turn_id, new Date(since - CLOCKS_APART_MS))
-        .catch(() => THREAD_ALONE);
       const topicId = turn.scope.topic_id;
       const topic: TopicRef = {
         workspaceId: turn.scope.workspace_id,
@@ -259,7 +249,13 @@ export function createTopicSessionChecks(deps: {
         conversationId: turn.scope.conversation_id,
         topicId,
       };
-      const entry = seen.get(topicId);
+      const entry = await ledger
+        .read(topicId)
+        .catch((error) => failed(topic, error));
+      const since = entry?.since ?? new Date(at);
+      const { threadOnly, unseen } = await deps
+        .progress(turn.turn_id, new Date(since.getTime() - CLOCKS_APART_MS))
+        .catch(() => THREAD_ALONE);
       const recordsDeletedAt = await deps.contexts
         .recordsDeletedAt(topic)
         .catch(() => Number.NaN);
@@ -269,14 +265,26 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
-      const memory = turn.memory_folders?.key ?? "";
+      // A session goes on only while the conversation's last admin delete,
+      // what its agent may read of its repositories and its memory folders
+      // stay as they were. Null when one cannot be told: equal to nothing.
+      const basis =
+        Number.isNaN(recordsDeletedAt) || repositoryReads === null
+          ? null
+          : digestOf(
+              JSON.stringify([
+                recordsDeletedAt,
+                repositoryReads,
+                turn.memory_folders?.key ?? "",
+              ]),
+            );
       const held = await goesOnWith(
         entry,
+        topic.workspaceId,
         turn.turn_id,
         runtimeId,
-        recordsDeletedAt,
-        repositoryReads,
-        memory,
+        basis,
+        at,
       );
       // Measured on the text read here, never on what the runtime says. A
       // permit that cannot be raised for them leaves them unread.
@@ -296,12 +304,9 @@ export function createTopicSessionChecks(deps: {
         })
         .catch(() => null);
       const notice =
-        instructions === null || entry === undefined
+        instructions === null || entry === null
           ? undefined
           : instructionsNotice(entry.instructions, instructions);
-      for (const [turnId, topic] of out)
-        if (topic === topicId) out.delete(turnId);
-      out.set(turn.turn_id, topicId);
       const clock = await deps.clockNote?.(turn.turn_id).catch(() => undefined);
       // Told in the turn's own words' place, which is bounded: words that
       // leave no room for it start a session anew, whose text has some.
@@ -326,10 +331,6 @@ export function createTopicSessionChecks(deps: {
         })
         .catch(() => null);
       const internal = assembled?.outcome === "assembled" && assembled.internal;
-      const maySeeWhatItHolds =
-        entry !== undefined &&
-        entry.endedAt !== null &&
-        mayBeTold({ ...entry, endedAt: entry.endedAt }, unseen);
       const keep =
         held !== null &&
         instructions !== null &&
@@ -337,12 +338,12 @@ export function createTopicSessionChecks(deps: {
         (notice === undefined ||
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
-        (internal || entry?.internal !== true) &&
-        !(threadOnly && entry?.unposted === true) &&
-        maySeeWhatItHolds;
+        (internal || !held.internal) &&
+        !(threadOnly && held.unposted) &&
+        mayBeTold(held, unseen);
       const merged =
         assembled?.outcome === "assembled"
-          ? mergeSources([keep ? held : [], assembled.sources.keys])
+          ? mergeSources([keep ? held.keys : [], assembled.sources.keys])
           : null;
       const overflow =
         merged?.overflow === true ||
@@ -377,25 +378,24 @@ export function createTopicSessionChecks(deps: {
       }
       if (merged === null || assembled?.outcome !== "assembled") {
         // Nothing read now is safe to start from but the turn's own input.
-        seen.set(topicId, {
+        await keepEntry(
           topic,
-          turnId: turn.turn_id,
-          runtimeId,
-          recordsDeletedAt,
-          handedOutAt: at,
-          keys: [],
-          overflow: false,
-          endedAt: null,
-          repositoryReads,
-          instructions: { digest: "", sure: true },
-          // Not told here, and its tools may still read as in an internal one.
-          internal: true,
-          toldWork: false,
-          memory,
-          unposted: !threadOnly,
-          unseen,
-          since: at,
-        });
+          {
+            turnId: turn.turn_id,
+            runtimeId,
+            handedOutAt: new Date(at),
+            keys: [],
+            basis,
+            instructions: { digest: "", sure: true },
+            // Not told here, and its tools may still read as in an internal one.
+            internal: true,
+            toldWork: false,
+            unposted: !threadOnly,
+            unseen,
+            since: new Date(at),
+          },
+          true,
+        );
         return {
           ...turn,
           input,
@@ -403,31 +403,30 @@ export function createTopicSessionChecks(deps: {
           topic_session: "drop",
         };
       }
-      seen.set(topicId, {
+      await keepEntry(
         topic,
-        turnId: turn.turn_id,
-        runtimeId,
-        recordsDeletedAt,
-        handedOutAt: at,
-        keys: merged.keys,
-        overflow,
-        endedAt: null,
-        repositoryReads,
-        // Left out for this turn's input alone, they are told in the next
-        // turn; too long for any turn, they never are. A session that goes on
-        // holds them, unless its runtime starts one anew for its size.
-        instructions:
-          instructions === null || (without === "no_room" && !goesOn)
-            ? { digest: "", sure: true }
-            : { digest: digestOf(instructions), sure: without !== "no_room" },
-        internal,
-        toldWork: goesOn && entry?.toldWork === true,
-        memory,
-        // One gone on with by a turn told less held no more itself.
-        unposted: !threadOnly,
-        unseen,
-        since: goesOn ? since : at,
-      });
+        {
+          turnId: turn.turn_id,
+          runtimeId,
+          handedOutAt: new Date(at),
+          keys: merged.keys,
+          basis,
+          // Left out for this turn's input alone, they are told in the next
+          // turn; too long for any turn, they never are. A session that goes on
+          // holds them, unless its runtime starts one anew for its size.
+          instructions:
+            instructions === null || (without === "no_room" && !goesOn)
+              ? { digest: "", sure: true }
+              : { digest: digestOf(instructions), sure: without !== "no_room" },
+          internal,
+          toldWork: goesOn && held.toldWork,
+          // One gone on with by a turn told less held no more itself.
+          unposted: !threadOnly,
+          unseen,
+          since: goesOn ? since : new Date(at),
+        },
+        !overflow,
+      );
       return {
         ...turn,
         input,
@@ -442,18 +441,7 @@ export function createTopicSessionChecks(deps: {
 
     /** How a turn handed out ended: a failed one leaves no session to go on in. */
     ended(turnId: ConversationTurnId, completed: boolean): void {
-      const topicId = out.get(turnId);
-      out.delete(turnId);
-      const entry = topicId === undefined ? undefined : seen.get(topicId);
-      if (topicId === undefined || entry === undefined) return;
-      if (completed) entry.endedAt = now();
-      else seen.delete(topicId);
-    },
-
-    /** Topics whose session may be alive, for a test or a gauge. */
-    get size(): number {
-      sweep(now());
-      return seen.size;
+      ledger.ended?.(turnId, completed, new Date(now()));
     },
   };
 }

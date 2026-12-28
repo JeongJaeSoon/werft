@@ -194,6 +194,7 @@ describe("database schema", () => {
       "conversation_repository_read_tallies",
       "conversation_runtime_reports",
       "conversation_runtime_tokens",
+      "conversation_topic_sessions",
       "conversation_topics",
       "conversation_turn_channel_reads",
       "conversation_turn_permits",

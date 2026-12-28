@@ -1695,7 +1695,7 @@ const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-const conversationReads = wireConversationReads({
+const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackReads,
   tools,
   ...proposalStarts,
