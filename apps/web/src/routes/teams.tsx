@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   ListTeamsResponse,
@@ -88,7 +88,6 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
-import { MyTeams } from "../components/my-teams.tsx";
 import {
   SEARCH_MAX,
   SEARCH_SETTLE_MS,
@@ -145,12 +144,13 @@ export function TeamsScreen() {
     search.current?.focus();
   };
 
-  if (!manages) return <MyTeams />;
+  // Whoever cannot manage teams reads them on the work side.
+  if (!manages) return <Navigate to="/teams" replace />;
 
   // Creating a team is the page head's button (TeamCreateButton).
   const listEmpty =
     !teams.isPending && !teams.error && items.length === 0 && query === "";
-  const section = (
+  return (
     <div
       className={
         listEmpty
@@ -197,13 +197,6 @@ export function TeamsScreen() {
           <ListPagination list={listed} />
         </ListFrame>
       )}
-    </div>
-  );
-  if (!isApiError(teams.error, "FORBIDDEN")) return section;
-  return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
-      {section}
-      <MyTeams />
     </div>
   );
 }

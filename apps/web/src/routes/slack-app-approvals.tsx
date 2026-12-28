@@ -560,9 +560,8 @@ function AppTable({
       { when, person },
     );
   };
-  const off = (app: SlackAppApproval, short = false) => {
-    const [first, ...others] = app.missing_features;
-    if (!first) return null;
+  const off = (app: SlackAppApproval) => {
+    if (app.missing_features.length === 0) return null;
     const features = slackFeatureNames(t, app.missing_features);
     return (
       <TextLink
@@ -579,12 +578,7 @@ function AppTable({
           })}
           onClick={() => opened.show(app.slack_app_id)}
         >
-          {short && others.length > 0
-            ? t("slackApprovals.andMore", {
-                names: slackFeatureName(t, first.feature),
-                count: others.length,
-              })
-            : features}
+          {features}
         </button>
       </TextLink>
     );
@@ -636,18 +630,14 @@ function AppTable({
                 <TableCell
                   lead={<AgentFace agent={app.agent} />}
                   summary={
-                    <span className="flex flex-col items-start gap-1">
+                    <span className="flex flex-col items-start gap-1 whitespace-normal">
                       {status(app)}
                       {app.state === "needs_approval" ? (
-                        off(app, true)
+                        off(app)
                       ) : (
-                        <span className="max-w-full truncate">{last(app)}</span>
+                        <span>{last(app)}</span>
                       )}
-                      {app.team_name ? (
-                        <span className="max-w-full truncate">
-                          {app.team_name}
-                        </span>
-                      ) : null}
+                      {app.team_name ? <span>{app.team_name}</span> : null}
                     </span>
                   }
                 >

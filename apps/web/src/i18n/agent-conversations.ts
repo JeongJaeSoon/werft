@@ -18,6 +18,7 @@ export const agentConversationsKo = {
   "agent.conversations.emptyHint":
     "Slack이나 웹에서 이 에이전트를 부르면 대화 턴이 여기에 쌓입니다.",
   "agent.conversations.initiator.label": "시작한 쪽",
+  "agent.conversations.initiator.any": "누가 시작했든",
   "agent.conversations.initiator.all": "전체",
   "agent.conversations.initiator.person": "사람",
   "agent.conversations.initiator.agent": "에이전트",
@@ -224,6 +225,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.emptyHint":
     "Conversation turns appear here once someone calls this agent in Slack or on the web.",
   "agent.conversations.initiator.label": "Started by",
+  "agent.conversations.initiator.any": "Started by anyone",
   "agent.conversations.initiator.all": "All",
   "agent.conversations.initiator.person": "Person",
   "agent.conversations.initiator.agent": "Agent",
@@ -435,6 +437,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.emptyHint":
     "Slackやウェブでこのエージェントを呼ぶと、会話ターンがここに表示されます。",
   "agent.conversations.initiator.label": "開始した側",
+  "agent.conversations.initiator.any": "誰が開始しても",
   "agent.conversations.initiator.all": "すべて",
   "agent.conversations.initiator.person": "人",
   "agent.conversations.initiator.agent": "エージェント",

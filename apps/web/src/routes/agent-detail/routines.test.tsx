@@ -124,8 +124,16 @@ describe("에이전트 상세의 루틴 탭", () => {
     const [name, ...rest] = within(row).getAllByRole("cell");
     expect(rest.filter((cell) => cell.hasAttribute("data-keep"))).toEqual([]);
     const summary = name?.querySelector("[data-slot=table-summary]");
+    for (const [cell, fact] of [
+      ["kind", rest[0]],
+      ["schedule", rest[1]],
+      ["place", rest[2]],
+      ["next", rest[3]],
+    ] as const) {
+      expect([cell, fact?.textContent]).not.toEqual([cell, ""]);
+      expect(summary?.textContent).toContain(fact?.textContent as string);
+    }
     expect(summary?.textContent).toContain("켜짐");
-    expect(summary?.textContent).toContain("평일 09:00 (Asia/Seoul)");
   });
 
   test("a row is one link to the routine's page and holds no button, so Enter on it opens the page", async () => {
@@ -653,7 +661,7 @@ describe("에이전트 상세의 루틴 탭", () => {
         },
         locale,
       );
-      expect(await screen.findByText(schedule)).toBeDefined();
+      expect(await screen.findByRole("cell", { name: schedule })).toBeDefined();
       expect(screen.getByRole("tab", { name: title })).toBeDefined();
     });
   }

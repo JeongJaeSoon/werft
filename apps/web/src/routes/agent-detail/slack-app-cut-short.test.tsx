@@ -111,7 +111,7 @@ describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
     expect(list.getAttribute("href")).toBe("https://api.slack.com/apps");
     // Nothing is there yet to disconnect or delete.
     expect(screen.queryByText("Slack 앱 삭제")).toBeNull();
-    const nav = screen.getByRole("navigation", { name: "Slack 구역" });
+    const nav = screen.getByRole("navigation", { name: "이 쪽의 구역" });
     expect(within(nav).queryByText("위험 구역")).toBeNull();
 
     await user.click(recreate);

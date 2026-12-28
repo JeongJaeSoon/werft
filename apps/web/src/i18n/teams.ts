@@ -16,10 +16,6 @@ export const teamsKo = {
   "teams.listNoMatch": "검색어에 맞는 팀이 없습니다",
   "teams.listNoMatchHint": "다른 이름으로 찾아 보세요.",
   "teams.memberCount": "구성원 {count}명",
-  "teams.mine.title": "내가 속한 팀",
-  "teams.mine.intro":
-    "어드민이 넣은 팀입니다. 팀이 담당 팀이거나 에이전트 관리자로 지정된 에이전트는 구성원 모두가 관리합니다.",
-  "teams.mine.empty": "아직 속한 팀이 없습니다.",
   "teams.change": "변경",
   "teams.rename": "팀 이름 바꾸기",
   "teams.renameDescription":
@@ -120,6 +116,7 @@ export const teamsKo = {
     "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
   "teams.directory.admins": "어드민: {names}",
   "teams.directory.manage": "관리에서 바꾸기",
+  "teams.directory.settings": "팀 설정",
   "teams.directory.pick": "팀을 고르면 구성원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
   "teams.directory.agentCount": "맡은 에이전트 {count}",
@@ -149,10 +146,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.listNoMatch": "No team matches the search",
   "teams.listNoMatchHint": "Try another name.",
   "teams.memberCount": "Members: {count}",
-  "teams.mine.title": "Your teams",
-  "teams.mine.intro":
-    "These are the teams an admin added you to. All members of a team manage the agents it is the responsible team of, and the agents it is assigned as an admin of.",
-  "teams.mine.empty": "You are not in any team yet.",
   "teams.change": "Change",
   "teams.rename": "Rename team",
   "teams.renameDescription":
@@ -253,6 +246,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
   "teams.directory.admins": "Admins: {names}",
   "teams.directory.manage": "Change in admin",
+  "teams.directory.settings": "Team settings",
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
@@ -283,10 +277,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.listNoMatch": "検索語に一致するチームはありません",
   "teams.listNoMatchHint": "別の名前で探してみてください。",
   "teams.memberCount": "メンバー {count}人",
-  "teams.mine.title": "所属チーム",
-  "teams.mine.intro":
-    "ワークスペースの管理者が追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
-  "teams.mine.empty": "所属しているチームはまだありません。",
   "teams.change": "変更",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":
@@ -389,6 +379,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "チームの作成や人の追加・削除は管理者が行います。",
   "teams.directory.admins": "管理者: {names}",
   "teams.directory.manage": "管理で変更",
+  "teams.directory.settings": "チームの設定",
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",
   "teams.directory.detailLabel": "チーム情報",

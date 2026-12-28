@@ -408,14 +408,12 @@ describe("app shell", () => {
     });
   }
 
-  test("a member on the teams they are in reads no trail: the title says where they are", async () => {
-    renderAt("/members/teams", {
+  test("a member opening the admin side's teams lands on their own, under work, with no trail", async () => {
+    const { history } = renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트 관리" });
-    expect(within(nav).queryByRole("link", { name: "구성원·팀" })).toBeNull();
-    await screen.findByRole("heading", { level: 1, name: "구성원·팀" });
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+    expect(history.location.pathname).toBe("/teams");
     expect(trails()).toHaveLength(0);
   });
 

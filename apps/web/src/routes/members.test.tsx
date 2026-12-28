@@ -320,24 +320,21 @@ describe("구성원 화면", () => {
     [
       "ko",
       "",
-      "프라이머리 오너는 어드민이 하는 일에 더해 감사 보기와 로그인 방법을 맡습니다. 한 명입니다.",
       "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
     ],
     [
       "en",
       "en/",
-      "The primary owner does everything an admin does, plus audit views and how people sign in. One person.",
       "This workspace has no primary owner. Name one with the operator command.",
     ],
     [
       "ja",
       "ja/",
-      "プライマリーオーナーは、管理者の操作に加えて、監査閲覧とログイン方法を担当します。1名です。",
       "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
     ],
   ] as const)(
-    "in %s, says what the primary owner does, and only while there is none how to name one",
-    async (locale, prefix, role, none) => {
+    "in %s, says how to name a primary owner only while there is none",
+    async (locale, prefix, none) => {
       const who = me();
       let primary: object | null | undefined = null;
       const { services } = renderAt(
@@ -357,7 +354,6 @@ describe("구성원 화면", () => {
         },
         locale,
       );
-      await screen.findByText(role);
       const notice = await screen.findByText(none, { exact: false });
       expect(within(notice).getByRole("link").getAttribute("href")).toEndWith(
         `/${prefix}run-server/self-hosting/recover/`,
@@ -717,9 +713,7 @@ describe("구성원 화면", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "초대" }));
     const email = await screen.findByLabelText("이메일");
     await user.type(email, "GONE@example.com");
     await waitFor(() =>
@@ -768,9 +762,7 @@ describe("구성원 화면", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "초대" }));
     const email = await screen.findByLabelText("이메일");
     await user.click(email);
     await user.paste(long);
@@ -814,9 +806,7 @@ describe("구성원 화면", () => {
           }),
       });
       const user = await setupUser();
-      await user.click(
-        await screen.findByRole("button", { name: "구성원 초대" }),
-      );
+      await user.click(await screen.findByRole("button", { name: "초대" }));
       await user.type(await screen.findByLabelText("이메일"), "n@example.com");
       await user.click(
         screen.getByRole("button", { name: "초대 링크 만들기" }),
@@ -1604,14 +1594,10 @@ describe("구성원 · 팀 탭", () => {
       "GET /v1/invites": () => json(200, { items: [pendingInvite] }),
     });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("button", { name: "구성원 초대" }) === null).toBe(
-      true,
-    );
+    expect(screen.queryByRole("button", { name: "초대" }) === null).toBe(true);
     fail = false;
     await user.click(retry);
-    expect(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("button", { name: "초대" })).toBeDefined();
     expect(
       await screen.findByRole("button", { name: "Owner 관리" }),
     ).toBeDefined();
@@ -1648,29 +1634,15 @@ describe("구성원 · 팀 탭", () => {
     });
     await screen.findByRole("button", { name: "Owner 관리" });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("button", { name: "구성원 초대" }) === null).toBe(
-      true,
-    );
+    expect(screen.queryByRole("button", { name: "초대" }) === null).toBe(true);
     fail = false;
     await user.click(retry);
-    expect(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("button", { name: "초대" })).toBeDefined();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
         true,
       ),
     );
-  });
-
-  test("관리 권한이 없으면 팀 탭만 보인다", async () => {
-    renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
-    expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
-    expect(tabsOf()).toEqual([["팀", "/members/teams", "page"]]);
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
   });
 });
 
@@ -1688,7 +1660,7 @@ describe("권한", () => {
         "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
       ),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.body.textContent).not.toContain("member.manage");
     expect(api.calls.some((c) => c.path.startsWith("/v1/members"))).toBe(false);
@@ -1719,7 +1691,7 @@ describe("권한", () => {
       ...noInvites,
     });
     const button = await screen.findByRole("button", {
-      name: "구성원 초대",
+      name: "초대",
     });
     await waitFor(() =>
       expect((button as HTMLButtonElement).disabled).toBe(false),
@@ -1738,18 +1710,16 @@ describe("페이지 머리의 버튼", () => {
     return found;
   };
 
-  test("구성원 탭은 머리 끝에 '구성원 초대'를 두고, 탭 아래에 구역 제목이 없다", async () => {
+  test("구성원 탭은 머리 끝에 '초대'를 두고, 탭 아래에 구역 제목이 없다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       ...noInvites,
     });
-    const invite = await screen.findByRole("button", { name: "구성원 초대" });
+    const invite = await screen.findByRole("button", { name: "초대" });
     expect(head().contains(invite)).toBe(true);
-    expect(screen.getAllByRole("button", { name: "구성원 초대" })).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByRole("button", { name: "초대" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "팀 만들기" }) === null).toBe(
       true,
     );
@@ -1767,9 +1737,7 @@ describe("페이지 머리의 버튼", () => {
     expect(screen.getAllByRole("button", { name: "팀 만들기" })).toHaveLength(
       1,
     );
-    expect(screen.queryByRole("button", { name: "구성원 초대" }) === null).toBe(
-      true,
-    );
+    expect(screen.queryByRole("button", { name: "초대" }) === null).toBe(true);
     // An empty list keeps its box with only the empty state in it.
     const empty = await screen.findByText("아직 팀이 없습니다.");
     expect(empty.closest("[class*='rounded-card']") === null).toBe(false);

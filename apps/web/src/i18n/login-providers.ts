@@ -16,6 +16,8 @@ export const loginProvidersKo = {
   "loginProviders.empty": "등록한 로그인 서비스가 없습니다.",
   "loginProviders.noOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 로그인 서비스를 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
+  "loginProviders.primaryOwnerOnly":
+    "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다",
   "loginProviders.join.section": "누가 들어오나",
   "loginProviders.join.title": "초대받은 사람만",
   "loginProviders.join.does.invited":
@@ -317,6 +319,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.empty": "No login services yet.",
   "loginProviders.noOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no login service can be made. Ask the operator to set it.",
+  "loginProviders.primaryOwnerOnly":
+    "Only the primary owner can change who needs an invitation, login services and password login",
   "loginProviders.join.section": "Who can come in",
   "loginProviders.join.title": "Invited people only",
   "loginProviders.join.does.invited":
@@ -623,6 +627,8 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.empty": "登録されたログインサービスはありません。",
   "loginProviders.noOrigin":
     "コンソールの公開アドレス（CONSOLE_ORIGIN）が設定されていないため、ログインサービスを作成できません。運用者に設定を依頼してください。",
+  "loginProviders.primaryOwnerOnly":
+    "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます",
   "loginProviders.join.section": "参加できる人",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":

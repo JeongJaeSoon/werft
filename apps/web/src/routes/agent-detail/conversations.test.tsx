@@ -539,7 +539,7 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     const user = await setupUser();
     await table();
-    await user.click(screen.getByRole("button", { name: /시작한 쪽/ }));
+    await user.click(screen.getByRole("button", { name: /누가 시작했든/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));
     await waitFor(() =>
       expect(
@@ -632,7 +632,7 @@ describe("에이전트 상세의 대화 목록", () => {
       await user.click(screen.getByRole("button", { name: "다음" }));
     // Its cell, and the phone's line.
     expect(await screen.findAllByText("답하지 않음")).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: /시작한 쪽/ }));
+    await user.click(screen.getByRole("button", { name: /누가 시작했든/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));
     expect(await screen.findAllByText("새 작업 세션 시작")).toHaveLength(2);
     const last = new URLSearchParams(reads(api).at(-1)?.search);

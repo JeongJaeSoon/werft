@@ -483,7 +483,7 @@ describe("팀 화면", () => {
     expect(row.textContent).toContain("결제팀");
     // The tab carries no form of its own.
     expect(screen.queryByLabelText("팀 이름")).toBeNull();
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -604,16 +604,7 @@ describe("팀 화면", () => {
     }
   });
 
-  test("관리 권한이 없는 구성원에게도 팀 목록과 팀 상세의 머리말은 화면 설명 한 줄이다", async () => {
-    const list = renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
-    expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
-    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
-    expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
-    list.container.remove();
-
+  test("관리 권한이 없는 구성원에게도 팀 상세의 머리말은 화면 설명 한 줄이다", async () => {
     const detail = teamServer();
     renderAt(`/members/teams/${TEAM_ID}`, {
       ...detail.routes,
@@ -771,7 +762,7 @@ describe("팀 화면", () => {
       1,
     );
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
   });
 
   test("어드민의 팀 상세에도 월 예산 한도 구역이 없고 팀 예산을 묻지 않는다", async () => {
@@ -884,49 +875,13 @@ describe("팀 화면", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("구성원에게는 만들기 폼·전체 목록·권한 없음 화면이 없고 서버에 묻지 않는다", async () => {
-    const { api } = renderAt("/members/teams", {
+  test("구성원이 관리의 팀 주소를 열면 업무의 팀 화면이 열린다", async () => {
+    const { history } = renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/teams": () =>
-        apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+    expect(history.location.pathname).toBe("/teams");
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
-    expect(screen.queryByLabelText("팀 이름")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(document.body.textContent).not.toContain("team.manage");
-    expect(api.calls.some((c) => c.path === "/v1/teams")).toBe(false);
-  });
-
-  test("구성원은 자기가 속한 팀을 본다", async () => {
-    const refused = () =>
-      apiError(403, "FORBIDDEN", "This principal does not hold team.manage");
-    const joined = renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/teams": refused,
-      "GET /v1/my-teams": () =>
-        json(200, {
-          items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
-          next_cursor: null,
-        }),
-    });
-    const section = await screen.findByRole("region", {
-      name: "내가 속한 팀",
-    });
-    expect(
-      within(section)
-        .getByRole("link", { name: "결제팀" })
-        .getAttribute("href"),
-    ).toBe(`/members/teams/${TEAM_ID}`);
-    joined.container.remove();
-
-    renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/teams": refused,
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
-    expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
   });
 
   test("구성원이 연 자기 팀 상세는 읽기 전용이고 구성원 목록을 묻지 않는다", async () => {
@@ -1045,11 +1000,10 @@ describe("팀 화면", () => {
     const server = teamServer();
     const { api } = renderAt("/members/teams", server.routes);
     await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    expect(screen.queryByRole("heading", { name: "내가 속한 팀" })).toBeNull();
     expect(api.calls.some((c) => c.path === "/v1/my-teams")).toBe(false);
   });
 
-  test("팀 목록은 한 쪽씩 읽고 다음을 누르면 다음 쪽을 읽으며 검색은 서버에 맡긴다. 내가 속한 팀은 다음 쪽까지 모두 읽는다", async () => {
+  test("팀 목록은 한 쪽씩 읽고 다음을 누르면 다음 쪽을 읽으며 검색은 서버에 맡긴다. 업무의 팀 화면은 내 팀을 다음 쪽까지 모두 읽는다", async () => {
     const SECOND_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
     const server = teamServer();
     const [first] = (await server.routes["GET /v1/teams"]().json()).items;
@@ -1102,10 +1056,10 @@ describe("팀 화면", () => {
     ).toEqual(["", "?cursor=c2", "?q=지원"]);
     api.calls.length = 0;
 
-    renderAt("/members/teams", {
+    renderAt("/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/teams": () =>
-        apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
+        json(200, { items: [first, second], next_cursor: null }),
       "GET /v1/my-teams?limit=100": () =>
         json(200, {
           items: [{ id: TEAM_ID, name: "결제팀", role: "manager" }],
@@ -1117,11 +1071,10 @@ describe("팀 화면", () => {
           next_cursor: null,
         }),
     });
-    const section = await screen.findByRole("region", {
-      name: "내가 속한 팀",
-    });
-    expect(await within(section).findByText("지원팀")).toBeDefined();
-    expect(within(section).getByText("결제팀")).toBeDefined();
+    const row = (await screen.findByRole("link", { name: "지원팀" })).closest(
+      "tr",
+    ) as HTMLElement;
+    expect(within(row).getByText("내 팀")).toBeDefined();
   });
 
   test("팀 목록과 팀 상세는 구성원의 팀 탭 안에서 열린다", async () => {
@@ -1984,25 +1937,6 @@ describe("팀 화면", () => {
     );
     expect(name.hasAttribute("readonly")).toBe(false);
     expect(toastRegion() === null).toBe(true);
-  });
-
-  test("내가 속한 팀에 그 팀에서의 내 역할이 보인다", async () => {
-    renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/teams": () =>
-        apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
-      "GET /v1/my-teams": () =>
-        json(200, {
-          items: [{ id: TEAM_ID, name: "결제팀", role: "manager" }],
-          next_cursor: null,
-        }),
-    });
-    const section = await screen.findByRole("region", {
-      name: "내가 속한 팀",
-    });
-    const row = within(section).getByRole("link", { name: "결제팀" })
-      .parentElement as HTMLElement;
-    expect(row.textContent).toBe("결제팀리드");
   });
 
   describe("관리 채널", () => {

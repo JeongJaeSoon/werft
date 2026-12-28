@@ -78,11 +78,16 @@ export interface CostTrendRow {
   readonly total: number;
   /** Some of its cost has not been reported. */
   readonly partial: boolean;
+  /** The buckets put together in it, oldest first: what it opens to. */
+  readonly inside?:
+    | readonly Pick<CostTrendRow, "key" | "label" | "total">[]
+    | undefined;
 }
 
 /**
  * The buckets newest first: when, the total, then each name. A narrow card
- * keeps when and the total, and a row opens to its names and values.
+ * keeps when and the total, and a row opens to the buckets put together in
+ * it, or to its names and values.
  */
 export function CostTable({
   label,
@@ -109,7 +114,8 @@ export function CostTable({
       data-slot="cost-trend-table"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box takes focus so a keyboard can scroll it
       tabIndex={0}
-      className="max-h-65 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+      // A phone scrolls the page alone, not a box in it.
+      className="min-w-0 px-4 md:max-h-65 md:overflow-y-auto md:overscroll-y-contain focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
     >
       <GridTable
         aria-label={label}
@@ -165,6 +171,19 @@ function CostRow({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  const opensTo = row.inside
+    ? row.inside
+        .map(({ key, label, total }) => ({
+          id: key,
+          name: label,
+          value: total,
+        }))
+        .reverse()
+    : columns.map(({ id, name }, index) => ({
+        id,
+        name,
+        value: values[index] ?? 0,
+      }));
   const when = (
     <>
       {row.label}
@@ -210,12 +229,10 @@ function CostRow({
             hidden={!open}
             className="grid-cols-[minmax(0,1fr)_max-content] gap-x-3 text-caption text-muted-foreground leading-5 [&:not([hidden])]:grid"
           >
-            {columns.map((column, index) => (
-              <span key={column.id} className="contents">
-                <span className="truncate">{column.name}</span>
-                <span className="text-end tabular-nums">
-                  {usd(values[index] ?? 0)}
-                </span>
+            {opensTo.map(({ id, name, value }) => (
+              <span key={id} className="contents">
+                <span className="truncate">{name}</span>
+                <span className="text-end tabular-nums">{usd(value)}</span>
               </span>
             ))}
           </div>

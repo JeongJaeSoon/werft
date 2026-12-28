@@ -141,7 +141,7 @@ describe("탭의 구역 목차", () => {
     async (_, path, who, answers, names) => {
       renderAt(path, { "GET /v1/auth/me": who, ...answers });
       const nav = () =>
-        screen.getByRole("navigation", { name: "이 화면의 구역" });
+        screen.getByRole("navigation", { name: "이 쪽의 구역" });
       await waitFor(() =>
         expect(
           within(nav())
@@ -182,7 +182,7 @@ describe("탭의 구역 목차", () => {
       renderAt(SLACK, { "GET /v1/auth/me": admin, ...slack(true) });
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: /^이 화면의 구역/ }),
+        await screen.findByRole("button", { name: /^이 쪽의 구역/ }),
       );
       await user.click(await screen.findByRole("link", { name: "위험 구역" }));
       await waitFor(() =>

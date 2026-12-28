@@ -496,12 +496,50 @@ describe("비용 추이 카드", () => {
     expect(head.className.split(" ")).toContain("sticky");
     expect(head.className.split(" ")).toContain("top-0");
     const box = table.closest('[data-slot="cost-trend-table"]');
-    expect(box?.className.split(" ")).toContain("overflow-y-auto");
+    expect(box?.className.split(" ")).toContain("md:overflow-y-auto");
     expect(box?.contains(head)).toBe(true);
     // The note that sends the reader to the day counts stays under the table.
     expect(box?.nextElementSibling?.textContent).toBe(
       "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
     );
+  });
+
+  test("휴대폰의 30일 표는 7일씩 묶고, 줄을 펴면 그 7일이 새것부터 날마다 나온다", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const user = await setupUser();
+      const days = Array.from({ length: 30 }, (_, index) =>
+        bucket(`2026-09-${String(index + 1).padStart(2, "0")}`, [], `${index}`),
+      );
+      const { getByRole } = withPlatform(
+        <UsageCostTrend
+          series={response([], days)}
+          split="agent"
+          restCount={0}
+          days={30}
+        />,
+      );
+      await user.click(getByRole("button", { name: "표" }));
+      const [, ...rows] = within(getByRole("table")).getAllByRole("row");
+      expect(rows.length).toBe(5);
+      const newest = rows[0] as HTMLElement;
+      expect(newest.textContent).toContain("9/24–9/30");
+      expect(newest.textContent).toContain("$182.00");
+      const list = newest.querySelector("[hidden]") as HTMLElement;
+      await user.click(within(newest).getByRole("button"));
+      expect(list.hidden).toBe(false);
+      expect([...list.children].map((line) => line.textContent)).toEqual(
+        [30, 29, 28, 27, 26, 25, 24].map((day) => `9/${day}$${day - 1}.00`),
+      );
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   test("펼침 단추와 이름 목록은 표가 이름 열을 접는 바로 그 폭에서 나타난다", async () => {

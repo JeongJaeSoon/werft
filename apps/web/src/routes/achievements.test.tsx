@@ -596,6 +596,42 @@ describe("성과", () => {
     },
   );
 
+  test.each([
+    ["병합된 PR이 없으면 그 한 줄만 있다", 0],
+    ["병합된 PR이 있으면 그 비용은 남는다", 7],
+  ])(
+    "기간에 성과가 없으면 0짜리 카드와 표 대신 한 줄로 말하고, %s",
+    async (_, merged) => {
+      setSystemTime(NOW);
+      const { api } = renderAt("/achievements", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...routes,
+        "GET /v1/usage/achievements": () =>
+          json(200, {
+            ...FIGURES,
+            achievement_count: 0,
+            needs_review_count: 0,
+            rejected_count: 0,
+            by_rule: [],
+            recent: [],
+          }),
+        "GET /v1/usage/outcomes": () =>
+          json(200, { ...OUTCOMES, merged_pr_count: merged }),
+      });
+      expect(
+        await screen.findAllByText("이 기간에 성과가 없습니다."),
+      ).toHaveLength(1);
+      await waitFor(() =>
+        expect(api.calls.some((c) => c.path === "/v1/usage/outcomes")).toBe(
+          true,
+        ),
+      );
+      if (merged > 0) await screen.findByText("$17.14");
+      expect(tilesOf()).toEqual([]);
+      expect(screen.queryAllByRole("table")).toHaveLength(merged > 0 ? 1 : 0);
+    },
+  );
+
   // A preview session counts toward spend and achievements but not toward the
   // session count, so with no session the per-achievement figure has nothing
   // to stand for.

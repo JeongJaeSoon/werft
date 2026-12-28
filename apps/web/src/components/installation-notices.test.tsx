@@ -210,8 +210,9 @@ describe("the banners each login closes for itself", () => {
   const WHEN = new Intl.DateTimeFormat("ko", {
     month: "long",
     day: "numeric",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   }).format(new Date(AT));
   const HERE = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b11";
   const THERE = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c22";

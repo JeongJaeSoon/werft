@@ -92,13 +92,13 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 키는 누가 붙이나 | 키가 없습니다. | egress proxy가 등록한 bot classic PAT를 붙입니다. | `images.pullSecrets` |
 | 무엇이 기록되나(어디서 보나) | 접속 기록(`route: packages`), 실패한 `fetch_package` receipt, egress proxy 로그 | `fetch_github_package` receipt(성공과 거절) | Werft에는 남지 않습니다. 클러스터나 daemon의 기록은 확인 못 함 |
 | 기본 켜짐·꺼짐 | 에이전트마다 다릅니다. 새로 만드는 에이전트의 값은 [워크스페이스의 스위치](/agents/network-access#package-registries)가 정하며, 새 설치에서는 켜짐이고 앞선 판에서 올린 설치에서는 꺼짐입니다. | 꺼짐. token과 허용 목록을 등록해야 합니다. | 켜짐. 설치에 필요합니다. pre-pull은 꺼짐 |
-| 에이전트 관리자나 어드민이 끄는 법 | 에이전트 **설정**의 "패키지 레지스트리"를 끕니다. | token 또는 허용 목록을 지웁니다. | 끄지 않고 사내 미러로 바꿉니다. |
+| 에이전트 관리자나 어드민이 끄는 법 | 에이전트 **설정**의 "패키지 받기"를 끕니다. | token 또는 허용 목록을 지웁니다. | 끄지 않고 사내 미러로 바꿉니다. |
 
 공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. [기다리지 않는 버전과 언제나 거절하는 버전](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)이 따로 있습니다. 공개 레지스트리의 주소는 허용 주소에 넣어도 직접 열리지 않습니다. GitHub 등 다른 곳에서 받는 것에는 이 기간이 적용되지 않습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
 
 **사내 미러를 쓰는 설치**
 
-- 패키지: packages 경로의 대상 주소는 고정이라 미러로 바꾸는 설정이 없습니다. 에이전트의 "패키지 레지스트리"를 끈 채, 미러를 [허용 주소](/agents/network-access)에 읽기 전용으로 더하고 저장소의 패키지 도구 설정이 미러를 가리키게 합니다. 이 길에는 Werft가 키를 붙이지 않습니다. 사설 주소의 미러는 IP 주소로 더해야 합니다.
+- 패키지: packages 경로의 대상 주소는 고정이라 미러로 바꾸는 설정이 없습니다. 에이전트의 "패키지 받기"를 끈 채, 미러를 [허용 주소](/agents/network-access)에 읽기 전용으로 더하고 저장소의 패키지 도구 설정이 미러를 가리키게 합니다. 이 길에는 Werft가 키를 붙이지 않습니다. 사설 주소의 미러는 IP 주소로 더해야 합니다.
 - 이미지: `images.registry` 또는 각 `images.*.repository`를 미러로 바꾸고, 인증이 필요하면 `images.pullSecrets`를 release namespace와 worker namespace에 모두 둡니다([사용자 이미지 빌드](/run-server/self-hosting/build-images)).
 
 ## Werft 서버의 통신 [#server]

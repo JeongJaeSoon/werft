@@ -1,15 +1,12 @@
 import { ApiError } from "@werft-ai/client";
-import {
-  ApiErrorState,
-  ERROR_GUIDANCE,
-  guidanceFor,
-} from "@werft-ai/react/components";
+import { ERROR_GUIDANCE, guidanceFor } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
   AlertDescription,
   AlertTitle,
   Button,
+  ErrorState,
 } from "@werft-ai/ui";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -27,10 +24,11 @@ export function failedRead(read: {
 }
 
 /**
- * A read that failed, with a button that asks again. A first read shows
- * `ApiErrorState` in the reader's language; a read that failed while an
- * earlier answer is still on screen (`kept`) is an alert above it. A 403 is
- * not this; each screen says who may see it instead.
+ * A read that failed: what to do about it, with a button that asks again. The
+ * API's error code shows only where there are no words for it, as the one thing
+ * to quote when asking for help. A read that failed while an earlier answer is still
+ * on screen (`kept`) is an alert above it. A 403 is not this; each screen says
+ * who may see it instead.
  */
 export function LoadFailure({
   error,
@@ -54,13 +52,26 @@ export function LoadFailure({
     guidance ??
     (code && !Object.hasOwn(ERROR_GUIDANCE, code)
       ? t(errorKey(code))
-      : undefined);
+      : undefined) ??
+    guidanceFor(code, locale) ??
+    t("error.UNKNOWN");
+  // "UNKNOWN" is the client's own word for an answer that names no code.
+  const wordless =
+    !guidance && code !== "UNKNOWN" && said === t("error.UNKNOWN")
+      ? code
+      : undefined;
   if (kept) {
     return (
       <Alert variant="red" role="alert">
         <AlertTitle>{t("status.loadFailed")}</AlertTitle>
         <AlertDescription>
-          {said ?? guidanceFor(code, locale) ?? t("error.UNKNOWN")}
+          {said}
+          {wordless ? (
+            <>
+              {" "}
+              <code className="wrap-anywhere">{wordless}</code>
+            </>
+          ) : null}
         </AlertDescription>
         {stale ? <AlertDescription>{stale}</AlertDescription> : null}
         <AlertActions>
@@ -72,13 +83,10 @@ export function LoadFailure({
     );
   }
   return (
-    <ApiErrorState
-      locale={locale}
+    <ErrorState
       title={t("status.loadFailed")}
-      code={code}
       guidance={said}
-      // Without a code there is no guidance to lead with.
-      message={code || said ? undefined : t("error.UNKNOWN")}
+      code={wordless}
       retry={onRetry}
       retryLabel={t("common.retry")}
     />
