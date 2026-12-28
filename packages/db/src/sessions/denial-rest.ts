@@ -1,8 +1,17 @@
+import {
+  BEFORE_INPUT_TURN_REASONS,
+  CUT_OFF_TURN_REASONS,
+} from "@werft-ai/contracts";
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { attempts, queueMessages, sessions, turns } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
+
+// A session rests once a call of it was denied: only the word the denial waits
+// for takes the work on. What waits that out is not in the queue
+// (taken-along.ts), so whoever reads queued turns reads what will run.
 
 /** Whether turn `t` is a routine's run, or goes on from one. */
 const ofRoutine = (t: SQL) => sql`coalesce(
@@ -10,76 +19,121 @@ const ofRoutine = (t: SQL) => sql`coalesce(
 ) = 'routine'`;
 
 /**
- * Whether turn `t` lifts a rest: a person's words, sent here or to the thread
- * and handed on from it, or a routine's run. What another agent passed on
- * (`via`) is that agent's word, though a person's message began it.
+ * Whether turn `t` is the word the denial `d` waits for: a person's, sent here
+ * or to the thread and handed on from it, or, where a key denied, the same
+ * key's. What another agent passed on (`via`) is that agent's word, and a turn
+ * carried on from another says nothing new.
  */
-const lifts = (t: SQL) => sql`(${t}.sent_by_person
-  OR (${t}.from_person_message
-    AND coalesce(${t}.requester_auth -> 'via', '[]'::jsonb) = '[]'::jsonb)
-  OR ${ofRoutine(t)})`;
+const wordFor = (t: SQL, d: SQL) => sql`(
+  ${t}.requester_auth -> 'carried_from' IS NULL
+  AND coalesce(${t}.requester_auth -> 'via', '[]'::jsonb) = '[]'::jsonb
+  AND (${t}.sent_by_person OR ${t}.from_person_message
+    OR (${t}.requester_kind = 'api_key' AND ${d}.answered_by #>> '{principal,id}' = ${t}.requester_id)))`;
 
-/** The denials of `session` no turn that lifts a rest was handed out since. */
-const standingDenials = (session: SQL) => sql`
-  SELECT 1 FROM pending_requests dr
-  JOIN turns dt ON dt.id = dr.turn_id
-  WHERE dr.session_id = ${session} AND dr.settled_reason = ${REQUEST_DENIED}
+/** Whether turn `t` goes on from a call that was allowed or a question answered. */
+const allowed = (t: SQL) => sql`(
+  ${t}.requester_auth #>> '{carried_from,reason}' = 'continuation'
+  AND EXISTS (
+    SELECT 1 FROM turns pt JOIN pending_requests ar ON ar.turn_id = pt.id
+    WHERE pt.session_id = ${t}.session_id
+      AND pt.sequence::text = ${t}.requester_auth #>> '{carried_from,turn}'
+      AND ar.answered_at IS NOT NULL
+      AND ar.settled_reason IS DISTINCT FROM ${REQUEST_DENIED}))`;
+
+/**
+ * The sequences of turn `t` and of the turns whose work it is once more: the
+ * platform cut them off, and runs their input again or has them go on.
+ */
+const runsOf = (t: SQL) => sql`(
+  WITH RECURSIVE run (sequence) AS (
+    SELECT ${t}.sequence
+    UNION
+    SELECT earlier.sequence FROM run
+    JOIN turns later ON later.session_id = ${t}.session_id
+      AND later.sequence = run.sequence
+    JOIN turns earlier ON earlier.session_id = later.session_id
+      AND earlier.sequence < later.sequence
+      AND earlier.sequence::text = CASE
+        WHEN later.prepend_skip_reason = 'retry' THEN later.prepended_turn::text
+        WHEN later.requester_auth #>> '{carried_from,reason}' = ${CARRIED_BY_BOUNDARY_STOP}
+          THEN later.requester_auth #>> '{carried_from,turn}' END)
+  SELECT run.sequence FROM run)`;
+
+/**
+ * Whether what turn `t` was handed is lost to the session: it was cancelled,
+ * or cut off, which goes on from the save before it, or its input never
+ * reached the engine.
+ */
+export const handedInVain = (t: SQL) => sql`(${t}.status = 'cancelled'
+  OR (${t}.status = 'failed'
+    AND ${t}.terminal_reason IN (${sqlLiterals(CUT_OFF_TURN_REASONS)}))
+  OR coalesce(${t}.terminal_reason, '')
+    IN (${sqlLiterals(BEFORE_INPUT_TURN_REASONS)}))`;
+
+/**
+ * Whether turn `t` is the word `d` waits for, said since: words handed out
+ * before it are none, however late a run of them is.
+ */
+const saidSince = (t: SQL, d: SQL) => sql`(${wordFor(t, d)}
+  AND NOT EXISTS (SELECT 1 FROM turns r
+    WHERE r.session_id = ${t}.session_id AND r.sequence IN ${runsOf(t)}
+      AND r.delivery_started_at <= ${d}.answered_at))`;
+
+/**
+ * The denials of `session` that stand, as rows of `d`: no word they wait for
+ * was handed out since, or in vain; with `before`, as it was at that time. A
+ * routine's run rests on none.
+ */
+export const standingDenials = (session: SQL, before?: SQL) => sql`
+  FROM pending_requests d JOIN turns dt ON dt.id = d.turn_id
+  WHERE d.session_id = ${session} AND d.settled_reason = ${REQUEST_DENIED}
     AND NOT ${ofRoutine(sql.raw("dt"))}
+    ${before === undefined ? sql`` : sql`AND d.answered_at < ${before}`}
     AND NOT EXISTS (
       SELECT 1 FROM turns lt
-      WHERE lt.session_id = dr.session_id AND ${lifts(sql.raw("lt"))}
-        AND lt.delivery_started_at > dr.answered_at)`;
+      WHERE lt.session_id = d.session_id
+        AND lt.delivery_started_at > d.answered_at
+        ${before === undefined ? sql`` : sql`AND lt.delivery_started_at < ${before}`}
+        AND NOT ${handedInVain(sql.raw("lt"))}
+        AND ${saidSince(sql.raw("lt"), sql.raw("d"))})`;
+
+/** Whether `session` rests: nothing but the word a denial waits for wakes it. */
+export const sessionRests = (session: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 ${standingDenials(session)})`;
 
 /**
- * Whether `session` rests where a person denied a call: only what they send
- * takes it on, and whatever else waits in its queue stays there until then.
- * Read from the denial and the turns alone, so it holds whichever worker, or
- * none, the session has. A routine's run neither rests nor is held.
+ * Whether the queued turn `t` waits out a rest: a denial stands, and `t` is
+ * neither the word it waits for, nor a routine's, nor goes on with what was
+ * allowed or with a person's work the platform cut off.
  */
-export const restsOnDenial = (session: SQL) => sql<boolean>`(
-  EXISTS (${standingDenials(session)})
-  AND NOT EXISTS (
-    SELECT 1 FROM turns wt
-    WHERE wt.session_id = ${session} AND wt.status = 'queued'
-      AND ${lifts(sql.raw("wt"))}))`;
+export const waitsOut = (t: SQL) => sql`EXISTS (
+  SELECT 1 ${standingDenials(sql`${t}.session_id`)}
+    AND NOT EXISTS (SELECT 1 FROM turns c
+      WHERE c.session_id = ${t}.session_id AND c.sequence IN ${runsOf(t)}
+        AND (${wordFor(sql.raw("c"), sql.raw("d"))}
+          OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))})))`;
 
-export async function sessionRests(
+/** Whether handing out the queued turn `t` ends a rest of its session. */
+export const endsRest = (t: SQL) => sql`(
+  ${sessionRests(sql`${t}.session_id`)}
+  AND NOT EXISTS (SELECT 1 ${standingDenials(sql`${t}.session_id`)}
+    AND NOT ${saidSince(t, sql.raw("d"))}))`;
+
+/** Whether a person or a key denied a call of the turn. */
+export async function callDenied(
   tx: Database,
-  sessionId: string,
+  turn: { sessionId: string; sequence: number },
 ): Promise<boolean> {
-  const [row] = rowsOf<{ rests: boolean }>(
-    await tx.execute(
-      sql`SELECT ${restsOnDenial(sql`${sessionId}::uuid`)} AS rests`,
-    ),
+  const [row] = rowsOf<{ denied: boolean }>(
+    await tx.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM pending_requests dr JOIN turns dt ON dt.id = dr.turn_id
+        WHERE dt.session_id = ${turn.sessionId}::uuid
+          AND dt.sequence = ${turn.sequence}
+          AND dr.settled_reason = ${REQUEST_DENIED}) AS denied`),
   );
-  return row?.rests === true;
+  return row?.denied === true;
 }
-
-/** The head of a session's queue, or none while the session rests on it. */
-export async function unlessResting<
-  T extends { turn: { status: string; sessionId: string } },
->(tx: Database, head: T | undefined): Promise<T | undefined> {
-  return head?.turn.status === "queued" &&
-    (await sessionRests(tx, head.turn.sessionId))
-    ? undefined
-    : head;
-}
-
-/**
- * The same of the joined `sessions` and `attempts` row without its locks:
- * whether the head is still queued and no rest holds it, or is a turn the
- * attempt already holds.
- */
-export const headDeliverable = () => sql<boolean | null>`(
-  SELECT ${turns.attemptId} = ${attempts.id}
-    OR (${turns.status} = 'queued' AND NOT ${restsOnDenial(sql`${sessions.id}`)})
-  FROM ${queueMessages}
-  INNER JOIN ${turns} ON ${turns.id} = ${queueMessages.turnId}
-  WHERE ${queueMessages.sessionId} = ${sessions.id}
-    AND ${queueMessages.kind} = 'message'
-  ORDER BY ${queueMessages.id}
-  LIMIT 1
-)`;
 
 /**
  * Whether a session paused on a call that was then denied has input to go on
@@ -89,40 +143,20 @@ export async function goesOnFromDenial(
   tx: Database,
   sessionId: string,
 ): Promise<boolean> {
-  const session = sql`${sessionId}::uuid`;
   const [row] = rowsOf<{ goes: boolean }>(
     await tx.execute(sql`
       SELECT EXISTS (
           SELECT 1 FROM pending_requests dr
           JOIN turns dt ON dt.id = dr.turn_id
-          WHERE dr.session_id = ${session}
+          WHERE dr.session_id = ${sessionId}::uuid
             AND dr.settled_reason = ${REQUEST_DENIED}
             AND NOT EXISTS (
               SELECT 1 FROM turns lt WHERE lt.session_id = dr.session_id
                 AND lt.delivery_started_at > dt.delivery_started_at))
         AND EXISTS (
           SELECT 1 FROM turns q
-          WHERE q.session_id = ${session} AND q.status = 'queued')
-        AND NOT ${restsOnDenial(session)} AS goes`),
+          WHERE q.session_id = ${sessionId}::uuid AND q.status = 'queued')
+        AS goes`),
   );
   return row?.goes === true;
-}
-
-/**
- * What goes ahead of an input that waited out a rest: turns run in the order
- * they came, so it is handed out before the person's message that ended it.
- */
-export async function heldInputLine(
-  tx: Database,
-  turn: { id: number },
-): Promise<string | null> {
-  const [row] = rowsOf<{ held: boolean }>(
-    await tx.execute(sql`
-      SELECT NOT ${lifts(sql.raw("t"))}
-        AND EXISTS (${standingDenials(sql`t.session_id`)}) AS held
-      FROM turns t WHERE t.id = ${turn.id}`),
-  );
-  return row?.held === true
-    ? "This input came while your work was stopped by a person's refusal. They have written to you since, and their message is one of your next inputs. Start no work on this one: end this turn without an answer, and take it up only as their message says."
-    : null;
 }

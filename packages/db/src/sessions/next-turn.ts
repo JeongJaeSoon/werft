@@ -2,6 +2,30 @@ import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
 import { notBeforeInput } from "./cut-off-input.ts";
+import { settleRest } from "./taken-along.ts";
+
+/**
+ * The head of a session's queue, its row locked: what an attempt is handed
+ * next, or holds. The caller holds the session's lock.
+ */
+export async function queueHead(tx: Database, sessionId: string) {
+  // A turn that took along what a rest set aside may be gone since.
+  await settleRest(tx, sessionId);
+  const [head] = await tx
+    .select({ message: queueMessages, turn: turns })
+    .from(queueMessages)
+    .innerJoin(turns, eq(turns.id, queueMessages.turnId))
+    .where(
+      and(
+        eq(queueMessages.sessionId, sessionId),
+        eq(queueMessages.kind, "message"),
+      ),
+    )
+    .orderBy(asc(queueMessages.id))
+    .limit(1)
+    .for("update");
+  return head;
+}
 
 /**
  * The turn an attempt takes next, before it is handed out, with its session;

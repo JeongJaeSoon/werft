@@ -3,11 +3,7 @@ import {
   type PostSessionMessageResponse,
   requesterAuthSchema,
 } from "@werft-ai/contracts";
-import {
-  launchRetryDelayMs,
-  payloadHash,
-  REQUEST_DENIED,
-} from "@werft-ai/platform";
+import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
   guestTurnClosed,
@@ -17,13 +13,7 @@ import {
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  agents,
-  pendingRequests,
-  sessions,
-  turns,
-} from "../schema.ts";
+import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import {
   routineTurnClosed,
@@ -35,6 +25,7 @@ import {
   cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
+import { callDenied } from "./denial-rest.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
 import { textAuthorsAgain } from "./post-authors-since.ts";
@@ -244,7 +235,7 @@ async function passOver(
   },
 ): Promise<CutTurnPassedOver | null> {
   const { session, cut } = input;
-  if (await callDenied(tx, cut.id)) return "request_denied";
+  if (await callDenied(tx, cut)) return "request_denied";
   if (input.runs >= CUT_TURN_RUNS) return "runs_used";
   if (session.admissionState !== "active") return "not_active";
   if (await turnBehind(tx, cut)) return "turn_behind";
@@ -261,21 +252,6 @@ async function passOver(
     return "requester_gone";
   }
   return null;
-}
-
-/** Whether a person denied a call of the turn. */
-async function callDenied(tx: Database, turnRowId: number): Promise<boolean> {
-  const [denied] = await tx
-    .select({ id: pendingRequests.requestId })
-    .from(pendingRequests)
-    .where(
-      and(
-        eq(pendingRequests.turnId, turnRowId),
-        eq(pendingRequests.settledReason, REQUEST_DENIED),
-      ),
-    )
-    .limit(1);
-  return denied !== undefined;
 }
 
 /** How many runs of one input the cut-off turn ends: it and the runs before it. */

@@ -165,7 +165,6 @@ import {
 } from "./control-observability.ts";
 import { recordCutOff } from "./cut-off-input.ts";
 import { settleCutTurn } from "./cut-turn-wait.ts";
-import { headDeliverable, unlessResting } from "./denial-rest.ts";
 import { drainOf, openDrainReceipt, pauseRefusal } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressTraceRows } from "./egress-token-address.ts";
@@ -226,6 +225,7 @@ import {
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
+import { queueHead } from "./next-turn.ts";
 import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -2010,25 +2010,12 @@ export function createPostgresWorkerUnitOfWork(
           placementRefusal(placementOf(fenced.session), input.runnable) ===
             "model_removed";
 
-        const [first] = await tx
-          .select({ message: queueMessages, turn: turns })
-          .from(queueMessages)
-          .innerJoin(turns, eq(turns.id, queueMessages.turnId))
-          .where(
-            and(
-              eq(queueMessages.sessionId, fence.sessionId),
-              eq(queueMessages.kind, "message"),
-            ),
-          )
-          .orderBy(asc(queueMessages.id))
-          .limit(1)
-          .for("update");
+        const head = await queueHead(tx, fence.sessionId);
         // Whoever held that row may have held it past this lease. Handing the
         // turn over now would start work on a session this attempt no longer
         // owns, which is the one thing the fence exists to prevent.
         const at = await dbNow(tx);
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
-        const head = await unlessResting(tx, first);
         // A worker asks for input only once it has started up, restore or
         // not, and every worker version does: its later exit is not
         // a failed startup, and the ones before it no longer count. Only an
@@ -2233,7 +2220,17 @@ export function createPostgresWorkerUnitOfWork(
               AND ${workerLaunches.generation} = ${attempts.executionGeneration}
               AND ${launchAskUnread()}
           )`,
-          headDeliverable: headDeliverable(),
+          // The head nextInputAtomic reads: still queued, or a turn this
+          // attempt already holds.
+          headDeliverable: sql<boolean | null>`(
+            SELECT ${turns.status} = 'queued' OR ${turns.attemptId} = ${attempts.id}
+            FROM ${queueMessages}
+            INNER JOIN ${turns} ON ${turns.id} = ${queueMessages.turnId}
+            WHERE ${queueMessages.sessionId} = ${sessions.id}
+              AND ${queueMessages.kind} = 'message'
+            ORDER BY ${queueMessages.id}
+            LIMIT 1
+          )`,
         })
         .from(sessions)
         .innerJoin(attempts, eq(attempts.sessionId, sessions.id))

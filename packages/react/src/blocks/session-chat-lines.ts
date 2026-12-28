@@ -9,6 +9,7 @@ import {
   TURN_REQUEST_DENIED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_TAKEN_ALONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
@@ -18,13 +19,17 @@ import type { ChatItem } from "./session-chat.tsx";
 import type { SaveGoneOnFrom } from "./session-from-save.tsx";
 import { asks, type ChatLine } from "./session-handoff-lines.ts";
 
-/** The words of a turn, started or not, that lost what it ran on. */
+/**
+ * The words of a turn, started or not, that lost what it ran on, or never ran
+ * as the work was stopped.
+ */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
   [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
+  [TURN_TAKEN_ALONG_REASON]: "session.event.takenAlong",
 };
 
 /**

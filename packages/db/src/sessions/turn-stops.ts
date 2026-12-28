@@ -28,6 +28,8 @@ export const TAKEN_BACK_TURN_STOPS = {
   requester_disabled: "none",
   own_input_stopped: "none",
   wait_turned_off: "none",
+  // The turn that took it along says how it goes (taken-along.ts).
+  taken_along: "none",
   // A person chose to go on without it: the turns after say how that goes.
   operator_start_fresh: "none",
   // The session is not active after, until a person resumes it, or for good.

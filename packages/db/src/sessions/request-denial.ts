@@ -7,25 +7,20 @@ import {
   REQUEST_DENIED,
   type receiptActorOf,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  max,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { pendingRequests, receipts, sessions, turns } from "../schema.ts";
-import { goesOnFromDenial } from "./denial-rest.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  goesOnFromDenial,
+  handedInVain,
+  standingDenials,
+} from "./denial-rest.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { settleRest } from "./taken-along.ts";
 
 /** What a denial needs of the other domains: what a stop of the turn does. */
 export type DenialSources = ContinuationSources & HandingSessionParticipation;
@@ -172,6 +167,7 @@ export async function stopOnDenial(
     },
     sources,
   );
+  await settleRest(tx, session.id);
   await sources.notices.redrawParkedCards(tx, {
     sessionId: session.id,
     requestIds: denied.beside,
@@ -216,51 +212,40 @@ async function goesOnWithWaiting(
 const SHOWN_INPUT_CHARS = 300;
 
 /**
- * What goes ahead of a turn's input when a person denied calls since the turn
- * before this one was handed out; null when none. The denial stopped its turn
- * without a word to the model, so nothing else tells it. A redelivery reads
- * the same.
+ * What goes ahead of a turn's input when calls were denied that no turn before
+ * it was told of for good; null when none. The denial stopped its turn without
+ * a word to the model, so nothing else tells it. While one stands, every turn
+ * says so, whoever's it is; one a routine's run met is told to the turn after
+ * it. A redelivery reads the same.
  */
 export async function deniedLine(
   tx: Database,
   turn: { id: number; sessionId: string },
 ): Promise<string | null> {
+  const session = sql`${turn.sessionId}::uuid`;
   // By when turns were handed out, not by their order: a request can outlive
   // the turns that ran after its own.
-  const since = tx
-    .select({
-      at: sql`coalesce(${max(turns.deliveryStartedAt)}, '-infinity')`,
-    })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, turn.sessionId),
-        ne(turns.id, turn.id),
-        // Handed out after this one, it says nothing of what came before it.
-        lt(
-          turns.deliveryStartedAt,
-          sql`coalesce((SELECT t.delivery_started_at FROM turns t
-            WHERE t.id = ${turn.id}), 'infinity')`,
-        ),
-      ),
-    );
-  const denied = await tx
-    .select({ payload: pendingRequests.payload })
-    .from(pendingRequests)
-    .where(
-      and(
-        eq(pendingRequests.sessionId, turn.sessionId),
-        eq(pendingRequests.settledReason, REQUEST_DENIED),
-        sql`${pendingRequests.answeredAt} > (${since})`,
-      ),
-    )
-    .orderBy(asc(pendingRequests.answeredAt));
+  const handed = sql`coalesce((SELECT t.delivery_started_at FROM turns t
+    WHERE t.id = ${turn.id}), 'infinity')`;
+  const denied = rowsOf<{ payload: { tool: string; input: unknown } }>(
+    await tx.execute(sql`
+      SELECT p.payload FROM pending_requests p
+      WHERE p.session_id = ${session} AND p.settled_reason = ${REQUEST_DENIED}
+        AND (p.request_id IN (
+            SELECT d.request_id ${standingDenials(session, handed)})
+          OR (p.answered_at < ${handed} AND NOT EXISTS (
+            SELECT 1 FROM turns lt WHERE lt.session_id = p.session_id
+              AND lt.delivery_started_at > p.answered_at
+              AND lt.delivery_started_at < ${handed}
+              AND NOT ${handedInVain(sql.raw("lt"))})))
+      ORDER BY p.answered_at`),
+  );
   if (denied.length === 0) return null;
   return [
     "A person refused these calls of yours, and your work was stopped there. None of them ran. Do not make them again, or reach the same end another way, unless a person's message asks for it:",
-    ...denied.map(({ payload }) => {
-      const { tool, input } = payload as { tool: string; input: unknown };
-      return `- ${tool} ${JSON.stringify(input).slice(0, SHOWN_INPUT_CHARS)}`;
-    }),
+    ...denied.map(
+      ({ payload: { tool, input } }) =>
+        `- ${tool} ${JSON.stringify(input).slice(0, SHOWN_INPUT_CHARS)}`,
+    ),
   ].join("\n");
 }

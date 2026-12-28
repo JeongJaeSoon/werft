@@ -861,15 +861,19 @@ describe("what the turn that carries a park on is told stays refused", () => {
     });
   }
 
-  test("a call auto mode refused that a person then denied, in the input that waited with it, until a person's own message starts a turn", async () => {
+  test("a call auto mode refused that a person then denied, in a routine's run that waited with it, until a person's own message starts a turn", async () => {
     const turn = await parked({ classifier });
-    await send(turn.sessionId, "a script's");
+    await send(turn.sessionId, "a routine's");
+    await db
+      .update(turns)
+      .set({ requesterKind: "routine", requesterId: crypto.randomUUID() })
+      .where(eq(turns.message, "a routine's"));
     await sendAs(await person(), turn.sessionId, "and one more thing");
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
 
     const waited = await nextOf(worker);
-    expect(waited.message).toEndWith("a script's");
+    expect(waited.message).toEndWith("a routine's");
     expect(waited.refused_calls).toEqual([
       { input_hash: HASH_A, outcome: "denied" },
     ]);

@@ -89,6 +89,13 @@ export const TURN_CODE_CHANNEL_ARCHIVED_REASON = "code_channel_archived";
  */
 export const TURN_REQUEST_DENIED_REASON = "request_denied";
 
+/**
+ * The terminal reason of a queued turn no person sent, that waited while a
+ * denial held its session: it never runs, and its input went to the agent as
+ * material with the turn of the person's next message.
+ */
+export const TURN_TAKEN_ALONG_REASON = "taken_along";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
   | typeof TURN_REQUEST_DENIED_REASON

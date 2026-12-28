@@ -49,7 +49,6 @@ import {
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import { restsOnDenial } from "./denial-rest.ts";
 import type { AttemptRow } from "./fence.ts";
 import {
   personWaitsOnTurn,
@@ -75,7 +74,11 @@ export function idleWorkerCondition(): SQL {
   return sql`${sessions.admissionState} = 'active'
     AND ${sessions.restoreAttemptId} IS DISTINCT FROM ${workerLaunches.claimedAttemptId}
     AND ${sessions.checkpointPendingReason} IS NULL
-    AND NOT ${turnUnfinished()}`;
+    AND NOT EXISTS (
+      SELECT 1 FROM ${turns}
+      WHERE ${turns.sessionId} = ${sessions.id}
+        AND ${inArray(turns.status, UNFINISHED_TURN_STATUSES)}
+    )`;
 }
 
 /** The later of its launch's reservation and the session's last turn end. */
@@ -135,16 +138,12 @@ function stayedUnsaved(): SQL {
   ), false)`;
 }
 
-/**
- * A turn of the session a launch row is joined to is open, or queued to run:
- * not held back by a rest on a denial.
- */
+/** A turn of the session a launch row is joined to is open or queued. */
 function turnUnfinished(): SQL {
   return sql`EXISTS (
       SELECT 1 FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
         AND ${inArray(turns.status, UNFINISHED_TURN_STATUSES)}
-        AND NOT (${turns.status} = 'queued' AND ${restsOnDenial(sql`${sessions.id}`)})
     )`;
 }
 

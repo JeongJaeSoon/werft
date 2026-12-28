@@ -11,6 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentWaits,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentStore,
   createPostgresSessionControl,
@@ -23,11 +24,14 @@ import {
   users,
 } from "@werft-ai/db";
 import { idOf, person } from "@werft-ai/db/testing/people";
+import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
+import { ANSWER_HANDOFF_TOOL, ASK_GIVER_TOOL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
 import {
+  callTool,
   endLastTurn,
   type HandoffWorld,
   handIn,
@@ -78,6 +82,15 @@ const admissionOf = async (sessionId: string) => {
 
 const turnsIn = (sessionId: string) =>
   db.$count(turns, eq(turns.sessionId, sessionId));
+
+const statusesIn = async (sessionId: string) =>
+  (
+    await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(asc(turns.sequence))
+  ).map(({ status }) => status);
 
 const giverDone = () =>
   endLastTurn(db, world.giverSessionId, "completed", { result: "I asked." });
@@ -352,6 +365,70 @@ describe("work that waits for a person to allow something", () => {
     expect(await lastTold()).toMatch(
       /Not done: "Kim" refused a call of the tool "\w+" that it asked about/,
     );
+  });
+
+  const REFUSED = /Not done: .+ refused a call of the tool "\w+"/;
+
+  /** Work denied with its giver's answer in line, not looked at since. */
+  async function deniedBeforeAnswer() {
+    const { id, sessionId } = await working();
+    const wait = await approvalWait(db, sessionId);
+    await callTool(db, world, sessionId, ASK_GIVER_TOOL, {
+      question: "Gross or net?",
+    });
+    await pass();
+    await callTool(db, world, world.giverSessionId, ANSWER_HANDOFF_TOOL, {
+      handoff_id: id,
+      answer: "Net.",
+    });
+    await giverDone();
+    await pass();
+    expect(await turnsIn(sessionId)).toBe(2);
+    await wait.answer(world.asker, "deny");
+    await wait.stopped();
+    return { id, sessionId };
+  }
+
+  test("denied at work with its giver's answer in line: the answer starts no turn, and the giver is told", async () => {
+    const { id, sessionId } = await deniedBeforeAnswer();
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
+    expect(await lastTold()).toMatch(REFUSED);
+    expect(await statusesIn(sessionId)).toEqual(["interrupted", "cancelled"]);
+  });
+
+  test("ends as the turn it ran last did, not as the input set aside behind it", async () => {
+    const { id, sessionId } = await deniedBeforeAnswer();
+    await db
+      .update(turns)
+      .set({ status: "failed", terminalReason: null })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    await pass();
+    expect(await stands(id)).toBe("ended: failed");
+  });
+
+  test("denied while a wait of its own is open: the giver is told, and the wait ends", async () => {
+    const { id, sessionId, wait } = await parked();
+    const waitId = await armedWait(
+      db,
+      {
+        workspaceId: world.workspaceId,
+        agentId: world.receiver.agentId,
+        releaseId: world.receiver.releaseId,
+        sessionId,
+        asker: world.asker,
+      } as WaitWorld,
+      {},
+    );
+    await wait.answer(world.asker, "deny");
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
+    expect(await lastTold()).toMatch(REFUSED);
+    const [row] = await db
+      .select({ state: agentWaits.state, reason: agentWaits.endReason })
+      .from(agentWaits)
+      .where(eq(agentWaits.id, waitId));
+    expect(row).toEqual({ state: "ended", reason: "place_gone" });
   });
 
   test("stopped for another reason after a denial, says nothing of that denial", async () => {
