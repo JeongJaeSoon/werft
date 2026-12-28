@@ -119,7 +119,7 @@ export const sessionListKo = {
   "session.shareChange.noteWhy":
     "{team}의 기억을 읽은 세션이라, 다른 팀 사람은 읽기만 하고 이어서 부탁하려면 새 세션을 엽니다.",
   "session.shareChange.noteWhyUnnamed":
-    "‘보기만’인 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+    "이어서 대화할 수 없는 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
   "session.shareChange.noteStays":
     "새 세션으로 이어받은 대화는 공유를 거둔 뒤에도 그 사람에게 남습니다.",
   "session.shareChange.noteMemory":
@@ -262,7 +262,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.noteWhy":
     "This session has read the memory of {team}, so people outside it can only read it and open a new session to go on.",
   "session.shareChange.noteWhyUnnamed":
-    "People marked “View only” can only read this session and open a new session to go on.",
+    "People who cannot continue this session can only read it and open a new session to go on.",
   "session.shareChange.noteStays":
     "A conversation someone carried into a new session stays with them after you stop sharing.",
   "session.shareChange.noteMemory":
@@ -404,7 +404,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.noteWhy":
     "{team} のメモリを読んだセッションなので、ほかのチームの人は閲覧のみで、続けて頼むには新しいセッションを開きます。",
   "session.shareChange.noteWhyUnnamed":
-    "「閲覧のみ」の人はこのセッションを読むだけで、続けて頼むには新しいセッションを開きます。",
+    "会話を続けられない人はこのセッションを読むだけで、続けて頼むには新しいセッションを開きます。",
   "session.shareChange.noteStays":
     "新しいセッションに引き継がれた会話は、共有をやめた後もその人に残ります。",
   "session.shareChange.noteMemory":
