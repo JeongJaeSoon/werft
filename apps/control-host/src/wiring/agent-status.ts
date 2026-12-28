@@ -3,6 +3,7 @@ import {
   createPostgresWorkReadStore,
   type Database,
   openWaitsOf,
+  sessionStatusReads,
   type WerftStatusReads,
 } from "@werft-ai/db";
 import { sessionStatusPart } from "@werft-ai/platform";
@@ -37,6 +38,7 @@ export function wireAgentStatus({
         return { routed, modelEndpoint };
       },
       waits: (ask) => openWaitsOf(db, ask),
+      session: sessionStatusReads(db),
     }),
     reads: createPostgresWorkReadStore(db),
   };

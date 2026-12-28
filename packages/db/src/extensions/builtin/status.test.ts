@@ -13,6 +13,7 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "../../sessions/egress-destinations.ts";
+import { sessionStatusReads } from "../../sessions/status-reads.ts";
 import { testWorkerGateway } from "../../testing/gateway.ts";
 import { CATALOG } from "../../testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "../../testing/people.ts";
@@ -44,6 +45,7 @@ const store = () =>
     routesOf: async () => NO_CREDENTIAL_ROUTES,
     minReleaseAgeDays: async () => 7,
     waits: (ask) => openWaitsOf(db, ask),
+    session: sessionStatusReads(db),
   });
 
 /** A session under way, and `get_status` asked in it. */

@@ -133,6 +133,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { turnError } from "./last-turn-error.ts";
 export { lateStarts, stillToStart } from "./late-start.ts";
 export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
@@ -391,13 +392,6 @@ export type {
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
-export {
-  deniedPorts,
-  openApprovals,
-  sessionStandingNow,
-  toldById,
-  toldInSession,
-} from "./status-reads.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,

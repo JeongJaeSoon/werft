@@ -4,8 +4,11 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import type {
+  StatusAddress,
+  StatusApproval,
   StatusAsk,
   StatusConnections,
+  StatusSession,
   StatusStopped,
   StatusSwitch,
   WerftStatusStore,
@@ -23,19 +26,9 @@ import {
   agentReleases,
   agents,
   catalogRepositories,
-  egressBundleEntries,
-  egressBundlePlaces,
   sessions,
   workspaces,
 } from "../../schema.ts";
-import {
-  deniedPorts,
-  openApprovals,
-  placedFor,
-  sessionStandingNow,
-  toldById,
-  toldInSession,
-} from "../../sessions/index.ts";
 import { listAgentApiConnections } from "../api-connections/list.ts";
 import {
   type CredentialRoutes,
@@ -55,9 +48,25 @@ export type WerftStatusReads = {
   routesOf(workspaceId: string): Promise<CredentialRoutes>;
   minReleaseAgeDays(): Promise<number>;
   waits: WerftStatusStore["waits"];
+  session: {
+    told(sessionId: string): Promise<Told[]>;
+    toldById(sessionId: string, id: string): Promise<Told | null>;
+    /** The port each host was last refused at. */
+    deniedPorts(
+      sessionId: string,
+      hosts: readonly string[],
+    ): Promise<ReadonlyMap<string, number>>;
+    openApprovals(sessionId: string): Promise<StatusApproval[]>;
+    standing(sessionId: string): Promise<StatusSession | null>;
+    addresses(agent: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<StatusAddress[]>;
+  };
 };
 
-type Told = Awaited<ReturnType<typeof toldInSession>>[number];
+/** Something stopped in a session, with the names it was stopped for. */
+type Told = Pick<StatusStopped, "error" | "at"> & { names: string[] };
 
 /**
  * WerftStatusStore over the rows of the agent and of the session or thread it
@@ -66,7 +75,7 @@ type Told = Awaited<ReturnType<typeof toldInSession>>[number];
  */
 export function createPostgresWerftStatusStore(
   db: Database,
-  { routesOf, minReleaseAgeDays, waits }: WerftStatusReads,
+  { routesOf, minReleaseAgeDays, waits, session }: WerftStatusReads,
 ): WerftStatusStore {
   const agentRow = async ({ workspaceId, agentId }: StatusAsk) => {
     const [row] = await db
@@ -88,7 +97,7 @@ export function createPostgresWerftStatusStore(
   ): Promise<ReadonlyMap<string, boolean>> {
     if (hosts.length === 0) return new Map();
     const [ports, routes] = await Promise.all([
-      deniedPorts(db, sessionId, hosts),
+      session.deniedPorts(sessionId, hosts),
       routesOf(workspaceId),
     ]);
     const places = [...new Set(hosts)].map((host) => ({
@@ -157,13 +166,13 @@ export function createPostgresWerftStatusStore(
       const { sessionId } = ask;
       return sessionId === null
         ? []
-        : judged(ask, sessionId, await toldInSession(db, sessionId));
+        : judged(ask, sessionId, await session.told(sessionId));
     },
 
     async stoppedOf(ask, id) {
       const { sessionId } = ask;
       if (sessionId === null) return null;
-      const told = await toldById(db, sessionId, id);
+      const told = await session.toldById(sessionId, id);
       if (told === null) return null;
       const [stopped] = await judged(ask, sessionId, [told]);
       return stopped ?? null;
@@ -180,27 +189,7 @@ export function createPostgresWerftStatusStore(
     async addresses(ask) {
       const [agent, entries] = await Promise.all([
         agentRow(ask),
-        db
-          .select({
-            host: egressBundleEntries.host,
-            port: egressBundleEntries.port,
-            kind: egressBundleEntries.kind,
-            methods: egressBundleEntries.methods,
-            pathPatterns: egressBundleEntries.pathPatterns,
-            forWorkspace: sql<boolean>`${egressBundlePlaces.agentId} IS NULL`,
-          })
-          .from(egressBundleEntries)
-          .innerJoin(
-            egressBundlePlaces,
-            eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
-          )
-          .where(
-            and(
-              eq(egressBundleEntries.workspaceId, ask.workspaceId),
-              placedFor(ask.agentId),
-            ),
-          )
-          .orderBy(egressBundleEntries.host, egressBundleEntries.port),
+        session.addresses(ask),
       ]);
       return { entries, publicWebRead: agent?.publicWebRead === true };
     },
@@ -223,12 +212,12 @@ export function createPostgresWerftStatusStore(
       readAgentBudget(db, workspaceId, agentId),
 
     approvals: async ({ sessionId }) =>
-      sessionId === null ? [] : openApprovals(db, sessionId),
+      sessionId === null ? [] : session.openApprovals(sessionId),
 
     waits,
 
     session: async ({ sessionId }) =>
-      sessionId === null ? null : sessionStandingNow(db, sessionId),
+      sessionId === null ? null : session.standing(sessionId),
   };
 }
 

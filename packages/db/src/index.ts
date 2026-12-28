@@ -1250,6 +1250,7 @@ export {
 } from "./sessions/setting-section.ts";
 export * from "./sessions/settings-document.ts";
 export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
+export { sessionStatusReads } from "./sessions/status-reads.ts";
 export * from "./sessions/stop-control.ts";
 export * from "./sessions/storage-counter-check.ts";
 export { endHandedSession } from "./sessions/system-terminate.ts";

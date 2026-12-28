@@ -1,6 +1,7 @@
 import { agentErrorIdOf } from "@werft-ai/contracts/agent-error";
 import {
   approverRule,
+  type StatusAddress,
   type StatusApproval,
   type StatusSession,
 } from "@werft-ai/platform";
@@ -10,12 +11,15 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  egressBundleEntries,
+  egressBundlePlaces,
   egressDenials,
   pendingRequests,
   sessions,
   toldErrors,
   turns,
 } from "../schema.ts";
+import { placedFor } from "./egress-bundle-match.ts";
 import { answerable } from "./pending-status.ts";
 
 // What a session's agent reads of the session's own standing.
@@ -37,12 +41,8 @@ async function toldWhere(db: Database, sessionId: string, which?: SQL) {
   }));
 }
 
-/** The latest things stopped in the session, the newest first. */
-export const toldInSession = (db: Database, sessionId: string) =>
-  toldWhere(db, sessionId);
-
 /** The one of them the agent was given this `id` of. */
-export async function toldById(db: Database, sessionId: string, id: string) {
+async function toldById(db: Database, sessionId: string, id: string) {
   const [found] = await toldWhere(
     db,
     sessionId,
@@ -55,7 +55,7 @@ export async function toldById(db: Database, sessionId: string, id: string) {
 }
 
 /** The port each host was last refused at in the session. */
-export async function deniedPorts(
+async function deniedPorts(
   db: Database,
   sessionId: string,
   hosts: readonly string[],
@@ -88,7 +88,7 @@ function whatOf(payload: unknown): string {
 }
 
 /** The requests of the session a person can answer now, the oldest first. */
-export async function openApprovals(
+async function openApprovals(
   db: Database,
   sessionId: string,
 ): Promise<StatusApproval[]> {
@@ -133,7 +133,7 @@ export async function openApprovals(
   });
 }
 
-export async function sessionStandingNow(
+async function standingNow(
   db: Database,
   sessionId: string,
 ): Promise<StatusSession | null> {
@@ -152,3 +152,39 @@ export async function sessionStandingNow(
   const { lastTurnAt, updatedAt, ...standing } = row;
   return { ...standing, lastActiveAt: lastTurnAt ?? updatedAt };
 }
+
+const placedAddresses = (
+  db: Database,
+  { workspaceId, agentId }: { workspaceId: string; agentId: string },
+): Promise<StatusAddress[]> =>
+  db
+    .select({
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+      kind: egressBundleEntries.kind,
+      methods: egressBundleEntries.methods,
+      pathPatterns: egressBundleEntries.pathPatterns,
+      forWorkspace: sql<boolean>`${egressBundlePlaces.agentId} IS NULL`,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(eq(egressBundleEntries.workspaceId, workspaceId), placedFor(agentId)),
+    )
+    .orderBy(egressBundleEntries.host, egressBundleEntries.port);
+
+export const sessionStatusReads = (db: Database) => ({
+  /** The latest things stopped in the session, the newest first. */
+  told: (sessionId: string) => toldWhere(db, sessionId),
+  toldById: (sessionId: string, id: string) => toldById(db, sessionId, id),
+  deniedPorts: (sessionId: string, hosts: readonly string[]) =>
+    deniedPorts(db, sessionId, hosts),
+  openApprovals: (sessionId: string) => openApprovals(db, sessionId),
+  standing: (sessionId: string) => standingNow(db, sessionId),
+  /** Every address placed for the agent, or for its whole workspace. */
+  addresses: (agent: { workspaceId: string; agentId: string }) =>
+    placedAddresses(db, agent),
+});
