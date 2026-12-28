@@ -29,6 +29,7 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   keepGivenToTool,
   keepMetAddresses,
+  keepSentAddresses,
   sessionMetAddress,
   type WebAddressSource,
 } from "./web-addresses.ts";
@@ -166,9 +167,22 @@ test("no other agent's session or talk keeps an address", async () => {
   const opened = dmWork(db, other);
   await opened.effects(theirs).spawn(turnId);
   const [thread] = await opened.threadsOf(theirs);
-  await opened.saidInThread(theirs, thread?.session_id as string, A);
+  const sessionId = thread?.session_id as string;
+  await opened.saidInThread(theirs, sessionId, A);
+  await keepSentAddresses(db, { sessionId, requesterId: theirs.userId }, [A]);
+  await engineWrote(sessionId, { type: "text", text: A });
   await keepAnsweredAddresses(db, turnId, A);
   expect(await kept(theirs.userId)).toEqual([]);
+});
+
+test("what goes into a session in no one's name, or another's, is not its person's words", async () => {
+  const { sessionId, met } = await session();
+  for (const requesterId of [null, (await world.person()).userId]) {
+    await keepSentAddresses(db, { sessionId, requesterId }, [A]);
+    expect(await met(A)).toBe(false);
+  }
+  await keepSentAddresses(db, { sessionId, requesterId: dm.userId }, [A]);
+  expect(await met(A)).toBe(true);
 });
 
 const kept = (personId: string) =>
