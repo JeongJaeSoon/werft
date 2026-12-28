@@ -16,6 +16,18 @@ export const outputsKo = {
   "session.outputs.lines": "{count}줄",
   "session.outputs.lines.one": "1줄",
   "session.outputs.empty": "아직 결과물이 없습니다.",
+  "session.outputs.withheld.session_request":
+    "세션을 시작한 글이 Slack에서 삭제됨",
+  "session.outputs.withheld.session_request.files":
+    "이 세션의 파일과 첨부 파일은 아무도 내려받을 수 없습니다. 만든 파일과 웹에서 건넨 파일은 서버에 남아 있습니다.",
+  "session.outputs.withheld.later_request": "요청한 글이 Slack에서 삭제됨",
+  "session.outputs.withheld.later_request.files":
+    "삭제된 요청과 관련됐을 수 있는 파일은 아무도 내려받을 수 없습니다. 만든 파일과 웹에서 건넨 파일은 서버에 남아 있습니다.",
+  "session.outputs.withheld.copied_request":
+    "복제하기 전 세션에서 요청한 글이 Slack에서 삭제됨",
+  "session.outputs.withheld.copied_request.files":
+    "그 요청과 관련됐을 수 있는 파일은 이 세션에서도 아무도 내려받을 수 없습니다. 만든 파일은 서버에 남아 있습니다.",
+  "session.outputs.withheld.name": "이름을 표시하지 않는 파일",
   "session.achievements.title": "성과",
   "session.achievements.description":
     "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, 결과 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
@@ -129,6 +141,19 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.outputs.lines": "{count}行",
   "session.outputs.lines.one": "1行",
   "session.outputs.empty": "まだ成果物はありません。",
+  "session.outputs.withheld.session_request":
+    "このセッションを開始したメッセージが Slack で削除済み",
+  "session.outputs.withheld.session_request.files":
+    "このセッションのファイルと添付ファイルは、誰もダウンロードできません。作成したファイルと Web で渡したファイルはサーバーに残っています。",
+  "session.outputs.withheld.later_request":
+    "依頼のメッセージが Slack で削除済み",
+  "session.outputs.withheld.later_request.files":
+    "削除された依頼に関連する可能性があるファイルは、誰もダウンロードできません。作成したファイルと Web で渡したファイルはサーバーに残っています。",
+  "session.outputs.withheld.copied_request":
+    "複製元のセッションの依頼メッセージが Slack で削除済み",
+  "session.outputs.withheld.copied_request.files":
+    "その依頼に関連する可能性があるファイルは、このセッションでも誰もダウンロードできません。作成したファイルはサーバーに残っています。",
+  "session.outputs.withheld.name": "名前を表示しないファイル",
   "session.achievements.title": "成果",
   "session.achievements.description":
     "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、結果ファイルや会話が根拠の成果は確認すると集計されます。",
@@ -247,6 +272,18 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.outputs.lines": "{count} lines",
   "session.outputs.lines.one": "1 line",
   "session.outputs.empty": "No outputs yet.",
+  "session.outputs.withheld.session_request":
+    "The message that started this session was deleted in Slack",
+  "session.outputs.withheld.session_request.files":
+    "No one can download this session's files or attachments. The files it made and those handed over on the web are still on the server.",
+  "session.outputs.withheld.later_request": "A request was deleted in Slack",
+  "session.outputs.withheld.later_request.files":
+    "No one can download files that may belong to the deleted request. The files made and those handed over on the web are still on the server.",
+  "session.outputs.withheld.copied_request":
+    "A request in the session this one was copied from was deleted in Slack",
+  "session.outputs.withheld.copied_request.files":
+    "No one can download files that may belong to that request here either. The files made are still on the server.",
+  "session.outputs.withheld.name": "File whose name is not shown",
   "session.achievements.title": "Achievements",
   "session.achievements.description":
     "Judged by the workspace's achievement rules. Achievements from pull requests and reviews count at once; those from result files or the conversation count once confirmed.",

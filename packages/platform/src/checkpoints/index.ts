@@ -18,3 +18,4 @@ export type {
 export { sessionObjectPrefix } from "./checkpoint-service.ts";
 export { own } from "./checkpoint-support.ts";
 export { checkpointPendingReason } from "./durability.ts";
+export type { WithheldFilesReader } from "./ports/withheld-files.ts";

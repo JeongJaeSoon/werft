@@ -39,6 +39,7 @@ import {
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
+  Lock,
   MessageSquare,
 } from "lucide-react";
 import { useEffect } from "react";
@@ -430,15 +431,18 @@ function ChangedFileRow({ file }: { readonly file: ChangedFile }) {
 function SessionChangedFiles({
   session,
   changed,
+  withheld,
 }: {
   readonly session: SessionDetail;
   readonly changed: ReturnType<typeof useChangedFiles>;
+  /** The tab says why files are missing, so this does not guess at it. */
+  readonly withheld: boolean;
 }) {
   const { t } = useI18n();
   const error = useKeptFailure(changed, `changed:${session.id}`);
   const files = changed.data?.files ?? [];
   const failed = error && !isApiError(error, "NOT_FOUND");
-  const partial = changed.data?.partial === true;
+  const partial = !withheld && changed.data?.partial === true;
   if (!failed && files.length === 0 && !partial) return null;
   return (
     <section aria-label={t("session.outputs.changedFiles")} className="min-w-0">
@@ -586,21 +590,39 @@ export function SessionOutputsPanel({
   useEffect(() => onSummary?.({ count, refused }), [onSummary, count, refused]);
   const files = <SessionOutputs session={session} />;
   const repository = hasRepository(session);
+  const withheld = outputs.data?.withheld ?? null;
   return (
     <>
       {/* One list across its parts: a line under every row but the last. */}
       <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
         {repository ? null : files}
-        <SessionChangedFiles session={session} changed={changed} />
+        <SessionChangedFiles
+          session={session}
+          changed={changed}
+          withheld={withheld !== null}
+        />
         <SessionPullRequests session={session} outcomes={outcomes} />
         <SessionGitHubWork session={session} work={work} />
         {repository ? files : null}
+        {withheld === null ? null : (
+          <OutputRows>
+            <OutputRow
+              icon={Lock}
+              title={
+                <span className="block whitespace-normal font-normal text-muted-foreground">
+                  {t(`session.outputs.withheld.${withheld}`)}
+                </span>
+              }
+              meta={t(`session.outputs.withheld.${withheld}.files`)}
+            />
+          </OutputRows>
+        )}
       </div>
       <SessionAchievements session={session} />
       <SessionGitHubRefusals session={session} />
       <SessionAttribution session={session} />
       {/* Only once every list answered empty: a slow or failed one is not "none". */}
-      {count === 0 ? (
+      {count === 0 && withheld === null ? (
         <Text variant="meta">{t("session.outputs.empty")}</Text>
       ) : null}
     </>

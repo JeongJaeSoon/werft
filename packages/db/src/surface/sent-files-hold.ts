@@ -8,6 +8,7 @@ import {
   sessionHiddenByAdmin,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { withheldFilesOf } from "./withheld-files.ts";
 
 /**
  * What holds back the files of turn `turn` of link `link`'s session, whatever
@@ -33,14 +34,22 @@ const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(
 
 export async function sentFilesHeld(
   db: Database,
-  { linkId, turn }: { linkId: string } & Pick<SentFilesOf, "turn">,
+  { linkId, sessionId, turn }: { linkId: string } & SentFilesOf,
 ): Promise<SentFilesHeld | null> {
-  const [row] = rowsOf<{ held: SentFilesHeld | null }>(
-    await db.execute(
-      sql`SELECT ${heldOf(sql`${linkId}::uuid`, sql`${turn}::int`)} AS held`,
-    ),
+  const [row] = rowsOf<{ held: SentFilesHeld | null; paths: string[] }>(
+    await db.execute(sql`
+      SELECT ${heldOf(sql`${linkId}::uuid`, sql`${turn}::int`)} AS held,
+        ARRAY(SELECT path FROM session_sent_files
+          WHERE session_id = ${sessionId}::uuid AND turn_sequence = ${turn})
+          AS paths`),
   );
-  return row?.held ?? null;
+  if (row?.held) return row.held;
+  // They go up together, so one that nobody is given keeps the others back.
+  const withheld = await withheldFilesOf(db, sessionId);
+  return withheld.turn(turn) ||
+    row?.paths.some((path) => withheld.output(path, { turn }) !== null)
+    ? "gone"
+    : null;
 }
 
 // The keys sentFilesPostKey and sentFilesNoticeKey write.

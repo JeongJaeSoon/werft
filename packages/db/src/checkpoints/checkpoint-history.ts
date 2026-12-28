@@ -19,10 +19,15 @@ import {
 /**
  * A session's checkpoints, newest first, each with what it changed against
  * the revision it was built on. One read-only snapshot, so the pointer, the
- * retired threshold and the rows agree.
+ * retired threshold and the rows agree. A changed file that `withheldChanges`
+ * tells of is counted and not named.
  */
 export function createCheckpointHistorySource(
   db: Database,
+  withheldChanges: (
+    tx: Database,
+    sessionId: string,
+  ) => Promise<(revision: number, path: string) => boolean>,
 ): CheckpointHistorySource {
   return {
     async listCheckpoints(sessionId, query: ListSessionCheckpointsQuery) {
@@ -84,13 +89,23 @@ export function createCheckpointHistorySource(
                     asc(checkpointFileChanges.revision),
                     asc(checkpointFileChanges.position),
                   );
+          const withheld =
+            files.length === 0
+              ? () => false
+              : await withheldChanges(tx, sessionId);
           const last = page[page.length - 1];
           return {
             session_id: sessionId,
             current_revision: session.current,
             items: page.map((row) => {
               const listed = files
-                .filter((file) => file.revision === row.revision)
+                .filter(
+                  (file) =>
+                    file.revision === row.revision &&
+                    ![file.path, file.previousPath].some(
+                      (path) => path !== null && withheld(file.revision, path),
+                    ),
+                )
                 .map((file) => ({
                   path: file.path,
                   previous_path: file.previousPath,

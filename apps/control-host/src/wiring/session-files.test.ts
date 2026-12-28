@@ -109,6 +109,7 @@ function stage(
               bytes: 8,
               sha256: "a".repeat(64),
               stored: marked,
+              turn: 1,
             }
           : null,
       markStored: async () => {

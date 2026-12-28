@@ -1533,7 +1533,10 @@ describe("reading outputs", () => {
   }
 
   test("a session without a committed checkpoint has none", async () => {
-    expect(await service.readOutputs(sessionId)).toEqual({ status: "none" });
+    expect(await service.readOutputs(sessionId)).toEqual({
+      status: "none",
+      withheld: null,
+    });
     expect(await service.openOutput(sessionId, "out/report.md")).toEqual({
       status: "missing",
     });
@@ -1545,6 +1548,67 @@ describe("reading outputs", () => {
       status: "ready",
       revision: 0,
       outputs: [report, tooLarge],
+      withheld: null,
+    });
+  });
+
+  test("a verified checkpoint says which outputs it changed since the one before", async () => {
+    const { report } = await commitReport();
+    const part = await upload(`${prefix}mirror/part-1.jsonl`, encode("b\n"));
+    const bytes = encode("new\n");
+    const made = await upload(
+      `${attemptDirectory(1)}outputs/${sha256(bytes)}`,
+      bytes,
+    );
+    const { checkpoint } = await publish(1, [part], (manifest) => ({
+      ...manifest,
+      outputs: [
+        report,
+        { ...tooLarge, bytes: 1 + tooLarge.bytes },
+        { ...made, path: "out/new.md" },
+      ],
+    }));
+    expect(
+      await service.verifyAttemptManifest({ checkpoint, fence }),
+    ).toMatchObject({
+      status: "verified",
+      changedOutputs: ["out/video.mp4", "out/new.md"],
+    });
+  });
+
+  test("[보안] a withheld output is neither listed nor opened, and says why", async () => {
+    const { report } = await commitReport();
+    const asked: unknown[] = [];
+    const guarded = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objectProtection: "unversioned",
+      objects,
+      store: checkpoints.store,
+      withheld: {
+        withheldFiles: async () => ({
+          ofTurns: null,
+          turn: () => false,
+          output(path, of) {
+            asked.push([path, of]);
+            return path === report.path ? "later_request" : null;
+          },
+        }),
+      },
+      workspaceBundles: structuralBundleVerifier,
+    });
+    expect(await guarded.readOutputs(sessionId)).toEqual({
+      status: "ready",
+      revision: 0,
+      outputs: [tooLarge],
+      withheld: "later_request",
+    });
+    // The key tells the revision that wrote the file; one not kept has none.
+    expect(asked).toEqual([
+      [report.path, { key: report.key }],
+      [tooLarge.path, {}],
+    ]);
+    expect(await guarded.openOutput(sessionId, report.path)).toEqual({
+      status: "missing",
     });
   });
 

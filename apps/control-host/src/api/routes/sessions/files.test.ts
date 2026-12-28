@@ -43,6 +43,9 @@ const objects = new Map<string, Uint8Array>();
 /** Who may read `SESSION` and `OTHER_SESSION` now. */
 let readers: string[];
 let storeDown = false;
+/** What a request deleted in Slack takes from everyone. */
+let withheldTurns: number[] = [];
+let withheldPaths: string[] = [];
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -63,10 +66,19 @@ beforeAll(async () => {
       },
     },
     store: schema.createPostgresMessageFiles(db),
+    withheld: {
+      withheldFiles: async () => ({
+        ofTurns: null,
+        turn: (sequence) => withheldTurns.includes(sequence),
+        output: (path) =>
+          withheldPaths.includes(path) ? "later_request" : null,
+      }),
+    },
     handed: {
       handed: async (sessionId, fileId) =>
         sessionId === SESSION && fileId === HANDED
           ? {
+              turn: 1,
               path: "out/page.html",
               bytes: 4,
               object: { key: "handed", version: "v1" },
@@ -213,6 +225,30 @@ test("[보안] a file is given to those who may read its session, and by that se
     expect(response.status).toBe(404);
     expect(await codeOf(response)).toBe("NOT_FOUND");
   }
+});
+
+test("[보안] a file of a request deleted in Slack is given to nobody, whoever uploaded it, and stays in store", async () => {
+  readers = [PERSON];
+  objects.set("handed", new TextEncoder().encode("<p/>"));
+  const { id } = await uploaded("mine");
+  await taken(id);
+  const status = async () => [
+    (await download(id)).status,
+    (await download(HANDED)).status,
+  ];
+  expect(await status()).toEqual([200, 200]);
+  const kept = [...objects.keys()];
+  try {
+    withheldPaths = ["out/page.html"];
+    expect(await status()).toEqual([200, 404]);
+    withheldPaths = [];
+    withheldTurns = [1];
+    expect(await status()).toEqual([404, 404]);
+  } finally {
+    withheldPaths = [];
+    withheldTurns = [];
+  }
+  expect([...objects.keys()]).toEqual(kept);
 });
 
 test("[보안] only a person signed in to the console uploads", async () => {

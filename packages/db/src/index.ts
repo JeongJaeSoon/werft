@@ -1,4 +1,7 @@
-import { egressDenialMethodSchema } from "@werft-ai/contracts";
+import {
+  egressDenialMethodSchema,
+  type SessionAchievement,
+} from "@werft-ai/contracts";
 import type {
   AgentStore,
   ApiConnectionRequestStore,
@@ -22,6 +25,7 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
+import { createCheckpointHistorySource as createCheckpointHistoryWith } from "./checkpoints/checkpoint-history.ts";
 import {
   conversationTurnEnded,
   recordTurnMemoryFolders,
@@ -204,6 +208,11 @@ import {
   tellNoWaitInDm,
 } from "./surface/wait-notices.ts";
 import {
+  withheldChanges,
+  withoutWithheldFiles,
+  withoutWithheldNames,
+} from "./surface/withheld-files.ts";
+import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
   createPostgresSessionRestartStore as createSessionRestartStoreWith,
@@ -260,7 +269,6 @@ export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
-export * from "./checkpoints/checkpoint-history.ts";
 export {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -699,6 +707,7 @@ export const createPostgresSessionReader = (
       withUnsentFiles,
       withMessageFiles,
       withSentFiles,
+      withoutWithheldFiles,
     ]) {
       found = await read(db, sessionId, found);
     }
@@ -1156,9 +1165,40 @@ export const createPostgresSessionPurge = (
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
 
-/** The achievement judgments: a session with a deleted source is not judged. */
-export const createPostgresAchievementJudgments = (db: Database) =>
-  createAchievementJudgmentsWith(db, sessionSources);
+/** A session's checkpoints, which name no file that nobody is given. */
+export const createCheckpointHistorySource = (db: Database) =>
+  createCheckpointHistoryWith(db, withheldChanges);
+
+/**
+ * The achievement judgments: a session with a deleted source is not judged,
+ * and a file that nobody is given is not named.
+ */
+export const createPostgresAchievementJudgments = (
+  db: Database,
+): ReturnType<typeof createAchievementJudgmentsWith> => {
+  const store = createAchievementJudgmentsWith(db, sessionSources);
+  const named = async (items: readonly SessionAchievement[]) =>
+    (await withoutWithheldNames(db, items)).map((item) =>
+      item.title === null
+        ? { ...item, evidence_id: null, payload: null }
+        : item,
+    );
+  return {
+    ...store,
+    async list(ownerId, sessionId, viewer) {
+      const listed = await store.list(ownerId, sessionId, viewer);
+      return listed && { ...listed, items: await named(listed.items) };
+    },
+    async review(input) {
+      const result = await store.review(input);
+      if (result.outcome !== "reviewed") return result;
+      const [achievement = result.achievement] = await named([
+        result.achievement,
+      ]);
+      return { ...result, achievement };
+    },
+  };
+};
 
 /** The judge's calls, of the sessions that are judged alone. */
 export const createPostgresJudgmentEgress = (db: Database) =>
@@ -1383,6 +1423,7 @@ export * from "./surface/thread-posts.ts";
 export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
 export * from "./surface/welcome-due.ts";
+export { createWithheldFilesReader } from "./surface/withheld-files.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";
 export * from "./usage/metrics-reader.ts";

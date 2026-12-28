@@ -787,7 +787,8 @@ export const usageAchievementsResponseSchema = z
             hidden: z.literal(false),
             session_id: sessionIdSchema,
             session_title: z.string().nullable(),
-            title: z.string(),
+            // Null for a file nobody is given since its request was deleted.
+            title: z.string().nullable(),
             link: z.string(),
           })
           .strict(),

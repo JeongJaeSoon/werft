@@ -206,6 +206,7 @@ function copiedCheckpoint(forkId: string): ForkedCheckpoint {
     model: TEST_MODEL,
     outputs: [{ bytes: 7, key }],
     outputsDigest: digest(),
+    outputPaths: ["out/a.md"],
     runtime: RUNTIME,
     runtimeProfileScheme: 2,
     transcriptBytes: 1234,
@@ -549,6 +550,7 @@ describe("opening a fork's session", () => {
         transcriptBytes: 1234,
         outputsRecorded: true,
         outputsDigest: fork.checkpoint.outputsDigest,
+        changedOutputs: ["out/a.md"],
         collectedAt: null,
       },
     ]);
@@ -573,6 +575,8 @@ describe("opening a fork's session", () => {
       firstInput: null,
       origin: null,
     });
+    // A purge of the session leaves this row: it keeps no file name.
+    expect(JSON.stringify(row)).not.toContain("out/a.md");
     expect(row.settledAt).not.toBeNull();
     // The source is read, never written.
     expect(origin?.checkpointRevision).toBe(0);

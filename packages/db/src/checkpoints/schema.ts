@@ -71,6 +71,10 @@ export const checkpoints = pgTable(
     // checkpointOutputsDigest of the manifest's out/ list, recorded with
     // outputs_recorded; null when it names no file or was not recorded.
     outputsDigest: text("outputs_digest"),
+    // The out/ paths new or changed since the revision right before, which
+    // tell whose request a file came of; of a fork's first, all it was given.
+    // Null when that revision could not be read, and from before the column.
+    changedOutputs: text("changed_outputs").array(),
     // The attempt that committed it; null on rows from before the column.
     attemptId: text("attempt_id"),
     // What the revision changed against the one it was built on, as git

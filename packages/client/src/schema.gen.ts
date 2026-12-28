@@ -16266,7 +16266,7 @@ export interface components {
                 rule_family_id: string;
                 /** Format: uuid */
                 type_id: string;
-                title: string;
+                title: string | null;
                 link: string;
                 /** @enum {string} */
                 evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
@@ -16348,7 +16348,7 @@ export interface components {
                 rule_family_id: string;
                 /** Format: uuid */
                 type_id: string;
-                title: string;
+                title: string | null;
                 link: string;
                 /** @enum {string} */
                 evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
@@ -20249,7 +20249,7 @@ export interface components {
                 /** Format: uuid */
                 session_id: string;
                 session_title: string | null;
-                title: string;
+                title: string | null;
                 link: string;
             }[];
         };
@@ -20885,6 +20885,8 @@ export interface components {
                 /** @description Its line count when it is text. Null for a binary or omitted file and for one its checkpoint did not count. Absent from a server older than the field. */
                 lines?: number | null;
             }[];
+            /** @description Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. Null when every file is given. Absent from a server older than the field. */
+            withheld?: ("session_request" | "later_request" | "copied_request") | null;
         };
         UploadFileResponse: {
             id: string;

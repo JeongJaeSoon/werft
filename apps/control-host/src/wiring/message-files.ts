@@ -1,6 +1,7 @@
 import {
   createPostgresHandedFiles,
   createPostgresMessageFiles,
+  createWithheldFilesReader,
   type Database,
 } from "@werft-ai/db";
 import { createMessageFileService } from "@werft-ai/platform";
@@ -30,6 +31,7 @@ export function registerFileRoutes(
       sessions,
       store: createPostgresMessageFiles(db),
       handed: createPostgresHandedFiles(db),
+      withheld: createWithheldFilesReader(db),
       objects,
       tempRoot: scratchDirectory(process.env, "werft-message-files"),
     }),

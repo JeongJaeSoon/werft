@@ -81,6 +81,8 @@ export type CommitCheckpointInput = {
   outputs?: readonly CheckpointOutputObject[];
   /** The verified manifest's out/ list digest, recorded on its row. */
   outputsDigest?: string | null;
+  /** The verifier's `changedOutputs`, recorded on its row. */
+  changedOutputs?: readonly string[] | undefined;
   /** The verified manifest's runtime fingerprint, recorded on its row. */
   runtime?: RuntimeFingerprint;
   /** What git counted the revision changed, recorded beside its row. */
@@ -151,6 +153,7 @@ export async function finalizeCheckpoint(
     ),
     outputs: checkpointOutputObjects(verdict.manifest.outputs),
     outputsDigest: checkpointOutputsDigest(verdict.manifest.outputs),
+    changedOutputs: verdict.changedOutputs,
     runtime: verdict.manifest.runtime,
   });
 }

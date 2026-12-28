@@ -327,7 +327,8 @@ export type UsageRecentAchievementRecord = {
   sessionTitle: string | null;
   ruleId: string;
   ruleTitle: string;
-  title: string;
+  /** Null for a file nobody is given. */
+  title: string | null;
   link: string;
   evidenceKind:
     | "github_pull_request"

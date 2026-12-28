@@ -12,6 +12,8 @@ export type NewMessageFile = MessageFileOwner & {
 export type StoredMessageFile = Omit<NewMessageFile, "userId"> & {
   /** The session has its own copy. */
   stored: boolean;
+  /** The turn that took the message. */
+  turn: number;
 };
 
 /** The files people upload in the console to go with their messages. */
@@ -43,6 +45,7 @@ export interface MessageFileStore {
 
 /** A file an agent handed over with its answer, as its session keeps it. */
 export type HandedFile = {
+  turn: number;
   path: string;
   bytes: number;
   object: { key: string; version: string | null };

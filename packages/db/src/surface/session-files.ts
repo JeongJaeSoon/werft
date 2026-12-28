@@ -13,6 +13,7 @@ import {
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
 // input (`slack_post_authors.files`, and `slack_held_files` for those no
@@ -83,6 +84,7 @@ export function createPostgresSessionFiles(db: Database) {
      * parked one on, that one's.
      */
     async upToTurn(sessionId: string, turn: number): Promise<TurnFile[]> {
+      const stands = await standingTurns(db, sessionId);
       const rows = rowsOf<{ id: string; name: string | null; own: boolean }>(
         await db.execute(sql`
           SELECT id, max(name) AS name, bool_or(sequence = ${turn}
@@ -92,6 +94,7 @@ export function createPostgresSessionFiles(db: Database) {
               WHERE t.session_id = ${sessionId}::uuid
                 AND t.sequence = ${turn})) AS own
           FROM (${filesOf(idOf(sessionId))}) f WHERE sequence <= ${turn}
+            AND ${stands(sql`sequence`)}
           GROUP BY id ORDER BY min(ts), min(position), id`),
       );
       return rows.map(({ id, name, own }) => ({
@@ -102,7 +105,8 @@ export function createPostgresSessionFiles(db: Database) {
     },
     /**
      * Whose app reads the file, or why nobody's does, when every message of
-     * the session that has it holds it; null for one no message has.
+     * the session that has it holds it; null for one no message has, or only
+     * one of a deleted request.
      */
     async reader(
       sessionId: string,
@@ -112,6 +116,7 @@ export function createPostgresSessionFiles(db: Database) {
       agentId: string;
       held: TurnFileHeld | null;
     } | null> {
+      const stands = await standingTurns(db, sessionId);
       const [row] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -121,7 +126,8 @@ export function createPostgresSessionFiles(db: Database) {
           SELECT f.workspace_id, r.agent_id, f.held
           FROM (${filesOf(idOf(sessionId))}) f
           JOIN agent_releases r ON r.id = f.agent_release_id
-          WHERE f.id = ${fileId} ORDER BY f.held NULLS FIRST LIMIT 1`),
+          WHERE f.id = ${fileId} AND ${stands(sql`f.sequence`)}
+          ORDER BY f.held NULLS FIRST LIMIT 1`),
       );
       return row === undefined
         ? null

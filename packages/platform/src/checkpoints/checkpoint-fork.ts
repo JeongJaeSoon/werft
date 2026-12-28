@@ -188,6 +188,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       model: fork.source.model,
       outputs: checkpointOutputObjects(manifest.outputs),
       outputsDigest: checkpointOutputsDigest(manifest.outputs),
+      outputPaths: (manifest.outputs ?? []).map(({ path }) => path),
       runtime: manifest.runtime,
       runtimeProfileScheme: fork.source.runtimeProfileScheme,
       transcriptBytes: transcriptBytes(transcriptParts(manifest.transcripts)),

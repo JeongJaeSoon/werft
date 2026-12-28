@@ -570,6 +570,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    changedOutputs?: readonly string[] | undefined;
     remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },
@@ -609,6 +610,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
@@ -2542,6 +2544,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointOutputsDigest === undefined
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
+            changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
             ...(input.checkpointRuntime === undefined
               ? {}
@@ -2848,6 +2851,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointOutputsDigest === undefined
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
+          changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
           ...(input.checkpointRuntime === undefined
             ? {}

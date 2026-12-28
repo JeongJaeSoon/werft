@@ -54,6 +54,8 @@ export type ForkedCheckpoint = {
   model: string | null;
   outputs: { bytes: number; key: string }[];
   outputsDigest: string | null;
+  /** Every out/ path it takes; absent in a copy settled before it was read. */
+  outputPaths?: string[];
   runtime: RuntimeFingerprint;
   runtimeProfileScheme: number | null;
   transcriptBytes: number;

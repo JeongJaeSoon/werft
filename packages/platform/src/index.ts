@@ -306,6 +306,7 @@ export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
 export * from "./checkpoints/ports/session-fork-store.ts";
+export * from "./checkpoints/ports/withheld-files.ts";
 export * from "./extensions/ports/extension-bundle-store.ts";
 export * from "./extensions/ports/skill-default-install-store.ts";
 export * from "./extensions/ports/skill-git-source-store.ts";

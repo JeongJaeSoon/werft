@@ -1,4 +1,5 @@
-import { storedOutputs } from "@werft-ai/runtime-core";
+import { FILES_WITHHELD_VALUES, type FilesWithheld } from "@werft-ai/contracts";
+import { type CheckpointOutput, storedOutputs } from "@werft-ai/runtime-core";
 import type {
   CheckpointCore,
   SessionOutputBodyResult,
@@ -6,13 +7,22 @@ import type {
 } from "./checkpoint-service.ts";
 
 export function checkpointOutputs(core: CheckpointCore) {
-  const { committedManifest, objects, pinnedVersion, store, verifiedBody } =
-    core;
+  const {
+    committedManifest,
+    deps,
+    objects,
+    pinnedVersion,
+    store,
+    verifiedBody,
+  } = core;
   async function committedOutputs(
     sessionId: string,
   ): Promise<SessionOutputsResult> {
+    const files = await deps.withheld?.withheldFiles(sessionId);
     const pointer = await store.readPointer(sessionId);
-    if (pointer === null) return { status: "none" };
+    if (pointer === null) {
+      return { status: "none", withheld: files?.ofTurns ?? null };
+    }
     const manifest = await committedManifest(pointer);
     if (manifest === undefined) {
       return {
@@ -20,18 +30,32 @@ export function checkpointOutputs(core: CheckpointCore) {
         reason: `the manifest of checkpoint revision ${pointer.revision} is missing, damaged or unreadable`,
       };
     }
+    const outputs: CheckpointOutput[] = [];
+    const reasons = new Set<FilesWithheld | null>([files?.ofTurns ?? null]);
+    for (const output of manifest.outputs ?? []) {
+      const reason =
+        files?.output(
+          output.path,
+          "omitted" in output ? {} : { key: output.key },
+        ) ?? null;
+      reasons.add(reason);
+      if (reason === null) outputs.push(output);
+    }
     return {
       status: "ready",
       revision: pointer.revision,
-      outputs: manifest.outputs ?? [],
+      outputs,
+      withheld:
+        FILES_WITHHELD_VALUES.find((reason) => reasons.has(reason)) ?? null,
     };
   }
 
   return {
     /**
-     * The `out/` files the pointer's own checkpoint lists. Finalize verified
-     * and held every stored one before the pointer could name it, so only
-     * the manifest is read again here, by its pinned version and digest.
+     * The `out/` files the pointer's own checkpoint lists, but for those a
+     * deleted request withholds. Finalize verified and held every stored one
+     * before the pointer could name it, so only the manifest is read again
+     * here, by its pinned version and digest.
      */
     readOutputs: committedOutputs,
 

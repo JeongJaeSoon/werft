@@ -419,6 +419,7 @@ export async function openFork(
   sessionId: string,
 ): Promise<void> {
   const { copied } = fork;
+  const { outputPaths, ...settled } = copied;
   await tx.insert(checkpoints).values({
     sessionId,
     revision: FORK_REVISION,
@@ -434,6 +435,7 @@ export async function openFork(
     runtimeProfileScheme: copied.runtimeProfileScheme,
     outputsRecorded: true,
     outputsDigest: copied.outputsDigest,
+    changedOutputs: outputPaths ?? null,
     // The copied manifest keeps the source's remote base, so its row does.
     remoteBaseCommit: sql`(SELECT ${checkpoints.remoteBaseCommit} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`,
   });
@@ -482,6 +484,8 @@ export async function openFork(
       updatedAt: DB_NOW,
       firstInput: null,
       origin: null,
+      // The paths are the checkpoint row's now, which a purge takes.
+      copied: settled,
     })
     .where(eq(sessionForks.id, fork.id));
 }
