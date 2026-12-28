@@ -507,11 +507,12 @@ test("a request is told to the admins once, and a refusal to who asked alone", a
 const overs = async () => {
   const notices = createPostgresMemberNoticeStore(db);
   const all = [];
-  for (;;) {
+  for (let taken = 0; taken < 50; taken += 1) {
     const over = await notices.claimOver();
     if (over === null) return all;
     if (over.workspaceId === world.workspaceId) all.push(over);
   }
+  throw new Error("the same messages are taken over and over");
 };
 const sendAsk = async (channelId: string | undefined = "D0ADMIN") => {
   const notices = createPostgresMemberNoticeStore(db);
