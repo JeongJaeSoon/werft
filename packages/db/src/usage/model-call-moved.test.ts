@@ -339,16 +339,18 @@ async function listed(
   return rows;
 }
 
-async function filed(reader: ModelCallReader, period: ModelCallPeriod) {
+async function filed(
+  reader: ModelCallReader,
+  period: ModelCallPeriod,
+  filter: ModelCallFilter = {},
+) {
   const rows: ModelCallRow[] = [];
   let after: string | undefined;
   do {
-    const chunk = await store.chunk(
-      reader,
-      period,
-      {},
-      { limit: 11, ...(after !== undefined && { after }) },
-    );
+    const chunk = await store.chunk(reader, period, filter, {
+      limit: 11,
+      ...(after !== undefined && { after }),
+    });
     rows.push(...chunk.rows);
     after = chunk.next ?? undefined;
   } while (after !== undefined);
@@ -810,6 +812,128 @@ describe("[보안] who sees a moved call", () => {
 });
 
 describe("a moved call by its number", () => {
+  test("only what its reader may see is looked for in the files", async () => {
+    const it = await world();
+    const { own, other, dm } = it.places;
+    const topicId = randomUUID() as ConversationTopicId;
+    const talked = async (conversationId: ConversationId) => {
+      const conversationTurnId = randomUUID() as ConversationTurnId;
+      const exchangeId = await it.call(at(HOUR), { conversationId });
+      await db.insert(conversationCalls).values({
+        id: randomUUID() as ConversationCallId,
+        workspaceId: it.workspaceId,
+        agentId: it.agentId,
+        conversationId,
+        conversationTurnId,
+        topicId,
+        callClass: "m2",
+        callKey: `${conversationTurnId}:m2` as ConversationCallKey,
+        attempt: 1,
+        tokenHash: randomBytes(32),
+        rootKind: "user",
+        connectionId: "conn-a",
+        path: "/v1/messages",
+        model: "model-a",
+        maxTokens: 1,
+        maxRequestBytes: 1,
+        state: "resolved",
+        exchangeId,
+        startedAt: at(HOUR),
+        endedAt: at(HOUR),
+        expiresAt: at(HOUR),
+      });
+      return { exchangeId, conversationTurnId };
+    };
+    // Ben sees none of these: a session of Ann's, a direct talk of hers and,
+    // in his own, a thread that was hidden. Nor is he told of the helper.
+    const ofOwn = await it.call(at(HOUR), {
+      sessionId: own,
+      attemptId: "att-hid",
+      agentId: it.helper,
+    });
+    await it.charge(ofOwn, own, at(HOUR));
+    const ofDm = await talked(dm);
+    const ofThread = await talked(other);
+    await db.insert(attempts).values({
+      id: "att-hid",
+      sessionId: own,
+      executionId: "exec-hid",
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "finished",
+      leaseExpiresAt: at(HOUR),
+    });
+    await db.insert(executions).values({
+      id: "exec-hid",
+      sessionId: own,
+      backend: "fake",
+      generation: 1,
+      desiredState: "terminated",
+      observedState: "terminated",
+    });
+    // His own to see, in the same part.
+    await it.call(at(HOUR), { sessionId: it.places.open });
+    await moved();
+    await db.insert(conversationTopics).values({
+      id: topicId,
+      workspaceId: it.workspaceId,
+      agentId: it.agentId,
+      conversationId: other,
+      conversationKind: "dm",
+    });
+    await db.insert(hiddenConversations).values({
+      id: randomUUID(),
+      workspaceId: it.workspaceId,
+      topicId,
+      state: "hidden",
+      reason: "sensitive",
+      hiderSaw: true,
+      hiddenAt: new Date(),
+    });
+
+    bucket.fail = "get";
+    const { ben, ann } = it.readers;
+    const none = { rows: [], next: null };
+    const numbers = [
+      { sessionId: own },
+      { attemptId: "att-hid" },
+      { executionId: "exec-hid" },
+      { exchangeId: ofOwn },
+      { exchangeIdStart: ofOwn.slice(0, 8) },
+      { exchangeId: ofDm.exchangeId },
+      { conversationTurnId: ofDm.conversationTurnId },
+      { exchangeId: ofThread.exchangeId },
+      { conversationTurnId: ofThread.conversationTurnId },
+      { agentId: it.helper },
+    ];
+    for (const number of numbers) {
+      expect(await store.numbered(ben, number, { limit: 5 })).toEqual(none);
+    }
+    const nowhere = randomUUID();
+    for (const filter of [{ sessionId: own }, { conversationId: dm }]) {
+      const absent =
+        "sessionId" in filter
+          ? { sessionId: nowhere }
+          : { conversationId: nowhere };
+      expect(await store.summary(ben, WHOLE, filter, 1)).toEqual(
+        await store.summary(ben, WHOLE, absent, 1),
+      );
+      expect(await store.took(ben, WHOLE, filter)).toEqual(
+        await store.took(ben, WHOLE, absent),
+      );
+      for (const sort of SORTS) {
+        expect(await listed(ben, WHOLE, filter, sort)).toEqual([]);
+      }
+      expect(await filed(ben, WHOLE, filter)).toEqual([]);
+    }
+    for (const number of [{ sessionId: own }, { exchangeId: ofOwn }]) {
+      await expect(
+        store.numbered(ann, number, { limit: 5 }),
+      ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+    }
+  });
+
   test("its cost tells the day; one with none is found by its day alone", async () => {
     const it = await world();
     const { open, dm } = it.places;
