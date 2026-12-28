@@ -1051,8 +1051,8 @@ describe("archived session events through backup → restore", () => {
     if (put.version === undefined) throw new Error("no version");
     await objects.hold?.(objectKey, put.version);
     return {
+      table: "session_event_archives",
       bytes: bytes.byteLength,
-      fromId: 1,
       objectKey,
       sessionId: randomUUID(),
       sha256: sha256Hex(bytes),
@@ -1646,16 +1646,25 @@ async function archiveOf(
   objects: MemoryCheckpointObjectStore,
   sessionId: string,
 ): Promise<ArchiveRow> {
-  const bytes = new TextEncoder().encode('{"id":1}\n');
   const objectKey = `${SESSION_ARCHIVE_PREFIX}${sessionId}/events-1-2-${publishId().slice(0, 16)}.jsonl.gz`;
+  return {
+    table: "session_event_archives",
+    sessionId,
+    ...(await heldObject(objects, objectKey)),
+  };
+}
+
+async function heldObject(
+  objects: MemoryCheckpointObjectStore,
+  objectKey: string,
+) {
+  const bytes = new TextEncoder().encode('{"id":1}\n');
   const put = await objects.putImmutable(objectKey, bytes);
   if (put.version === undefined) throw new Error("no version");
   await objects.hold?.(objectKey, put.version);
   return {
     bytes: bytes.byteLength,
-    fromId: 1,
     objectKey,
-    sessionId,
     sha256: sha256Hex(bytes),
     versionId: put.version,
   };
@@ -1736,10 +1745,9 @@ describe("a backup that overlaps the session purge, restored", () => {
       await client.query(
         `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
            version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
-         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+         VALUES ($1, 1, 2, $2, $3, $4, 1, $5, now(), now())`,
         [
           archive.sessionId,
-          archive.fromId,
           archive.objectKey,
           archive.versionId,
           archive.sha256,
@@ -2399,10 +2407,9 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       await pg.query(
         `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
            version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
-         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+         VALUES ($1, 1, 2, $2, $3, $4, 1, $5, now(), now())`,
         [
           archive.sessionId,
-          archive.fromId,
           archive.objectKey,
           archive.versionId,
           archive.sha256,
@@ -2410,6 +2417,16 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         ],
       );
     }
+    const calls = await heldObject(
+      source,
+      `model-call-archive/${randomUUID()}/2026-01-02/calls-${publishId()}.jsonl.gz`,
+    );
+    await pg.query(
+      `INSERT INTO model_call_archives (workspace_id, day, part, object_key, version_id,
+         sha256, call_count, bytes, first_ended_at, last_ended_at, named_ids)
+       VALUES (gen_random_uuid(), '2026-01-02', 1, $1, $2, $3, 1, $4, now(), now(), '{}')`,
+      [calls.objectKey, calls.versionId, calls.sha256, calls.bytes],
+    );
 
     if (purged) await purgeObjectsOf(source, due.row.sessionId);
     await syncDown(source, dir);
@@ -2444,6 +2461,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       kept: kept.row.sessionId,
       due: due.row.sessionId,
       dueSha256: due.row.manifestSha256,
+      calls,
     };
   }
 
@@ -2465,7 +2483,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
           expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
             {
               checkpoints: 2,
-              archives: 1,
+              archives: 2,
               skipped: { sessions: 1, checkpoints: 1, archives: 1 },
             },
           ]);
@@ -2494,10 +2512,18 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
           {
             checkpoints: 3,
-            archives: 2,
+            archives: 3,
             skipped: { sessions: 0, checkpoints: 0, archives: 0 },
           },
         ]);
+        // What a console of the restored server reads a moved day by.
+        const { rows } = await w.pg.query<{ version_id: string }>(
+          "SELECT version_id FROM model_call_archives",
+        );
+        const version = rows[0]?.version_id;
+        expect(version).not.toBe(w.calls.versionId);
+        const bytes = await w.objects.get(w.calls.objectKey, version);
+        expect(bytes && sha256Hex(bytes)).toBe(w.calls.sha256);
       } finally {
         await w.pg.close();
       }
@@ -2565,9 +2591,12 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     expect(
       run.stdout.filter((line) => line.startsWith(`PASS ${w.kept}@0 plan`)),
     ).toHaveLength(1);
-    expect(run.stdout).toContain(
-      `PASS archive ${w.kept}@1: read back and held`,
-    );
+    expect(
+      run.stdout.filter((line) => line.startsWith("PASS archive ")).sort(),
+    ).toEqual([
+      `PASS archive ${w.calls.objectKey}: read back and held`,
+      expect.stringContaining(`PASS archive session-archive/${w.kept}/`),
+    ]);
     expect(recorded).toEqual([w.live, w.kept].sort());
     expect(run.exitCode).toBe(0);
   });
