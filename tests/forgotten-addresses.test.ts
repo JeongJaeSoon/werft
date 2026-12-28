@@ -131,7 +131,7 @@ describe("an installation whose earlier addresses were cleared", () => {
     for (const last of reports) {
       await client.exec(forget);
       const open = api();
-      const closed = { problem: "installation_hosts_unavailable" };
+      const closed = { problem: "installation_hosts_unavailable" } as const;
       expect(await open("mcp.corp")).toEqual(closed);
       for (const [name, address] of reports.filter((one) => one !== last)) {
         await report(name, [address]);
