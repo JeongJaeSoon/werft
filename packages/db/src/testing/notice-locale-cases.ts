@@ -70,7 +70,10 @@ export async function seedCardRelease(
 export async function publishForNotice(
   client: PGlite,
   agentId: string,
-  { card, publisher }: (typeof PUBLISHED_NOTICE_LOCALE_CASES)[number],
+  {
+    card,
+    publisher,
+  }: Omit<(typeof PUBLISHED_NOTICE_LOCALE_CASES)[number], "expected">,
 ): Promise<void> {
   const userId = publisher === null ? null : randomUUID();
   if (userId !== null && publisher !== null) {

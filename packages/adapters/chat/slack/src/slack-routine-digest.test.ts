@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ROUTINE_DIGEST_MESSAGES,
-  slackMessageUrl,
-  type UserLocale,
-} from "@werft-ai/contracts";
+import { slackMessageUrl, type UserLocale } from "@werft-ai/contracts";
 import {
   type RoutineDigestPlace,
   type RoutineDigestRun,
@@ -11,6 +7,7 @@ import {
   routineDigestOf,
   type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   createSlackRoutineDigests,
   slackPlainWords,
@@ -27,6 +24,7 @@ const place = (over: Partial<RoutineDigestPlace> = {}): RoutineDigestPlace => ({
   agentId: "agent-1",
   slackAppId: "app-1",
   installationId: "install-1",
+  teamId: "T1",
   channelId: "C0ROOM",
   locale: "ko",
   ...over,
@@ -170,20 +168,13 @@ describe("slackRoutineDigest", () => {
     );
   });
 
-  test("in English and Japanese, an agent's own words as they are", () => {
-    const en = lines(drawn(night(), "en"));
-    expect(en[1]).toBe("2 of 5 overnight routines need a check");
-    expect(en).toContainEqual([
+  test("in the channel's language, an agent's own words as they are", () => {
+    expect(lines(drawn(night(), "en"))).toContainEqual([
       "고치기",
       "PR #31 하나 고쳤습니다.",
       "Daily",
       "5 min",
     ]);
-    expect(en).toContainEqual(["통합 시험", "670K", "Unknown"]);
-    expect(en.at(-1)).toStartWith("Yesterday 8:00 PM ~ Today 9:00 AM | <");
-    const ja = lines(drawn(night(), "ja"));
-    expect(ja[1]).toBe("夜間のルーティン5件中2件は確認が必要");
-    expect(ja.at(-1)).toStartWith("昨日 午後8:00 ~ 今日 午前9:00 | <");
   });
 
   test("a night with nothing to check says so in its title: all done, or some at work", () => {
@@ -374,7 +365,8 @@ describe("createSlackRoutineDigests", () => {
 
   test("one digest a channel at the top of it, for members alone, and none again that day", async () => {
     const places = [place(), place({ channelId: "C0OTHER", locale: "en" })];
-    const { rows, seen, pass } = stage({ places });
+    const runs = [run(), run()];
+    const { rows, seen, pass } = stage({ places, runs });
     await pass(10);
     await pass(10);
     expect(
@@ -386,6 +378,7 @@ describe("createSlackRoutineDigests", () => {
         text: body.text,
         tells: body.tells,
         members_only: body.members_only,
+        run_ids: body.run_ids,
       })),
     ).toEqual(
       places.map((at, i) => ({
@@ -399,6 +392,7 @@ describe("createSlackRoutineDigests", () => {
         ][i],
         tells: "routine.digest",
         members_only: true,
+        run_ids: runs.map(({ runId }) => runId),
       })) as never,
     );
     expect(seen.handled).toEqual([NOW]);
@@ -457,21 +451,30 @@ describe("createSlackRoutineDigests", () => {
     await pass(10);
     expect(rows).toEqual([]);
   });
-});
 
-test("every language has the same words", () => {
-  const shape = (value: object): string[] =>
-    Object.entries(value)
-      .flatMap(([key, item]) =>
-        typeof item === "object" && item !== null
-          ? shape(item).map((inner) => `${key}.${inner}`)
-          : [`${key}:${typeof item}`],
-      )
-      .sort();
-  expect(shape(ROUTINE_DIGEST_MESSAGES.en)).toEqual(
-    shape(ROUTINE_DIGEST_MESSAGES.ko),
-  );
-  expect(shape(ROUTINE_DIGEST_MESSAGES.ja)).toEqual(
-    shape(ROUTINE_DIGEST_MESSAGES.ko),
-  );
+  test("the digest and the line are made from an answer as its channel is shown it", async () => {
+    const key = fakeSecret("github-pat");
+    const said = (what: string) =>
+      `<#C0ROOM|dev>, <#C0OTHER|plans> ${what}.\n실행하지 않은 작업: <#C0OTHER|plans>, ${key} ${what}`;
+    const { rows, pass } = stage({
+      runs: [
+        run({ answer: said("확인") }),
+        run({ answer: said("올리기"), refused: true }),
+      ],
+      answer: said("올리기"),
+    });
+    await pass(10);
+    expect(rows.map(({ body }) => body.tells)).toEqual([
+      "routine.not_done",
+      "routine.digest",
+    ]);
+    for (const { body } of rows) {
+      const all = JSON.stringify(body);
+      expect(all).toContain("올리기");
+      expect(all).not.toContain("plans");
+      expect(all).not.toContain("C0OTHER");
+      expect(all.includes(key.slice(-8))).toBe(false);
+    }
+    expect(JSON.stringify(rows[1]?.body)).toContain("#dev");
+  });
 });

@@ -29,6 +29,7 @@ import {
   routineContinueLine,
 } from "./routine-digests.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const NOW = Date.now();
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000);
@@ -313,8 +314,38 @@ describe("what the overnight digest reads", () => {
     }
   });
 
-  test("a look-around run that watched another channel is of the agent's home channel, and of none without one", async () => {
-    const { runId } = await run(
+  test("a run whose work moved to a private channel's code channel is left out, from the digest and from the lines", async () => {
+    const { sessionId } = await run(await routine());
+    await reply(sessionId, NOT_DONE);
+    await refusal(sessionId, 65);
+    const counts = async () => [
+      (await runs()).length,
+      (await store().leftUndone(10)).length,
+    ];
+    expect(await counts()).toEqual([1, 1]);
+    await db.insert(schema.codeChannels).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      sessionId,
+      installationId: world.installationId,
+      originLinkId: randomUUID(),
+      originChannelId: "C1",
+      originThreadTs: "60.000100",
+      originPrivate: true,
+      requestedSlackUserId: "U1",
+      locale: "en",
+      state: "open",
+      channelId: "CCODE",
+      conversationId: randomUUID(),
+      linkId: randomUUID(),
+      openedAt: new Date(),
+    });
+    expect(await counts()).toEqual([0, 0]);
+  });
+
+  test("a look-around run that watched another channel is of the agent's home channel, and of none without one or from a private channel", async () => {
+    const { runId, sessionId } = await run(
       await routine({
         kind: "look_around",
         sources: [
@@ -347,6 +378,8 @@ describe("what the overnight digest reads", () => {
     expect(await places()).toEqual(["CHOME"]);
     // Its first line is in the routine's channel, not in this one.
     expect(await runs()).toMatchObject([{ post: null }]);
+    await share(sessionId, "private_channel");
+    expect(await places()).toEqual([]);
   });
 
   test("the names people of the workspace have in Werft, of accounts linked in the install's own team", async () => {
@@ -468,6 +501,20 @@ describe("what the overnight digest reads", () => {
     // The same words of a run that was refused nothing are just its words.
     expect(await store().leftUndone(10)).toEqual([]);
     await refusal(sessionId, 65);
+    // One that says so before its last line, or says no work, takes no place.
+    for (const [text, places] of [
+      [`${NOT_DONE}\nAll is well.`, 0],
+      ["Not done: ", 0],
+      ["*Not done:* post it\n", 1],
+      [NOT_DONE, 1],
+    ] as const) {
+      await db.delete(schema.slackOutbox);
+      await reply(sessionId, text);
+      expect([text, (await store().leftUndone(10)).length]).toEqual([
+        text,
+        places,
+      ]);
+    }
     const [left, ...more] = await store().leftUndone(10);
     expect(more).toEqual([]);
     expect(left).toMatchObject({
@@ -492,7 +539,11 @@ describe("what the overnight digest reads", () => {
   });
 
   /** The line about the run's undone work, as Slack has it. */
-  const line = (runId: string, sessionId: string) =>
+  const line = (
+    runId: string,
+    sessionId: string,
+    status: "sent" | "pending" = "sent",
+  ) =>
     db.insert(schema.slackOutbox).values({
       id: randomUUID(),
       workspaceId: world.workspaceId,
@@ -505,8 +556,8 @@ describe("what the overnight digest reads", () => {
       sessionId: null,
       body: { text: `Not done: ${sessionId}`, continue_run_id: runId },
       dedupeKey: routineContinueKey(runId),
-      status: "sent",
-      slackTs: "61.000100",
+      status,
+      ...(status === "sent" && { slackTs: "61.000100" }),
     });
 
   test("one person continues a run: a second is refused, the first may ask again, and one given back is anyone's", async () => {
@@ -533,7 +584,7 @@ describe("what the overnight digest reads", () => {
   });
 
   /** The digest of the channel on the day, as it waits to go out. */
-  const digest = async (day: Date, channelId = "C1") => {
+  const digest = async (day: Date, channelId = "C1", runIds: string[] = []) => {
     const id = randomUUID();
     await db.insert(schema.slackOutbox).values({
       id,
@@ -545,7 +596,7 @@ describe("what the overnight digest reads", () => {
       channelId,
       threadTs: "",
       sessionId: null,
-      body: { text: "What the run said." },
+      body: { text: "What the run said.", run_ids: runIds },
       dedupeKey: routineDigestKey(
         { ...world, channelId },
         day.toISOString().slice(0, 10),
@@ -596,14 +647,45 @@ describe("what the overnight digest reads", () => {
     expect(await kept()).toEqual([...stay, otherLine?.id as string].sort());
   });
 
-  test("a digest that tells of a run hidden since does not go out; one written after the hide does", async () => {
-    const { sessionId } = await run(await routine());
-    const before = await digest(new Date(NOW));
+  test("a digest or a line goes out only while everyone in its channel may open the runs it tells of", async () => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    const told = async () => {
+      const { runId, sessionId } = await run(await routine());
+      const other = await run(await routine());
+      return { sessionId, runIds: [other.runId, runId] };
+    };
+    const ways = {
+      digest: (runIds: string[]) => digest(new Date(NOW), "C1", runIds),
+      line: async (runIds: string[]) => {
+        await line(runIds[1] as string, "x", "pending");
+      },
+    };
+    for (const [name, write] of Object.entries(ways)) {
+      for (const narrowed of ["never", "before the claim", "after it"]) {
+        const { sessionId, runIds } = await told();
+        await write(runIds);
+        if (narrowed === "before the claim") await share(sessionId, "private");
+        const [row] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+        if (narrowed === "after it") await share(sessionId, "private");
+        const goes =
+          row !== undefined &&
+          typeof (await outbox.beginSend(row)) === "object";
+        expect([name, narrowed, row !== undefined, goes]).toEqual([
+          name,
+          narrowed,
+          narrowed !== "before the claim",
+          narrowed === "never",
+        ]);
+        await db.delete(schema.slackOutbox);
+      }
+    }
+  });
+
+  test("a digest that tells of a run hidden since does not go out; one that tells of others does", async () => {
+    const { runId, sessionId } = await run(await routine());
+    const other = await run(await routine());
+    const before = await digest(new Date(NOW), "C1", [other.runId, runId]);
     expect(await endHiddenPost(db, before)).toBe(false);
-    const [row] = await db
-      .select({ at: schema.slackOutbox.createdAt })
-      .from(schema.slackOutbox)
-      .where(eq(schema.slackOutbox.id, before));
     const hiddenId = randomUUID();
     await insertHiddenConversation(db, {
       id: hiddenId,
@@ -614,15 +696,13 @@ describe("what the overnight digest reads", () => {
       reason: "other",
       userId: await user(),
       saw: true,
-      at: new Date((row?.at as Date).getTime() + 1_000),
+      at: new Date(),
     });
     await hideSessions(db, hiddenId, [{ sessionId, relation: "own" }]);
-    const after = await digest(new Date(NOW + 24 * 3_600_000));
-    await db
-      .update(schema.slackOutbox)
-      .set({ createdAt: new Date((row?.at as Date).getTime() + 60_000) })
-      .where(eq(schema.slackOutbox.id, after));
-    expect(await endHiddenPost(db, after)).toBe(false);
+    const without = await digest(new Date(NOW + 24 * 3_600_000), "C1", [
+      other.runId,
+    ]);
+    expect(await endHiddenPost(db, without)).toBe(false);
     expect(await endHiddenPost(db, before)).toBe(true);
   });
 

@@ -3,6 +3,7 @@ import type { Database } from "../queries.ts";
 import {
   type SessionEndingParts,
   sessionAlias,
+  sessionCleanedUp,
   silentSince,
   tellSilentHanded,
   toldSilent,
@@ -33,6 +34,7 @@ export async function tellSilentHandoffs(
         JOIN sessions s ON s.id = h.receiver_session_id
       WHERE ${handoffUnconfirmed(sql`h`)}
         AND NOT ${toldSilent(sessionAlias("s"))}
+        AND NOT ${sessionCleanedUp(sql`s.id`)}
       LIMIT ${options.limit}`),
   );
   let told = 0;

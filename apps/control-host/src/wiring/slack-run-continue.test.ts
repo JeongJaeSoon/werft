@@ -29,7 +29,7 @@ let runId: string;
 let presser: LinkedSubject;
 let allowed: boolean;
 let asked: { userId: string | undefined; sessionId: string; input: unknown }[];
-let refuses: SessionServiceError | null;
+let refuses: Error | null;
 let link: {
   id: string;
   sessionId: string;
@@ -173,7 +173,7 @@ const continuedBy = async () =>
 const userOf = (subject: LinkedSubject) =>
   (subject as unknown as { userId: string }).userId;
 
-test("the run's session gets the undone work as the presser's own message, whose approvals are asked as any", async () => {
+test("the run's session is asked in the presser's name to go on, with the run's own line apart from it as material", async () => {
   expect(await press()).toMatchObject({
     result: "continued",
     body: { text: "실행하지 않은 작업: 볼륨 3개 삭제" },
@@ -185,8 +185,14 @@ test("the run's session gets the undone work as the presser's own message, whose
       input: {
         idempotencyKey: `routine_continue:${runId}`,
         body: {
-          message:
-            "루틴이 실행하지 않고 남긴 이 작업을 이어서 해 주세요: 볼륨 3개 삭제",
+          message: [
+            "루틴이 실행하지 않고 남긴 작업을 이어서 해 주세요.",
+            "",
+            "The work to go on with now, as the routine's run wrote it:",
+            "<<<DATA",
+            "| 볼륨 3개 삭제",
+            "DATA>>>",
+          ].join("\n"),
           mode: "enqueue",
         },
       },
@@ -263,6 +269,10 @@ test("a session that does not take it leaves the run to be continued, and says w
     expect(await press()).toEqual({ result });
     expect(await continuedBy()).toBeNull();
   }
+  // No answer says nothing of whether the session has it: no one else asks.
+  refuses = new Error("connection lost");
+  await expect(press()).rejects.toThrow("connection lost");
+  expect(await continuedBy()).toBe(userOf(presser));
   refuses = null;
   expect((await press()).result).toBe("continued");
 });

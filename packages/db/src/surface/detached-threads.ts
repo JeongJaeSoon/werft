@@ -28,6 +28,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { codeChannelMayTake } from "./code-channel-audience.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE, reportModeOf } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { tellsKeptRun } from "./routine-digest-rows.ts";
 import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
 import { reopenSlackRequestMarks } from "./slack-request-marks.ts";
@@ -48,7 +49,8 @@ export const linkDetached = () => sql`(l.revoked_at IS NOT NULL
 /**
  * Whether outbox row `row`, claimed before now, may still go: its thread not
  * detached since, nor, for the line that work is done, the one it was asked in,
- * and an approval wait's direct message to someone who still sees the session.
+ * an approval wait's direct message to someone who still sees the session, and
+ * the runs a digest or a line tells of still their channel's to see.
  */
 export const stillShared = (db: Database, row: SQL) => sql`(
   CASE ${row}.kind
@@ -62,6 +64,7 @@ export const stillShared = (db: Database, row: SQL) => sql`(
   ELSE NOT EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkDetached()})
+    AND NOT (${row}.kind = 'routine_notice' AND ${tellsKeptRun(row)})
   END)`;
 
 // An approval wait's direct message names its person's Slack account, and any

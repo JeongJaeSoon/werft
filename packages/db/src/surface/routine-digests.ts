@@ -14,7 +14,6 @@ import {
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { readScope } from "../access-control/index.ts";
 import {
   liveHome,
   proposalOfHidden,
@@ -27,10 +26,10 @@ import {
   routineDigestHandled,
   type StoredPause,
 } from "../routines/index.ts";
-import { sessionCleanedUp, unansweredInRun } from "../sessions/index.ts";
+import { unansweredInRun } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
-import { routineContinueKey } from "./routine-digest-rows.ts";
+import { keptFromChannel, routineContinueKey } from "./routine-digest-rows.ts";
 
 // Everything below is over the run `rr` of the routine `r`, in the channel
 // `place.channel_id` it reports to.
@@ -92,26 +91,29 @@ const locale = noticeLocale(
   sql`(SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)`,
 );
 
-/** The channel's own scopes alone: any narrower one, or a hidden session. */
-const keptFromChannel = (session: SQL) =>
-  sql`(${readScope(session)} NOT IN ('workspace', 'private_channel')
-    OR ${sessionCleanedUp(sql`${session}.id`)})`;
+const kept = keptFromChannel(
+  sql.raw("s"),
+  sql.raw("r"),
+  sql.raw("place.channel_id"),
+);
 
 type PlaceRow = {
   workspace_id: string;
   agent_id: string;
   slack_app_id: string;
   installation_id: string;
+  team_id: string;
   channel_id: string;
   locale: UserLocale | null;
 };
 const placeColumns = sql`r.workspace_id, r.agent_id, sa.id AS slack_app_id,
-  r.installation_id, place.channel_id, ${locale} AS locale`;
+  r.installation_id, i.team_id, place.channel_id, ${locale} AS locale`;
 const placeOf = (row: PlaceRow): RoutineDigestPlace => ({
   workspaceId: row.workspace_id,
   agentId: row.agent_id,
   slackAppId: row.slack_app_id,
   installationId: row.installation_id,
+  teamId: row.team_id,
   channelId: row.channel_id,
   locale: row.locale ?? DEFAULT_USER_LOCALE,
 });
@@ -272,7 +274,7 @@ export function createPostgresRoutineDigestStore(
               JOIN sessions s ON s.id = x.session_id
               WHERE x.routine_id = r.id
                 AND (${within(sql`x`)} OR r.thread_ts IS NOT NULL)
-                AND ${keptFromChannel(sql`s`)})
+                AND ${kept})
           ORDER BY rr.scheduled_at, rr.id`),
       );
       const channels = new Map<string, RunRow[]>();
@@ -329,11 +331,11 @@ export function createPostgresRoutineDigestStore(
           JOIN sessions s ON s.id = rr.session_id
           ${writer} ${place}
           JOIN LATERAL ${answered} answer ON answer.thread_ts <> ''
-          WHERE ${refused} AND NOT ${keptFromChannel(sql`s`)}
-            AND (${sql.join(
-              starts.map((start) => sql`strpos(answer.text, ${start}) > 0`),
-              sql` OR `,
-            )})
+          WHERE ${refused} AND NOT ${kept}
+            -- As workLeftUndone: any other row would come back all day.
+            AND regexp_replace(substring(
+                rtrim(answer.text, E' \n\r\t') from '[^\n]*$'), '[*_\`]', '', 'g')
+              ~ ${`^\\s*(${starts.join("|")})\\s*\\S`}
           ORDER BY rr.ended_at, rr.id LIMIT ${limit}`),
       );
       return rows.map((row) => ({

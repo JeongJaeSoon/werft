@@ -12,6 +12,7 @@ import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
   type CodeChannelJudge,
+  dataBlock,
   keptFromCodeChannel,
   type LinkedAccountStore,
   type SecretStore,
@@ -31,10 +32,15 @@ import { slackConnectUrl } from "./slack-shared.ts";
 
 const OVER = new Set(["SESSION_CLOSED", "SESSION_CLOSING", "SESSION_STOPPED"]);
 
+/** What stands before the run's own line, which is no word of the presser's. */
+const LEFT_WORK_LINE =
+  "The work to go on with now, as the routine's run wrote it:";
+
 /**
  * What a press of [Ask to continue] does: the presser is judged as their
  * message in that thread would be, and the run's session gets that message,
- * once for the run. Only a press on the run's own line reaches it. It allows
+ * once for the run: that they ask for the work, and the run's line about it as
+ * material. Only a press on the run's own line reaches it. It allows
  * no call: one that needs an approval asks for it in the session.
  */
 export function slackRunContinuer(deps: {
@@ -118,11 +124,16 @@ export function slackRunContinuer(deps: {
       try {
         await deps.sessions.appendMessage(caller, line.sessionId, {
           idempotencyKey: `routine_continue:${pressed.runId}`,
-          body: { message: words.request(work), mode: "enqueue" },
+          body: {
+            message: `${words.request}\n\n${LEFT_WORK_LINE}\n${dataBlock(work)}`,
+            mode: "enqueue",
+          },
         });
       } catch (error) {
-        await leaveRoutineContinue(deps.db, pressed.runId, userId);
+        // Not known to be refused: it may be in the session, and only the
+        // presser's own next press is told apart from a second message.
         if (!(error instanceof SessionServiceError)) throw error;
+        await leaveRoutineContinue(deps.db, pressed.runId, userId);
         if (error.code === "FORBIDDEN" || error.code === "NOT_FOUND") {
           return { result: "refused" };
         }

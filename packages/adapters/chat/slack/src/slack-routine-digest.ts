@@ -12,6 +12,7 @@ import {
   type RoutineDigest,
   type RoutineDigestPlace,
   type RoutineDigestRow,
+  type RoutineDigestRun,
   type RoutineDigestStore,
   type RoutineDigestWindow,
   routineDigestDue,
@@ -19,7 +20,12 @@ import {
   type SurfaceOutboxWriter,
   workLeftUndone,
 } from "@werft-ai/platform";
-import { routineUrl } from "./slack-outbox-render.ts";
+import {
+  checkedAside,
+  maskForReader,
+  SecretFilterError,
+} from "@werft-ai/system";
+import { routineUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import { escapeMrkdwn } from "./slack-prompts.ts";
 
 /** What Slack takes in one message's data tables, and in each. */
@@ -333,6 +339,28 @@ export function slackRoutineDigest(input: SlackRoutineDigestInput): {
 }
 
 /**
+ * A kept answer as its channel was shown it, before anything reads it further.
+ * Null for one that could not be checked: nothing is told of it.
+ */
+async function asShown(
+  { teamId, channelId }: RoutineDigestPlace,
+  answer: string | null,
+): Promise<string | null> {
+  if (answer === null) return null;
+  const { guard } = slackOutboxGuard({
+    kind: "reply",
+    channelId,
+    conversationScope: { kind: "channel", teamId, channelId },
+  });
+  try {
+    return guard(await checkedAside(() => maskForReader(answer)));
+  } catch (error) {
+    if (error instanceof SecretFilterError) return null;
+    throw error;
+  }
+}
+
+/**
  * The pass's step that posts what routines left to be told once their runs are
  * over: under each run that left work undone, that work and its button; and,
  * as an agent's hours end, one digest in each channel its routines report to.
@@ -369,9 +397,12 @@ export function createSlackRoutineDigests(deps: {
   return async (limit) => {
     const now = deps.now?.() ?? new Date();
     for (const left of await store.leftUndone(limit)) {
-      const work = workLeftUndone({ answer: left.answer, refused: true });
-      if (work === null) continue;
       const { place } = left;
+      const work = workLeftUndone({
+        answer: await asShown(place, left.answer),
+        refused: true,
+      });
+      if (work === null) continue;
       const words = ROUTINE_DIGEST_MESSAGES[place.locale];
       const names = await store.namesOf(place, mentionedIn([work]));
       await outbox.enqueue({
@@ -391,7 +422,11 @@ export function createSlackRoutineDigests(deps: {
     for (const hours of await store.on()) {
       const window = routineDigestDue(hours, hours.handledAt, now);
       if (window === null) continue;
-      for (const { place, runs } of await store.runsIn(hours, window)) {
+      for (const { place, runs: kept } of await store.runsIn(hours, window)) {
+        const runs: RoutineDigestRun[] = [];
+        for (const run of kept) {
+          runs.push({ ...run, answer: await asShown(place, run.answer) });
+        }
         const digest = routineDigestOf(runs, now);
         // One that cannot be told now is asked again as the row is sent.
         if (digest === null || (await deps.outsidersIn(place)) === "present") {
@@ -416,6 +451,7 @@ export function createSlackRoutineDigests(deps: {
             }),
             locale: place.locale,
             members_only: true,
+            run_ids: runs.map(({ runId }) => runId),
           },
           dedupeKey: deps.digestKey(place, window.day),
         });

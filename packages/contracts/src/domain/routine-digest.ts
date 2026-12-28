@@ -110,8 +110,8 @@ type RoutineDigestMessages = {
     "unlinked" | "refused" | "unavailable" | "over" | "moved",
     string
   >;
-  /** What the agent is asked, as the presser's own message. */
-  request: (work: string) => string;
+  /** All that the agent is asked in the presser's own name. */
+  request: string;
 };
 
 const ko: RoutineDigestMessages = {
@@ -209,8 +209,7 @@ const ko: RoutineDigestMessages = {
     moved:
       "이 작업은 코드 채널로 옮겨서 여기서 이어서 시키지 못했습니다. 코드 채널에 직접 써 주세요.",
   },
-  request: (work) =>
-    `루틴이 실행하지 않고 남긴 이 작업을 이어서 해 주세요: ${work}`,
+  request: "루틴이 실행하지 않고 남긴 작업을 이어서 해 주세요.",
 };
 
 const en: RoutineDigestMessages = {
@@ -315,8 +314,7 @@ const en: RoutineDigestMessages = {
     moved:
       "Nothing was started: this work has moved to a code channel. Please write it in the code channel.",
   },
-  request: (work) =>
-    `Please go on with this work, which the routine left undone: ${work}`,
+  request: "Please go on with the work the routine left undone.",
 };
 
 const ja: RoutineDigestMessages = {
@@ -417,8 +415,7 @@ const ja: RoutineDigestMessages = {
     moved:
       "この作業はコードチャンネルに移ったため、ここでは続きを頼めませんでした。コードチャンネルに直接書いてください。",
   },
-  request: (work) =>
-    `ルーティンが実行せずに残したこの作業を続けてください: ${work}`,
+  request: "ルーティンが実行せずに残した作業を続けてください。",
 };
 
 /** The words of the overnight digest and of [Ask to continue]. */

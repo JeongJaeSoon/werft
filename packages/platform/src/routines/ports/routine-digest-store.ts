@@ -40,6 +40,8 @@ export type RoutineDigestPlace = {
   /** The agent's Slack app as Werft keeps it. */
   slackAppId: string;
   installationId: string;
+  /** The Slack team of the install. */
+  teamId: string;
   channelId: string;
   /** What the first lines of its routines' runs are written in. */
   locale: UserLocale;

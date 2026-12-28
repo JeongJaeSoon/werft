@@ -552,10 +552,7 @@ export type SurfaceOutboxBody = {
    * its [Block] names and its link opens.
    */
   docker_agent_id?: string;
-  /**
-   * On an `agent_admin_dm` about a channel's agent account: the agent whose
-   * channel settings its link opens.
-   */
+  /** On an `agent_admin_dm` about a channel's account: whose settings its link opens. */
   channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around that paused itself for runs
@@ -566,6 +563,8 @@ export type SurfaceOutboxBody = {
   stop_follow_up_id?: string;
   /** On the line under a run that left work undone: the run its button names. */
   continue_run_id?: string;
+  /** On a digest: every run it tells of or counts, checked before it goes. */
+  run_ids?: string[];
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.
