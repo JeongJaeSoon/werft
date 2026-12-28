@@ -55,9 +55,20 @@ When a person denies a tool permission, the running turn stops at once (turn `in
 - **API keys**: No message sent with a service key, whichever key it is, takes on work a person denied. The work goes on when a person writes in the console, in Slack or with their personal key.
 - **Allowing another request**: Only what you allowed goes on, and the session stops and waits again after it. What came in meanwhile stays until a person writes.
 - **Handed work**: Denying a call in work another agent handed over ends that work, and the agent that handed it over is told of the denial, even when its answer is still awaited or waiting there.
-- **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and **Stop** are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
+- **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and [**Stop**](#stopped) are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
 
 A `reason` on a `deny` answer is kept in the record only and is not passed to the agent. Write why, or what to do next, in a message.
+
+### Stopped work waits for a person [#stopped]
+
+**Stop** in the console or in Slack, and `interrupt` in the API, stop the running turn, and the session stays stopped until a person writes again. What was done so far stays, and the next message goes on with the earlier work known.
+
+- **Input no person sent**: The CI result it waited for, the answer to work it handed on, a scheduled second look or a message sent with a service key starts no turn, whether it came before the stop or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped.
+- **What people sent before the stop**: After a stop in the console or through the API, the session goes on at once with the messages already in line. A stop in Slack [cancels them](/integrations/slack#stop-a-task).
+- **The stopped turn**: It does not run again by itself, whether its worker loses its connection or goes while it stops, or the server restarts.
+- **A stop by an API key**: The next message sent with the same key goes on, and so does a person's. A service key does not end a person's stop.
+- **Someone who may stop only what they asked for**: When someone who cannot control the session stops it, only that turn stops. It does not run again, but the session can go on with other input.
+- **Routines**: A stop does not hold back a routine's new runs, and a run does not end the stop.
 
 ### Who is called, and where [#who-is-called]
 

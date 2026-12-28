@@ -30927,7 +30927,13 @@
       "$8,",
       "$9,",
       "$10,",
-      "$11)"
+      "$11) on conflict (\"session_id\",\"idempotency_key\") do update",
+      "set \"cancelled\" = $12,",
+      "\"running_turn_id\" = $13,",
+      "\"own_input_of\" = $14,",
+      "\"others_wait\" = $15,",
+      "\"waits\" = $16,",
+      "\"held_by\" = $17"
     ]
   ],
   "pendingRequests.listOpen (a thread's session)": [
@@ -36935,7 +36941,14 @@
       "JOIN turns ct ON ct.id = ci.target_turn_id",
       "WHERE ct.session_id = $1::uuid",
       "AND ct.sequence = $2",
-      "AND ci.kind = 'interrupt') AS stopped"
+      "AND ci.kind = 'interrupt')",
+      "OR EXISTS (",
+      "SELECT 1",
+      "FROM turns again",
+      "WHERE again.session_id = $3::uuid",
+      "AND again.prepended_turn = $4",
+      "AND again.prepend_skip_reason = 'retry'",
+      "AND again.status = 'cancelled') AS stopped"
     ],
     [
       "select \"session_id\",",

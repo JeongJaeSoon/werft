@@ -114,6 +114,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
 | Conversation thread engine ledger (`conversation_topic_sessions`) | PostgreSQL | `10`m after the thread's last turn. Holds the ids of the turn and the runtime and the places of the messages read, never their text | Reconciler, conversation deletion | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
+| Locations of the notices of deleted sessions still to be deleted from Slack (`slack_post_removals`, no content) | PostgreSQL | Until deleted, at most `30` days | slack role | None |
 | Hidden conversations and requests to hide (`hidden_conversations`, `hidden_sessions`, `conversation_hide_requests`; no content) | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an admin's `admin_deleted` mark is kept until Slack reports the delete). When a message that calls the agent, or one in a DM that is on, is edited before Werft is done with it, the edited text is kept encrypted and removed once no agent has the message waiting or `15`m pass | Reconciler | None |
@@ -134,6 +135,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped. A session with a wait its agent set is neither warned about nor hidden until that wait ends or reaches its end date. The same holds for the session of a thread with a [reminder](/sessions/lifecycle#follow-ups) still to come.
 
 - **What is purged**: session events, checkpoint rows/objects (`sessions/<id>/`), archived events (`session-archive/`), push records, and `slack_outbox`. Session and turn rows keep skeleton metadata, while receipts, tool audits, usage, PRs, conversation records, and memory remain (`purge_inactive_session` receipt recorded).
+- **Notices in Slack**: When a session's content is deleted, the notices of Werft's it left in Slack (a card that asks for something, a line that says it waits) are deleted there. The agent's answers, people's messages, and the records that something ended or failed stay. If Slack does not take the deletion, only the message's location is kept and it is tried again for up to `30` days; deleting the session does not wait for it.
 - **Schedule and manual run**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs it once a day (midnight UTC). Avoid overlapping backups ([Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
 
 ```bash
@@ -155,7 +157,7 @@ An admin hides a conversation that holds personal data or a secret in the consol
 - A new message in the thread is answered once, asking for a new thread. A routine opens a new session at its next run.
 - For work moved to a [code channel](/integrations/slack-use#code-channel), the original thread and the code channel are one conversation. Hiding it from either hides both, with the conversations newly started in the code channel. An admin finds it by the link to any message in the code channel, and only the person who started the original thread can ask for it to be hidden. The code channel in Slack is left as it is, not archived. Calling the agent there is answered once, saying that it no longer answers in that channel. Once restored, the work goes on in the code channel, or in the original thread if someone archived the channel meanwhile.
 - Unused session cleanup does not touch a hidden conversation.
-- Messages in Slack and the agent's memory files stay. Delete the messages in Slack yourself, and check the memory on the [memory screen](/agents/memory).
+- Messages in Slack and the agent's memory files stay. While a conversation is only hidden, Werft's notices stay as well. Delete the messages in Slack yourself, and check the memory on the [memory screen](/agents/memory).
 - An answer already written in another thread stays as that thread's. Usage and cost totals still count the hidden conversation.
 
 ### Once deleted [#삭제하면]
@@ -164,7 +166,8 @@ An admin hides a conversation that holds personal data or a secret in the consol
 - When the time comes, the reconciler deletes the conversation's turns and inputs, judgment and engagement records, its lines in the channel summary, its proposals and the text of what was posted. The [purge job](#안-쓰는-세션-정리), which runs once a day, deletes the sessions' content and files, so the console shows "Deleting" for up to about a day. Once it has started it cannot be undone.
 - A session whose workspace was kept because the outcome of its work is not known is deleted with the rest, without waiting for that period to end. The screen that schedules the deletion says when there is such work, and the audit log keeps that there was, without content.
 - If the primary owner changes after the scheduling, the deletion stays scheduled. When less than a day is left, it is put off to a day after the change. The new primary owner sees how many are scheduled and the earliest time in the notice at the top of the console, and can cancel them under **Hidden conversations**. The same holds when a server command made the change.
-- That the sessions existed, their cost and the audit records, which hold no content, stay. Who started a session, where it was held and who could see it stay too, and decide [who can see the memory](/agents/memory#earlier-memory) that came from it. So do the messages in Slack and [what is listed below](#삭제해도-남는-것).
+- That the sessions existed, their cost and the audit records, which hold no content, stay. Who started a session, where it was held and who could see it stay too, and decide [who can see the memory](/agents/memory#earlier-memory) that came from it. So do people's messages and the agent's answers in Slack, the records Werft posted there, and [what is listed below](#삭제해도-남는-것).
+- [Werft's notices](#안-쓰는-세션-정리) still up in the conversation are deleted from Slack.
 - The thread stays closed. Mentioning the agent there again opens no session; the agent answers by asking for a new thread. It says so once from the time the thread was hidden, so it stays silent if it already has.
 - A code channel the work was moved to is archived in Slack once the deletion is over. The deletion ends all the same when it cannot be archived. After several hours of trying, the channel is left open and the audit log keeps only that it could not be archived. Archive such a channel yourself in Slack.
 - The [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) is written first; when it cannot be, the deletion waits for the next pass. So a restore from an older backup deletes it again. The record of hiding is kept in the same place, and a restore from a backup made before the hiding hides it again.
@@ -193,7 +196,7 @@ Copies that are already outside Werft are not deleted. Delete each where you nee
 - Database backups made before the deletion
 - Exported files and CSV files already downloaded
 - Commits, branches and pull requests in GitHub
-- Messages that stay in Slack
+- People's messages, the agent's answers and the records Werft posted, which stay in Slack
 
 After a restore from a backup made before the deletion, the API deletes the conversation again as it starts, by the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) in the object store. The conversation comes back when the installation uses no object store, when the object store was also put back to before the deletion, or when the record cannot be read. Hide and delete it again then.
 
