@@ -1,5 +1,11 @@
 export * from "./aside-thread.ts";
 export * from "./breathe.ts";
+export {
+  type CompanyCheck,
+  type CompanyFound,
+  type CompanyRules,
+  companyRuleName,
+} from "./company-rules.ts";
 export * from "./disk-room.ts";
 export * from "./entry-rules.ts";
 export * from "./fresh-lookup.ts";

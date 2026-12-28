@@ -12,6 +12,7 @@ import {
   type Found,
   SecretFilterError,
 } from "@94soon/secret-filter";
+import { withCompanyFound } from "./company-rules.ts";
 import { WERFT_RULES } from "./secret-rules.ts";
 import {
   valuesAfterLongerNames,
@@ -272,10 +273,16 @@ export function answeredFrom<T>(
  * throws `SecretFilterError`: it may hold secrets, so nobody may take that for
  * an empty answer.
  */
-export function findSecrets(
+export const findSecrets = (
   text: string,
   use: SecretUse,
-  { path, timeLimitMs }: FindSecretsOptions = {},
+  options: FindSecretsOptions = {},
+): Found[] => withCompanyFound(text, foundByWerft(text, use, options));
+
+function foundByWerft(
+  text: string,
+  use: SecretUse,
+  { path, timeLimitMs }: FindSecretsOptions,
 ): Found[] {
   // A rule may go by the path alone, whatever the file holds.
   if (text === "" && path === undefined) return [];

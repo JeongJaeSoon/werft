@@ -1,4 +1,10 @@
 import { type AsideThread, asideThread } from "./aside-thread.ts";
+import {
+  type CompanyCheck,
+  type CompanyFound,
+  type CompanyRules,
+  withCompanyAnswers,
+} from "./company-rules.ts";
 import { maskSecretShapes } from "./redaction.ts";
 import {
   answeredFrom,
@@ -56,33 +62,103 @@ async function searchedBy(
  * Throws `SecretFilterError` when a text could not be checked there either:
  * the caller sends nothing of it.
  */
-export async function checkedAside<T>(
+export const checkedAside = <T>(
+  run: () => T,
+  thread?: SearchThread,
+): Promise<T> => checkedWith(null, run, thread);
+
+/**
+ * `checkedAside` where the company's rules search the texts too, beside
+ * Werft's. Throws as well when they could not tell of one: a text is never
+ * given with Werft's rules alone where the company has its own.
+ */
+export async function checkedWith<T>(
+  company: CompanyCheck | null,
   run: () => T,
   thread?: SearchThread,
 ): Promise<T> {
-  try {
-    return inOneLimit(run);
-  } catch (error) {
-    if (!ranOutOfTime(error)) throw error;
-  }
-  const found = new FoundElsewhere();
-  for (let round = 0; round <= ROUNDS; round++) {
-    const answered = answeredFrom(found, run);
-    if ("value" in answered) return answered.value;
-    if (round === ROUNDS) break;
-    const said = await searchedBy(thread, answered.missing);
+  const byCompany = new Map<string, readonly CompanyFound[]>();
+  const missing = new Set<string>();
+  const asked =
+    company === null
+      ? run
+      : () =>
+          withCompanyAnswers({ ...company, found: byCompany, missing }, run);
+  /** Null while every search is still made here. */
+  let found: FoundElsewhere | null = null;
+  for (let round = 0; round <= (company === null ? 1 : 2) * ROUNDS; round++) {
+    let queries: readonly SecretQuery[] = [];
+    missing.clear();
+    if (found === null) {
+      try {
+        const value = inOneLimit(asked);
+        if (missing.size === 0) return value;
+      } catch (error) {
+        if (ranOutOfTime(error)) found = new FoundElsewhere();
+        else if (missing.size === 0) throw error;
+      }
+    }
+    if (found !== null) {
+      missing.clear();
+      const answered = answeredFrom(found, asked);
+      if ("value" in answered) {
+        if (missing.size === 0) return answered.value;
+      } else {
+        queries = answered.missing;
+      }
+    }
+    if (company !== null && missing.size > 0) {
+      const texts = [...missing];
+      const matches = await foundByCompany(company.rules, texts);
+      texts.forEach((text, at) => {
+        byCompany.set(text, matches[at] ?? []);
+      });
+    }
+    if (found === null || queries.length === 0) continue;
+    const said = await searchedBy(thread, queries);
     if ("failed" in said) {
       throw new SecretFilterError(
         said.failed,
         "the thread could not check a text",
       );
     }
-    answered.missing.forEach((query, at) => {
+    for (const [at, query] of queries.entries()) {
       const of = said.found[at];
       if (of !== undefined) found.add(query, of);
-    });
+    }
   }
   throw new SecretFilterError("TIME_LIMIT", "the texts kept changing");
+}
+
+/** Throws for an answer that is not one list of places for each text. */
+async function foundByCompany(
+  rules: CompanyRules,
+  texts: readonly string[],
+): Promise<readonly (readonly CompanyFound[])[]> {
+  let matches: readonly (readonly CompanyFound[])[];
+  try {
+    matches = await rules.find(texts);
+  } catch (error) {
+    // The message may quote a rule.
+    throw new SecretFilterError(
+      error instanceof SecretFilterError ? error.code : "CRASH",
+      "the company's rules could not check a text",
+    );
+  }
+  const whole =
+    matches.length === texts.length &&
+    texts.every((text, at) =>
+      matches[at]?.every(
+        ({ start, end }) => 0 <= start && start < end && end <= text.length,
+      ),
+    );
+  if (!whole) {
+    throw new SecretFilterError(
+      "CRASH",
+      "the company's rules did not answer for every text",
+    );
+  }
+  return matches;
 }
 
 /** `texts` through `maskSecretShapes`, for texts that may be large. */

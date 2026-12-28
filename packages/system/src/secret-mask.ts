@@ -6,6 +6,7 @@
  *
  * `secret-rules.ts` lists these markers, so masking twice changes nothing.
  */
+import { COMPANY_MARKERS, COMPANY_RULE } from "./company-rules.ts";
 import { maskTree, REDACTED } from "./redaction.ts";
 import {
   byStart,
@@ -132,16 +133,25 @@ function markerOf(
   language: TextLanguage,
 ): string {
   const markers = MARKERS[language];
+  let ofCompany: Found | undefined;
   // `whole` spans every finding that overlaps: any of them may name the vendor.
-  for (const { start, end, rule } of startingIn(keys, whole)) {
-    const kind = kindOf(text.slice(start, end), rule);
+  for (const item of startingIn(keys, whole)) {
+    if (item.rule === COMPANY_RULE) {
+      if (ofCompany?.class !== "key") {
+        ofCompany = item.class === "key" ? item : (ofCompany ?? item);
+      }
+      continue;
+    }
+    const kind = kindOf(text.slice(item.start, item.end), item.rule);
     if (kind !== undefined) {
       return markers.key(
         kind === PRIVATE_KEY ? PRIVATE_KEY_KINDS[language] : kind,
       );
     }
   }
-  return markers.value;
+  return ofCompany === undefined || ofCompany.name === ""
+    ? markers.value
+    : COMPANY_MARKERS[language](ofCompany.name);
 }
 
 const ANY_MARKER = new RegExp(
@@ -152,11 +162,12 @@ const ANY_MARKER = new RegExp(
       key("\n"),
       withheld,
     ]),
+    ...Object.values(COMPANY_MARKERS).map((marker) => marker("\n")),
   ]
     .map((marker) =>
       marker
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace("\n", "[^\\]\\n]{1,40}"),
+        .replace("\n", "[^\\]\\n]{1,80}"),
     )
     .join("|"),
 );
@@ -255,7 +266,11 @@ function maskedFor<T>(
     const repeats = saidByAgent && text.includes(REDACTED);
     if (found.length === 0 && !repeats) return text;
     const said = languageOf(text);
-    const keys = byStart(found.filter((item) => item.class === "key"));
+    const keys = byStart(
+      found.filter(
+        (item) => item.class === "key" || item.rule === COMPANY_RULE,
+      ),
+    );
     const shown = replaceSecrets(text, found, (item) =>
       markerOf(text, keys, item, said),
     );
