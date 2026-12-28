@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import {
+  addressAskPart,
   createWerftMcpServer,
+  findWorkPart,
   handoffPart,
+  sessionStatusPart,
   WERFT_WAIT_TOOL,
   werftMcpToolNames,
 } from "@werft-ai/platform";
@@ -39,18 +42,25 @@ test("a session has only these tools of Werft's own", () => {
     waits: "on",
     threadFiles: {},
     fileSender: {},
-  } as never).concat(handoffPart({} as never));
+  } as never).concat(
+    handoffPart({} as never),
+    findWorkPart({} as never),
+    sessionStatusPart({} as never),
+    addressAskPart({} as never),
+  );
   expect(werftMcpToolNames(all).sort()).toEqual([
     "answer_handoff",
     "answer_handoff_confirmed",
     "ask_handoff_question",
     "decline_handoff",
+    "find_work",
     "get_status",
     "hand_off_work",
     "hand_off_work_confirmed",
     "list_handoff_agents",
     "move_to_code_channel",
     "needs_own_account",
+    "offer_address_request",
     "open_thread_file",
     "people_in_thread",
     "propose_task",

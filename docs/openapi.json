@@ -28909,6 +28909,8 @@
               "delete_routine",
               "set_routine_channels",
               "cancel_follow_up",
+              "arm_wait",
+              "hand_off_work",
               "cancel_wait",
               "rearm_wait",
               "interject_look_around",

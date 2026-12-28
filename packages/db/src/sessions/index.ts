@@ -225,6 +225,7 @@ export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,
   insertAcceptance,
+  insertAgentActReceipt,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,

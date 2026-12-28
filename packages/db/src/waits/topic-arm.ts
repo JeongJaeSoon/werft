@@ -20,6 +20,7 @@ import {
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { insertAgentActReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
@@ -108,6 +109,7 @@ export function createPostgresConversationWaitStore(
             workspace_id: WorkspaceId;
             agent_id: AgentId;
             topic_id: ConversationTopicId;
+            conversation_id: string;
             sources: unknown;
             team_id: string | null;
             channel_id: string | null;
@@ -115,6 +117,7 @@ export function createPostgresConversationWaitStore(
           }>(
             await tx.execute(sql`
               SELECT t.workspace_id, t.agent_id, t.topic_id, t.sources,
+                t.conversation_id,
                 c.team_id, c.channel_id,
                 (SELECT sa.id::text || ':' || tp.slack_channel_id || ':'
                     || tp.slack_thread_ts
@@ -191,6 +194,14 @@ export function createPostgresConversationWaitStore(
             now,
           );
           await parts.tell(tx, armed, { is: "armed" }, now);
+          await insertAgentActReceipt(tx, {
+            operation: "arm_wait",
+            workspaceId: turn.workspace_id,
+            agentId: turn.agent_id,
+            askedBy: input.askedBy,
+            at: { conversationId: turn.conversation_id },
+            result: { wait_id: armed.id, waits_for: target.kind },
+          });
           // Read last, as the turn's rows come after the marks and the
           // binding; a turn no longer held rolls the writes back.
           if (!(await heldNow(tx, input))) {

@@ -125,6 +125,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_routine: "루틴 삭제",
   set_routine_channels: "둘러보기가 볼 채널 변경",
   cancel_follow_up: "다시 확인 끄기",
+  arm_wait: "기다리기 걸기",
+  hand_off_work: "다른 에이전트에게 맡기기",
   cancel_wait: "기다리기 끄기",
   rearm_wait: "기다리기 다시 걸기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",

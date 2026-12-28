@@ -28,7 +28,11 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { attemptRequestersOf, givenUpContext } from "../sessions/index.ts";
+import {
+  attemptRequestersOf,
+  givenUpContext,
+  insertAgentActReceipt,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   armWait,
@@ -231,6 +235,14 @@ export function createPostgresWaitArmStore(
         }
         await dropOpenEvent(tx, workspaceId, armed.id, "superseded", now);
         await parts.tell(tx, armed, { is: "armed" }, now);
+        await insertAgentActReceipt(tx, {
+          operation: "arm_wait",
+          workspaceId,
+          agentId,
+          askedBy,
+          at: { sessionId: call.sessionId, turnSequence: turn.sequence },
+          result: { wait_id: armed.id, waits_for: kind },
+        });
         return {
           outcome: "armed",
           expiresAt: armed.expiresAt,

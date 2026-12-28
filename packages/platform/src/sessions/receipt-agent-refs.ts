@@ -266,6 +266,9 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     rerun_workflow: GATE,
     review_pull_request: GATE,
     merge_pull_request: GATE,
+    // On a session or a conversation.
+    arm_wait: { agents: ["agent_id"] },
+    hand_off_work: { agents: ["agent_id", "receiver_agent_id"] },
     call_mcp: EXCHANGE,
     fetch_github_package: EXCHANGE,
     fetch_package: EXCHANGE,

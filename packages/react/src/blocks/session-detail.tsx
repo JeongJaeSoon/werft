@@ -99,6 +99,7 @@ import {
   StreamRestMark,
   sessionEndedAt,
 } from "./session-chat.tsx";
+import { CheckpointHeld } from "./session-checkpoint-held.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
 import { isByAgent } from "./session-handoff-lines.ts";
@@ -1402,31 +1403,6 @@ function Cost({
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * A running session whose workspace the worker could not checkpoint keeps
- * its worker until a checkpoint lands (the Slack thread is told once).
- */
-function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
-  const { t } = useBlockText();
-  const reason = session.durability.checkpoint_pending_reason;
-  const text =
-    session.admission_state !== "active"
-      ? null
-      : reason === "workspace_too_large"
-        ? t("session.checkpointHeld.tooLarge")
-        : reason === "publish_failed"
-          ? t("session.checkpointHeld.failed")
-          : null;
-  return text === null ? null : (
-    <output
-      data-slot="session-checkpoint-held"
-      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
-    >
-      {text}
-    </output>
   );
 }
 
