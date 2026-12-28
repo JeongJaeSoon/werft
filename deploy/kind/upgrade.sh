@@ -537,17 +537,17 @@ if [ -n "$FROM_RELEASE" ]; then
     {
       console GET "/v1/usage/model-calls/summary?${asked}" | jq 'del(.refreshed_at)'
       echo "$calls"
-      for id in $(jq -r '.calls[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
+      for id in $(jq -r '.items[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
       console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
         jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
       console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
     } | jq -S . >"$1"
-    jq -es --arg s "$s_old" '(.[1].calls | length >= 2 and all(.session_id == $s))
-      and (.[1].calls | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
+    jq -es --arg s "$s_old" '(.[1].items | length >= 2 and all(.session_id == $s))
+      and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
   old_reads "$work/old-${FROM_RELEASE}.json"
-  echo "model calls of ${old_day}: $(jq -sc '.[1].calls | length' "$work/old-${FROM_RELEASE}.json")"
+  echo "model calls of ${old_day}: $(jq -sc '.[1].items | length' "$work/old-${FROM_RELEASE}.json")"
   kind_dm_agent "$API_PORT"
   # Public package downloads, on in a new installation, are turned off for the
   # checks' agent and for agents to come, and stay on for the one with no

@@ -261,7 +261,7 @@ moved_calls() {
   curl -sS --fail-with-body -H "Cookie: $(owner_cookie)" \
     "${E2E_API_URL}/v1/usage/model-calls?scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z" |
     jq -S . >"$1"
-  jq -e --arg s "$session" '.calls | length > 0 and all(.session_id == $s)' "$1" >/dev/null \
+  jq -e --arg s "$session" '.items | length > 0 and all(.session_id == $s)' "$1" >/dev/null \
     || fail "the model calls of ${old_day} are not told: $(cat "$1")"
 }
 psql_in "$project" -c "SET session_replication_role = replica" \
@@ -339,7 +339,7 @@ dst up -d --no-build >"$out/up-restored.log" 2>&1 || { tail -50 "$out/up-restore
 api_env dst
 moved_calls "$out/calls-restored.json"
 diff "$out/calls-moved.json" "$out/calls-restored.json" >&2 || fail "the moved model calls read otherwise once restored"
-pass "the $(jq '.calls | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"
+pass "the $(jq '.items | length' "$out/calls-restored.json") model calls moved to the bucket read the same on the restored project"
 step resume "$session" >"$out/resume.json"
 note "resumed turn: $(jq -c '.turn | {turn_id, status, checkpoint_revision}' "$out/resume.json"), cat: $(jq -r .cat_output "$out/resume.json")"
 note "restored model calls: $(jq -c '[.model_calls[] | {spec_id, step, history}]' "$out/resume.json")"
