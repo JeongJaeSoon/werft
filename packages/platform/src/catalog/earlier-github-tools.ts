@@ -51,6 +51,7 @@ export const GITHUB_TOOL_CHANGES: readonly {
     ],
   },
   { added: ["close_other_pull_request", "check_github_switches"] },
+  { removed: ["check_github_switches"] },
 ];
 
 /** The switch a removed tool needed; one not named here needed none. */

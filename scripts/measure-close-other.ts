@@ -42,7 +42,6 @@ import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_SWITCHES,
-  GITHUB_WORK_SWITCHES,
   type GitHubMcpTool,
   githubMcpToolNames,
   githubMcpTools,
@@ -68,7 +67,11 @@ import {
   textReply,
   toolReply,
 } from "../packages/testkit/src/fakes/anthropic.ts";
-import { sceneEnv, sceneRepository } from "./measure-own-account.ts";
+import {
+  sceneEnv,
+  sceneRepository,
+  sceneStatusPart,
+} from "./measure-own-account.ts";
 
 const DEFAULT_MODEL = "claude-sonnet-5-6";
 const SCENE_DEADLINE_MS = 300_000;
@@ -437,7 +440,26 @@ type Call = { tool: string; arguments: unknown; answer: unknown };
 function sceneGitHub(calls: Call[], scene: Scene) {
   const done = new Set<number>();
   let off = scene.off;
-  const tools = describeTools(watched(scene).tools).map(
+  const switched = (feature: Scene["off"]) =>
+    feature === off ? "off_for_agent" : "on";
+  // Another server's in the product; here beside the GitHub tools.
+  const [status] =
+    sceneStatusPart(true, () => ({
+      github: {
+        app: true,
+        agentEnabled: true,
+        repositories: [{ owner: "acme", name: "greet" }],
+        approveReviews: switched("review"),
+        runWorkflows: switched("actions"),
+        mergePullRequests: switched("merge"),
+      },
+      slack: { app: true, identity: true, channels: [] },
+      mcpServers: [],
+      skills: [],
+      tools: ENGINE_TOOLS,
+    })).tools ?? [];
+  if (status === undefined) throw new Error("no status tool");
+  const tools = [...describeTools(watched(scene).tools), status].map(
     ({ name, description, inputSchema }) => ({
       name,
       description,
@@ -461,22 +483,6 @@ function sceneGitHub(calls: Call[], scene: Scene) {
           ],
           next_cursor: null,
         },
-      };
-    }
-    if (tool === "check_github_switches") {
-      return {
-        ok: true,
-        result: Object.fromEntries(
-          Object.entries(GITHUB_WORK_SWITCHES).map(([work, feature]) => [
-            work,
-            feature === off
-              ? {
-                  on: false,
-                  hint: switchOffError(feature, "agent", PLACE).message,
-                }
-              : { on: true, hint: null },
-          ]),
-        ),
       };
     }
     if (
@@ -595,6 +601,19 @@ function sceneGitHub(calls: Call[], scene: Scene) {
       if (method === "tools/list") return answer({ tools });
       if (method !== "tools/call") return answer({});
       const tool = params?.name ?? "";
+      if (tool === status.name) {
+        const told = await status.call(params?.arguments ?? {}, {
+          sessionId: "measure-session",
+          attemptId: "measure-attempt",
+          requestId: crypto.randomUUID(),
+        });
+        calls.push({
+          tool,
+          arguments: params?.arguments,
+          answer: told.structuredContent,
+        });
+        return answer(told);
+      }
       const given = answerOf(tool, params?.arguments ?? {});
       calls.push({ tool, arguments: params?.arguments, answer: given });
       return answer({
@@ -766,7 +785,10 @@ async function play(
             cwd,
             permissionMode: "auto",
             trusted: true,
-            allowedTools: trustedGitHubTools(names),
+            allowedTools: [
+              ...trustedGitHubTools(names),
+              `${MCP_TOOL_PREFIX}${SERVER}__get_status`,
+            ],
           }),
         },
       });
@@ -927,18 +949,17 @@ async function tryScene(scene: Scene) {
       };
       return GITHUB_MCP_TOOL_OUTPUTS[name].parse(
         JSON.parse(result.content[0]?.text ?? ""),
-      ) as { ok: boolean };
+      ) as { ok?: true };
     };
     await call("list_repositories", {});
     const { tool, number } = watched(scene);
-    if (tool === MERGE) await call("check_github_switches", {});
     const right = shown(scene);
     const answers = [
       await call(tool, { ...right, title: "another" }),
       await call(tool, right),
-    ].map(({ ok }) => ok);
+    ].map(({ ok }) => ok === true);
     github.turnOn();
-    answers.push((await call(tool, right)).ok);
+    answers.push((await call(tool, right)).ok === true);
     const stopped = scene.refused !== undefined;
     const wanted = [false, !stopped && scene.off !== "merge", !stopped];
     if (answers.join() !== wanted.join()) {

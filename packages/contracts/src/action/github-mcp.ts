@@ -22,7 +22,6 @@ import {
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
 import { pullRequestNumberSchema } from "../github/github-repository.ts";
-import type { AgentGitHubFeatures } from "../github/github-settings.ts";
 import { actionResultSchema } from "./action-broker.ts";
 
 const runIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -47,27 +46,6 @@ const waitSecondsSchema = z
   .min(0)
   .max(GITHUB_MCP_WAIT_SECONDS_MAX)
   .optional();
-
-/** The work `check_github_switches` answers for, and the switch each needs. */
-export const GITHUB_WORK_SWITCHES = {
-  approve_reviews: "review",
-  run_workflows: "actions",
-  merge_pull_requests: "merge",
-} as const satisfies Record<string, keyof AgentGitHubFeatures>;
-
-const githubSwitchStateSchema = z.object({
-  on: z.boolean(),
-  /** Where it is off and who turns it on; null while it is on. */
-  hint: z.string().nullable(),
-});
-export const githubSwitchesResponseSchema = z.object({
-  approve_reviews: githubSwitchStateSchema,
-  run_workflows: githubSwitchStateSchema,
-  merge_pull_requests: githubSwitchStateSchema,
-} satisfies Record<keyof typeof GITHUB_WORK_SWITCHES, z.ZodType>);
-export type GitHubSwitchesResponse = z.infer<
-  typeof githubSwitchesResponseSchema
->;
 
 /** `list_repositories` answers this many repositories a page unless asked for fewer. */
 export const LIST_REPOSITORIES_LIMIT_DEFAULT = 100;
@@ -454,15 +432,6 @@ export const GITHUB_MCP_TOOLS = {
     description:
       'Submit a review of a pull request as the reviewer App, on the commit named by `commit_id`, which has to be the newest. It works only while "Approve reviews" is on.',
     writesText: true,
-  },
-  check_github_switches: {
-    arguments: z.object({}).strict(),
-    output: actionResultSchema(githubSwitchesResponseSchema),
-    feature: null,
-    actionClass: "repository.read",
-    writesAtOnce: false,
-    description:
-      "Say whether this agent may approve reviews, run workflows and merge pull requests now, by Werft's settings. It asks GitHub nothing and changes nothing. It is for before one of these is promised, or waited for: a merge that is off stays refused however the checks end. `on` is false while the switch is off in this agent's GitHub settings, in the workspace GitHub ceiling or in both, and `hint` then says where it is off and who turns it on. `on` true says only that Werft's settings allow it: GitHub's rules on the pull request still decide.",
   },
   list_repositories: {
     arguments: z

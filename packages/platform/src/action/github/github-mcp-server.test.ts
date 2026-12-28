@@ -522,7 +522,6 @@ describe("tools/list", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
-      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -537,7 +536,6 @@ describe("tools/list", () => {
       "merge_pull_request",
       "dispatch_workflow",
       "rerun_workflow",
-      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -719,58 +717,6 @@ describe("a session under the agent's settings", () => {
         switchOffError("merge", offIn, PLACE, "receipt-pr"),
       );
     }
-  });
-
-  test("check_github_switches says which of the three are on now, on both sides, and asks no service", async () => {
-    const switches = async (h: ReturnType<typeof under>) => {
-      const { body } = payload(await h.call("check_github_switches", {}));
-      expect(body.ok).toBe(true);
-      expect([h.asked, h.works]).toEqual([[], []]);
-      return body.result;
-    };
-    const everyOn = github({ review: true, actions: true });
-    const on = { on: true, hint: null };
-    expect(
-      await switches(
-        under({
-          github: {
-            ...everyOn,
-            features: { ...everyOn.features, merge: true },
-          },
-          ceiling: {
-            ...GITHUB_CEILING_NONE,
-            review: true,
-            actions: true,
-            merge: true,
-          },
-        }),
-      ),
-    ).toEqual({
-      approve_reviews: on,
-      run_workflows: on,
-      merge_pull_requests: on,
-    });
-    const off = (
-      feature: "review" | "actions" | "merge",
-      offIn: "agent" | "ceiling" | "both",
-    ) => ({
-      on: false,
-      hint: expect.stringContaining(
-        String(switchOffError(feature, offIn, PLACE).where),
-      ),
-    });
-    expect(
-      await switches(
-        under({
-          github: github({ review: true }),
-          ceiling: { ...GITHUB_CEILING_NONE, merge: true },
-        }),
-      ),
-    ).toEqual({
-      approve_reviews: off("review", "ceiling"),
-      run_workflows: off("actions", "both"),
-      merge_pull_requests: off("merge", "agent"),
-    });
   });
 
   test("a run the App cannot be given a token for is refused with its reason code, not as a fault", async () => {
@@ -1582,11 +1528,7 @@ describe("a session a routine opened", () => {
       }),
       readsOnly: true,
     });
-    const reads = new Set<string>([
-      "check_github_switches",
-      "list_repositories",
-      "attach_repository",
-    ]);
+    const reads = new Set<string>(["list_repositories", "attach_repository"]);
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const { error } = payload(await h.call(tool, {})).body;
       const refused = error?.code === "look_around_reads_only";

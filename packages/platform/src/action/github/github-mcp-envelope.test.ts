@@ -210,7 +210,6 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
     commit_id: "a".repeat(40),
     event: "APPROVE",
   },
-  check_github_switches: {},
   list_repositories: {},
   attach_repository: { repository_id: "docs" },
 };
@@ -288,9 +287,6 @@ describe("tools/call", () => {
       ),
     );
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
-      // It answers from the settings the call already read, so no service of
-      // its own can fail.
-      if (tool === "check_github_switches") continue;
       const result = await callTool(handle, tool);
       expect(result.isError).toBeUndefined();
       expect(

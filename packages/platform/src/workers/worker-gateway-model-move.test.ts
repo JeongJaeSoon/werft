@@ -263,22 +263,22 @@ describe("run configs kept on the session row, at claim", () => {
         list.map((tool) => tool.replace(/^mcp__github__/, "")),
       );
     const every = names(earlierGitHubTools(null));
-    expect(every.map((list) => list.length)).toEqual([9, 16, 15, 14]);
-    expect(every[0]).toContain("merge_pull_request");
-    // What a worker of the version before was given: the two it cannot call
-    // are missing, and nothing else is.
-    const before = new Set(every[0]);
-    expect(
-      Object.keys(GITHUB_MCP_TOOLS).filter((tool) => !before.has(tool)),
-    ).toEqual(["close_other_pull_request", "check_github_switches"]);
-    expect(every[1]).toContain("request_push");
-    expect(every[1]).toContain("get_ci_status");
-    expect(every[2]).not.toContain("get_ci_status");
-    expect(every[3]).not.toContain("get_pull_request");
+    expect(every.map((list) => list.length)).toEqual([11, 9, 16, 15, 14]);
+    // What a worker of the version before was given: this version's, and the
+    // one it took out.
+    const now = new Set(Object.keys(GITHUB_MCP_TOOLS));
+    expect(every[0]?.filter((tool) => !now.has(tool))).toEqual([
+      "check_github_switches",
+    ]);
+    expect(every[1]).toContain("merge_pull_request");
+    expect(every[2]).toContain("request_push");
+    expect(every[2]).toContain("get_ci_status");
+    expect(every[3]).not.toContain("get_ci_status");
+    expect(every[4]).not.toContain("get_pull_request");
     // Nothing of a switch that was off: the CI reads and the workflow and
     // review tools; the addition of a CI read made no list of its own.
     const plain = names(earlierGitHubTools(GITHUB_FEATURES_NONE));
-    expect(plain.map((list) => list.length)).toEqual([6, 11, 10]);
+    expect(plain.map((list) => list.length)).toEqual([8, 6, 11, 10]);
     for (const list of plain) {
       for (const tool of [
         "get_ci_status",
@@ -292,7 +292,7 @@ describe("run configs kept on the session row, at claim", () => {
     const reads = names(
       earlierGitHubTools({ ...GITHUB_FEATURES_NONE, workflows: true }),
     );
-    expect(reads.map((list) => list.length)).toEqual([6, 13, 12, 11]);
+    expect(reads.map((list) => list.length)).toEqual([8, 6, 13, 12, 11]);
   });
 
   test("an entry that no longer parses, or no entry, offers nothing", async () => {

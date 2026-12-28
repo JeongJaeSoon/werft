@@ -541,7 +541,6 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__comment_pull_request",
       "mcp__github__close_other_pull_request",
       "mcp__github__merge_pull_request",
-      "mcp__github__check_github_switches",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
     ]);
@@ -685,7 +684,6 @@ describe("the built-in github MCP server on stored rows", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
-      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);

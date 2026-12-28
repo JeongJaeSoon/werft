@@ -1056,7 +1056,10 @@ test("auto: a session whose rules outgrow the set size runs no tool and says why
     const { results, sent, workspace } = await withRulesOf(size, steps);
     if (size > 1_000_000) expect(sent).toBe("null");
     for (const step of steps) {
-      expect(results.get(`toolu_${step.id}`)).toContain(RULES_NOT_LOADED);
+      // The results are kept as JSON, so the error's own is quoted in them.
+      expect(results.get(`toolu_${step.id}`)).toContain(
+        JSON.stringify(RULES_NOT_LOADED).slice(1, -1),
+      );
     }
     expect(existsSync(join(workspace, "made.txt"))).toBe(false);
     expect(existsSync(join(workspace, "src/made.ts"))).toBe(false);

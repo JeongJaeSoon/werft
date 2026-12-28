@@ -11,11 +11,9 @@ import {
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_SWITCHES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
-  GITHUB_WORK_SWITCHES,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
-  type GitHubSwitchesResponse,
   MCP_TOOL_PREFIX,
   type ReceiptActor,
 } from "@werft-ai/contracts";
@@ -74,25 +72,6 @@ function switchOff(
     agentOff && ceilingOff ? "both" : agentOff ? "agent" : "ceiling",
     place,
   );
-}
-
-function switchesOf(
-  state: SwitchState,
-  place: AgentPlace,
-): GitHubSwitchesResponse {
-  const of = (feature: GitHubSwitch) => {
-    const off = switchOff(feature, state, place);
-    return {
-      on: off === null,
-      hint:
-        off && `${off.message} Who can turn it on: ${off.who}. ${off.where}`,
-    };
-  };
-  return {
-    approve_reviews: of(GITHUB_WORK_SWITCHES.approve_reviews),
-    run_workflows: of(GITHUB_WORK_SWITCHES.run_workflows),
-    merge_pull_requests: of(GITHUB_WORK_SWITCHES.merge_pull_requests),
-  };
 }
 
 /** The switch each tool is refused without, by engine name. */
@@ -336,7 +315,6 @@ export function createToolDispatcher(deps: {
       receiptActor: state.actor,
       sessionId,
       attemptId: grant.attemptId,
-      switches: switchesOf({ github, ceiling }, place),
       // The state read and the validation above are inside the wait. No wait
       // asked for (omitted or 0) leaves the option out; a spent budget is
       // `waitMs: 0`, which the services treat as a deadline already passed.

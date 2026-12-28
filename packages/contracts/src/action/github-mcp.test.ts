@@ -79,7 +79,6 @@ describe("the tool table", () => {
     "dispatch_workflow",
     "rerun_workflow",
     "submit_review",
-    "check_github_switches",
     "list_repositories",
     "attach_repository",
   ];
@@ -177,7 +176,6 @@ describe("githubMcpTools", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
-      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ];
