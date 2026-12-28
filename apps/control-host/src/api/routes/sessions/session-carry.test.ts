@@ -273,6 +273,34 @@ describe("what goes along", () => {
     ).toEqual([{ timeZone: "Asia/Tokyo" }]);
   });
 
+  test("a long answer kept in parts, as one text", async () => {
+    const [turn] = await db
+      .select({ id: turns.id, attemptId: turns.attemptId })
+      .from(turns)
+      .where(eq(turns.sessionId, source));
+    const long = "긴 답 ".repeat(15_000);
+    await db.insert(events).values(
+      [
+        long.slice(0, 20_000),
+        long.slice(20_000, 40_000),
+        long.slice(40_000),
+      ].map((text, at) => ({
+        type: "assistant",
+        payload: {
+          type: "assistant",
+          text,
+          ...(at === 0 ? {} : { continues: true }),
+        },
+        sessionId: source,
+        turnId: turn?.id ?? null,
+        attemptId: turn?.attemptId ?? null,
+        sourceSequence: 100 + at,
+      })),
+    );
+    const [told] = await wouldTake(outsider, source);
+    expect(told?.answered).toBe(`${SAID.answered}\n\n${long}`);
+  });
+
   test("not a tool's call or result, a subagent's words, or what nobody began on", async () => {
     const [turn] = await db
       .select({ id: turns.id, attemptId: turns.attemptId })
@@ -743,5 +771,67 @@ describe("the new session's worker", () => {
     expect(input.message).toContain("its earlier part is left out");
     expect(input.message).toContain("The last answer.");
     expect(input.message).not.toContain(ANSWER);
+  });
+
+  /** The lines the engine is given between the guide's, read back. */
+  const givenLines = (message: string) =>
+    message
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as { from: string; text: string });
+  const ONLY_THE_END = "the first message below is only the end of a longer";
+
+  // Each unit takes another room in JSON; a pair may fall on either side of
+  // the cut.
+  test.each([
+    ["letters", "가", ""],
+    ["line ends", "\n", ""],
+    ["pairs", "🚀", ""],
+    ["pairs, one on", "🚀", "x"],
+  ])(
+    "is given the end of a last answer longer than all it may be given: %s",
+    async (_name, unit, odd) => {
+      const long = `THE START${unit.repeat(130_000 / unit.length)}${odd}THE END`;
+      await saidIn(source, "Write the report.", long);
+      const { input } = await given(await carriedOn(await carry(outsider)));
+      const lines = givenLines(input.message);
+      expect(lines).toHaveLength(1);
+      const { from, text } = lines[0] as { from: string; text: string };
+      expect(from).toBe("you");
+      expect(long.endsWith(text)).toBe(true);
+      expect(JSON.stringify(text).length).toBeGreaterThan(99_900);
+      expect(JSON.stringify(text).length).toBeLessThanOrEqual(100_000);
+      // Throws on half of a pair.
+      expect(() => encodeURIComponent(text)).not.toThrow();
+      expect(input.message).toContain(ONLY_THE_END);
+      expect(input.message).toContain("Go on from here.");
+    },
+  );
+
+  test("is given the end of what a person wrote last at length", async () => {
+    const long = `THE START${"가".repeat(130_000)}THE END`;
+    const id = await carriedOn(await carry(outsider));
+    // Cut off before the agent said a word to it.
+    await db
+      .update(sessionCarriedTurns)
+      .set({ asked: long, answered: null })
+      .where(eq(sessionCarriedTurns.sessionId, id));
+    const { input } = await given(id);
+    const lines = givenLines(input.message);
+    expect(lines).toMatchObject([{ from: "person" }]);
+    expect(long.endsWith(lines[0]?.text ?? "")).toBe(true);
+    expect(lines[0]?.text.length).toBeGreaterThan(99_000);
+    expect(input.message).toContain(ONLY_THE_END);
+  });
+
+  test("is given the end of a long answer ahead of the short one after it", async () => {
+    await saidIn(source, "Write the report.", "가".repeat(130_000));
+    await saidIn(source, "Thanks?", "Any time.");
+    const { input } = await given(await carriedOn(await carry(outsider)));
+    const lines = givenLines(input.message);
+    expect(lines.map(({ from }) => from)).toEqual(["you", "person", "you"]);
+    expect(lines[0]?.text.length).toBeGreaterThan(99_000);
+    expect(lines.at(-1)?.text).toEndWith("Any time.");
+    expect(input.message).toContain(ONLY_THE_END);
   });
 });

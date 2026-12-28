@@ -26,6 +26,7 @@ import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -144,6 +145,7 @@ function harness(
   };
   const host = new WorkerHost({
     checkpoints: overrides.checkpoints ?? unwiredCheckpoints,
+    eventCodecFor: () => installedRuntimes[0]?.eventCodec,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     logger: overrides.logger ?? silent,
@@ -5143,6 +5145,37 @@ describe("tool results larger than one request takes", () => {
     },
   );
 });
+
+test.each([20_000, 60_000])(
+  "an answer of %i Korean letters is in the record whole, and the turn goes to its end",
+  async (length) => {
+    const answer = "빠진곳없이읽는아주긴답 ".repeat(length).slice(0, length);
+    const { gateway, host } = harness([
+      { type: "await-input" },
+      { type: "emit", message: assistantMessage(answer) },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("write it all");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toMatchObject([{ status: "completed" }]);
+    const parts = gateway.events.flatMap((event) =>
+      event.event === "assistant" ? [event.data] : [],
+    );
+    expect(
+      parts
+        .flatMap(({ message }) => (message as { content: unknown }).content)
+        .map((block) => (block as { text: string }).text)
+        .join(""),
+    ).toBe(answer);
+    expect(parts.map(({ continues }) => continues)).toEqual(
+      parts.map((_, at) => (at === 0 ? undefined : true)),
+    );
+    expect(parts.length).toBeGreaterThan(1);
+  },
+);
 
 describe("secrets in what the engine prints", () => {
   test("a Bash that dumps the environment and the remote leaves no secret in events", async () => {
