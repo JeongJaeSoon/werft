@@ -10,6 +10,7 @@ import type {
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import { slackCutLine } from "./slack-cut-line.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
   createOutboxSlackNoticeSink,
@@ -272,7 +273,7 @@ describe("finalReplyText", () => {
 });
 
 describe("slackOutboxText", () => {
-  const cut = `…\n\n${SLACK_OUTBOX_MESSAGES.en.cut}`;
+  const cut = `…\n\n${slackCutLine({})}`;
   const link = `\n\n<https://console.example/sessions/s1|${SLACK_OUTBOX_MESSAGES.en.link}>`;
 
   test("labels the link in the body's language, English without one", () => {
@@ -421,6 +422,22 @@ describe("slackOutboxText", () => {
       expect(post(20_000)).toBe(`${"가".repeat(20_000)}\n\n<${url}|${open}>`);
       expect(post(60_000)).toEndWith(`가…\n\n${words}\n\n<${url}|${open}>`);
       expect(post(60_000).length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
+    },
+  );
+
+  test.each([
+    ["ko", "글이 길어 앞부분만 올렸습니다."],
+    ["en", "The message is long, so only its first part is posted here."],
+    ["ja", "文章が長いため、最初の部分だけを投稿しました。"],
+  ] as const)(
+    "calls what a person wrote on the web no answer (%s)",
+    (locale, words) => {
+      const post = slackOutboxText({
+        text: "가".repeat(60_000),
+        locale,
+        sender: { username: "Ada (web)" },
+      });
+      expect(post).toEndWith(`가…\n\n${words}`);
     },
   );
 

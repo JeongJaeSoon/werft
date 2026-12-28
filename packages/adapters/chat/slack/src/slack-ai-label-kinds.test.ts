@@ -19,8 +19,8 @@ import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import { slackCutLine } from "./slack-cut-line.ts";
 import {
-  SLACK_OUTBOX_MESSAGES,
   SLACK_TEXT_MAX,
   slackOutboxAiLabel,
   slackOutboxPresentation,
@@ -354,9 +354,7 @@ describe("the AI line on outbox rows", () => {
                 -`\n\n${slackAiLabelText(locale)}`.length,
               );
               if (LONG.has(kind) && said !== slackOutboxText({ text })) {
-                expect(said).toEndWith(
-                  `…\n\n${SLACK_OUTBOX_MESSAGES[locale ?? "en"].cut}`,
-                );
+                expect(said).toEndWith(`…\n\n${slackCutLine({ locale })}`);
               }
               if (last?.blocks === undefined || last.blocks.length === 0) {
                 // Text alone only once Slack refused the blocks.

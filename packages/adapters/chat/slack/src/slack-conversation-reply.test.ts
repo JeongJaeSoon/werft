@@ -4,12 +4,10 @@ import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
-import {
-  SLACK_OUTBOX_MESSAGES,
-  SLACK_TEXT_MAX,
-} from "./slack-outbox-render.ts";
+import { slackCutLine } from "./slack-cut-line.ts";
+import { SLACK_TEXT_MAX } from "./slack-outbox-render.ts";
 
-const CUT = `…\n\n${SLACK_OUTBOX_MESSAGES.en.cut}`;
+const CUT = `…\n\n${slackCutLine({})}`;
 
 // A conversation turn's answer, posted in its thread under the agent's name,
 // ending with the AI line.
