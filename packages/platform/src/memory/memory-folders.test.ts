@@ -50,6 +50,12 @@ const ROWS: [
     "person:v",
   ],
   [
+    "whoever the assistant works for",
+    { kind: "assistant", userId: "u" },
+    ["person:u"],
+    "person:u",
+  ],
+  [
     "a private channel",
     { kind: "channel", ...channel },
     ["everyone", "channel:T1:C1"],

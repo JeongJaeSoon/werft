@@ -12,6 +12,7 @@ import {
   openToWorkspace,
   readScope,
 } from "../access-control/index.ts";
+import { isAssistant } from "../agents/index.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -60,6 +61,9 @@ async function personAudience(
   userId: string | null,
 ): Promise<MemoryAudience> {
   if (userId === null) return UNKNOWN;
+  if (await isAssistant(db, agent.workspaceId, agent.agentId)) {
+    return { kind: "assistant", userId };
+  }
   const team = await managingTeamOf(db, agent, userId);
   return { kind: "person", userId, teamId: team.inside ? team.id : null };
 }

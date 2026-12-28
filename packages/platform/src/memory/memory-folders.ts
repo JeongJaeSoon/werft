@@ -30,6 +30,8 @@ export type MemoryAudience =
   | { kind: "managing_team"; teamId: string }
   /** One member: their direct message, or a session only they see. */
   | { kind: "person"; userId: string; teamId: string | null }
+  /** The person the workspace's assistant works for here. */
+  | { kind: "assistant"; userId: string }
   /** Those in a private channel, all members of the workspace's company. */
   | ({ kind: "channel" } & Channel)
   /** Those in a channel with someone from outside in it. */
@@ -47,6 +49,7 @@ export const MEMORY_FOLDER_TABLE = {
   workspace: { reads: ["everyone"], writes: "everyone" },
   managing_team: { reads: ["everyone", "team"], writes: "team" },
   person: { reads: ["everyone", "team", "person"], writes: "person" },
+  assistant: { reads: ["person"], writes: "person" },
   channel: { reads: ["everyone", "channel"], writes: "channel" },
   shared_channel: { reads: ["shared_channel"], writes: "shared_channel" },
   members: { reads: ["everyone"], writes: null },
@@ -104,7 +107,7 @@ function folderOf(
         ? { kind, teamId: audience.teamId }
         : null;
     case "person":
-      return audience.kind === "person"
+      return audience.kind === "person" || audience.kind === "assistant"
         ? { kind, userId: audience.userId }
         : null;
     case "channel":

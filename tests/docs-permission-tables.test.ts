@@ -419,6 +419,7 @@ describe("the folders of an agent's memory", () => {
     { kind: "managing_team", teamId: "team" },
     { kind: "person", userId: "user", teamId: "team" },
     { kind: "person", userId: "user", teamId: null },
+    { kind: "assistant", userId: "user" },
     { kind: "channel", ...at },
     { kind: "shared_channel", ...at },
     { kind: "members" },
