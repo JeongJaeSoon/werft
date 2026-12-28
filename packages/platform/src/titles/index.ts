@@ -7,6 +7,7 @@ export {
   hasChatNotation,
   readableChatText,
   unnamedInTitle,
+  withoutChannelLabels,
 } from "./chat-notation.ts";
 export { deriveSessionTitle } from "./session-title.ts";
 export {
