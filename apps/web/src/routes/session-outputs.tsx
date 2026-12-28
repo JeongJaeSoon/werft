@@ -9,11 +9,8 @@ import type {
   SessionGitHubAttribution,
   SessionOutcome,
 } from "@werft-ai/contracts";
-import {
-  githubRefusalBy,
-  queryKeysOf,
-  sessionOutcomesQuery,
-} from "@werft-ai/core";
+import { githubRefusalBy } from "@werft-ai/contracts/github-rules";
+import { queryKeysOf, sessionOutcomesQuery } from "@werft-ai/core";
 import { useKeptFailure, useWerft } from "@werft-ai/react";
 import type { SessionOutputsSummary } from "@werft-ai/react/blocks";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
