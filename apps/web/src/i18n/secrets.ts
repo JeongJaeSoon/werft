@@ -3,14 +3,12 @@ export const secretsKo = {
   "secrets.workspace.description":
     "모든 에이전트가 쓰는 키와 토큰입니다. 세션에는 가짜 값만 있고, 정한 주소로 보낼 때만 진짜 값이 붙습니다.",
   "secrets.agent.description":
-    "이 에이전트가 허용 주소로 요청할 때 붙는 키와 토큰입니다. 세션에는 가짜 값만 있습니다.",
+    "허용 주소로 요청할 때 붙는 키와 토큰입니다. 세션에는 가짜 값만 있습니다.",
   "secrets.onlyManagers": "에이전트 관리자와 어드민만 볼 수 있습니다.",
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 연결 탭에서 넣습니다.",
   "secrets.elsewhere":
     "MCP 서버의 키는 {mcp}, Slack과 GitHub 연결은 {integrations}에서 정합니다.",
-  "secrets.workspaceValues":
-    "워크스페이스 표시가 있는 값은 어드민이 워크스페이스 설정에서 바꿉니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
@@ -140,8 +138,7 @@ export const secretsKo = {
   "secrets.requests.title": "요청 기록",
   "secrets.requests.workspace.description":
     "비밀 값을 정한 주소로 에이전트가 보낸 요청입니다. 볼 수 있는 세션의 요청만 한 줄씩 보입니다.",
-  "secrets.requests.agent.description":
-    "비밀 값을 정한 주소로 이 에이전트가 보낸 요청입니다. 볼 수 있는 세션의 요청만 한 줄씩 보입니다.",
+  "secrets.requests.agent.description": "볼 수 있는 세션의 요청만 보입니다.",
   "secrets.requests.empty": "볼 수 있는 요청 기록이 없습니다.",
   "secrets.requests.noMatch": "고른 조건에 맞는 요청이 없습니다.",
   "secrets.requests.csv": "CSV 내려받기",
@@ -182,14 +179,12 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.workspace.description":
     "Keys and tokens every agent uses. Sessions hold only a stand-in; the real value is attached only on requests to its address.",
   "secrets.agent.description":
-    "Keys and tokens attached to this agent's requests to allowed addresses. Sessions hold only a stand-in.",
+    "Keys and tokens attached to requests to allowed addresses. Sessions hold only a stand-in.",
   "secrets.onlyManagers": "Only the agent's admins and admins can see this.",
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Connections tab.",
   "secrets.elsewhere":
     "Keys of MCP servers are set in {mcp}, and Slack and GitHub in {integrations}.",
-  "secrets.workspaceValues":
-    "Values marked Workspace are changed by admins in the workspace settings.",
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
@@ -320,7 +315,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.requests.workspace.description":
     "Requests the agents sent to the addresses of secrets. Only requests of sessions you can view have a line.",
   "secrets.requests.agent.description":
-    "Requests this agent sent to the addresses of secrets. Only requests of sessions you can view have a line.",
+    "Only requests of sessions you can view are shown.",
   "secrets.requests.empty": "No requests you can view.",
   "secrets.requests.noMatch": "No requests match these filters.",
   "secrets.requests.csv": "Download CSV",
@@ -361,15 +356,13 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.workspace.description":
     "すべてのエージェントが使うキーとトークンです。セッションには仮の値だけがあり、決めた接続先へ送るときだけ本物の値が付きます。",
   "secrets.agent.description":
-    "このエージェントが許可した接続先へ送るリクエストに付くキーとトークンです。セッションには仮の値だけがあります。",
+    "許可した接続先へのリクエストに付くキーとトークンです。セッションには仮の値だけがあります。",
   "secrets.onlyManagers":
     "エージェントの管理者とワークスペースの管理者だけが見られます。",
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントの接続タブで登録します。",
   "secrets.elsewhere":
     "MCP サーバーのキーは{mcp}、Slack と GitHub の接続は{integrations}で設定します。",
-  "secrets.workspaceValues":
-    "「ワークスペース」の値は、管理者がワークスペース設定で変更します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
@@ -500,7 +493,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.requests.workspace.description":
     "シークレットの接続先へエージェントが送ったリクエストです。見られるセッションのリクエストだけが1行ずつ表示されます。",
   "secrets.requests.agent.description":
-    "シークレットの接続先へこのエージェントが送ったリクエストです。見られるセッションのリクエストだけが1行ずつ表示されます。",
+    "見られるセッションのリクエストだけが表示されます。",
   "secrets.requests.empty": "見られるリクエスト履歴はありません。",
   "secrets.requests.noMatch": "条件に合うリクエストはありません。",
   "secrets.requests.csv": "CSV をダウンロード",

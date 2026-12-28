@@ -1,9 +1,7 @@
 export const workspaceMcpKo = {
-  "settings.mcp.pageDescription":
-    "에이전트가 쓸 외부 도구를 연결합니다. 여기에 등록한 서버는 모든 에이전트가 기본으로 씁니다.",
+  "settings.mcp.pageDescription": "모든 에이전트가 기본으로 씁니다.",
   "workspaceMcp.title": "워크스페이스 서버",
-  "workspaceMcp.description":
-    "어드민이 등록하고 인증합니다. token은 에이전트에게 보이지 않습니다.",
+  "workspaceMcp.description": "인증 정보는 에이전트에게 보이지 않습니다.",
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -323,7 +321,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.title": "MCP 서버",
   "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
-    "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
+    "워크스페이스에 등록한 서버입니다. 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
@@ -394,11 +392,9 @@ export const workspaceMcpKo = {
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "Connect outside tools for agents. Every agent uses the servers registered here by default.",
+  "settings.mcp.pageDescription": "Every agent uses these by default.",
   "workspaceMcp.title": "Workspace servers",
-  "workspaceMcp.description":
-    "Admins register them and sign in. Agents never see the token.",
+  "workspaceMcp.description": "Agents never see the credentials.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -720,7 +716,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP servers",
   "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
-    "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
+    "The servers registered in the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An admin registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -797,11 +793,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
-  "settings.mcp.pageDescription":
-    "エージェントが使う外部ツールを接続します。ここに登録したサーバーは、すべてのエージェントが既定で使います。",
+  "settings.mcp.pageDescription": "すべてのエージェントが既定で使います。",
   "workspaceMcp.title": "ワークスペースのサーバー",
-  "workspaceMcp.description":
-    "管理者が登録して認証します。token はエージェントに見えません。",
+  "workspaceMcp.description": "認証情報はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -1127,7 +1121,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.title": "MCP サーバー",
   "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
-    "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
+    "ワークスペースに登録したサーバーです。使わないものはオフにします。",
   "agentWorkspaceMcp.empty":
     "ワークスペースに登録したサーバーはありません。管理者が設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",

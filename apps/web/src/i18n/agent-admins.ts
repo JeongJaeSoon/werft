@@ -1,7 +1,6 @@
 export const agentAdminsKo = {
   "agentAdmins.title": "에이전트 관리자",
-  "agentAdmins.intro":
-    "이 에이전트의 설정을 바꾸고 승인하는 사람입니다. 담당 팀과 추가한 팀의 팀 관리자, 따로 지정한 사람이 관리합니다.",
+  "agentAdmins.intro": "담당 팀과 추가한 팀의 팀 관리자는 모두 관리자입니다.",
   "agentAdmins.empty":
     "아직 에이전트 관리자가 없습니다. 오너는 여기에 없어도 모든 에이전트를 관리할 수 있습니다.",
   "agentAdmins.name": "이름",
@@ -48,15 +47,17 @@ export const agentAdminsKo = {
   "managingTeam.title": "담당 팀",
   "managingTeam.andUsers": "담당 팀과 쓸 수 있는 사람",
   "managingTeam.intro":
-    "이 에이전트를 맡은 팀입니다. 늘 하나이고, 이 팀의 팀 관리자가 에이전트를 관리합니다.",
+    "이 에이전트를 맡은 팀입니다. 한 팀만 맡고, 그 팀의 팀 관리자가 관리합니다.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
   "managingTeam.pickPlaceholder": "팀 고르기",
   "managingTeam.change": "변경",
   "managingTeam.holding":
     "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
   "managingTeam.saving": "저장하는 중…",
-  "managingTeam.audience":
-    "담당 팀의 사람과 에이전트 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
+  "managingTeam.audience": "쓸 수 있는 사람에게도 설정은 보이지 않습니다.",
+  "managingTeam.audience.fold": "무엇을 볼 수 있나",
+  "managingTeam.audience.more":
+    "쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
   "managingTeam.saved": "담당 팀을 정했습니다: {to}",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
@@ -91,7 +92,7 @@ export const agentAdminsKo = {
 export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.title": "Agent admins",
   "agentAdmins.intro":
-    "The people who change this agent's settings and approve its requests: the team managers of the responsible team and of the additional teams, and anyone named here.",
+    "Every team manager of the responsible team and of the additional teams is one.",
   "agentAdmins.empty":
     "No agent managers yet. Owners can manage every agent without being listed here.",
   "agentAdmins.name": "Name",
@@ -138,7 +139,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.title": "Responsible team",
   "managingTeam.andUsers": "Responsible team and who can use it",
   "managingTeam.intro":
-    "The team in charge of this agent. There is always one, and its team managers manage the agent.",
+    "The team in charge of this agent. Only one team is, and its team managers manage the agent.",
   "managingTeam.pick": "Team to make the responsible team",
   "managingTeam.pickPlaceholder": "Pick a team",
   "managingTeam.change": "Change",
@@ -146,7 +147,10 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "This team was made to hold unassigned agents and cannot be picked. Pick another team.",
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
-    "Only the responsible team's people and the agent's managers see this agent's settings. People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
+    "People who can use the agent still do not see its settings.",
+  "managingTeam.audience.fold": "What they can see",
+  "managingTeam.audience.more":
+    "People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
   "managingTeam.saved": "The responsible team is now {to}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
@@ -181,7 +185,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
 export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.title": "エージェント管理者",
   "agentAdmins.intro":
-    "このエージェントの設定を変更し、承認する人です。担当チームと追加したチームのチーム管理者、個別に指定した人が管理します。",
+    "担当チームと追加したチームのチーム管理者は、全員が管理者です。",
   "agentAdmins.empty":
     "エージェント管理者はまだいません。オーナーはここにいなくてもすべてのエージェントを管理できます。",
   "agentAdmins.name": "名前",
@@ -227,15 +231,17 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.title": "担当チーム",
   "managingTeam.andUsers": "担当チームと使える人",
   "managingTeam.intro":
-    "このエージェントを担当するチームです。常に1つで、そのチーム管理者がエージェントを管理します。",
+    "このエージェントを担当するチームです。担当は1チームだけで、そのチーム管理者が管理します。",
   "managingTeam.pick": "担当チームにするチーム",
   "managingTeam.pickPlaceholder": "チームを選ぶ",
   "managingTeam.change": "変更",
   "managingTeam.holding":
     "保管用に作られたチームなので、担当チームには選べません。ほかのチームを選んでください。",
   "managingTeam.saving": "保存中…",
-  "managingTeam.audience":
-    "このエージェントの設定を見られるのは、担当チームの人とエージェント管理者だけです。使える人はこのエージェントを呼び出し、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。",
+  "managingTeam.audience": "使える人にも設定は表示されません。",
+  "managingTeam.audience.fold": "見られるもの",
+  "managingTeam.audience.more":
+    "使える人はこのエージェントを呼び出し、公開チャンネルで始まったセッション、現在参加している非公開チャンネルのセッション、自分のセッション、共有されたセッションを見られます。",
   "managingTeam.saved": "担当チームを「{to}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",

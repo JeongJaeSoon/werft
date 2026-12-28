@@ -16,11 +16,10 @@ export const apiKeysKo = {
     "세션을 만들려면 '세션 만들기'와 '세션 보기' 권한을 넣으세요. 이 키로 GET /v1/agents를 부르면 그 에이전트의 id가 나오고, 그 값을 POST /v1/sessions의 agent_id로 보냅니다.",
   "apiKeys.docsLink": "API 문서",
   "apiKeys.docsNewTab": "(새 탭에서 열림)",
-  "apiKeys.personalIntro":
-    "나로 동작하는 키입니다. CLI나 스크립트가 내 권한 안에서 API를 부를 때 씁니다.",
+  "apiKeys.personalIntro": "내 권한으로 API를 부르는 키입니다.",
   "apiKeys.agentTitle": "에이전트 키",
   "apiKeys.agentIntro":
-    "사람이 아니라 에이전트 하나에 속한 키입니다. 그 에이전트의 세션에만 닿고, 발급한 사람이 떠나도 계속 동작합니다.",
+    "에이전트 하나에 속한 키입니다. 발급한 사람이 떠나도 계속 동작합니다.",
   "apiKeys.orgTitle": "조직 API 키",
   "apiKeys.orgIntro":
     "사람에 묶이지 않는 조직 소유 키입니다. Terraform·CI·SCIM 같은 자동화가 워크스페이스 관리 API를 부를 때 씁니다.",
@@ -122,11 +121,10 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
     "To start sessions, include Create sessions and View sessions. GET /v1/agents with this key returns the agent's id; send it as agent_id to POST /v1/sessions.",
   "apiKeys.docsLink": "API reference",
   "apiKeys.docsNewTab": "(opens in a new tab)",
-  "apiKeys.personalIntro":
-    "Keys that act as you. Use them when the CLI or a script calls the API with your permissions.",
+  "apiKeys.personalIntro": "Keys that call the API with your permissions.",
   "apiKeys.agentTitle": "Agent keys",
   "apiKeys.agentIntro":
-    "Keys that belong to one agent, not a person. They reach that agent's sessions only and keep working after their issuer leaves.",
+    "Keys that belong to one agent. They keep working after their issuer leaves.",
   "apiKeys.orgTitle": "Organization API keys",
   "apiKeys.orgIntro":
     "Keys the organization owns, tied to no person, for automation such as Terraform, CI or SCIM that calls the workspace admin API.",
@@ -229,11 +227,10 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
     "セッションを作成するには「セッションの作成」と「セッションの閲覧」を含めてください。このキーで GET /v1/agents を呼ぶとエージェントの id が返るので、その値を POST /v1/sessions の agent_id として送ります。",
   "apiKeys.docsLink": "API リファレンス",
   "apiKeys.docsNewTab": "(新しいタブで開きます)",
-  "apiKeys.personalIntro":
-    "あなたとして動作するキーです。CLI やスクリプトがあなたの権限の範囲で API を呼び出すときに使います。",
+  "apiKeys.personalIntro": "自分の権限で API を呼び出すキーです。",
   "apiKeys.agentTitle": "エージェントキー",
   "apiKeys.agentIntro":
-    "人ではなく、1 つのエージェントに属するキーです。そのエージェントのセッションにのみアクセスでき、発行した人が離れても動作し続けます。",
+    "1つのエージェントに属するキーです。発行した人が離れても動作し続けます。",
   "apiKeys.orgTitle": "組織 API キー",
   "apiKeys.orgIntro":
     "人に紐づかない、組織が所有するキーです。Terraform・CI・SCIM などの自動化がワークスペース管理 API を呼び出すときに使います。",

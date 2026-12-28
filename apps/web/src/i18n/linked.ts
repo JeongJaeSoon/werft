@@ -1,16 +1,11 @@
 export const linkedKo = {
   "linked.title": "내 계정 연결",
-  "linked.intro":
-    "Slack 계정을 연결하면 Slack에서 에이전트에게 요청할 때 내 권한이 적용됩니다. GitHub 계정을 연결하면 내가 요청한 턴의 commit에 공동 작성자로 이름이 들어갑니다. Slack과 GitHub의 토큰은 저장하지 않습니다.",
-  "linked.signedInAs":
-    "지금 {name}({email}) 님으로 로그인해 있습니다. 여기서 연결하는 계정은 이 사람에게 연결됩니다.",
+  "linked.intro": "Slack과 GitHub의 토큰은 저장하지 않습니다.",
   "linked.slack": "Slack",
   "linked.connected": "연결됨",
   "linked.notLinked": "연결 안 됨",
   "linked.soon": "준비 중",
-  "linked.use.github": "세션 commit에 공동 작성자로 표시",
-  "linked.github.author":
-    "commit의 작성자는 GitHub App입니다. 개인 세션(나만 보기, DM)에서도 같고, 내 이름은 공동 작성자로 들어갑니다.",
+  "linked.use.github": "commit에 공동 작성자로 표시, 개인 세션도 같음",
   "linked.github.unset": "어드민이 사용자 연결을 켜야 합니다",
   "linked.github.connect": "GitHub 계정 연결",
   "linked.github.starting": "GitHub로 이동하는 중…",
@@ -18,7 +13,7 @@ export const linkedKo = {
   "linked.github.unlinked": "GitHub 계정 연결을 해제했습니다.",
   "linked.github.cancelled":
     "GitHub 계정 연결을 마치지 못했습니다 — 다시 시도하세요.",
-  "linked.use.slack": "알림과 요청 답변",
+  "linked.use.slack": "알림을 받고, Slack에서 내 권한으로 요청",
   "linked.use.google": "Drive·Docs 읽기·쓰기, Calendar",
   "linked.link": "연결",
   "linked.connect": "Slack 계정 연결",
@@ -50,24 +45,20 @@ export const linkedKo = {
 
 export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.title": "Linked accounts",
-  "linked.intro":
-    "Link your Slack account so that requests you make to agents in Slack use your permissions. Link your GitHub account so that commits of the turns you request name you as co-author. No Slack or GitHub token is stored.",
-  "linked.signedInAs":
-    "You are signed in as {name} ({email}). Accounts you link here are linked to this person.",
+  "linked.intro": "No Slack or GitHub token is stored.",
   "linked.slack": "Slack",
   "linked.connected": "Linked",
   "linked.notLinked": "Not linked",
   "linked.soon": "Coming soon",
-  "linked.use.github": "Co-author on your session commits",
-  "linked.github.author":
-    "The GitHub App is the author of every commit, in your personal sessions (Only me and DMs) too. You are named as co-author.",
+  "linked.use.github": "Co-author on commits, private sessions too",
   "linked.github.unset": "An admin must turn on user linking first",
   "linked.github.connect": "Link GitHub account",
   "linked.github.starting": "Going to GitHub…",
   "linked.github.coAuthor": "Line in commits: Co-authored-by: {line}",
   "linked.github.unlinked": "Unlinked the GitHub account.",
   "linked.github.cancelled": "GitHub linking was not completed — try again.",
-  "linked.use.slack": "Notifications and answering requests",
+  "linked.use.slack":
+    "Get notices, and make requests in Slack with your permissions",
   "linked.use.google": "Drive and Docs read and write, Calendar",
   "linked.link": "Link",
   "linked.connect": "Link Slack account",
@@ -100,17 +91,12 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
 
 export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.title": "連携アカウント",
-  "linked.intro":
-    "Slack アカウントを連携すると、Slack でエージェントに依頼したリクエストに自分の権限が使われます。GitHub アカウントを連携すると、自分が依頼したターンのコミットに共同作成者として名前が入ります。Slack と GitHub のトークンは保存しません。",
-  "linked.signedInAs":
-    "現在 {name}（{email}）さんとしてログインしています。ここで連携するアカウントは、このユーザーに連携されます。",
+  "linked.intro": "Slack と GitHub のトークンは保存しません。",
   "linked.slack": "Slack",
   "linked.connected": "連携済み",
   "linked.notLinked": "未連携",
   "linked.soon": "準備中",
-  "linked.use.github": "セッションのコミットに共同作成者として表示",
-  "linked.github.author":
-    "コミットの作成者は GitHub App です。個人のセッション（自分だけ、DM）でも同じで、自分の名前は共同作成者として入ります。",
+  "linked.use.github": "コミットに共同作成者として表示、個人セッションも同じ",
   "linked.github.unset": "管理者が有効にすると連携できます",
   "linked.github.connect": "GitHub アカウントを連携",
   "linked.github.starting": "GitHub に移動しています…",
@@ -118,7 +104,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.github.unlinked": "GitHub アカウントの連携を解除しました。",
   "linked.github.cancelled":
     "GitHub 連携が完了しませんでした。もう一度お試しください。",
-  "linked.use.slack": "通知とリクエストへの回答",
+  "linked.use.slack": "通知を受け取り、Slack で自分の権限で依頼",
   "linked.use.google": "Drive・Docs の読み書き、Calendar",
   "linked.link": "連携",
   "linked.connect": "Slack アカウントを連携",

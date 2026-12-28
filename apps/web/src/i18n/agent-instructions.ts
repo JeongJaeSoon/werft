@@ -1,7 +1,7 @@
 export const agentInstructionsKo = {
   "agent.instructions.title": "에이전트 지침",
   "agent.instructions.intro":
-    "에이전트 자체만 씁니다: 누구인지, 역할, 말투, 맡는 일, 하지 말 것. 빌드·테스트·코딩 규칙은 저장소의 AGENTS.md에 둡니다.",
+    "역할, 말투, 맡는 일을 적습니다. 빌드와 코딩 규칙은 저장소의 AGENTS.md에 둡니다.",
   "agent.instructions.empty": "아직 지침이 없습니다.",
   "agent.instructions.source": "지침",
   "agent.instructions.from": "어디서",
@@ -32,7 +32,7 @@ export const agentInstructionsEn: Record<
 > = {
   "agent.instructions.title": "Agent instructions",
   "agent.instructions.intro":
-    "Write only about the agent itself: who it is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules belong in the repository's AGENTS.md.",
+    "Write its role, its tone and the work it takes on. Build and coding rules belong in the repository's AGENTS.md.",
   "agent.instructions.empty": "No instructions yet.",
   "agent.instructions.source": "Instruction",
   "agent.instructions.from": "From",
@@ -63,7 +63,7 @@ export const agentInstructionsJa: Record<
 > = {
   "agent.instructions.title": "エージェントへの指示",
   "agent.instructions.intro":
-    "エージェント自身のことだけを書きます：誰か、役割、口調、引き受ける仕事、してはいけないこと。ビルド・テスト・コーディングのルールはリポジトリの AGENTS.md に置きます。",
+    "役割、口調、引き受ける仕事を書きます。ビルドとコーディングのルールはリポジトリの AGENTS.md に置きます。",
   "agent.instructions.empty": "まだ指示がありません。",
   "agent.instructions.source": "指示",
   "agent.instructions.from": "場所",

@@ -17,7 +17,6 @@ import {
   Badge,
   Button,
   Page,
-  RelativeTime,
   Tabs,
   TabsContent,
   TabsList,
@@ -51,7 +50,6 @@ import {
   TAB_ROW,
   useActiveTabInView,
 } from "../components/tab-row.ts";
-import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
 import { ConnectTab } from "./agent-detail/connect-tab.tsx";
@@ -149,7 +147,7 @@ function AgentView({
   readonly onPlaced: (placed: Placed | null) => void;
   readonly onReload: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // Validated again: the root route passes the raw query through, so an
   // unknown `tab` still reaches this route's search.
   const urlTab: AgentTab =
@@ -329,10 +327,10 @@ function AgentView({
         </span>
       }
       titleAside={
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 max-md:[&_[data-state=active]]:hidden">
           <AgentStateText agent={agent} />
           {card ? (
-            <Badge variant="gray" className="font-mono">
+            <Badge variant="gray" className="font-mono max-md:hidden">
               {card.model}
             </Badge>
           ) : null}
@@ -342,22 +340,6 @@ function AgentView({
         <span className="[overflow-wrap:anywhere]">
           {description ? `${description} · ` : null}
           {agent.managing_team_name}
-          {running ? (
-            <>
-              {" · "}
-              {toHistory(
-                withNodes((vars) => t("agent.lastChanged", vars), {
-                  at: (
-                    <RelativeTime
-                      value={running.activated_at ?? running.created_at}
-                      locale={locale}
-                    />
-                  ),
-                }),
-                false,
-              )}
-            </>
-          ) : null}
         </span>
       }
       // The way back is the trail above the title alone.
@@ -388,7 +370,9 @@ function AgentView({
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
       <ModelRemovedAlert settings={running} />
-      <AgentReadiness detail={detail} historyLink={historyLink} />
+      {tab === "overview" ? (
+        <AgentReadiness detail={detail} historyLink={historyLink} />
+      ) : null}
       {access === "read" ? (
         <Alert>
           <AlertDescription>

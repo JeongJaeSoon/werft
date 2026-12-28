@@ -1,7 +1,6 @@
 export const sharedChannelsKo = {
   "sharedChannels.title": "다른 조직과 함께 쓰는 채널",
-  "sharedChannels.hint":
-    "Slack에서 다른 조직과 공유한 채널입니다. 여기서 에이전트가 답하거나 올린 것은 그 조직 사람도 봅니다. 에이전트를 부르는 것은 우리 구성원만 할 수 있습니다.",
+  "sharedChannels.hint": "여기서 에이전트가 올린 것은 다른 조직 사람도 봅니다.",
   "sharedChannels.calls": "에이전트 부르기",
   "sharedChannels.callsHint":
     "끄면 이 채널들에서는 모든 에이전트가 답하지 않고 루틴 결과도 올리지 않습니다.",
@@ -40,7 +39,7 @@ export const sharedChannelsKo = {
 export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.title": "Channels shared with another organization",
   "sharedChannels.hint":
-    "Channels shared with another organization in Slack. People there also see what agents answer or post in them. Only your own members can call an agent.",
+    "People of the other organization also see what agents post here.",
   "sharedChannels.calls": "Call agents",
   "sharedChannels.callsHint":
     "While off, no agent answers in these channels, and routines post no results there.",
@@ -84,7 +83,7 @@ export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
 export const sharedChannelsJa: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.title": "他の組織と共有するチャンネル",
   "sharedChannels.hint":
-    "Slack で他の組織と共有しているチャンネルです。ここでエージェントが答えた内容や投稿したものは、その組織の人にも見えます。エージェントを呼び出せるのは自社のメンバーだけです。",
+    "ここでエージェントが投稿したものは、他の組織の人にも見えます。",
   "sharedChannels.calls": "エージェントの呼び出し",
   "sharedChannels.callsHint":
     "オフにすると、これらのチャンネルではどのエージェントも答えず、ルーティンの結果も投稿しません。",

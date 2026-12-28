@@ -159,7 +159,6 @@ export function AgentsScreen() {
   return (
     <Page
       title={t("agents.title")}
-      description={t("agents.intro")}
       actions={
         failed ? undefined : (
           <ReasonButton

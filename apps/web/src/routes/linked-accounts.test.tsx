@@ -55,14 +55,6 @@ async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
 }
 
 describe("내 계정 연결", () => {
-  test("지금 로그인한 사람을 적는다", async () => {
-    renderAt("/account", meOk);
-    const { user } = me();
-    const line = await screen.findByText(/여기서 연결하는 계정은/);
-    expect(line.textContent).toContain(user?.display_name ?? "?");
-    expect(line.textContent).toContain(user?.email ?? "?");
-  });
-
   test("Slack 계정을 해제하기 전에 무엇이 멈추는지 적고, 다시 보기는 켜졌을 때만 적는다", () => {
     const t = (key: string) => key;
     const hint = (waking: "record" | "on") =>

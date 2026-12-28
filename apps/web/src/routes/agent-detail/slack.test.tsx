@@ -339,9 +339,7 @@ describe("Slack management", () => {
     });
     const section = heading.closest("section") as HTMLElement;
     expect(
-      within(section).getByText(
-        "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
-      ),
+      within(section).getByText("담당 팀 밖 사람도 이 채널의 답을 읽습니다."),
     ).toBeDefined();
   });
 
@@ -2219,9 +2217,7 @@ describe("Slack management", () => {
     expect(
       document.getElementById(reinstall.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe(
-      "권한이나 이벤트 설정이 바뀌었을 때 다시 설치합니다. Slack 동의 화면으로 이동합니다.",
-    );
+    ).toBe("권한이 바뀌었을 때 다시 설치합니다.");
     // The bot ID is the card's.
     expect(section.textContent?.includes("봇 ID")).toBe(false);
     expect(screen.getByRole("region", { name: "Slack" }).textContent).toContain(
@@ -2249,7 +2245,6 @@ describe("Slack management", () => {
     // One token: its state, name and link are the section's own, not a row
     // in a box under it, and only this section says where it is registered.
     expect(within(token).queryByRole("list") === null).toBe(true);
-    expect(token.textContent).toContain("App Configuration Token입니다");
     expect(
       screen.getByRole("region", { name: "Slack" }).textContent,
     ).not.toContain("앱 연동 > Slack");
@@ -2303,7 +2298,7 @@ describe("Slack management", () => {
         const line = within(advanced).getByText("/invite @billing");
         expect(line.tagName).toBe("CODE");
         expect(line.parentElement?.textContent).toContain(
-          "Slack 채널 입력창에 붙여 넣어 보내면 봇이 그 채널에 초대됩니다.",
+          "채널에 붙여 넣으면 초대됩니다.",
         );
         expect(line.parentElement?.contains(button)).toBe(false);
         expect(button.parentElement?.children.length).toBe(1);

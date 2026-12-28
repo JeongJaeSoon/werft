@@ -871,7 +871,9 @@ describe("워크스페이스 MCP 서버", () => {
     expect(headings).toContain("워크스페이스 서버");
     expect(headings).not.toContain("설치 카탈로그");
     // Not in any copy either, the page description included.
-    expect(document.body.textContent).toContain("어드민이 등록하고 인증합니다");
+    expect(document.body.textContent).toContain(
+      "모든 에이전트가 기본으로 씁니다",
+    );
     expect(document.body.textContent).not.toContain("카탈로그");
   });
 });

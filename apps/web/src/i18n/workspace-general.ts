@@ -13,7 +13,7 @@ export const workspaceGeneralKo = {
     "저장하지 않았습니다. 이름은 120자까지, 보이는 글자가 있는 한 줄이어야 합니다. 보이지 않는 글자나 글 방향을 바꾸는 문자는 쓸 수 없습니다.",
   "workspace.estop.row": "모든 에이전트 긴급 정지",
   "workspace.estop.rowHint":
-    "워크스페이스의 모든 에이전트가 하던 일을 바로 멈추고 새 일을 받지 않습니다. 다시 켤 수 있습니다.",
+    "모든 에이전트가 하던 일을 바로 멈춥니다. 다시 켤 수 있습니다.",
   "workspace.estop.stopped": "모든 에이전트가 긴급 정지됨",
   "workspace.estop.stoppedHint":
     "다시 켤 때까지 워크스페이스가 새 일을 받지 않습니다. 누가 왜 멈췄는지는 감사 기록에 있습니다.",
@@ -97,7 +97,7 @@ export const workspaceGeneralEn: Record<
     "Not saved. A name is one line of visible text, up to 120 characters, without hidden characters or ones that change the text direction.",
   "workspace.estop.row": "Emergency-stop every agent",
   "workspace.estop.rowHint":
-    "Every agent in the workspace stops at once and takes no new work. You can turn them back on.",
+    "Every agent stops at once. You can turn them back on.",
   "workspace.estop.stopped": "Every agent is emergency-stopped",
   "workspace.estop.stoppedHint":
     "The workspace takes no new work until it is turned on. The audit log has who stopped it and why.",
@@ -181,7 +181,7 @@ export const workspaceGeneralJa: Record<
     "保存していません。名前は120文字以内で、目に見える文字を含む1行にしてください。見えない文字や文字の向きを変える文字は使えません。",
   "workspace.estop.row": "すべてのエージェントを緊急停止",
   "workspace.estop.rowHint":
-    "ワークスペースのすべてのエージェントが作業をただちに止め、新しい依頼を受け付けません。あとで再開できます。",
+    "すべてのエージェントが作業をただちに止めます。あとで再開できます。",
   "workspace.estop.stopped": "すべてのエージェントが緊急停止中",
   "workspace.estop.stoppedHint":
     "オンにするまで、ワークスペースは新しい依頼を受け付けません。誰がなぜ止めたかは監査ログにあります。",

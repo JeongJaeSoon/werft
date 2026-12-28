@@ -88,7 +88,6 @@ describe("sign-in methods", () => {
     expect(row("Keycloak").textContent).toContain("연결됨");
     expect(row("Keycloak").textContent).toContain("me@hanbit.example");
     expect(row("Google").textContent).toContain("연결 안 됨");
-    expect(screen.getByText(/계정 주소는 owner@example\.com/)).toBeDefined();
     expect(button("Google 로그인 연결").disabled).toBe(false);
     expect(screen.queryByText(text["loginMethods.none.title"])).toBeNull();
   });

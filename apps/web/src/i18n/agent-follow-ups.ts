@@ -1,7 +1,7 @@
 export const agentFollowUpsKo = {
   "agent.followUps.title": "지켜보는 일",
   "agent.followUps.hint":
-    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
+    "PR의 소식이나 답글을 기다렸다가 이어서 할 일입니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
   "agent.followUps.loading": "지켜보는 일을 불러오는 중",
   "agent.followUps.emptyOpen": "지켜보는 일이 없습니다",
   "agent.followUps.emptyOpenHint":
@@ -63,7 +63,7 @@ export const agentFollowUpsKo = {
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "Watching",
   "agent.followUps.hint":
-    "What this agent set for itself while working. It goes on when a pull request has news, a reply it waits for comes, or it is time to look at a thread again. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
+    "Work it goes on with once a pull request has news or a reply comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
   "agent.followUps.loading": "Loading what the agent is watching",
   "agent.followUps.emptyOpen": "Nothing is being watched",
   "agent.followUps.emptyOpenHint":
@@ -127,7 +127,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "見守っていること",
   "agent.followUps.hint":
-    "このエージェントが作業の途中で設定したものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
+    "PR の動きや返信を待って続ける作業です。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DM で設定したものは本人にだけ表示されます。",
   "agent.followUps.loading": "見守っていることを読み込み中",
   "agent.followUps.emptyOpen": "見守っていることはありません",
   "agent.followUps.emptyOpenHint":

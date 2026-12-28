@@ -99,7 +99,6 @@ describe("the admin sessions table's columns", () => {
       "0.6",
       "1",
       "0",
-      "0",
       null,
       null,
       null,
@@ -111,18 +110,17 @@ describe("the admin sessions table's columns", () => {
       "default",
       "default",
       "nowrap",
-      "nowrap",
       "numeric",
       "numeric",
       "actions",
     ]);
     // The stop column's heading is there for screen readers only.
-    const stopHead = heads[9]?.querySelector(".sr-only");
+    const stopHead = heads[8]?.querySelector(".sr-only");
     expect(stopHead?.textContent).toBe("어드민 종료");
-    expect(heads[9]?.textContent).toBe("어드민 종료");
+    expect(heads[8]?.textContent).toBe("어드민 종료");
   });
 
-  test("each cell's kind; on a phone only the stop button and the cost sum stay beside the title", async () => {
+  test("each cell's kind; on a phone only the stop button stays beside the title", async () => {
     const session = summary({ title: "배포 점검", cost_usd: "0.25" });
     show([session]);
     const row = await rowOf(session);
@@ -134,13 +132,11 @@ describe("the admin sessions table's columns", () => {
       "default",
       "default",
       "nowrap",
-      "nowrap",
       "numeric",
       "numeric",
       "actions",
     ]);
     expect(cells.map((cell) => cell.hasAttribute("data-keep"))).toEqual([
-      false,
       false,
       false,
       false,
@@ -161,39 +157,28 @@ describe("the admin sessions table's columns", () => {
       "default",
       "default",
       "default",
-      "default",
       "numeric",
       "numeric",
       "default",
     ]);
-    expect(foot.map((cell) => cell.hasAttribute("data-keep"))).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-      false,
-    ]);
+    // The phone shows no sum line.
+    expect(classes(screen.getByRole("table").querySelector("tfoot"))).toContain(
+      "max-md:hidden",
+    );
   });
 
-  test("the quieter cells are the design's subtle grey; the id carries itself whole; a duration in progress is in the cell's own colour", async () => {
+  test("the quieter cells are the design's subtle grey; no cell shows the id; a duration in progress is in the cell's own colour", async () => {
     const session = summary({ title: "배포 점검", channel: "slack" });
     show([session]);
     const row = await rowOf(session);
     const cells = cellsOf(row);
     expect(classes(cells[4])).toContain("text-subtle-foreground");
-    const id = cells[5]?.querySelector("[data-slot=code]");
-    expect(classes(id)).toContain("text-subtle-foreground");
-    expect(id?.getAttribute("title")).toBe(session.id);
-    expect(classes(cells[6])).toContain("text-subtle-foreground");
-    expect(cells[7]?.textContent).toBe("2분 · 진행 중");
-    expect(classes(cells[7])).not.toContain("text-muted-foreground");
+    expect(row.textContent).not.toContain(session.id.slice(0, 8));
+    expect(classes(cells[5])).toContain("text-subtle-foreground");
+    expect(cells[6]?.textContent).toBe("2분 · 진행 중");
+    expect(classes(cells[6])).not.toContain("text-muted-foreground");
     // The others are in the cell's own colour.
-    for (const index of [1, 3, 7, 8]) {
+    for (const index of [1, 3, 6, 7]) {
       expect(classes(cells[index])).not.toContain("text-subtle-foreground");
     }
   });
@@ -452,7 +437,7 @@ describe("the admin sessions table's status", () => {
       expect(line?.querySelector("[data-slot=status-text]")?.textContent).toBe(
         words,
       );
-      expect([session.status, cellsOf(row)[7]?.textContent]).toEqual([
+      expect([session.status, cellsOf(row)[6]?.textContent]).toEqual([
         session.status,
         duration,
       ]);
@@ -492,20 +477,17 @@ describe("the admin sessions table's status", () => {
       "truncate",
       "*:mr-1.5",
       "*:last:mr-0",
+      "[&_[data-slot=avatar]]:hidden",
     ]);
-    // A photo's initials, "하나", are hidden from screen readers.
-    expect(parts.textContent).toBe("실패 복구 필요·Release helper·하나김하나");
-    // The phone has no columns: the start and the cost take a line of their own.
-    const second = line?.children[1];
-    expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
+    // One line, with the start as its last part.
+    expect(line?.children).toHaveLength(1);
+    expect(parts.querySelector("time")?.getAttribute("datetime")).toBe(
       session.created_at,
     );
-    expect(second?.textContent).toMatch(/·\$1\.50$/);
     expect(
-      Array.from(parts.children).map((part) => [
-        part.textContent,
-        part.getAttribute("aria-hidden"),
-      ]),
+      Array.from(parts.children)
+        .slice(0, 7)
+        .map((part) => [part.textContent, part.getAttribute("aria-hidden")]),
     ).toEqual([
       ["실패", null],
       ["복구 필요", null],
@@ -513,6 +495,7 @@ describe("the admin sessions table's status", () => {
       [AGENT, null],
       ["·", "true"],
       ["하나김하나", null],
+      ["·", "true"],
     ]);
   });
 
@@ -606,6 +589,8 @@ describe("the admin sessions table's status", () => {
     await waitFor(() =>
       expect(statusCell(row).textContent).toBe("작업 상태: 답변 대기 12분"),
     );
+    // How long it has waited takes the place of when it started.
+    expect(phoneLine(row)?.querySelector("time") === null).toBe(true);
     expect(classes(within(statusCell(row)).getByText("12분"))).toEqual([
       "text-subtle-foreground",
     ]);
@@ -637,8 +622,8 @@ describe("the admin sessions table's status", () => {
       turn_time_ms: 60_000,
     });
     show([zero, minute]);
-    expect(cellsOf(await rowOf(zero))[7]?.textContent).toBe("—");
-    expect(cellsOf(await rowOf(minute))[7]?.textContent).toBe("1분");
+    expect(cellsOf(await rowOf(zero))[6]?.textContent).toBe("—");
+    expect(cellsOf(await rowOf(minute))[6]?.textContent).toBe("1분");
   });
 });
 
@@ -658,7 +643,6 @@ describe("the admin sessions table in other languages", () => {
       "状態",
       "依頼者",
       "開始元",
-      "ID",
       "開始",
       "所要時間",
       "費用",
@@ -668,7 +652,7 @@ describe("the admin sessions table in other languages", () => {
       Array.from(table.querySelectorAll("tfoot td")).map(
         (cell) => cell.textContent,
       ),
-    ).toEqual(["", "", "", "", "", "", "", "費用合計", "費用合計 $0.25", ""]);
+    ).toEqual(["", "", "", "", "", "", "費用合計", "費用合計 $0.25", ""]);
   });
 
   test("in en its sum line is English", async () => {
@@ -680,17 +664,6 @@ describe("the admin sessions table in other languages", () => {
       Array.from(table.querySelectorAll("tfoot td")).map(
         (cell) => cell.textContent,
       ),
-    ).toEqual([
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "Total cost",
-      "Total cost $0.25",
-      "",
-    ]);
+    ).toEqual(["", "", "", "", "", "", "Total cost", "Total cost $0.25", ""]);
   });
 });

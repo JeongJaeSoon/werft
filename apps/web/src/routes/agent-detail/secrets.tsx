@@ -218,16 +218,13 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
             rows={[...own.map(ownRow), ...workspace.map(workspaceRow)]}
           />
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text variant="meta">{t("secrets.workspaceValues")}</Text>
-          {managesWorkspace ? (
-            <MoreLink asChild>
-              <Link to="/settings/workspace/secrets">
-                {t("secrets.workspaceValues.go")}
-              </Link>
-            </MoreLink>
-          ) : null}
-        </div>
+        {managesWorkspace ? (
+          <MoreLink asChild className="self-end">
+            <Link to="/settings/workspace/secrets">
+              {t("secrets.workspaceValues.go")}
+            </Link>
+          </MoreLink>
+        ) : null}
         {dialogs}
       </SettingsSection>
       <SecretRequests agentId={agent.id} secrets={secrets} />

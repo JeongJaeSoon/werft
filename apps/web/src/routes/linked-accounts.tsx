@@ -28,7 +28,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
-import { refusalText, useMe, useRole } from "../auth/guard.tsx";
+import { refusalText, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -81,7 +81,6 @@ export function LinkedAccounts() {
   const queryClient = useQueryClient();
   const { leave } = useAppServices();
   const role = useRole();
-  const user = useMe()?.user;
   const accounts = useQuery(linkedAccountsQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState<LinkedAccount | null>(null);
@@ -217,15 +216,6 @@ export function LinkedAccounts() {
       title={t("linked.title")}
       description={t("linked.intro")}
     >
-      {/* The page a link in Slack opens: whose accounts these become. */}
-      {user ? (
-        <Text variant="meta" className="[overflow-wrap:anywhere]">
-          {t("linked.signedInAs", {
-            name: user.display_name,
-            email: user.email,
-          })}
-        </Text>
-      ) : null}
       <OutcomeLine outcome={outcome} live />
       <RowList ref={listRef} variant="joined">
         <GitHubService
@@ -429,9 +419,6 @@ function GitHubService({
             {unset && !linked
               ? t("linked.github.unset")
               : t("linked.use.github")}
-          </Text>
-          <Text as="span" variant="meta" className="block">
-            {t("linked.github.author")}
           </Text>
         </RowLines>
         {accounts !== undefined && !linked ? (

@@ -1,5 +1,5 @@
 import type { AgentDetail } from "@werft-ai/contracts";
-import { RowList, SettingsSection, Text } from "@werft-ai/ui";
+import { Fold, RowList, SettingsSection, Text } from "@werft-ai/ui";
 import { AgentAdmins } from "../../components/agent-admins.tsx";
 import { ManagingTeamRow } from "../../components/managing-team.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
@@ -52,7 +52,12 @@ export function PermissionsTab({
             ) : null}
           </RowList>
           {manages ? (
-            <Text variant="meta">{t("managingTeam.audience")}</Text>
+            <div>
+              <Text variant="meta">{t("managingTeam.audience")}</Text>
+              <Fold label={t("managingTeam.audience.fold")}>
+                {t("managingTeam.audience.more")}
+              </Fold>
+            </div>
           ) : null}
         </SettingsSection>
       </TabSection>

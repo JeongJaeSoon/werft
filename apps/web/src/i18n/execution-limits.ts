@@ -9,17 +9,15 @@ import * as checks from "./isolation-checks.ts";
 export const executionLimitsKo = {
   "limits.nav": "세션 규칙",
   "limits.title": "세션 규칙",
-  "limits.description":
-    "이 서버의 모든 워크스페이스에 적용되는 값입니다. 워크스페이스 어드민만 바꿀 수 있습니다.",
+  "limits.description": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "limits.sections": "이 쪽의 구역",
   "limits.section.time": "기다리는 시간과 일하는 시간",
   "limits.section.cost": "비용",
   "limits.section.share": "먼저 내주는 기준",
   "limits.section.share.description":
-    "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다. 누구의 일도 거절하지 않습니다.",
+    "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다.",
   "limits.isolation.title": "이 설치의 최소 수준",
-  "limits.isolation.hint":
-    "설치 설정에서만 바꿉니다. 작업 세션은 이 수준 아래로 시작하지 않고, 대화에 답하는 서버에는 적용되지 않습니다.",
+  "limits.isolation.hint": "설치 설정에서만 바꿉니다.",
   "limits.section.keep": "작업 공간과 저장본",
   "limits.section.keep.description":
     "작업 공간을 비워도 저장본에서 되살립니다.",
@@ -35,7 +33,6 @@ export const executionLimitsKo = {
   "limits.running": "지금 도는 것",
   "limits.cleanups": "삭제 예정·삭제됨",
   "limits.packages.title": "세션에서 쓸 수 있는 도구",
-  "limits.packages.hint": "세션에서 쓸 수 있는 패키지와 명령을 봅니다.",
   "limits.change": "변경",
   "limits.changeOf": "{name} 변경",
   "limits.save": "저장",
@@ -106,17 +103,16 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.nav": "Session rules",
     "limits.title": "Session rules",
-    "limits.description":
-      "These values apply to every workspace on this server. Only a workspace admin changes them.",
+    "limits.description": "Applies to every workspace on this server.",
     "limits.sections": "Sections of this page",
     "limits.section.time": "Waiting and working time",
     "limits.section.cost": "Cost",
     "limits.section.share": "Who gives way first",
     "limits.section.share.description":
-      "Decides who gives way when every seat is taken. No one's work is refused.",
+      "Decides who gives way when every seat is taken.",
     "limits.isolation.title": "Lowest level on this installation",
     "limits.isolation.hint":
-      "Only the installation's deployment setting changes it. Work sessions never start below it; the servers that answer conversations are not affected.",
+      "Only the installation's deployment setting changes it.",
     "limits.section.keep": "Workspaces and saved copies",
     "limits.section.keep.description":
       "A cleared workspace is restored from its saved copy.",
@@ -132,7 +128,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.running": "Running now",
     "limits.cleanups": "Expiring & deleted",
     "limits.packages.title": "Tools sessions can use",
-    "limits.packages.hint": "The packages and commands sessions can use.",
     "limits.change": "Change",
     "limits.changeOf": "Change: {name}",
     "limits.save": "Save",
@@ -205,16 +200,15 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.nav": "セッションルール",
     "limits.title": "セッションルール",
     "limits.description":
-      "このサーバーのすべてのワークスペースに適用される値です。変更できるのはワークスペースの管理者だけです。",
+      "このサーバーのすべてのワークスペースに適用されます。",
     "limits.sections": "このページの区分",
     "limits.section.time": "待ち時間と作業時間",
     "limits.section.cost": "コスト",
     "limits.section.share": "先に譲る基準",
     "limits.section.share.description":
-      "枠がすべて埋まったときに誰が先に譲るかを決めます。誰の作業も断りません。",
+      "枠がすべて埋まったときに誰が先に譲るかを決めます。",
     "limits.isolation.title": "このインストールの最低レベル",
-    "limits.isolation.hint":
-      "インストールの設定でのみ変更できます。作業セッションはこのレベル未満では起動しません。会話に応答するサーバーには適用されません。",
+    "limits.isolation.hint": "インストールの設定でのみ変更できます。",
     "limits.section.keep": "作業領域と保存データ",
     "limits.section.keep.description":
       "作業領域を消しても、保存データから復元します。",
@@ -230,7 +224,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.running": "現在の稼働",
     "limits.cleanups": "削除予定・削除済み",
     "limits.packages.title": "セッションで使えるツール",
-    "limits.packages.hint": "セッションで使えるパッケージとコマンドです。",
     "limits.change": "変更",
     "limits.changeOf": "{name}を変更",
     "limits.save": "保存",

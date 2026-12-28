@@ -140,7 +140,7 @@ export function RosterScreen() {
     : [...STATES, "managed"];
 
   return (
-    <Page title={t("shell.group.agents")} description={t("roster.description")}>
+    <Page title={t("shell.group.agents")}>
       {agents.isPending ||
       (!everywhere && tab === "managed" && administered.isPending) ? (
         <Skeleton lines={3} label={t("status.loading.title")} />

@@ -1,10 +1,8 @@
 /** An agent's monthly budget: its section on the agent page and the overview's share. */
 export const agentBudgetKo = {
   "agentBudget.title": "월 예산",
-  "agentBudget.description":
-    "이 에이전트가 한 달에 쓸 돈입니다. 워크스페이스 어드민만 정합니다.",
   "agentBudget.note":
-    "{percent}%를 쓰면 스스로 하는 일(루틴, 지켜보기, 끼어드는 대화)이 먼저 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다. 저장하면 바로 적용됩니다.",
+    "{percent}%를 쓰면 스스로 하는 일이 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다.",
   "agentBudget.state.label": "예산 상태",
   "agentBudget.state.ok": "여유 있음",
   "agentBudget.state.own": "스스로 하는 일 멈춤",
@@ -17,8 +15,7 @@ export const agentBudgetKo = {
   "agentBudget.spent.meter": "이번 달 예산 사용률",
   "agentBudget.spent.reserved": "진행 중인 호출이 잡아 둔 금액 {amount}",
   "agentBudget.amount": "월 예산 (USD)",
-  "agentBudget.amount.hint":
-    "정하지 않으면 0이고, 0이면 누가 불러도 움직이지 않습니다.",
+  "agentBudget.amount.hint": "0이면 누가 불러도 움직이지 않습니다.",
   "agentBudget.amount.invalid":
     "0부터 {max}까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.",
   "agentBudget.toZero.title": "{agent}의 월 예산을 $0으로 바꿀까요?",
@@ -37,10 +34,8 @@ export const agentBudgetKo = {
 
 export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "Monthly budget",
-  "agentBudget.description":
-    "What this agent may spend in a month. Only workspace admins set it.",
   "agentBudget.note":
-    "At {percent}% the agent's own work (routines, watched items, stepping into a conversation) stops first. Once the budget is used up, everything stops until the 1st of next month. A saved value applies at once.",
+    "At {percent}% the agent's own work stops. Once the budget is used up, everything stops until the 1st of next month.",
   "agentBudget.state.label": "Budget",
   "agentBudget.state.ok": "Within budget",
   "agentBudget.state.own": "Own work stopped",
@@ -52,8 +47,7 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.spent.meter": "Share of this month's budget used",
   "agentBudget.spent.reserved": "{amount} held by running calls",
   "agentBudget.amount": "Monthly budget (USD)",
-  "agentBudget.amount.hint":
-    "Unless set it is 0, and at 0 the agent does not run for anyone.",
+  "agentBudget.amount.hint": "At 0 the agent does not run for anyone.",
   "agentBudget.amount.invalid":
     "Enter an amount from 0 to {max}, with up to two decimals.",
   "agentBudget.toZero.title": "Set the monthly budget of {agent} to $0?",
@@ -73,10 +67,8 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
 
 export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "月間予算",
-  "agentBudget.description":
-    "このエージェントが1か月に使える金額です。設定できるのはワークスペースの管理者だけです。",
   "agentBudget.note":
-    "{percent}%に達すると自発的な作業（ルーティン、見守り、会話への参加）が先に止まり、使い切ると翌月1日まですべて止まります。保存するとすぐに適用されます。",
+    "{percent}%に達すると自発的な作業が止まり、使い切ると翌月1日まですべて止まります。",
   "agentBudget.state.label": "予算の状態",
   "agentBudget.state.ok": "余裕あり",
   "agentBudget.state.own": "自発的な作業を停止",
@@ -89,8 +81,7 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.spent.meter": "今月の予算使用率",
   "agentBudget.spent.reserved": "実行中の呼び出しが確保した金額 {amount}",
   "agentBudget.amount": "月間予算 (USD)",
-  "agentBudget.amount.hint":
-    "設定しなければ0です。0の間は、誰が呼び出しても動きません。",
+  "agentBudget.amount.hint": "0の間は、誰が呼び出しても動きません。",
   "agentBudget.amount.invalid":
     "0から{max}までの金額を小数点以下2桁までで入力してください。",
   "agentBudget.toZero.title": "{agent} の月間予算を$0にしますか？",

@@ -2,7 +2,7 @@ export const achievementsKo = {
   "nav.achievements": "성과",
   "achievements.title": "성과",
   "achievements.description":
-    "성과 규칙으로 센 세션의 성과와 그 비용입니다. 기간은 세션을 시작한 때로 자릅니다.",
+    "성과 규칙으로 센 결과와 그 비용입니다. 세션을 시작한 날로 셉니다.",
   "achievements.filter.period": "기간",
   "achievements.filter.days": "지난 {days}일",
   "achievements.filter.month": "이번 달",
@@ -22,7 +22,7 @@ export const achievementsKo = {
   "achievements.byAgent": "에이전트별",
   "achievements.recent": "최근 성과",
   "achievements.recentNote":
-    "확인 대기 성과는 어드민과 그 에이전트의 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
+    "확인 대기는 어드민과 에이전트 관리자가 확인합니다. 볼 수 없는 세션의 비용도 합계에 들어 있습니다.",
   "achievements.ownSessions": "내가 시작한 세션만 셉니다. {how}",
   "achievements.column.category": "구분",
   "achievements.column.rule": "규칙",
@@ -50,7 +50,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "nav.achievements": "Achievements",
   "achievements.title": "Achievements",
   "achievements.description":
-    "What sessions achieved under the achievement rules, and what it cost. The period cuts by when a session started.",
+    "Results counted by the achievement rules, and their cost. Counted by the day a session started.",
   "achievements.filter.period": "Period",
   "achievements.filter.days": "Last {days} days",
   "achievements.filter.month": "This month",
@@ -70,7 +70,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "By agent",
   "achievements.recent": "Recent achievements",
   "achievements.recentNote":
-    "Admins and the agent's admins review what needs review. The totals also include the cost of sessions you can't see.",
+    "Admins and agent admins review what needs review. The totals also include the cost of sessions you can't see.",
   "achievements.ownSessions": "Counts only sessions you started. {how}",
   "achievements.column.category": "Category",
   "achievements.column.rule": "Rule",
@@ -98,7 +98,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "nav.achievements": "成果",
   "achievements.title": "成果",
   "achievements.description":
-    "成果ルールで集計したセッションの成果と費用です。期間はセッションの開始日時で区切ります。",
+    "成果ルールで集計した結果とその費用です。セッションの開始日で数えます。",
   "achievements.filter.period": "期間",
   "achievements.filter.days": "過去{days}日",
   "achievements.filter.month": "今月",
@@ -118,7 +118,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "エージェント別",
   "achievements.recent": "最近の成果",
   "achievements.recentNote":
-    "確認待ちの成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+    "確認待ちは管理者とエージェント管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
   "achievements.ownSessions": "自分が開始したセッションだけを数えます。{how}",
   "achievements.column.category": "区分",
   "achievements.column.rule": "ルール",

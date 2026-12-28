@@ -9,6 +9,7 @@ import {
   AlertTitle,
   Button,
   DangerZoneRow,
+  Fold,
   formatTableDateTime,
   RowAction,
   SettingRow,
@@ -215,8 +216,15 @@ function EmergencyStopDialog({
         stop ? (
           <>
             <StopScope agentId={agent.id} />
-            <p>{t("agent.estop.new")}</p>
-            <p>{t("agent.estop.undo")}</p>
+            <p>{t("agent.estop.cancelled")}</p>
+            <Fold label={t("common.more")}>
+              <p>{t("agent.estop.again")}</p>
+              <p className="mt-1.5">
+                {t("agent.estop.notice", {
+                  text: t("agent.estop.noticeText"),
+                })}
+              </p>
+            </Fold>
           </>
         ) : (
           <p>{t("agent.estop.resumeBody")}</p>
@@ -232,16 +240,6 @@ function EmergencyStopDialog({
       reasonHint={t(
         stop ? "agent.estop.reasonHint" : "agent.estop.resumeReasonHint",
       )}
-      notice={
-        stop ? (
-          <div className="grid gap-1 rounded-md border p-3">
-            <Text as="p" variant="sub">
-              {t("agent.estop.notice")}
-            </Text>
-            <Text as="p">{t("agent.estop.noticeText")}</Text>
-          </div>
-        ) : null
-      }
       danger={stop}
       submitLabel={t(stop ? "agent.estop.action" : "agent.estop.resumeAction")}
       pendingLabel={t(

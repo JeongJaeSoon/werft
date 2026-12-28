@@ -1,7 +1,7 @@
 export const workspaceSlackSystemKo = {
   "slackSystem.title": "Werft 앱",
   "slackSystem.hint":
-    "워크스페이스에 하나 있는 시스템 앱입니다. 구성원에게 알림 DM을 보내고, Slack 계정을 연결할 때도 씁니다. 에이전트가 아니어서 말을 걸거나 일을 맡길 수 없고, 에이전트나 루틴이 보내는 앱으로 고를 수도 없습니다.",
+    "구성원에게 알림 DM을 보내는 앱입니다. 일을 맡길 수는 없습니다.",
   "slackSystem.connected": "연결됨",
   "slackSystem.broken": "끊김",
   "slackSystem.notInstalled": "설치 전",
@@ -21,7 +21,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.broken.action": "다시 설치",
   "slackSystem.reach": "DM을 받을 수 있는 구성원",
   "slackSystem.reach.hint":
-    "Slack 계정을 연결한 활성 구성원에게만 보냅니다. 연결하지 않은 사람은 콘솔에서 봅니다. 이메일이 같다고 짐작해 보내지 않습니다.",
+    "Slack 계정을 연결하지 않은 사람은 콘솔에서 봅니다.",
   "slackSystem.reach.value": "활성 {active}명 중 {reachable}명",
   "slackSystem.last": "마지막 전송",
   "slackSystem.last.none": "아직 보낸 알림이 없습니다",
@@ -36,8 +36,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.test.queued":
     "내 Slack으로 시험 알림을 보내는 중입니다. 결과는 마지막 전송에 나옵니다.",
   "slackSystem.off": "알림 연결 해제",
-  "slackSystem.off.hint":
-    "알림 DM이 멈추고 콘솔에만 남습니다. 구성원의 Slack 계정 연결은 그대로입니다.",
+  "slackSystem.off.hint": "알림 DM이 멈추고 콘솔에만 남습니다.",
   "slackSystem.off.action": "연결 해제",
   "slackSystem.off.title": "알림 연결을 해제할까요?",
   "slackSystem.off.done":
@@ -45,8 +44,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.off.tokenKept":
     "알림 연결을 해제했습니다. 다만 Slack에 봇 토큰을 폐기해 달라고 한 요청을 확인하지 못했습니다. 확실히 하려면 Slack의 앱 관리 화면에서 이 앱을 삭제하세요.",
   "slackSystem.notices": "보내는 알림",
-  "slackSystem.notices.hint":
-    "구성원이 끌 수 없는 알림입니다. 같은 내용이 콘솔에도 늘 남습니다.",
+  "slackSystem.notices.show": "{count}가지 보기",
   "slackSystem.notices.what": "알림",
   "slackSystem.notices.who": "받는 사람",
   "slackSystem.notices.where": "콘솔에서 보이는 곳",
@@ -105,7 +103,7 @@ export const workspaceSlackSystemEn: Record<
 > = {
   "slackSystem.title": "Werft app",
   "slackSystem.hint":
-    "The workspace's one system app. It sends members notices by DM and is used to link Slack accounts. It is not an agent: nobody can talk to it or give it work, and no agent or routine can send through it.",
+    "The app that sends members notices by DM. It cannot be given work.",
   "slackSystem.connected": "Connected",
   "slackSystem.broken": "Disconnected",
   "slackSystem.notInstalled": "Not installed",
@@ -125,7 +123,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.broken.action": "Reinstall",
   "slackSystem.reach": "Members who can get a DM",
   "slackSystem.reach.hint":
-    "Only active members who linked their Slack account. Others see notices in the console. Werft never guesses a person from a matching email.",
+    "People who haven't linked a Slack account see notices in the console.",
   "slackSystem.reach.value": "{reachable} of {active} active",
   "slackSystem.last": "Last sent",
   "slackSystem.last.none": "No notices sent yet",
@@ -140,8 +138,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.test.queued":
     "Sending a test notice to your Slack. The result shows under Last sent.",
   "slackSystem.off": "Disconnect notices",
-  "slackSystem.off.hint":
-    "Notice DMs stop and stay in the console only. Members' linked Slack accounts are kept.",
+  "slackSystem.off.hint": "Notice DMs stop and stay in the console only.",
   "slackSystem.off.action": "Disconnect",
   "slackSystem.off.title": "Disconnect notices?",
   "slackSystem.off.done":
@@ -149,8 +146,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.off.tokenKept":
     "Disconnected notices, but could not confirm that Slack revoked the bot token. To be sure, delete the app in Slack's app settings.",
   "slackSystem.notices": "Notices it sends",
-  "slackSystem.notices.hint":
-    "Members cannot turn these notices off. The same facts always stay in the console.",
+  "slackSystem.notices.show": "Show all {count}",
   "slackSystem.notices.what": "Notice",
   "slackSystem.notices.who": "Sent to",
   "slackSystem.notices.where": "In the console",
@@ -215,7 +211,7 @@ export const workspaceSlackSystemJa: Record<
 > = {
   "slackSystem.title": "Werft アプリ",
   "slackSystem.hint":
-    "ワークスペースに1つだけのシステムアプリです。メンバーに通知を DM で送り、Slack アカウントの連携にも使います。エージェントではないため、話しかけたり仕事を依頼したりはできません。エージェントやルーティンの送信元にも選べません。",
+    "メンバーに通知を DM で送るアプリです。仕事は依頼できません。",
   "slackSystem.connected": "接続済み",
   "slackSystem.broken": "切断",
   "slackSystem.notInstalled": "未インストール",
@@ -235,7 +231,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.broken.action": "再インストール",
   "slackSystem.reach": "DM を受け取れるメンバー",
   "slackSystem.reach.hint":
-    "Slack アカウントを連携した有効なメンバーにのみ送ります。連携していない人はコンソールで確認します。メールアドレスの一致から推測して送ることはありません。",
+    "Slack アカウントを連携していない人はコンソールで確認します。",
   "slackSystem.reach.value": "有効な{active}名のうち{reachable}名",
   "slackSystem.last": "最終送信",
   "slackSystem.last.none": "送信した通知はまだありません",
@@ -250,8 +246,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.test.queued":
     "自分の Slack にテスト通知を送信しています。結果は「最終送信」に表示されます。",
   "slackSystem.off": "通知の接続を解除",
-  "slackSystem.off.hint":
-    "通知の DM が止まり、コンソールにのみ残ります。メンバーの Slack アカウント連携はそのままです。",
+  "slackSystem.off.hint": "通知の DM が止まり、コンソールにのみ残ります。",
   "slackSystem.off.action": "接続を解除",
   "slackSystem.off.title": "通知の接続を解除しますか？",
   "slackSystem.off.done":
@@ -259,8 +254,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.off.tokenKept":
     "通知の接続を解除しました。ただし、Slack でボットトークンが失効したことを確認できませんでした。確実にするには、Slack のアプリ管理画面でこのアプリを削除してください。",
   "slackSystem.notices": "送信する通知",
-  "slackSystem.notices.hint":
-    "メンバーがオフにできない通知です。同じ内容は常にコンソールにも残ります。",
+  "slackSystem.notices.show": "{count}件を見る",
   "slackSystem.notices.what": "通知",
   "slackSystem.notices.who": "送信先",
   "slackSystem.notices.where": "コンソールの表示場所",

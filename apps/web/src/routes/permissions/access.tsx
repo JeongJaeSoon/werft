@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  Fold,
   ItemCount,
   NativeSelect,
   SearchInput,
@@ -324,7 +325,12 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   return (
     <SettingsSection
       title={t("permissions.base")}
-      description={t("permissions.hint")}
+      description={
+        <>
+          {t("permissions.hint")}
+          <Fold label={t("common.more")}>{t("permissions.hint.more")}</Fold>
+        </>
+      }
     >
       <ActionTable
         label={t("permissions.base")}

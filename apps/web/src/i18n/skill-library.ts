@@ -2,7 +2,7 @@ export const skillLibraryKo = {
   "skills.nav": "스킬 라이브러리",
   "skills.title": "스킬 라이브러리",
   "skills.description":
-    "에이전트에 주는 스킬입니다. 새 버전은 올린 사람이 아닌 다른 어드민이 승인해야 쓸 수 있습니다. 어드민이 한 명뿐이면 그 사람이 승인합니다.",
+    "새 버전은 올린 사람이 아닌 다른 어드민이 승인해야 쓸 수 있습니다.",
   "skills.readOnly": "보기만 할 수 있습니다. 등록과 승인은 어드민이 합니다.",
   "skills.empty": "등록한 스킬이 없습니다.",
   "skills.upload": "업로드",
@@ -51,7 +51,7 @@ export const skillLibraryEn = {
   "skills.nav": "Skill library",
   "skills.title": "Skill library",
   "skills.description":
-    "Skills you give agents. A new version can be used once an admin other than the one who added it approves it. If there is only one admin, that person approves.",
+    "A new version can be used once an admin other than the one who added it approves it.",
   "skills.readOnly": "You can only view these. Admins register and approve.",
   "skills.empty": "No skills are registered.",
   "skills.upload": "Upload",
@@ -101,7 +101,7 @@ export const skillLibraryJa = {
   "skills.nav": "スキルライブラリ",
   "skills.title": "スキルライブラリ",
   "skills.description":
-    "エージェントに渡すスキルです。新しいバージョンは、追加した人とは別の管理者が承認すると使えます。管理者が 1 人だけの場合は、その人が承認します。",
+    "新しいバージョンは、追加した人とは別の管理者が承認すると使えます。",
   "skills.readOnly": "閲覧のみできます。登録と承認は管理者が行います。",
   "skills.empty": "登録したスキルはありません。",
   "skills.upload": "アップロード",

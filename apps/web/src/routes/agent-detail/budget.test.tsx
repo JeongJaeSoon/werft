@@ -236,9 +236,9 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("상태는 알약이 아니라 점과 글로 말하고, 예산 0은 막대 없이 '예산을 기다리는 중'이다", async () => {
+  test("상태는 평소와 다를 때만 점과 글로 말하고, 예산 0은 막대 없이 '예산을 기다리는 중'이다", async () => {
     for (const each of [
-      { cost_usd: 100, billed: 79, text: "여유 있음", status: "idle" },
+      { cost_usd: 100, billed: 79, text: null, status: null },
       {
         cost_usd: 100,
         billed: 80,
@@ -254,17 +254,14 @@ describe("에이전트 월 예산", () => {
         budgetServer({ limit, usage: usageOf(limit, each) }).routes,
       );
       const box = await section();
-      expect(box.querySelector('[data-slot="badge"]') === null, each.text).toBe(
-        true,
+      const at = `${each.billed}/${each.cost_usd}`;
+      expect(box.querySelector('[data-slot="badge"]') === null, at).toBe(true);
+      const text = box.querySelector('[data-slot="status-text"]');
+      expect(text?.parentElement?.textContent ?? null, at).toBe(
+        each.text && `예산 상태: ${each.text}`,
       );
-      const text = box.querySelector(
-        '[data-slot="status-text"]',
-      ) as HTMLElement;
-      expect(text.parentElement?.textContent, each.text).toBe(
-        `예산 상태: ${each.text}`,
-      );
-      expect(text.getAttribute("data-status"), each.text).toBe(each.status);
-      expect(box.querySelectorAll('[role="meter"]').length > 0, each.text).toBe(
+      expect(text?.getAttribute("data-status") ?? null, at).toBe(each.status);
+      expect(box.querySelectorAll('[role="meter"]').length > 0, at).toBe(
         each.cost_usd > 0,
       );
       cleanup();
@@ -500,10 +497,7 @@ describe("에이전트 월 예산", () => {
     ]);
     expect(puts[0]?.headers?.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() =>
-      expect(
-        box.querySelector('[data-slot="status-text"]')?.parentElement
-          ?.textContent,
-      ).toBe("예산 상태: 여유 있음"),
+      expect(box.querySelector('[data-slot="status-text"]')).toBeNull(),
     );
     await waitFor(() => expect(banner() === null).toBe(true));
   });
@@ -572,7 +566,7 @@ describe("에이전트 월 예산", () => {
     const reason =
       "0부터 99,999,999까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.";
     expect(field.getAttribute("aria-invalid")).toBeNull();
-    expect(described()).toContain("정하지 않으면 0이고");
+    expect(described()).toContain("0이면 누가 불러도 움직이지 않습니다.");
     await user.clear(field);
     await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(field.getAttribute("aria-invalid")).toBe("true");

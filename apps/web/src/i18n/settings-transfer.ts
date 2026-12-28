@@ -1,8 +1,6 @@
 // Settings > System > Export and import settings.
 export const settingsTransferKo = {
   "settingsTransfer.title": "설정 내보내기·가져오기",
-  "settingsTransfer.description":
-    "이 워크스페이스의 설정을 파일 하나로 다른 설치에 옮깁니다.",
   "settingsTransfer.export": "내보내기",
   "settingsTransfer.download": "설정 파일 받기",
   "settingsTransfer.downloading": "설정 파일을 만드는 중…",
@@ -21,21 +19,23 @@ export const settingsTransferKo = {
     "웹 검색, 허용 주소, 보관 기간처럼 기본값에서 바꾼 것",
   "settingsTransfer.in.asWritten": "주소의 경로와 경로 규칙은 적힌 그대로",
   "settingsTransfer.in.asWritten.hint":
-    "그 안에 키가 있으면 파일에도 들어갑니다. 파일을 건네기 전에 모델 연결, 저장소(GitHub API 주소 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 경로 규칙, API 연결에 정한 가짜 키의 앞부분을 확인하세요.",
+    "그 안에 키가 있으면 파일에도 들어갑니다.",
+  "settingsTransfer.in.asWritten.more": "확인할 곳",
+  "settingsTransfer.in.asWritten.hint.more":
+    "파일을 건네기 전에 모델 연결, 저장소(GitHub API 주소 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 경로 규칙, API 연결에 정한 가짜 키의 앞부분을 확인하세요.",
   "settingsTransfer.out": "들어가지 않는 것",
   "settingsTransfer.out.secrets": "등록한 키, 토큰, 로그인 정보",
-  "settingsTransfer.out.secrets.hint":
-    "가져온 설치에서 다시 넣어야 합니다. 모델 연결의 키만 구분할 수 있게 끝 네 자리를 적습니다.",
+  "settingsTransfer.out.secrets.hint": "가져온 설치에서 다시 넣습니다.",
   "settingsTransfer.out.query": "MCP 서버 주소의 ? 뒤",
   "settingsTransfer.out.query.hint":
-    "키가 들어 있을 수 있어 넣지 않습니다. 가져온 설치에서 서버를 연결할 때 넣습니다.",
+    "가져온 설치에서 서버를 연결할 때 넣습니다.",
   "settingsTransfer.out.inactive": "꺼 둔 연결과 뺀 저장소",
   "settingsTransfer.out.rest":
     "에이전트, 팀, 구성원, 스킬, 이 설치의 주소와 앱 연결",
   "settingsTransfer.import": "가져오기",
   "settingsTransfer.pick.title": "다른 설치에서 받은 설정 파일",
   "settingsTransfer.pick.hint":
-    "파일을 고르면 무엇이 더해지는지 먼저 보여 줍니다. 확인하기 전에는 아무것도 바뀌지 않고, 이미 있는 설정은 덮어쓰지 않습니다.",
+    "확인하기 전에는 아무것도 바뀌지 않고, 이미 있는 설정은 덮어쓰지 않습니다.",
   "settingsTransfer.pick": "파일 고르기",
   "settingsTransfer.pick.other": "다른 파일 고르기",
   "settingsTransfer.checking":
@@ -145,8 +145,7 @@ export const settingsTransferKo = {
   "settingsTransfer.done": "{count}개를 가져왔습니다.",
   "settingsTransfer.more": "다른 파일 가져오기",
   "settingsTransfer.todo": "할 일이 남은 것",
-  "settingsTransfer.todo.hint":
-    "키는 파일에 없어서 다시 넣고, MCP 서버는 이 설치에서 한 번 연결합니다. 마치기 전에는 에이전트가 쓸 수 없습니다.",
+  "settingsTransfer.todo.hint": "마치기 전에는 에이전트가 쓸 수 없습니다.",
   "settingsTransfer.todo.lastFour": "원래 설치의 키 ••••{last4}",
   "settingsTransfer.todo.goKey": "키 넣으러 가기",
   "settingsTransfer.todo.goConnect": "연결하러 가기",
@@ -200,8 +199,6 @@ export const settingsTransferEn: Record<
   string
 > = {
   "settingsTransfer.title": "Export & import",
-  "settingsTransfer.description":
-    "Move this workspace's settings to another installation in one file.",
   "settingsTransfer.export": "Export",
   "settingsTransfer.download": "Download settings file",
   "settingsTransfer.downloading": "Preparing the file…",
@@ -223,14 +220,17 @@ export const settingsTransferEn: Record<
   "settingsTransfer.in.asWritten":
     "Paths in addresses and path rules, exactly as written",
   "settingsTransfer.in.asWritten.hint":
-    "A key written in one goes into the file too. Before you hand the file over, check the paths in the addresses of model connections, repositories (their GitHub API address too) and MCP servers, the path rules of API connections and allowed addresses, and the fake key prefix set on an API connection.",
+    "A key written in one goes into the file too.",
+  "settingsTransfer.in.asWritten.more": "What to check",
+  "settingsTransfer.in.asWritten.hint.more":
+    "Before you hand the file over, check the paths in the addresses of model connections, repositories (their GitHub API address too) and MCP servers, the path rules of API connections and allowed addresses, and the fake key prefix set on an API connection.",
   "settingsTransfer.out": "Not in the file",
   "settingsTransfer.out.secrets": "Saved keys, tokens and sign-ins",
   "settingsTransfer.out.secrets.hint":
-    "Enter them again on the installation that imports the file. Only a model connection's key keeps its last four characters, to tell it apart.",
+    "Enter them again on the installation that imports the file.",
   "settingsTransfer.out.query": "What follows the ? in an MCP server's address",
   "settingsTransfer.out.query.hint":
-    "It may hold a key. Enter it when you connect the server on the installation that imports the file.",
+    "Enter it when you connect the server on the installation that imports the file.",
   "settingsTransfer.out.inactive":
     "Connections turned off and repositories removed",
   "settingsTransfer.out.rest":
@@ -238,7 +238,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.import": "Import",
   "settingsTransfer.pick.title": "A settings file from another installation",
   "settingsTransfer.pick.hint":
-    "Choosing a file first shows what it would add. Nothing changes until you confirm, and existing settings are never overwritten.",
+    "Nothing changes until you confirm, and existing settings are never overwritten.",
   "settingsTransfer.pick": "Choose file",
   "settingsTransfer.pick.other": "Choose another file",
   "settingsTransfer.checking": "Checking the file. Nothing has changed yet.",
@@ -355,8 +355,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.done": "Imported: {count}.",
   "settingsTransfer.more": "Import another file",
   "settingsTransfer.todo": "Still to do",
-  "settingsTransfer.todo.hint":
-    "Keys are not in the file, so enter them again, and connect each MCP server once from here. Agents cannot use these until you finish.",
+  "settingsTransfer.todo.hint": "Agents cannot use these until you finish.",
   "settingsTransfer.todo.lastFour":
     "Key on the source installation ••••{last4}",
   "settingsTransfer.todo.goKey": "Go to enter key",
@@ -412,8 +411,6 @@ export const settingsTransferJa: Record<
   string
 > = {
   "settingsTransfer.title": "設定の書き出し・取り込み",
-  "settingsTransfer.description":
-    "このワークスペースの設定を、1つのファイルで別のインストール環境へ移します。",
   "settingsTransfer.export": "書き出し",
   "settingsTransfer.download": "設定ファイルをダウンロード",
   "settingsTransfer.downloading": "ファイルを作成しています…",
@@ -435,21 +432,24 @@ export const settingsTransferJa: Record<
   "settingsTransfer.in.asWritten":
     "アドレスのパスとパスのルールは、書かれたまま",
   "settingsTransfer.in.asWritten.hint":
-    "その中にキーがあれば、ファイルにも入ります。ファイルを渡す前に、モデル接続、リポジトリ（GitHub API のアドレスを含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスのパスのルール、API 接続に決めた偽のキーの先頭部分を確認してください。",
+    "その中にキーがあれば、ファイルにも入ります。",
+  "settingsTransfer.in.asWritten.more": "確認する所",
+  "settingsTransfer.in.asWritten.hint.more":
+    "ファイルを渡す前に、モデル接続、リポジトリ（GitHub API のアドレスを含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスのパスのルール、API 接続に決めた偽のキーの先頭部分を確認してください。",
   "settingsTransfer.out": "ファイルに入らないもの",
   "settingsTransfer.out.secrets": "登録したキー、トークン、ログイン情報",
   "settingsTransfer.out.secrets.hint":
-    "取り込んだインストール環境で入力し直してください。モデル接続のキーだけは、見分けるための末尾4文字を記載します。",
+    "取り込んだインストール環境で入力し直します。",
   "settingsTransfer.out.query": "MCP サーバーのアドレスの ? より後ろ",
   "settingsTransfer.out.query.hint":
-    "キーが含まれることがあるため入れません。取り込んだインストール環境でサーバーを接続するときに入力します。",
+    "取り込んだインストール環境でサーバーを接続するときに入力します。",
   "settingsTransfer.out.inactive": "オフにした接続と外したリポジトリ",
   "settingsTransfer.out.rest":
     "エージェント、チーム、メンバー、スキル、このインストール環境のアドレスとアプリ連携",
   "settingsTransfer.import": "取り込み",
   "settingsTransfer.pick.title": "別のインストール環境の設定ファイル",
   "settingsTransfer.pick.hint":
-    "ファイルを選ぶと、追加される内容を先に表示します。確認するまで何も変わらず、既存の設定は上書きしません。",
+    "確認するまで何も変わらず、既存の設定は上書きしません。",
   "settingsTransfer.pick": "ファイルを選択",
   "settingsTransfer.pick.other": "別のファイルを選択",
   "settingsTransfer.checking":
@@ -564,8 +564,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.done": "{count}件を取り込みました。",
   "settingsTransfer.more": "別のファイルを取り込む",
   "settingsTransfer.todo": "まだ設定が必要なもの",
-  "settingsTransfer.todo.hint":
-    "キーはファイルに含まれないため入力し直し、MCP サーバーはこのインストール環境から一度接続します。完了するまでエージェントは使えません。",
+  "settingsTransfer.todo.hint": "完了するまでエージェントは使えません。",
   "settingsTransfer.todo.lastFour": "元のインストール環境のキー ••••{last4}",
   "settingsTransfer.todo.goKey": "キーの入力へ",
   "settingsTransfer.todo.goConnect": "接続へ",

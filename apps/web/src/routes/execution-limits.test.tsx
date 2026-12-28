@@ -367,6 +367,29 @@ describe("the page", () => {
   });
 });
 
+describe("a row's own line", () => {
+  test("a name that does not explain itself has one line, and the rest is in its dialog", async () => {
+    open();
+    const row = await rowOf("stall");
+    within(row).getByText(executionLimitsKo["limits.stall.row"]);
+    expect(row.textContent).not.toContain(
+      executionLimitsKo["limits.stall.hint"],
+    );
+    const dialog = await openDialog(await setupUser(), "stall");
+    within(dialog).getByText(
+      new RegExp(executionLimitsKo["limits.stall.hint"].slice(0, 20)),
+    );
+  });
+
+  test("a name that does explain itself has no line", async () => {
+    open();
+    const row = await rowOf("retries");
+    expect(row.textContent).not.toContain(
+      executionLimitsKo["limits.retries.hint"],
+    );
+  });
+});
+
 describe("changing one value", () => {
   test("changing one limit sends only that field", async () => {
     const { patches } = open();
@@ -490,14 +513,6 @@ describe("changing one value", () => {
 describe("a switch", () => {
   const toggle = () =>
     screen.findByRole("switch", { name: title("closeLinks") });
-
-  test("the thread link switch says a session a person ended is outside it", async () => {
-    open();
-    await toggle();
-    within(await rowOf("closeLinks")).getByText(
-      /사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다/,
-    );
-  });
 
   test("saves at once, only its own key", async () => {
     const { patches } = open();
