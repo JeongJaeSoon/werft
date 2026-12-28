@@ -271,7 +271,7 @@ export const sessionsKo = {
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -728,7 +728,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
+    "Only the person who asked for this, the agent's managers and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -1183,7 +1183,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
+    "このリクエストを依頼した人、エージェント管理者、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",

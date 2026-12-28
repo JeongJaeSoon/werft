@@ -1881,7 +1881,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(carried?.message).toContain("Bash call: allowed");
     expect(carried?.message).not.toContain("The approver's instruction");
     expect(carried?.message).toContain('- What next?: "not that one"');
-    // The admin answered, yet the turn that carries the parked one on stays
+    // The owner answered, yet the turn that carries the parked one on stays
     // the requester's.
     expect(carried?.actorId).toBe(requester?.id ?? null);
     expect(carried).toMatchObject({

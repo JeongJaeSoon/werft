@@ -6474,7 +6474,7 @@ describe("session runtime", () => {
         }),
     });
     const why =
-      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
+      "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.";
     const row = () => screen.findByRole("article", { name: "Bash 도구 사용" });
     expect(answers(await row())).toEqual([
       "거절: Bash 도구 사용",
