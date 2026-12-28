@@ -390,6 +390,8 @@ export * from "./sessions/ports/session-cleanup-admin.ts";
 export * from "./sessions/ports/execution-revocation-admin.ts";
 export * from "./sessions/ports/session-purge.ts";
 export * from "./sessions/ports/task-closes.ts";
+export * from "./sessions/ports/work-store.ts";
+export * from "./sessions/work-finder.ts";
 export * from "./limits/ports/budget-ledger.ts";
 export * from "./limits/ports/limits-reader.ts";
 export * from "./conversations/ports/conversation-call-store.ts";

@@ -19,6 +19,17 @@ export {
   WERFT_CODE_CHANNEL_TOOL,
 } from "./parts/code-channel.ts";
 export { docsPart } from "./parts/docs.ts";
+export {
+  FIND_WORK_TOOL,
+  type FindWorkPlace,
+  type FoundWork,
+  findWorkDefinition,
+  findWorkTool,
+  WORK_PAGE_SIZE,
+  type WorkFinder,
+  type WorkQuery,
+  type WorkState,
+} from "./parts/find-work.ts";
 export { guidePart } from "./parts/guide.ts";
 export {
   type LookAroundProposalInput,

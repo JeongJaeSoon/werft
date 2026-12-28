@@ -117,7 +117,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
-export { sessionToldTo } from "./place-readers.ts";
+export { conversationToldTo, sessionToldTo } from "./place-readers.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
 export { requestAuditOf } from "./request-audit.ts";
