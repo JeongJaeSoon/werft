@@ -1,5 +1,6 @@
 import type { Octokit } from "@octokit/core";
 import { type GitHubApi, GitHubCallError } from "@werft-ai/platform";
+import { historyReadsOf } from "./history-reads.ts";
 
 /** A repository's branches, and what was opened from them, as one grant reads them. */
 export function branchReadsOf(
@@ -7,7 +8,10 @@ export function branchReadsOf(
   target: { owner: string; repo: string },
   headers: { authorization: string },
   quiet: <T>(what: string, send: () => Promise<T>) => Promise<T>,
-): Pick<GitHubApi, "getBranchHead" | "hasBranch" | "pullRequestsOpenedFrom"> {
+): Pick<
+  GitHubApi,
+  "getBranchHead" | "hasBranch" | "history" | "pullRequestsOpenedFrom"
+> {
   const read = (branch: string) =>
     quiet("branch read", () =>
       client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
@@ -17,6 +21,7 @@ export function branchReadsOf(
       }),
     );
   return {
+    history: historyReadsOf(client, target, headers, quiet),
     async getBranchHead(branch) {
       const { data } = await read(branch);
       const treeSha = data.commit.commit.tree.sha;

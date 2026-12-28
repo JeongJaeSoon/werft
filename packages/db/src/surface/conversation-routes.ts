@@ -11,7 +11,7 @@ import type {
   ConversationRouteTask,
   ConversationRouteTaskThread,
   PendingConversationRoute,
-  SecretKey,
+  SecretBox,
   StoredSourceSet,
 } from "@werft-ai/platform";
 import { asWerftNotice } from "@werft-ai/platform";
@@ -247,7 +247,7 @@ const bindRefused = new TxSignal<"gone" | "thread_taken" | "other_parent">(
  */
 export function createPostgresConversationRoutes(
   db: Database,
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ): ConversationRouteStore {
   return {
     async pending(turnId) {
@@ -556,6 +556,7 @@ export function createPostgresConversationRoutes(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
+            tells: post.text,
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
             ...(post.link === undefined ? {} : { link_url: post.link }),

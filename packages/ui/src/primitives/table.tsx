@@ -17,10 +17,11 @@ import { cn } from "../foundations/cn.ts";
  * equally between the columns (gapShares), or, in a list with a long title, by
  * the ratios its headers declare. A cell never wraps: it ends in "…" and
  * carries its whole text, so every row is one line: 48px in a list, 40px in a
- * `framed` or `compact` table. The first and last cells sit
- * --werft-table-padding-x inside the edge, neighbours
- * --werft-table-cell-padding-x from each side. There is no frame and no header
- * ground, unless the container is `framed` (a table inside a bordered group).
+ * `framed` or `compact` table. The words of the first and last cells stand on
+ * the page's own edges and a row's ground reaches --werft-table-padding-x past
+ * them; neighbours sit --werft-table-cell-padding-x from each side. There is no
+ * frame and no header ground, unless the container is `framed` (a card of its
+ * own, inside a settings group). The lines between rows: styles.css.
  */
 
 /*
@@ -195,8 +196,10 @@ function fitTable(table: HTMLTableElement): void {
     }),
   );
   table.setAttribute("data-measuring", "");
-  const measured = heads.map((th) =>
-    Math.ceil(th.getBoundingClientRect().width),
+  // 1px over: the share of the table each width becomes is cut to 1/64px, and a
+  // column left that much under its words would wrap them.
+  const measured = heads.map(
+    (th) => Math.ceil(th.getBoundingClientRect().width) + 1,
   );
   const headings = heads.map((th) => Math.ceil(headingWidth(th)));
   table.removeAttribute("data-measuring");
@@ -284,8 +287,8 @@ const COMPACT =
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
   /**
-   * A table inside a bordered group (a settings group, a chat message): the
-   * frame, edges 16px in, no line under the last row.
+   * A table that is a card of its own (in a settings group, a chat message):
+   * the card's edge, words 16px in, no line under the last row.
    */
   readonly framed?: boolean | undefined;
 };
@@ -313,7 +316,10 @@ export function TableContainer({
       tabIndex={0}
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
-        framed && ["rounded-card border bg-card", COMPACT],
+        framed
+          ? ["rounded-card bg-card shadow-card", COMPACT]
+          : // On a phone, room for a control's hairline at the scroller's edge.
+            "max-md:-mx-1 max-md:px-1 md:-mx-(--werft-table-padding-x)",
         className,
       )}
       {...props}
@@ -450,8 +456,7 @@ export function TableBody({
     <tbody
       data-slot="table-body"
       className={cn(
-        // Square and edge to edge, so the pointer's row and the selected one
-        // beside it stay two. The motion token is 0ms under reduced motion.
+        // The motion token is 0ms under reduced motion.
         "max-md:group-data-[stack]/table:block md:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
@@ -522,8 +527,7 @@ export type TableRowProps = ComponentProps<"tr"> & {
    */
   readonly inactive?: boolean | undefined;
   /**
-   * The row whose detail is open beside the table: a darker ground than the
-   * pointer's. Drawn only where DetailLayout shows its panel as a column (its
+   * The row whose detail is open beside the table: a pale blue ground. Drawn only where DetailLayout shows its panel as a column (its
    * container is 70rem wide): below that the detail is a sheet that hides what
    * it was opened from, so no row is marked.
    */
@@ -543,10 +547,12 @@ export function TableRow({
       data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        // The row's, not its last cell's: that one may be hidden there.
+        "max-md:group-data-[stack]/table:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
         // attribute in it, the body's hover rule would win.
         selected &&
-          "@min-[70rem]:[&>td]:bg-active @min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
+          "@min-[70rem]:[&>td]:bg-picked @min-[70rem]:data-[selected]:[&:hover>td]:bg-picked",
         className,
       )}
       {...props}
@@ -606,7 +612,7 @@ export function TableHead({
       data-ratio={ratio}
       className={cn(
         CELL,
-        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground leading-5",
+        "h-[var(--werft-row-head-min-height)] text-left font-medium text-caption text-muted-foreground leading-5",
         CELL_VARIANT[variant],
         className,
       )}
@@ -623,6 +629,11 @@ export type TableCellProps = ComponentProps<"td"> & {
    * first cell only; it ends in "…" when long.
    */
   readonly summary?: ReactNode;
+  /**
+   * A face before the cell's words: 24px beside them, and 32px beside both
+   * the words and the summary in a stacked table under 768px.
+   */
+  readonly lead?: ReactNode;
   /** In a stacked table under 768px, stays beside the first cell (a switch, a button, a sum). */
   readonly keepOnPhone?: boolean | undefined;
 };
@@ -630,11 +641,26 @@ export type TableCellProps = ComponentProps<"td"> & {
 export function TableCell({
   variant = "default",
   summary,
+  lead,
   keepOnPhone = false,
   className,
   children,
   ...props
 }: TableCellProps): JSX.Element {
+  const words = (
+    <>
+      {children}
+      {summary === undefined ? null : (
+        <div
+          data-slot="table-summary"
+          // Cut sideways only: a small button's 44px reaches out up and down.
+          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
+        >
+          {summary}
+        </div>
+      )}
+    </>
+  );
   return (
     <td
       data-slot="table-cell"
@@ -644,23 +670,64 @@ export function TableCell({
         CELL,
         "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
         CELL_VARIANT[variant],
-        "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0",
+        "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0 max-md:group-data-[stack]/table:group-data-[framed]/frame:last:pr-0",
         "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",
+        // On the baseline a button would leave the room of a letter's tail under it.
         keepOnPhone &&
-          "max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:flex-none max-md:group-data-[stack]/table:overflow-visible",
+          "max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:flex-none max-md:group-data-[stack]/table:overflow-visible max-md:group-data-[stack]/table:*:align-middle",
         className,
       )}
       {...props}
     >
-      {children}
-      {summary === undefined ? null : (
-        <div
-          data-slot="table-summary"
-          className="mt-1 hidden truncate font-normal text-caption text-subtle-foreground leading-[var(--werft-leading-caption)] max-md:group-data-[stack]/table:block"
-        >
-          {summary}
+      {lead === undefined ? (
+        words
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 max-md:group-data-[stack]/table:items-start max-md:group-data-[stack]/table:gap-3">
+          {/* The middle of two lines, and the top of more. */}
+          <span className="flex flex-none max-md:group-data-[stack]/table:mt-1.5 max-md:group-data-[stack]/table:*:size-8 max-md:group-data-[stack]/table:*:text-caption">
+            {lead}
+          </span>
+          <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">
+            {words}
+          </div>
         </div>
       )}
     </td>
+  );
+}
+
+/**
+ * A stacked row's facts, a dot between two. One that does not fit starts a new
+ * line and leaves its dot behind; empty ones are left out.
+ */
+export function TableFacts({
+  facts,
+}: {
+  readonly facts: readonly ReactNode[];
+}): JSX.Element {
+  const shown = facts.filter(
+    (fact) => fact !== null && fact !== undefined && fact !== "",
+  );
+  return (
+    // The first fact of each line has its dot in the margin, which is clipped.
+    <span className="block overflow-x-clip">
+      <span className="-ml-4 flex flex-wrap">
+        {shown.map((fact, at) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: a row's facts keep their order
+            key={at}
+            // Cut sideways only, as the summary is.
+            className="relative min-w-0 max-w-full truncate overflow-x-clip overflow-y-visible pl-4"
+          >
+            {at === 0 ? null : (
+              <span aria-hidden="true" className="absolute left-1.5">
+                {" · "}
+              </span>
+            )}
+            {fact}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }

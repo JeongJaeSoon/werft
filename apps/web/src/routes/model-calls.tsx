@@ -54,6 +54,7 @@ import {
   Link as FileLink,
   Input,
   linkVariants,
+  PHONE_QUERY,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
@@ -63,8 +64,10 @@ import {
 import { Download, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { useFiguresDetailed } from "../components/figures-detailed.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
   DEFAULT_PERIOD,
@@ -116,7 +119,7 @@ function fileAddress(query: Record<string, string | readonly string[]>) {
 }
 
 /** The pages under one figure each: what is shown, asked for on its own. */
-function useCalls(search: ModelCallsSearch, all: boolean) {
+function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
   const { client } = useWerft();
   const { period = DEFAULT_PERIOD, view = "calls", sort = "recent" } = search;
   const picks = picksOf(search);
@@ -193,7 +196,7 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
           params: { query: picked },
         }),
       ) as Promise<ModelCallDurationResponse>,
-    enabled: view === "speed",
+    enabled: view === "speed" || detailed,
   });
   const stateQuery = { period, ...rangeQuery(range) };
   const connections = useQuery({
@@ -285,7 +288,8 @@ export function OperationsModelCallsScreen() {
   // The router keeps the raw value of a key the validator left out.
   const search = modelCallsSearch(useSearch({ strict: false }));
   const scope = search.scope ?? (admin ? "installation" : "me");
-  const reads = useCalls(search, scope === "installation");
+  const [detailed, setDetailed] = useFiguresDetailed();
+  const reads = useCalls(search, scope === "installation", detailed);
   const { period, picks, pasted, whole, before, shown, connections, busy } =
     reads;
   const { range } = picks;
@@ -304,12 +308,18 @@ export function OperationsModelCallsScreen() {
   const setPicks = (next: CallPicks) => go(searchOfPicks(next));
   const setPeriod = (next: ModelCallPeriodName) =>
     go({ period: next, ...NO_RANGE });
-  const close = () => go({ call: undefined, on: undefined });
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const opened = useOpened("call");
+  const open = (call: ModelCall) => {
+    const { call: id, on } = searchOfCall(call);
+    if (phone) opened.show(id, { on });
+    else go({ call: id, on }, search.call !== undefined);
+  };
+  const close = () =>
+    phone ? opened.setOpen(false) : go({ call: undefined, on: undefined });
 
   const answer = whole.data;
   const now = answer ? Date.parse(answer.refreshed_at) : Date.now();
-  const open = (call: ModelCall) =>
-    go(searchOfCall(call), search.call !== undefined);
   const recordedSince = answer?.recorded_since
     ? Date.parse(answer.recorded_since)
     : undefined;
@@ -384,6 +394,12 @@ export function OperationsModelCallsScreen() {
         ? m.since(whenWords(recordedSince, now, locale))
         : undefined
       : undefined;
+  // Told in the empty list alone when nothing was found, else over the graph.
+  const emptyGap =
+    !byNumber &&
+    !reads.noNumber &&
+    items?.length === 0 &&
+    reads.list.data?.pages[0]?.channels_unconfirmed;
   const instead = (): ReactNode => {
     if (pasted === "trace") return empty(m.notByTrace, clearNumber);
     if (pages.error) return failure(pages.error, pages.refetch);
@@ -400,10 +416,11 @@ export function OperationsModelCallsScreen() {
     }
     // The period's count is of the text and the place alone where there is one.
     if (answer?.period_call_count !== 0 || picks.text || picks.place) {
-      return empty(m.unmatched, {
-        words: m.clear,
-        go: () => setPicks(NO_PICKS),
-      });
+      return empty(
+        m.unmatched,
+        { words: m.clear, go: () => setPicks(NO_PICKS) },
+        emptyGap ? m.channelsUnconfirmed : undefined,
+      );
     }
     if (before) return empty(m.nonePeriod, undefined, sinceNote);
     const wider = WIDER[period];
@@ -496,6 +513,11 @@ export function OperationsModelCallsScreen() {
           </span>
         ) : null}
       </div>
+      {answer?.channels_unconfirmed && !emptyGap ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {m.channelsUnconfirmed}
+        </p>
+      ) : null}
       <div
         aria-busy={whole.isFetching || undefined}
         className={cn(whole.isPlaceholderData && stale)}
@@ -532,7 +554,7 @@ export function OperationsModelCallsScreen() {
                   href={fileAddress({ ...reads.query, language: locale })}
                   download
                   title={m.csvOf(wholeNumber(total))}
-                  className="hover:no-underline"
+                  className="text-foreground hover:no-underline"
                 >
                   <Download aria-hidden="true" />
                   {m.csv}
@@ -548,16 +570,18 @@ export function OperationsModelCallsScreen() {
       ) : (
         <CallSummary
           shown={figures}
-          slowCount={filters?.slow ?? 0}
+          tookP50Ms={
+            // One that cannot be read leaves its place empty, as "—".
+            reads.duration.error ? null : reads.duration.data?.p50_ms
+          }
+          detailed={detailed}
+          onDetailedChange={setDetailed}
           results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
           onView={(view) => go({ view })}
           onFailed={
             quickOf(picks.result) === "failed"
               ? undefined
               : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
-          }
-          onSlow={
-            picks.slow ? undefined : () => setPicks({ ...picks, slow: true })
           }
           error={
             shown.error ? (
@@ -583,7 +607,7 @@ export function OperationsModelCallsScreen() {
         />
       )}
       <section aria-label={m.list} className={CALL_CARD}>
-        <h2 className="m-0 mb-3 font-medium text-control leading-5">
+        <h2 className="m-0 mb-3 font-semibold text-control leading-5">
           {m.list}
         </h2>
         <CallTools
@@ -627,13 +651,17 @@ export function OperationsModelCallsScreen() {
             <Sheet open={sheet} onOpenChange={setSheet}>
               <SheetContent title={m.filter} closeLabel={m.close}>
                 {facets}
-                <Button
-                  type="button"
-                  className="sticky bottom-0 mt-4 w-full"
-                  onClick={() => setSheet(false)}
-                >
-                  {m.showCalls(total === undefined ? "…" : wholeNumber(total))}
-                </Button>
+                <div data-window-foot className="sticky bottom-0 mt-4">
+                  <Button
+                    type="button"
+                    className="w-full"
+                    onClick={() => setSheet(false)}
+                  >
+                    {m.showCalls(
+                      total === undefined ? "…" : wholeNumber(total),
+                    )}
+                  </Button>
+                </div>
               </SheetContent>
             </Sheet>
           )}

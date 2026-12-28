@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { ChannelReadingSetting } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Button,
   buttonVariants,
   Field,
   FieldDescription,
@@ -12,9 +13,9 @@ import {
   Input,
   SettingRow,
   SettingsSection,
+  StatusText,
   Switch,
   Text,
-  Link as TextLink,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
 import { queryKeys, queryKeysOf } from "../api/queries.ts";
@@ -26,7 +27,11 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import { SLACK_APPROVALS_PATH } from "../components/slack-approvals.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsQuery,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
@@ -202,40 +207,94 @@ export function ChannelSearch({
     <SettingsSection
       {...sectionTarget("slack-search")}
       title={t("workspace.channelSearch")}
+      description={t("workspace.channelSearchDescription")}
       rows={
-        <SettingRow
-          title={t("workspace.channelSearchLabel")}
-          description={t("workspace.channelSearchHint")}
-          meta={
-            <Text as="div" variant="meta" id={reasonId}>
-              {reason ?? (
-                <>
-                  {t("workspace.channelSearchApproval")}{" "}
-                  <TextLink asChild underline="always">
-                    <Link to={SLACK_APPROVALS_PATH}>
-                      {t("slackApprovals.nav")}
-                    </Link>
-                  </TextLink>
-                </>
-              )}
-            </Text>
-          }
-          status={
-            <Text as="div" variant="meta" aria-hidden="true">
-              {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-            </Text>
-          }
-          control={
-            <Switch
-              checked={on}
-              aria-label={t("workspace.channelSearchLabel")}
-              aria-describedby={reasonId}
-              aria-disabled={save.isPending || undefined}
-              disabled={reason !== undefined || !ready}
-              onCheckedChange={(next) => save.mutate({ channel_search: next })}
-            />
-          }
-        />
+        <>
+          <SettingRow
+            title={t("workspace.channelSearchLabel")}
+            description={t("workspace.channelSearchHint")}
+            meta={
+              reason === undefined ? undefined : (
+                <Text as="div" variant="meta" id={reasonId}>
+                  {reason}
+                </Text>
+              )
+            }
+            status={
+              <Text as="div" variant="meta" aria-hidden="true">
+                {t(on ? "workspace.switchOn" : "workspace.switchOff")}
+              </Text>
+            }
+            control={
+              <Switch
+                checked={on}
+                aria-label={t("workspace.channelSearchLabel")}
+                aria-describedby={reason === undefined ? undefined : reasonId}
+                aria-disabled={save.isPending || undefined}
+                disabled={reason !== undefined || !ready}
+                onCheckedChange={(next) =>
+                  save.mutate({ channel_search: next })
+                }
+              />
+            }
+          />
+          {on ? <SearchApprovalRow /> : null}
+        </>
+      }
+    />
+  );
+}
+
+/** Apps a sentence names before it counts the rest. */
+const NAMED = 2;
+
+/**
+ * The apps the reader may approve that do not hold the search permission yet;
+ * nothing while there is none.
+ */
+function SearchApprovalRow() {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { access } = useSlackApprovals();
+  const workspaceId = useMe()?.workspace?.id;
+  const lacking = useQuery({
+    ...slackApprovalsQuery(client, workspaceId ?? "", {
+      feature: "channel_search",
+    }),
+    enabled: access === "some" && workspaceId !== undefined,
+  });
+  const { items = [], total = 0 } = lacking.data ?? {};
+  if (total === 0) return null;
+  const shown = items
+    .slice(0, NAMED)
+    .map((app) => app.agent.name)
+    .join(", ");
+  return (
+    <SettingRow
+      title={t("workspace.channelSearchNeeds", { count: total })}
+      badge={
+        <StatusText status="wait">
+          {t("slackApprovals.state.needs_approval")}
+        </StatusText>
+      }
+      description={t("workspace.channelSearchNeedsHint", {
+        apps:
+          total > NAMED
+            ? t("slackApprovals.andMore", {
+                names: shown,
+                count: total - NAMED,
+              })
+            : shown,
+      })}
+      actions={
+        <Button asChild variant="outline" size="sm">
+          <Link
+            to={SLACK_APPROVALS_PATH}
+            search={{ feature: "channel_search" }}
+          >
+            {t("slackApprovals.go")}
+          </Link>
+        </Button>
       }
     />
   );

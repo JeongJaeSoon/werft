@@ -7,9 +7,13 @@ import {
 import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  conversationChannels,
   createModelCallService,
   createUsageService,
   type InstallationLimits,
+  type SearchedStartChannels,
+  type SessionStartChannels,
+  searchedChannels,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { ApiRouter } from "./app.ts";
@@ -30,6 +34,7 @@ export function wireUsageRoutes(
       InstallationConfigSource,
       "sessionLimits" | "workerLimits"
     >;
+    startChannels: SessionStartChannels & SearchedStartChannels;
   },
 ) {
   const { authorization, installationConfig } = deps;
@@ -58,6 +63,8 @@ export function wireUsageRoutes(
     createModelCallService({
       authorization,
       store: modelCalls,
+      channels: conversationChannels(deps.startChannels),
+      channelsSearched: searchedChannels(deps.startChannels),
       connectionIds: () => Object.keys(deps.catalog.connections),
       traceIds: {
         turn: turnTraceId,

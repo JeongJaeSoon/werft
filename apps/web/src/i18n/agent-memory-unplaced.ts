@@ -37,7 +37,7 @@ export const agentMemoryUnplacedKo = {
   "agent.memory.unplaced.everyone": "모두",
   "agent.memory.unplaced.everyoneLine": "구성원 모두에게 답할 때 씁니다",
   "agent.memory.unplaced.teamLine":
-    "{teamWith} 이 에이전트의 관리자에게만 답할 때 씁니다",
+    "이 팀과 이 에이전트의 관리자에게만 답할 때 씁니다",
   "agent.memory.unplaced.whoHears": "듣는 사람",
   "agent.memory.unplaced.count": "{count}개",
   "agent.memory.unplaced.newHearers": "새로 듣는 사람: {names}",
@@ -127,7 +127,7 @@ export const agentMemoryUnplacedEn: Record<
   "agent.memory.unplaced.everyone": "Everyone",
   "agent.memory.unplaced.everyoneLine": "Used when it answers any member",
   "agent.memory.unplaced.teamLine":
-    "Used only when it answers {teamWith} and this agent's admins",
+    "Used only when it answers this team and this agent's admins",
   "agent.memory.unplaced.whoHears": "Who hears it",
   "agent.memory.unplaced.count": "{count}",
   "agent.memory.unplaced.newHearers": "Newly hears it: {names}",
@@ -219,7 +219,7 @@ export const agentMemoryUnplacedJa: Record<
   "agent.memory.unplaced.everyone": "全員",
   "agent.memory.unplaced.everyoneLine": "メンバー全員への回答に使います",
   "agent.memory.unplaced.teamLine":
-    "{teamWith}とこのエージェントの管理者への回答にだけ使います",
+    "このチームとこのエージェントの管理者への回答にだけ使います",
   "agent.memory.unplaced.whoHears": "聞ける人",
   "agent.memory.unplaced.count": "{count}件",
   "agent.memory.unplaced.newHearers": "新しく聞ける人: {names}",

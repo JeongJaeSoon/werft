@@ -27,7 +27,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createWebInputConversationTurns } from "./conversation-runtime.ts";
 
 const MODEL = "claude-haiku-5";
-const PERMIT = ["wct", "web-input"].join("_");
+const PERMIT = `wct_${crypto.randomUUID()}`;
 const release = {
   id: "release-1",
   connection_id: "anthropic",

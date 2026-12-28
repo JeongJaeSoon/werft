@@ -371,7 +371,7 @@ describe("slackOutboxPresentation", () => {
             elements: [
               {
                 type: "mrkdwn",
-                text: `ℹ️ Werft notice · ${slackOutboxText({ text: TABLE_REPLY })}`,
+                text: `ℹ️ ${slackOutboxText({ text: TABLE_REPLY })}`,
                 verbatim: true,
               },
             ],
@@ -484,7 +484,7 @@ async function drainFixture(
         return "gone";
       },
     },
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin,
     batchSize: 10,
@@ -524,12 +524,14 @@ describe("outbox policy wiring without SQL", () => {
           channelId: "C0OPS",
           threadTs: "100.000100",
           text: initialText,
+          personsWords: true,
           username: "owner (웹 콘솔)",
           iconUrl: "https://images.example/owner.png",
         },
         {
           channelId: "C0OPS",
           threadTs: "100.000100",
+          personsWords: true,
           text: fallbackText,
         },
       ]);

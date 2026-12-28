@@ -11,6 +11,7 @@ export type SlackWerftWord =
   | "running"
   | "updated"
   | "capacityWait"
+  | "startLate"
   | "providerWait"
   | "answerWait"
   | "answerWaitOf"
@@ -53,11 +54,12 @@ const ko = {
   running: "진행 중",
   updated: "{at} 업데이트",
   capacityWait: "서버의 빈 곳을 기다리는 중",
+  startLate: "시작이 늦어지는 중",
   providerWait: "모델 회사 한도로 잠시 기다리는 중",
   answerWait: "답 기다림",
   answerWaitOf: "{name} 님 답 기다림",
-  approvalWait: "승인 기다림",
-  approvalWaitOf: "{name} 님 승인 기다림",
+  approvalWait: "승인 대기",
+  approvalWaitOf: "{name} 님 승인 대기",
   checksWait: "PR 검사 기다림",
   reviewWait: "검토 기다림",
   reviewWaitOf: "{name} 님 검토 기다림",
@@ -102,6 +104,7 @@ export const SLACK_WERFT_LINE: Readonly<
     running: "進行中",
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
+    startLate: "開始が遅れています",
     providerWait: "モデル提供元の上限により少し待っています",
     answerWait: "回答待ち",
     answerWaitOf: "{name} さんの回答待ち",
@@ -144,6 +147,7 @@ export const SLACK_WERFT_LINE: Readonly<
     running: "In progress",
     updated: "Updated {at}",
     capacityWait: "Waiting for room on the server",
+    startLate: "Taking a while to start",
     providerWait: "Waiting a moment on the model provider's limit",
     answerWait: "Waiting for an answer",
     answerWaitOf: "Waiting for {name}'s answer",
@@ -189,12 +193,19 @@ export function slackClock(epochSeconds: number): string {
   return `<!date^${seconds}^{time}|${utc} UTC>`;
 }
 
-/** The particle Korean puts after a choice: by whether its last sound closes. */
-function particleTo(answer: string): "로" | "으로" {
-  const last = (answer.codePointAt(answer.length - 1) ?? 0) - 0xac00;
+/**
+ * The particle Korean puts after `text`: `closed` where its last sound closes,
+ * `open` where it does not, or is not Korean.
+ */
+export function koreanParticle<T extends string>(
+  text: string,
+  closed: T,
+  open: T,
+): T {
+  const last = (text.codePointAt(text.length - 1) ?? 0) - 0xac00;
   const closing = last >= 0 && last < 11_172 ? last % 28 : 0;
-  // ㄹ takes the same form as no closing sound.
-  return closing === 0 || closing === 8 ? "로" : "으로";
+  // Before 으로, ㄹ takes the same form as no closing sound.
+  return closing === 0 || (closing === 8 && closed === "으로") ? open : closed;
 }
 
 export function slackWerftWord(
@@ -208,7 +219,10 @@ export function slackWerftWord(
     count?: string;
   } = {},
 ): string {
-  const said = { ...values, to: particleTo(values.answer ?? "") };
+  const said = {
+    ...values,
+    to: koreanParticle(values.answer ?? "", "으로", "로"),
+  };
   return SLACK_WERFT_LINE[locale][word].replace(
     /\{(name|at|thing|answer|count|to)\}/g,
     (whole, key: keyof typeof said) => said[key] ?? whole,

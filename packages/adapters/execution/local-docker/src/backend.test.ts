@@ -17,7 +17,6 @@ import {
 import {
   containerNameFor,
   ENV,
-  GatewayModeUnsupportedError,
   isolationStampFor,
   LABELS,
   LocalDockerBackend,
@@ -41,7 +40,10 @@ import {
   DockerClient,
   DockerTimeoutError,
 } from "./docker-client.ts";
-import type { NetworkReadingLog } from "./network-checks.ts";
+import {
+  GatewayModeUnsupportedError,
+  type NetworkReadingLog,
+} from "./network-checks.ts";
 import { OFF_QUOTA } from "./testing.ts";
 import { INODE_HELPER_LABEL } from "./workspace-inodes.ts";
 
@@ -974,7 +976,9 @@ const VOLUME_LABELS = volumeLabelsOf(naming("test-a"));
 beforeEach(() => {
   docker = new FakeDocker();
   docker.start();
-  backend = new LocalDockerBackend(configFor(docker.host));
+  backend = new LocalDockerBackend(configFor(docker.host), undefined, {
+    nameClashWaitMs: 20,
+  });
   nonceIssues = 0;
 });
 
@@ -1609,6 +1613,38 @@ describe("LocalDockerBackend.ensureExecution", () => {
       IsolationContractError,
     );
   });
+
+  test.each(["appears", "is let go"])(
+    "a name taken before its container shows is looked at again until it %s",
+    async (then) => {
+      const intent = intentFor();
+      const name = containerNameFor(intent, "test-a");
+      const holder = await createBodyOf(intent);
+      docker.conflictEveryCreate = true;
+      let looks = 0;
+      docker.before = (asked) => {
+        if (asked.path !== `/containers/${name}/json`) return;
+        if (workerCreates(docker).length === 0) return;
+        looks += 1;
+        if (looks < 3) return;
+        docker.conflictEveryCreate = false;
+        if (then === "appears" && looks === 3) docker.add(name, holder);
+      };
+      const patient = new LocalDockerBackend(
+        configFor(docker.host),
+        undefined,
+        { nameClashWaitMs: 100 },
+      );
+
+      expect(await patient.ensureExecution(intent)).toMatchObject({
+        created: then === "is let go",
+        state: "running",
+      });
+      expect(looks).toBeGreaterThanOrEqual(3);
+      expect(workerCreates(docker)).toHaveLength(then === "appears" ? 1 : 2);
+      expect(docker.containers.size).toBe(1);
+    },
+  );
 
   test("a name another launcher keeps taking is a conflict, not a loop", async () => {
     const intent = intentFor();
@@ -3746,22 +3782,25 @@ describe("LocalDockerBackend worker network limit", () => {
     expect(workerNetworks()).toBe(2);
   });
 
-  test("two launches sent at once are not both let in on one count: the first is built, the second waits for room", async () => {
+  test("two launches sent at once are not both let in on one count: one is built, the other waits for room", async () => {
     const backend = limited(1);
+    const intents = [intentFor(), second()];
 
-    const [built, refused] = await Promise.allSettled([
-      backend.ensureExecution(intentFor()),
-      backend.ensureExecution(second()),
-    ]);
+    // Which of the two reaches the check first is not promised.
+    const ended = await Promise.allSettled(
+      intents.map((intent) => backend.ensureExecution(intent)),
+    );
 
     expect(workerNetworks()).toBe(1);
-    expect(built?.status).toBe("fulfilled");
-    expect(
-      refused?.status === "rejected" ? refused.reason : refused,
-    ).toBeInstanceOf(ExecutionRoomError);
-    expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
-      false,
+    const refused = ended.flatMap((end) =>
+      end.status === "rejected" ? [end.reason] : [],
     );
+    expect(refused).toEqual([expect.any(ExecutionRoomError)]);
+    expect(
+      intents.map((intent) =>
+        docker.containers.has(containerNameFor(intent, "test-a")),
+      ),
+    ).toEqual(ended.map(({ status }) => status === "fulfilled"));
   });
 
   test("a launch refused for room is built once one before it is terminated", async () => {

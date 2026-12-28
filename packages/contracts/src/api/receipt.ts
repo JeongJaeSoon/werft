@@ -260,6 +260,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",
+  // What agents may do in Slack channels shared with another organization,
+  // changed; the result holds the values before and after.
+  "set_shared_channels",
   // One agent's search of public channels turned off or back on; the result
   // holds the value before and after.
   "set_agent_channel_search",
@@ -629,7 +632,20 @@ export const receiptReadSchema = receiptSchema.extend({
     description:
       "What the receipt records. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
   }),
-  // The same for a stored error code: an older server's, since removed, or a
+  // The same for the kind of thing the command was on.
+  target_ref: z.union([
+    receiptSessionTargetSchema,
+    receiptResourceTargetSchema.extend({
+      resource: resourceRefSchema.extend({
+        kind: z.string().min(1).meta({
+          description:
+            "What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
+        }),
+      }),
+    }),
+    receiptUserTargetSchema,
+  ]),
+  // And for a stored error code: an older server's, since removed, or a
   // newer one's.
   error: z
     .object({

@@ -67,6 +67,10 @@ const WORKER_IMAGE = process.env.BUN_TEST_IMAGE ?? "oven/bun:1.4.5";
 const SHELL_IMAGE = process.env.DOCKER_BACKEND_TEST_IMAGE ?? "busybox:1.36";
 const PROXY_SOURCE = resolve(import.meta.dir, "..", "apps/egress-proxy");
 const SYSTEM_SOURCE = resolve(import.meta.dir, "..", "packages/system");
+const FILTER_PACKAGE = resolve(
+  import.meta.dir,
+  "../node_modules/@94soon/secret-filter",
+);
 const MESSAGE = "hello from the scheduler";
 
 const dockerHost = await testDockerHost();
@@ -452,6 +456,7 @@ integration(
             Binds: [
               `${PROXY_SOURCE}:/app:ro`,
               `${SYSTEM_SOURCE}:/node_modules/@werft-ai/system:ro`,
+              `${FILTER_PACKAGE}:/node_modules/@94soon/secret-filter:ro`,
             ],
             ExtraHosts: ["host.docker.internal:host-gateway"],
             NetworkMode: outerNetwork,

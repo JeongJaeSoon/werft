@@ -24,16 +24,6 @@ export type StatusScreenProps =
       readonly kind: "error";
       readonly detail?: MessageKey;
       readonly onRetry?: () => void;
-    }
-  | {
-      /** A state only its screen can word, such as an invite's outcome. */
-      readonly kind: "custom";
-      /** `data-status`, naming the state for tests and styles. */
-      readonly status: string;
-      readonly title: string;
-      readonly body: string;
-      readonly alert?: boolean;
-      readonly actions?: ReactNode;
     };
 
 type Frame = {
@@ -84,16 +74,6 @@ export function StatusScreen(props: StatusScreenProps) {
             {t("status.checkingLogin.title")}
           </output>
         </Card>
-      );
-    case "custom":
-      return (
-        <StatusFrame
-          status={props.status}
-          title={props.title}
-          body={props.body}
-          tone={props.alert ? "danger" : undefined}
-          actions={props.actions}
-        />
       );
     case "error":
       return (

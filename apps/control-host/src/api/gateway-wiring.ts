@@ -1,5 +1,6 @@
 import {
   attachedRepositoryEnvironment,
+  createPostgresEgressCaStore,
   createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresWorkerStartups,
@@ -13,11 +14,13 @@ import type {
   createConversationRuntimeTurns,
   createWorkerGateway,
   RepositorySkillGate,
+  SecretBox,
+  SessionToolsGate,
 } from "@werft-ai/platform";
-import { gitleaksScanner } from "../wiring/gitleaks.ts";
+import { skillSecretScanner } from "../wiring/secret-scan.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
+import { attemptToolsRefusal } from "../wiring/slack-api.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
-import { egressCaStoreOf } from "./egress/egress-ca.ts";
 
 type GatewayDeps = Parameters<typeof createWorkerGateway>[0];
 type TurnDeps = Parameters<typeof createConversationRuntimeTurns>[0];
@@ -25,10 +28,12 @@ type TurnDeps = Parameters<typeof createConversationRuntimeTurns>[0];
 /** What the worker gateway hands a worker to trust for inspected HTTPS. */
 export function egressTrustSource(
   db: Database,
+  secretKey: SecretBox,
   logger: StructuredLogger,
 ): NonNullable<GatewayDeps["egressTrust"]> {
+  const authorities = createPostgresEgressCaStore(db, () => secretKey);
   return {
-    trusted: () => egressCaStoreOf(db).trusted(),
+    trusted: () => authorities.trusted(),
     onUnread: (failure) =>
       logger.warn("Inspected-HTTPS authorities not handed at claim", {
         attempt_id: failure.attemptId,
@@ -39,15 +44,18 @@ export function egressTrustSource(
 
 /**
  * The stores behind what a worker reports (packages, startup, volume seal) and
- * asks for (the values of an attached repository), and behind what its claim
- * says of asking for a hide.
+ * asks for (the values of an attached repository, GitHub's credential), behind
+ * what its claim says of asking for a hide, and behind a held model call.
  */
 export function workerStores(
   db: Database,
   logger: StructuredLogger,
+  tools: SessionToolsGate,
 ): Pick<
   GatewayDeps,
   | "attachedEnvironment"
+  | "connectedToolsRefusal"
+  | "onInstallationHostsHeld"
   | "imagePackages"
   | "startups"
   | "workspaceStamps"
@@ -55,6 +63,8 @@ export function workerStores(
 > {
   return {
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
+    connectedToolsRefusal: attemptToolsRefusal(db, tools),
+    onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
@@ -96,14 +106,14 @@ export function skillGateModules(
 export function repositorySkillGate(db: Database): RepositorySkillGate {
   return {
     runner: skillGateProcess(),
-    secrets: gitleaksScanner(),
+    secrets: skillSecretScanner(),
     allowedHosts: skillGateHosts(db),
     pythonModules: skillGateModules(db),
   };
 }
 
 /** A held model call noted on its session; a note not written is logged. */
-export function installationHostsHeldRecorder(
+function installationHostsHeldRecorder(
   db: Database,
   logger: StructuredLogger,
 ): NonNullable<GatewayDeps["onInstallationHostsHeld"]> {
@@ -119,9 +129,16 @@ export function installationHostsHeldRecorder(
 
 export function workerAnswerLogs(
   logger: StructuredLogger,
-): Pick<GatewayDeps, "onToolAudit" | "onAnswerJudgeError"> {
+): Pick<
+  GatewayDeps,
+  "onToolAudit" | "onAnswerJudgeError" | "onMcpReceiptError"
+> {
   return {
     onToolAudit: toolAuditLogger(logger),
+    onMcpReceiptError: (error) =>
+      logger.error("MCP refusal receipt not recorded", {
+        error: error instanceof Error ? error.name : "error",
+      }),
     onAnswerJudgeError: (error, answer) =>
       logger.warn("An approval could not be judged, so it was not used", {
         session_id: answer.sessionId,

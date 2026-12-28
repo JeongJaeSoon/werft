@@ -34,9 +34,9 @@ import { createApiApp } from "../../app.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
-const CURRENT = ["runtime", "bearer", "current", "0123456789abcdef"].join("-");
-const OTHER = ["runtime", "bearer", "other", "0123456789abcdef"].join("-");
-const WORKER = ["a", "session", "worker", "token"].join("-");
+const CURRENT = `current-${crypto.randomUUID()}`;
+const OTHER = `other-${crypto.randomUUID()}`;
+const WORKER = crypto.randomUUID();
 const runtimeId = crypto.randomUUID();
 // The token a call under CURRENT is, as the route hands it on.
 const CURRENT_TOKEN = {
@@ -188,7 +188,7 @@ function harness(
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
-          auth: { kind: "egress_token", token: ["wec", "one-call"].join("_") },
+          auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
         },
         call: { max_tokens: 1_024 },
         input: { id: crypto.randomUUID(), text: "hello" },

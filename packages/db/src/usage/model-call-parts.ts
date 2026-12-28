@@ -100,11 +100,13 @@ async function partsOf(
   );
 }
 
-const overlaps = ({ since, until }: ModelCallPeriod) =>
+/** The parts `a` with a call that may be of the period. */
+export const overlaps = ({ since, until }: ModelCallPeriod) =>
   sql`a.last_ended_at >= ${since.toISOString()}::timestamptz
     AND a.first_ended_at < ${until.toISOString()}::timestamptz`;
 
-const naming = (id: SQL) => sql`a.named_ids @> ARRAY[${id}]`;
+/** The parts `a` with a call of this session, conversation or agent. */
+export const naming = (id: SQL) => sql`a.named_ids @> ARRAY[${id}]`;
 
 export const partsInPeriod = (
   db: Database,

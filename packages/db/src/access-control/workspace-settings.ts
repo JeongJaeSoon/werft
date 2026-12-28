@@ -7,6 +7,7 @@ import type {
   PublicWebReadSettingStore,
   RenameWorkspaceResult,
   RoleAction,
+  SharedChannelsSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
@@ -355,6 +356,44 @@ export function createPostgresChannelReadingSetting(
             channel_history_posts_after: setting.channel_history_posts,
             channel_search_before: before.channel_search,
             channel_search_after: setting.channel_search,
+          },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresSharedChannelsSetting(
+  db: Database,
+): SharedChannelsSettingStore {
+  return {
+    async setSharedChannels({ workspaceId, actorUserId, principal, setting }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [row] = await tx
+          .select({ settings: workspaces.settings })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (row === undefined) return null;
+        const before = storedWorkspaceSettingsSchema.parse(row.settings);
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`${workspaces.settings} || ${JSON.stringify(setting)}::jsonb`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_shared_channels",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            shared_channel_calls_before: before.shared_channel_calls,
+            shared_channel_calls_after: setting.shared_channel_calls,
+            shared_channel_tools_before: before.shared_channel_tools,
+            shared_channel_tools_after: setting.shared_channel_tools,
+            shared_channel_files_before: before.shared_channel_files,
+            shared_channel_files_after: setting.shared_channel_files,
           },
         });
       });

@@ -1,9 +1,11 @@
 import type {
   SlackNotice,
+  SlackNoticePart,
   SlackRestartedItem,
+  SlackSaid,
   UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "@werft-ai/platform";
+import type { SurfaceOutboxBody, SurfaceOutboxRow } from "@werft-ai/platform";
 
 /**
  * A refusal the person who typed should see, alone, once per thread. The outbox
@@ -23,7 +25,7 @@ export type SlackNoticeRecord = {
   reason: string;
   notice: SlackNotice;
   /** Lines said after `notice`'s, in the same message; its link stays last. */
-  more?: readonly SlackNotice[];
+  more?: readonly SlackNoticePart[];
   /** `<installationId>:<surfaceRef>:<slackUserId>`: the same key, one notice. */
   onceKey: string;
   /** The language it is written in whoever reads it; absent, the reader's. */
@@ -82,5 +84,11 @@ export interface SlackNoticeSink {
    * The outbox row `recordInThread` writes, unwritten: for a write in
    * another one's transaction.
    */
-  threadEntry(notice: SlackThreadNoticeRecord): Promise<SurfaceOutboxEntry>;
+  threadEntry(notice: SlackThreadNoticeRecord): Promise<SlackThreadNoticeEntry>;
 }
+
+/** A thread line's row: always Werft's own words. */
+export type SlackThreadNoticeEntry = Omit<SurfaceOutboxRow, "kind" | "body"> & {
+  kind: "failure_notice";
+  body: SurfaceOutboxBody & SlackSaid & { from?: undefined };
+};

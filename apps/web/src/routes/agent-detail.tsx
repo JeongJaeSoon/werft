@@ -8,6 +8,7 @@ import {
 import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -31,7 +32,6 @@ import {
   useAgentAccess,
   useAgentAdmin,
 } from "../components/agent-access.tsx";
-import { AgentAvatar } from "../components/agent-avatar.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
 import {
   DepartedRequesterSessions,
@@ -47,6 +47,11 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import {
+  activeTabOf,
+  TAB_ROW,
+  useActiveTabInView,
+} from "../components/tab-row.ts";
 import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
@@ -87,9 +92,9 @@ import {
 } from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// 24px under the tabs, sections 32px apart (40px from 768px up).
+// 24px under the tabs, sections 32px apart.
 const PANEL =
-  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
+  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });
@@ -190,26 +195,15 @@ function AgentView({
     tabIndex: name === tab ? 0 : -1,
     className: PANEL,
   });
-  const tabRow = useRef<HTMLDivElement>(null);
+  const tabRow = useActiveTabInView(tab);
   const activeTab = {
     get current() {
-      return (
-        tabRow.current?.querySelector<HTMLElement>(
-          '[role="tab"][data-state="active"]',
-        ) ?? null
-      );
+      return activeTabOf(tabRow);
     },
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes
-  useEffect(() => {
-    activeTab.current?.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-    });
-  }, [tab]);
   // The history it opens is where the keyboard goes next, not this link.
-  const toHistory = (label: ReactNode) => (
-    <TextLink asChild underline="always">
+  const toHistory = (label: ReactNode, inWords = true) => (
+    <TextLink asChild underline={inWords ? "always" : "hover"}>
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
@@ -243,21 +237,18 @@ function AgentView({
       className="min-w-0 gap-[var(--werft-space-block)]"
     >
       <LandOnHash />
-      {/* overflow-y-hidden: the active underline overhangs the row by 1px, and
-          overflow-x alone makes y `auto` (a vertical scrollbar where scrollbars
-          take space). */}
-      <div
+      <TabsList
         ref={tabRow}
-        className="overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]"
+        variant="line"
+        aria-label={t("agent.tabs.label")}
+        className={TAB_ROW}
       >
-        <TabsList variant="line" aria-label={t("agent.tabs.label")}>
-          {AGENT_TABS.map((name) => (
-            <TabsTrigger key={name} value={name}>
-              {t(`agent.tabs.${name}`)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
+        {AGENT_TABS.map((name) => (
+          <TabsTrigger key={name} value={name}>
+            {t(`agent.tabs.${name}`)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
       <TabsContent {...tabPanel("overview")}>
         <OverviewTab detail={detail} />
       </TabsContent>
@@ -329,7 +320,7 @@ function AgentView({
       stackBelow="lg"
       title={
         <span className="flex min-w-0 items-center gap-3">
-          <AgentAvatar name={agent.name} />
+          <AgentFace agent={agent} size="lg" />
           <span
             ref={agentName}
             data-page-name=""
@@ -366,6 +357,7 @@ function AgentView({
                     />
                   ),
                 }),
+                false,
               )}
             </>
           ) : null}

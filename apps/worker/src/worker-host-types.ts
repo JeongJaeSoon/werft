@@ -263,7 +263,7 @@ export type WorkerHostOptions = {
    */
   sentFiles?: (
     scope: WorkerScope,
-    scrubber: Pick<SecretScrubber, "scrub">,
+    scrubber: Pick<SecretScrubber, "refuses">,
     cancelled: () => boolean,
   ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
@@ -283,13 +283,16 @@ export type WorkerHostOptions = {
     token?: string,
   ) => Promise<boolean>;
   closeCredentialRelay?: () => void;
-  /** Points the engine's package managers at the claim's packages route. */
+  /**
+   * Points the engine's package managers at the claim's packages route;
+   * returns the variables it takes besides the files.
+   */
   packageManagers?: (
     token: string,
     github?: { npm: string[]; rubygems: string[] },
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
-  ) => Promise<void>;
+  ) => Promise<Readonly<Record<string, string>>>;
   /** Puts what those managers download on the prepared workspace's volume. */
   packageDirectories?: () => Promise<void>;
   /** Leaves them removable by any version's worker, once the engine is gone. */

@@ -21,6 +21,7 @@ import {
   FieldLabel,
   formatTimestamp,
   Input,
+  MoreLink,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -45,6 +46,7 @@ import { Notes } from "../components/form-row.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
+import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -69,7 +71,6 @@ import {
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
-import { useDeletedCount } from "./session-cleanups.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -179,9 +180,9 @@ function SessionRules() {
         description={t("limits.section.share.description")}
         actions={
           readsUse ? (
-            <TextLink asChild>
+            <MoreLink asChild size="control" arrow>
               <Link to="/operations">{t("limits.running")}</Link>
-            </TextLink>
+            </MoreLink>
           ) : null
         }
         rows={
@@ -246,9 +247,9 @@ function SessionRules() {
         title={t("limits.section.clean")}
         actions={
           listsCleanups ? (
-            <TextLink asChild>
+            <MoreLink asChild size="control" arrow>
               <Link to="/sessions/cleanups">{t("limits.cleanups")}</Link>
-            </TextLink>
+            </MoreLink>
           ) : null
         }
         rows={rows(SECTION_ROWS.clean)}
@@ -304,6 +305,13 @@ function numberText(
 ): string {
   if (rule.zero && value === 0) return zeroText(t, name);
   const { count, unit } = inUnits(rule, value);
+  if (unit === "usd")
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: 20,
+    }).format(count);
   return t(`limits.unit.${unit}`, {
     value: new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(
       count,
@@ -399,6 +407,7 @@ function LimitRow({
   return (
     <>
       <SettingRow
+        stackOnPhone={!flips}
         title={title}
         description={t(`limits.${name}.hint`)}
         badge={
@@ -466,7 +475,7 @@ function LimitRow({
               <Text
                 as="span"
                 variant="sub"
-                className="max-w-32 text-right wrap-anywhere sm:max-w-none"
+                className="wrap-anywhere sm:text-right"
               >
                 {blocked ? t("limits.none") : valueText(name, value)}
               </Text>
@@ -830,6 +839,7 @@ function TurnsRow({ config }: { readonly config: InstallationConfig }) {
         ];
   return (
     <SettingRow
+      stackOnPhone
       title={t("limits.conversationTurns.title")}
       description={t("limits.conversationTurns.hint")}
       meta={lines.filter(Boolean).map((line) => (
@@ -894,7 +904,7 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
 function CleanupOffNotice({ id }: { readonly id: string }) {
   const { t, locale } = useI18n();
   const lists = useHasPermission("session.admin_list");
-  const count = useDeletedCount();
+  const count = useCleanupCounts()?.deleted;
   if (count === 0) return null;
   return (
     <Alert variant="amber" role="status">

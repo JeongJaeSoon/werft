@@ -20,7 +20,7 @@ import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 
-const bearer = () => ["runtime", "bearer", randomUUID()].join("-");
+const bearer = () => `runtime-${randomUUID()}`;
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 9, minute));
 
 let client: PGlite | undefined;

@@ -141,7 +141,7 @@ describe("a turn's words, judged again before they are posted", () => {
           channelId: "C0ROOM",
           threadTs: "1700000000.000100",
           surfaceUserId: null,
-          body: SAID,
+          body: { ...SAID, tells: "answer.withheld" },
           dedupeKey: `channel_read_withheld:${TURN}`,
         }),
       ]);

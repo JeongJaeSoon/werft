@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { MEMORY_BODY_MAX_BYTES } from "@werft-ai/contracts";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { checkMemoryFile } from "./harvest-checks.ts";
 
-// Built here, so no file holds a value shaped like a credential.
-const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const token = fakeSecret("github-pat");
 const check = (body: string, path = "notes/deploys.md") =>
   checkMemoryFile({ path, body });
 

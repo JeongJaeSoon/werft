@@ -109,7 +109,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { leaveShared } from "./slack-shared-work.ts";
+import { leaveDetached, leaveShared } from "./slack-shared-work.ts";
 import {
   barredNotice,
   budgetZeroNoticeTo,
@@ -977,17 +977,17 @@ export function createSlackSessionHandler(
       if (closed !== null) {
         if (
           heldFor?.spokeUnanswered === true &&
-          !(await deps.boundReplies.answeredUnasked({
+          !(await deps.boundReplies.answerAgain({
             agentId: agent.agentId,
             teamId: claim.teamId,
             channelId: event.channel,
             ts: event.ts,
           }))
         ) {
-          // M1 spoke, but its unasked turn was not made (the work open as
-          // it was written, or its write lost to a deadlock), and the work
-          // closed before taking the reply: nothing answers it. Said per look;
-          // the metric counts the post once.
+          // M1 spoke, but its unasked turn was not made (the work open as it
+          // was written, or its write lost to a deadlock), and its text went
+          // before the work closed, or a stop or a hide gave it up: nothing
+          // answers it. Said per look; the metric counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,
@@ -2136,7 +2136,7 @@ export function createSlackSessionHandler(
       }
       const askedAt = new Date();
       const place = await deps.slack.channelPlace(botToken, event.channel);
-      heard = { sharing: place.sharing, askedAt };
+      heard = { ...place, askedAt };
       return place.kind;
     };
     const eventKind =
@@ -2321,6 +2321,7 @@ export function createSlackSessionHandler(
       }
       return;
     }
+    await leaveDetached(deps, found);
     if (decision.decision.outcome !== "allow") {
       // The decision itself failed, not the person: try the event again.
       if (decision.decision.reason_code === "error") {
@@ -2350,8 +2351,7 @@ export function createSlackSessionHandler(
       await notice("no_active_release", { message: "noActiveRelease" });
       return;
     }
-    // Read again: the binding the decision allowed on may be a newer one
-    // than the one read before it, approved after this message was sent.
+    // Read again: the decision may have allowed on a newer one, approved since.
     const allowedOn = dm
       ? binding
       : await deps.bindings.resolveSlackChannel(

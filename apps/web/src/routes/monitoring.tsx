@@ -44,7 +44,6 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { objectParticle } from "../i18n/korean-particle.ts";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
@@ -223,17 +222,9 @@ function Connection({
 }
 
 /** The destination's credential, named inside a sentence. */
-function credentialWords(
-  t: Translate,
-  locale: string,
-  destination: MonitoringDestination,
-) {
-  const key = t(`monitoring.key.${DESTINATIONS[destination].credential}`);
-  return {
-    key,
-    object: locale === "ko" ? `${key}${objectParticle(key)}` : key,
-  };
-}
+const credentialWords = (t: Translate, destination: MonitoringDestination) => ({
+  key: t(`monitoring.key.${DESTINATIONS[destination].credential}`),
+});
 
 /** Why it did not go and what to do, in Werft's words. */
 function useFailureText(destination: MonitoringDestination) {
@@ -244,7 +235,7 @@ function useFailureText(destination: MonitoringDestination) {
     alone?: MonitoringSignal,
   ): string => {
     const words = {
-      ...credentialWords(t, locale, destination),
+      ...credentialWords(t, destination),
       status: status ?? "",
     };
     if (reason === "credential_refused" && alone)
@@ -453,7 +444,7 @@ function ConnectionCard({
             ? "monitoring.disconnect.consequence"
             : "monitoring.disconnect.noKey",
           {
-            ...credentialWords(t, locale, target.destination),
+            ...credentialWords(t, target.destination),
             name,
             place:
               target.destination === "custom"
@@ -494,7 +485,7 @@ function ConnectionForm({
   const { destination } = draft;
   const { credential, fields, signals } = DESTINATIONS[destination];
   const failureText = useFailureText(destination);
-  const words = credentialWords(t, locale, destination);
+  const words = credentialWords(t, destination);
 
   // The choice made is where the form starts.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens

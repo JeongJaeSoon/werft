@@ -22,19 +22,20 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { Plus, Upload } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useScreenWrite } from "../components/screen-write.ts";
-import { SkillSourceIcon } from "../components/skill-source.tsx";
+import { SKILL_SOURCE_LABEL } from "../components/skill-source.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -115,7 +116,6 @@ function Library() {
                 setAdding("upload");
               }}
             >
-              <Upload aria-hidden="true" />
               {t("skills.upload")}
             </Button>
             <Button
@@ -174,27 +174,22 @@ function SkillTable({
     return <EmptyState framed title={t("skills.empty")} />;
   return (
     <TableContainer label={t("skills.title")} framed>
-      <Table aria-label={t("skills.title")}>
+      <Table aria-label={t("skills.title")} stackOnPhone>
         <TableHeader>
           <TableRow>
-            <TableHead scope="col" ratio={1.4}>
+            <TableHead scope="col" ratio={2}>
               {t("skills.column.name")}
             </TableHead>
-            <TableHead scope="col" ratio={1} className="max-md:hidden">
+            <TableHead scope="col" ratio={1.1}>
               {t("skills.column.latest")}
             </TableHead>
-            <TableHead scope="col" ratio={1.4} className="max-md:hidden">
+            <TableHead scope="col" ratio={1.1}>
               {t("usingAgents.title")}
             </TableHead>
-            <TableHead
-              scope="col"
-              ratio={0}
-              variant="nowrap"
-              className="text-right"
-            >
+            <TableHead scope="col" ratio={0.7} variant="nowrap">
               {t("skills.column.pending")}
             </TableHead>
-            <TableHead scope="col" ratio={1} className="max-md:hidden">
+            <TableHead scope="col" ratio={0.7}>
               {t("skills.column.workspace")}
             </TableHead>
           </TableRow>
@@ -214,67 +209,60 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
   const latest = skill.versions.at(-1);
   const latestText = latest ? versionLabel(t, latest) : null;
   const usedBy = givenToAll(skill) ? (
-    <Text as="span" variant="meta">
-      {t("usingAgents.all")}
-    </Text>
+    t("usingAgents.all")
   ) : (
     <AgentNames agents={skill.agents} />
   );
+  const mode = skill.workspace_attachment
+    ? t(MODE_LABEL[skill.workspace_attachment.mode])
+    : null;
+  const waits = skill.pending_count > 0;
   return (
     <TableRow>
-      <TableCell className="whitespace-normal py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <SkillSourceIcon source={skill.source} />
-          <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-            <TextLink asChild>
-              <Link
-                to="/settings/workspace/skills/$name"
-                params={{ name: skill.name }}
-                className="wrap-anywhere"
-              >
-                {skill.name}
-              </Link>
-            </TextLink>
-            {skill.git ? (
-              <Text as="span" variant="meta" className="wrap-anywhere">
-                {skill.git.repository}
-              </Text>
-            ) : null}
-            {latestText ? (
-              <Text as="span" variant="meta" className="md:hidden">
-                {latestText}
-              </Text>
-            ) : null}
-            <span className="md:hidden">{usedBy}</span>
-          </div>
-        </div>
+      <TableCell
+        className="whitespace-normal md:py-2"
+        summary={
+          <TableFacts
+            facts={[
+              latestText,
+              givenToAll(skill) || skill.agents?.length ? usedBy : null,
+              mode ? `${t("skills.column.workspace")} ${mode}` : null,
+            ]}
+          />
+        }
+      >
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <TextLink asChild variant="table" className="text-foreground">
+            <Link
+              to="/settings/workspace/skills/$name"
+              params={{ name: skill.name }}
+              className="wrap-anywhere"
+            >
+              {skill.name}
+            </Link>
+          </TextLink>
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {skill.git?.repository ?? t(SKILL_SOURCE_LABEL[skill.source])}
+          </Text>
+        </span>
       </TableCell>
-      <TableCell className="whitespace-normal max-md:hidden">
+      <TableCell className="whitespace-normal">
         {latestText ? (
           <Code className="wrap-anywhere">{latestText}</Code>
         ) : null}
       </TableCell>
-      <TableCell className="whitespace-normal max-md:hidden">
-        {usedBy}
-      </TableCell>
-      <TableCell variant="nowrap" className="text-right">
-        {skill.pending_count > 0 ? (
+      <TableCell className="whitespace-normal">{usedBy}</TableCell>
+      <TableCell variant="nowrap" keepOnPhone={waits}>
+        {waits ? (
           <Badge variant="amber">
+            <span className="md:hidden">{t("skills.column.pending")}</span>
             {t("skills.pendingCount", { count: skill.pending_count })}
           </Badge>
         ) : (
-          <Text as="span" variant="meta">
-            {t("skills.noPending")}
-          </Text>
+          "—"
         )}
       </TableCell>
-      <TableCell className="max-md:hidden">
-        <Text as="span" variant="meta">
-          {skill.workspace_attachment
-            ? t(MODE_LABEL[skill.workspace_attachment.mode])
-            : t("skills.notAttached")}
-        </Text>
-      </TableCell>
+      <TableCell>{mode ?? "—"}</TableCell>
     </TableRow>
   );
 }

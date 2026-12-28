@@ -7,7 +7,7 @@ import {
   type MonitoringTarget,
   parseRequestId,
 } from "@werft-ai/contracts";
-import { type SecretKey, SessionServiceError } from "@werft-ai/platform";
+import { type SecretBox, SessionServiceError } from "@werft-ai/platform";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
@@ -21,6 +21,7 @@ import {
 import {
   deleteSecretInTx,
   openSecretStamped,
+  transactionWithKeys,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import {
@@ -185,13 +186,13 @@ export async function readMonitoringTargets(
 export function createPostgresMonitoringStore(
   db: Database,
   /** Asked at each sealing; throws where the server has none. */
-  key: () => SecretKey,
+  box: () => SecretBox,
   source: MonitoringSource = "werft",
 ): MonitoringStore {
   const slotIn = slotOf(source);
-  const keyOrNull = () => {
+  const boxOrNull = () => {
     try {
-      return key();
+      return box();
     } catch {
       return null;
     }
@@ -293,17 +294,18 @@ export function createPostgresMonitoringStore(
     read: () => read(db),
 
     open: () =>
-      db.transaction(
-        async (tx) => {
+      transactionWithKeys(
+        db,
+        boxOrNull(),
+        async (tx, keys) => {
           const record = await read(tx);
           if (record === null) return null;
           if (!record.hasCredential) return { ...record, credential: null };
           const workspaceId = await secretOwnerWorkspace(tx);
-          const opener = keyOrNull();
           const stored =
-            workspaceId === null || opener === null
+            workspaceId === null || keys === null
               ? null
-              : await openSecretStamped(tx, opener, slotIn(workspaceId));
+              : await openSecretStamped(tx, keys, slotIn(workspaceId));
           return {
             ...record,
             credential:
@@ -317,8 +319,16 @@ export function createPostgresMonitoringStore(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       ),
 
-    save({ target, signals, includeContent, credential, ifRevision, audit }) {
-      return db.transaction(async (tx) => {
+    async save({
+      target,
+      signals,
+      includeContent,
+      credential,
+      ifRevision,
+      audit,
+    }) {
+      const seals = credential !== null && credential !== "keep";
+      return transactionWithKeys(db, seals ? box() : null, async (tx, keys) => {
         await holdManager(tx, audit);
         const before = await locked(tx);
         if ((before?.target ? before.revision : null) !== ifRevision)
@@ -333,10 +343,10 @@ export function createPostgresMonitoringStore(
         if (credential === null) {
           credentialChanged = (await deleteSecretInTx(tx, slot)) !== null;
           hasCredential = false;
-        } else if (credential !== "keep") {
+        } else if (keys !== null) {
           credentialChanged = await writeSecretInTx(
             tx,
-            key(),
+            keys,
             slot,
             JSON.stringify(credential),
             audit.userId,
@@ -416,15 +426,16 @@ export function createPostgresMonitoringStore(
     },
 
     carry({ target, url, headers }) {
-      return db.transaction(async (tx) => {
+      const kept = headers === null ? null : box();
+      return transactionWithKeys(db, kept, async (tx, keys) => {
         if ((await locked(tx)) !== undefined) return "had_one";
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId === null) return "no_workspace";
         const signals: MonitoringSignal[] = ["traces"];
-        if (headers !== null) {
+        if (headers !== null && keys !== null) {
           await writeSecretInTx(
             tx,
-            key(),
+            keys,
             slotIn(workspaceId),
             JSON.stringify({ headers } satisfies MonitoringCredential),
           );

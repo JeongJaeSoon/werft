@@ -162,7 +162,9 @@ function world(
       },
     },
     people: people.store,
-    searchPasses: { seal: (agentId, value) => `${agentId}:${value.length}` },
+    searchPasses: {
+      seal: async (agentId, value) => `${agentId}:${value.length}`,
+    },
     bindings: {
       findLiveSlackChannel: async (_installationId, channelId) => {
         const kind = readyChannels.get(channelId);

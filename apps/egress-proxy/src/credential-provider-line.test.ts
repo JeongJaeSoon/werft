@@ -182,6 +182,7 @@ function proxy(
     policy,
     port: 0,
     resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
+    undecidedHold: { ms: 0 },
     ...options,
   });
   servers.push(server);

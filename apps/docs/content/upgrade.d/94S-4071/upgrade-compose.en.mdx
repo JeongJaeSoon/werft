@@ -1,0 +1,3 @@
+#### Do not replace every container at once [#컨테이너를-한-번에-모두-바꾸지-않기]
+
+Replacing every container at once with `docker compose up -d` can fail the turns that are running. A worker tells the api it is alive through `egress-proxy`, and a turn loses its lease when it cannot do so while both are down. Upgrade when no turn is running, or replace them one at a time in the [order control-host → egress proxy → worker](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서). Replace the next one only after the one before it is ready on the new version. Passing `scripts/test-ops.sh upgrade` release files that change one at a time gives this order. A turn that failed can be continued from its session.

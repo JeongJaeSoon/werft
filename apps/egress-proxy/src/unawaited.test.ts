@@ -293,8 +293,11 @@ const { options } = ts.parseJsonConfigFileContent(
 
 test("nothing in the proxy starts a promise without taking its failure: use unawaited.ts", async () => {
   const files = [
-    ...new Bun.Glob("*.ts").scanSync({ cwd: import.meta.dir, absolute: true }),
-  ].filter((file) => !file.endsWith(".test.ts"));
+    ...new Bun.Glob("**/*.ts").scanSync({
+      cwd: import.meta.dir,
+      absolute: true,
+    }),
+  ].filter((file) => !/\.test\.ts$|\/(?:testing|test-support)\//.test(file));
   expect(files.length).toBeGreaterThan(50);
   expect(unwaited(files, options)).toEqual([]);
 }, 60_000);

@@ -1504,7 +1504,7 @@ describe("WorkerHost approvals", () => {
       {
         behavior: "deny",
         message:
-          "The user denied this request. Their reason: Not on this workspace",
+          'The user denied this request. Their reason: "Not on this workspace"',
       },
       {
         behavior: "allow",
@@ -5133,7 +5133,7 @@ describe("secrets in what the engine prints", () => {
     expect(summary.turns).toHaveLength(1);
     const stored = JSON.stringify(gateway.events);
     expect(stored).toContain("tool_result");
-    expect(stored).toContain("[REDACTED]");
+    expect(stored).toContain("[Hidden value]");
     // Nothing that is not a secret is lost with them.
     expect(stored).toContain("https://git.example.test/sample.git");
     for (const held of [

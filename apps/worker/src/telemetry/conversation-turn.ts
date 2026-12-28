@@ -88,7 +88,7 @@ export function createConversationTelemetry(options: {
     const spans = conversationTurnSpans(
       {
         tracer,
-        masker: { mask: (text) => scrubber.scrub(text) },
+        masker: { mask: (text) => scrubber.forLog(text) },
         dropped: () => exporter.dropped(),
         ...(codec === undefined
           ? {}

@@ -3,12 +3,11 @@ import {
   type ConversationTurnId,
 } from "@werft-ai/contracts";
 import {
-  derivedSecretKey,
   ROUTINE_TURN_TAKE_MS,
   type RoutineRunChoice,
   type RoutineRunTry,
   type RoutineRunTurns,
-  type SecretKey,
+  type SecretBox,
   sealWithKey,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -17,8 +16,8 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
-  CONVERSATION_TURN_QUEUE_KEY_USE,
   conversationTurnQueueAad,
+  conversationTurnQueueKey,
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 
@@ -40,10 +39,8 @@ const choiceOf = (
 
 export function createPostgresRoutineRunTurns(
   db: Database,
-  secretKey: SecretKey,
+  box: SecretBox,
 ): RoutineRunTurns {
-  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
-
   // Under the queue's shared lock and the topic's, as the queue changes its
   // rows.
   const onTopic = <T>(
@@ -106,6 +103,7 @@ export function createPostgresRoutineRunTurns(
     },
 
     async queue(input) {
+      const key = await conversationTurnQueueKey(box);
       await db.transaction(async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,

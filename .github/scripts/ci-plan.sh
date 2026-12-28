@@ -20,6 +20,7 @@ docs_only=false
 docs_pages=false
 helm=true
 k8s=true
+k8s_levels=true
 domains=$all_domains
 selected=
 # The test files a pull request runs in place of whole domains (select-observe.ts
@@ -83,6 +84,24 @@ is_k8s_path() {
   esac
 }
 
+# k8s-smoke-levels: the chart and what installs it, the isolation check and its
+# hooks, the Kubernetes backend and the scheduler that drives it, and what
+# decides the isolation level a worker gets. The rest of is_k8s_path is
+# k8s-smoke's alone; a break from there is found by daily-suites.yml or the
+# release's own push.
+is_k8s_levels_path() {
+  case "$1" in
+    *.test.ts | *.md | */testing/*) return 1 ;;
+    deploy/helm/werft/* | deploy/kind/smoke.sh | deploy/kind/up.sh | deploy/kind/lib.sh | \
+      deploy/kind/deps*.yaml | deploy/kind/values*.yaml | packages/adapters/execution/kubernetes/* | \
+      apps/control-host/src/*isolation* | apps/control-host/src/cli/kube-request.ts | \
+      apps/control-host/src/scheduler/* | packages/platform/src/scheduler/* | \
+      packages/platform/src/agents/security-level.ts | packages/contracts/src/*isolation* | \
+      packages/db/src/scheduler/*isolation*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # What every conditional job below is also built from, or a path nobody has
 # sorted: this plan and the reuse of its runs, ci.yml and the actions,
 # the lockfile, every workspace manifest and scripts/bun-install.sh (each
@@ -139,54 +158,51 @@ is_ui_pack_path() {
     *) return 1 ;;
   esac
 }
-# compose-scenes: the worker and egress-proxy on the compose stack, what pauses,
-# resumes and runs them (scheduler, worker gateway, execution backends), the
-# stack's files and teardown, and the scenes with the e2e driver they run on.
+# compose-scenes: the code its scenes guard, not all the stack is built from.
+# In order: the proxy and what decides an address is private; what saves a
+# workspace and restores it, in the worker and on the server, and the pause and
+# resume that ask for it; what starts and stops the containers; the stack's
+# files, its teardown and the scenes. The core paths are not here, nor is the
+# rest of the server: a break from there is found by daily-suites.yml or the
+# release's own push, not by the pull request.
 is_compose_scenes_path() {
-  is_ci_core_path "$1" && return 0
   case "$1" in
-    apps/worker/* | apps/egress-proxy/* | apps/control-host/Dockerfile | \
-      apps/control-host/src/scheduler/* | packages/platform/src/scheduler/* | \
-      packages/platform/src/workers/* | packages/db/src/scheduler/* | \
-      packages/adapters/execution/* | scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
-      tests/e2e/run.sh | tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
+    *.test.ts | *.md | */testing/* | */test-support/* | \
+      apps/worker/src/conversation/* | apps/worker/src/telemetry/*) return 1 ;;
+    apps/egress-proxy/* | packages/system/src/ip-address.ts | packages/system/src/entry-rules.ts | \
+      packages/system/src/upstream-http.ts) return 0 ;;
+    apps/worker/* | packages/storage/src/* | packages/*/src/checkpoints/* | \
+      packages/runtime-core/src/checkpoint* | packages/runtime-core/src/workspace* | \
+      packages/runtime-core/src/git-* | packages/runtime-core/src/transcript-store.ts | \
+      packages/runtime-core/src/restore-refusal.ts | packages/runtime-core/src/worker-gateway-client.ts | \
+      packages/system/src/disk-room.ts | packages/system/src/git-process.ts | \
+      packages/platform/src/workers/worker-gateway* | packages/platform/src/workers/*checkpoint* | \
+      packages/platform/src/workers/restor* | packages/platform/src/workers/pending-control-wire.ts | \
+      packages/platform/src/workers/finalize-answer.ts | packages/platform/src/workers/egress-tokens.ts | \
+      packages/db/src/sessions/worker-unit-of-work.ts | \
+      packages/db/src/sessions/pause-* | packages/db/src/sessions/resume-control.ts | \
+      packages/db/src/sessions/pending-control.ts | packages/db/src/sessions/*checkpoint* | \
+      packages/db/src/sessions/restore-* | packages/db/src/sessions/saved-point.ts | \
+      packages/db/src/sessions/workspace-volume.ts) return 0 ;;
+    apps/control-host/src/scheduler/* | packages/platform/src/scheduler/* | packages/db/src/scheduler/* | \
+      packages/adapters/execution/local-docker/*) return 0 ;;
+    infra/compose*.yml | apps/control-host/Dockerfile | scripts/verify/teardown* | scripts/verify/down.sh | \
+      scripts/verify/rm-volumes.sh | tests/compose-scenes/* | tests/conformance/docker.ts | tests/e2e/run.sh | \
+      tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
     *) return 1 ;;
   esac
 }
-# web-e2e: the console, the components it draws with, and its scenes.
+# web-e2e and web-snapshots: the screens' own files and the scenes. Not all
+# they are built from: neither the core paths nor packages/client, contracts
+# and core are here. A break from there is found by daily-suites.yml or the
+# release's own push, not by the pull request.
 is_web_path() {
-  is_ci_core_path "$1" && return 0
   case "$1" in
-    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
-      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+    apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
       tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/*) return 0 ;;
     *) return 1 ;;
   esac
 }
-# otel-ingest: the telemetry ingest listener and what feeds or reads it, what
-# the api sends a monitoring tool, and the job's own scenes.
-is_otel_path() {
-  is_ci_core_path "$1" && return 0
-  case "$1" in
-    apps/control-host/src/ingest/* | packages/observability/* | \
-      apps/control-host/src/monitoring/* | packages/db/src/monitoring/* | \
-      apps/control-host/src/wiring/monitoring.ts | \
-      apps/control-host/src/wiring/role-telemetry.ts | \
-      packages/system/src/log-forward.ts | \
-      apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
-      apps/worker/src/conversation/* | \
-      apps/control-host/src/api/conversation-runtime* | \
-      apps/control-host/src/api/routes/workers/conversation-runtime* | \
-      packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
-      packages/db/src/conversations/runtime-tokens* | \
-      packages/db/src/conversations/schema-runtime-tokens.ts | \
-      packages/db/src/conversations/turn-telemetry* | \
-      packages/db/src/conversations/conversation-turn-queue* | \
-      tests/otel-ingest/* | tests/e2e/run.sh | tests/e2e/client.ts) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 # What a main push also runs the kind jobs for (k8s-smoke, and chart-main in
 # images.yml): the rest of what the published images and chart are made of.
 # A pull request's selection stays is_k8s_path.
@@ -230,19 +246,30 @@ elif [ "$event" = push ] && [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   base=${BEFORE_SHA:-}
   # A new branch or a missing event range must keep full validation.
   [ "$base" != 0000000000000000000000000000000000000000 ] || base=
+elif [ "$event" = workflow_dispatch ] && [ "${PLAN_BRANCH:-}" = true ]; then
+  # A manual run of a branch, planned as its pull request would be: from the
+  # commit where the branch left main.
+  base=$(gh api "repos/${GH_REPO:?}/compare/main...$(git rev-parse HEAD)" \
+    --jq .merge_base_commit.sha) || base=unknown
 fi
 
-# A base that cannot be read fails a pull request; a main push keeps the full
-# plan instead, so the kind jobs run when nothing says they need not.
+# A base that cannot be read fails a pull request; a main push and a manual run
+# keep the full plan instead, so nothing is left out without a reason.
 unreadable() {
   echo "::error::$1" >&2
-  [ "$event" = push ] || exit 1
+  [ "$event" != pull_request ] || exit 1
   base=
+}
+# A depth would make a full clone shallow, and with it every worktree of it.
+fetch_commit() {
+  local depth=()
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || depth=(--depth=1)
+  git fetch --no-tags ${depth[@]+"${depth[@]}"} origin "$1"
 }
 if [ -n "$base" ] && [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
   unreadable "invalid event base SHA"
 fi
-if [ -n "$base" ] && ! git fetch --no-tags --depth=1 origin "$base"; then
+if [ -n "$base" ] && ! fetch_commit "$base"; then
   unreadable "cannot fetch the event base"
 fi
 
@@ -266,8 +293,9 @@ fi
 diff_base=
 if [ -n "$base" ]; then
   checkout_base=$(git rev-parse --verify 'HEAD^1' 2>/dev/null || true)
-  if [ "$event" = push ] || [ "$base" = "$checkout_base" ]; then
+  if [ "$event" != pull_request ] || [ "$base" = "$checkout_base" ]; then
     diff_base=$base
+    [ "$event" != workflow_dispatch ] || event=pull_request
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
     # The same list without prose: what selects the integration domains.
@@ -289,7 +317,7 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     compose_path=false
     web_path=false
-    otel_path=false
+    levels_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
       # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
@@ -315,7 +343,7 @@ if [ -n "$base" ]; then
       is_ui_pack_path "$path" && ui_pack_path=true
       is_compose_scenes_path "$path" && compose_path=true
       is_web_path "$path" && web_path=true
-      is_otel_path "$path" && otel_path=true
+      is_k8s_levels_path "$path" && levels_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
       fi
@@ -338,6 +366,7 @@ if [ -n "$base" ]; then
       quickstart=$guide
       helm=false
       k8s=false
+      k8s_levels=false
       domains='[]'
     elif [ "$shared" = false ]; then
       # Only the web console (and prose) changed. The control-host image
@@ -354,10 +383,11 @@ if [ -n "$base" ]; then
         helm=$helm_path
         compose_scenes=$compose_path
         web_e2e=$web_path
-        otel=$otel_path
+        otel=false
       fi
       # A main push lists the web package.json among what the images build from.
       if [ "$event" != push ] || [ "$k8s_path" = false ]; then k8s=false; fi
+      k8s_levels=false
       quickstart=$guide
       domains='["surface"]'
     else
@@ -368,6 +398,7 @@ if [ -n "$base" ]; then
       # on a PR: quickstart, e2e, integration or check failed in the same run.
       # A commit a release needs runs them whatever it touches (below).
       [ "$k8s_path" = true ] || k8s=false
+      k8s_levels=$levels_path
       # A pull request runs the docs site, the chart checks and the packed UI
       # library only when a path it builds from changed. A main push keeps them
       # all; ci-reuse.sh takes each from the PR run of the same tree where that
@@ -378,7 +409,7 @@ if [ -n "$base" ]; then
         ui_pack=$ui_pack_path
         compose_scenes=$compose_path
         web_e2e=$web_path
-        otel=$otel_path
+        otel=false
       fi
       # A pull request runs the integration domains that hold a test file its
       # changed paths reach (select-observe.ts select), none when no domain
@@ -495,7 +526,7 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   if ! from=$(dropped_from "$diff_base"); then
     dropped=unknown
   elif [ "$from" != "$diff_base" ]; then
-    if git fetch --no-tags --depth=1 origin "$from" &&
+    if fetch_commit "$from" &&
       git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
       dropped=$from
     else
@@ -527,17 +558,23 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   fi
 fi
 
-if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
-  echo "A release needs this commit; running the kind jobs"
-  k8s=true
-fi
-# A main push runs the kind, compose, trace and browser jobs on every commit,
-# whatever its paths, and a release holds its commit to their pass. images.yml
-# reads only k8s, to plan the chart publish, so that one stays by path there.
+# A main push runs k8s-smoke on every commit, whatever its paths, and the other
+# heavy jobs on one a release needs, which holds its commit to the pass of all
+# (daily-suites.yml runs them on main's head once a day). images.yml reads only
+# k8s, to plan the chart publish, so that one stays by path there.
 if [ "$event" = push ]; then
-  compose_scenes=true
-  web_e2e=true
-  otel=true
+  k8s_levels=false
+  compose_scenes=false
+  web_e2e=false
+  otel=false
+  if release_pending; then
+    echo "A release needs this commit; running every heavy job"
+    k8s=true
+    k8s_levels=true
+    compose_scenes=true
+    web_e2e=true
+    otel=true
+  fi
   [ "${PLAN_DROPPED:-}" != true ] || k8s=true
 fi
 
@@ -559,10 +596,12 @@ printf '%s\n' \
   "docs_pages=$docs_pages" \
   "helm=$helm" \
   "k8s=$k8s" \
+  "k8s_levels=$k8s_levels" \
   "domains=$domains" \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" \
-  "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+  "observed=$observed" \
+  "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--} observed=${observed:--}"

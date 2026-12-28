@@ -1,5 +1,4 @@
 import type {
-  PendingRequest,
   SessionDetail as SessionDetailData,
   SessionEgressDenial,
   TurnSummary,
@@ -22,7 +21,6 @@ import { isByAgent } from "./session-handoff-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
-import { toolTarget } from "./tool-line.ts";
 
 /** A body is one glance: an agent's whole message does not belong in a log. */
 const BODY_MAX = 160;
@@ -106,27 +104,29 @@ function groupLabel(at: string, now: number, t: BlockText, locale: string) {
  * The session's log in the activity tab, newest first and grouped by day:
  * its start and each message, the agent's replies and runs of tool calls,
  * the system events (a routine's start, a watch, what the agent went on from,
- * a wait for an answer, a failure, the end), and notices such as a refused
- * destination or why a turn left the workspace's tools unused. Drawn from what
- * the chat already holds and what the host says is watched.
+ * a failure, the end), and notices such as a refused destination or why a turn
+ * left the workspace's tools unused. Drawn from what the chat already holds and
+ * what the host says is watched. A request still waiting is not in it: it
+ * stands where it is answered.
  */
 export function SessionRecord({
   session,
   events,
   turns,
-  requests,
   egressDenials,
   watching,
+  alone = false,
   now,
 }: {
   readonly session: SessionDetailData;
   readonly events: readonly SessionEventFrame[];
   readonly turns: readonly TurnSummary[] | undefined;
-  readonly requests: readonly PendingRequest[] | undefined;
   /** Destinations the egress proxy refused, for those who may read them. */
   readonly egressDenials?: readonly SessionEgressDenial[] | undefined;
   /** What the session watches, as far as this reader may see. */
   readonly watching?: SessionWatching | undefined;
+  /** With no activity tab around it, it is headed with that tab's name. */
+  readonly alone?: boolean;
   readonly now: number;
 }) {
   const { t, formatMessage, locale } = useBlockText();
@@ -295,27 +295,6 @@ export function SessionRecord({
       });
     }
 
-    for (const request of requests ?? []) {
-      const approval = request.kind === "permission";
-      const minutes = Math.max(
-        0,
-        Math.floor((now - Date.parse(request.created_at)) / 60_000),
-      );
-      out.push({
-        id: `request:${request.request_id}`,
-        at: request.created_at,
-        tag: t(
-          approval ? "session.record.approval" : "session.record.question",
-        ),
-        what: approval
-          ? (request.summary?.target ??
-            toolTarget(request.input) ??
-            request.tool)
-          : request.questions[0]?.prompt,
-        status: { dot: "wait", label: t("session.record.waiting") },
-        meta: [t("session.record.waitedFor", { minutes })],
-      });
-    }
     if (session.admission_state === "closed") {
       const at = session.task?.closed_at ?? sessionEndedAt(session, events);
       out.push({
@@ -339,7 +318,6 @@ export function SessionRecord({
     events,
     turns,
     egressDenials,
-    requests,
     session,
     watching,
     now,
@@ -354,10 +332,10 @@ export function SessionRecord({
     <section
       aria-labelledby={titleId}
       data-slot="session-record"
-      className="mt-6 flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", alone ? "mt-2" : "mt-6")}
     >
       <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
-        {t("session.record.title")}
+        {t(alone ? "session.tabs.activity" : "session.record.title")}
       </h2>
       {rows.length === 0 ? (
         <Text variant="meta" className="m-0 py-2">
@@ -446,7 +424,7 @@ function SystemLine({ row }: { readonly row: SystemRow }) {
   const who = row.by === undefined ? row.meta : [...row.meta, row.by];
   const head = (
     <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4.5 tabular-nums">
-      <Badge variant="gray" className="h-4.5 text-2xs">
+      <Badge variant="gray" className="h-4.5">
         {row.tag}
       </Badge>
       {row.status ? (

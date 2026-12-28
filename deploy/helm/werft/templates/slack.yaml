@@ -17,7 +17,7 @@ spec:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "slack") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "ap.fullname" . }}-workload
+      serviceAccountName: {{ include "ap.fullname" . }}-slack
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.slack.terminationGracePeriodSeconds }}
       securityContext:

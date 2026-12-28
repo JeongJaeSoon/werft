@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { SecretScrubber } from "@werft-ai/system";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { type PdfText, SCAN_BOUNDS, scanFile } from "./file-scan.ts";
 
 const VALUE = `made-up-${randomUUID()}`;
@@ -107,7 +108,7 @@ const scan = (
   scanFile(
     { name: options.name ?? "file", bytes: data },
     {
-      finds: (text) => scrubber.scrub(text) !== text,
+      finds: (text, name) => scrubber.refuses(text, name),
       pdfText: options.pdfText ?? (async () => ""),
       deadline: performance.now() + (options.ms ?? 30_000),
       cancelled: options.cancelled ?? (() => false),
@@ -186,6 +187,42 @@ describe("a file the agent picked to send", () => {
 
   test("its name is looked at", async () => {
     expect(await scan(bytes("a"), { name: `${VALUE}.csv` })).toBe("secret");
+  });
+
+  test("a key of any service is found under any name, in a zip too", async () => {
+    const key = fakeSecret("aws-access-token");
+    for (const name of [
+      "notes.txt",
+      "bun.lock",
+      "logo.svg",
+      "a/vendor/x.js",
+      "node_modules/x.yml",
+    ]) {
+      expect([name, await scan(bytes(`id ${key}\n`), { name })]).toEqual([
+        name,
+        "secret",
+      ]);
+      expect([name, await scan(zip({ [name]: `id ${key}\n` }))]).toEqual([
+        name,
+        "secret",
+      ]);
+    }
+  });
+
+  test("a file whose check fails is unchecked, not clear", async () => {
+    const failing = await scanFile(
+      { name: "notes.txt", bytes: bytes("nothing of note") },
+      {
+        finds: (_text, name) => {
+          if (name === undefined) return false;
+          throw new Error("the check failed");
+        },
+        pdfText: async () => "",
+        deadline: performance.now() + 30_000,
+        cancelled: () => false,
+      },
+    );
+    expect(failing).toBe("unchecked");
   });
 
   test("a value over the edge of a piece is found, a short one only alone", async () => {

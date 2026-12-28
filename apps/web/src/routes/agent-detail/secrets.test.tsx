@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../../test-support/fake-api.ts";
 import {
   AGENT_LIST,
   AGENT_LOG,
@@ -107,6 +114,13 @@ describe("[보안] an agent's secrets", () => {
     expect(section.textContent).not.toContain("DEPLOY_HOOK_KEY");
   });
 
+  test("a list the key service stopped says so", async () => {
+    open([], { [`GET ${AGENT_LIST}`]: () => keyServiceError() }, me());
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeDefined();
+  });
+
   test("its own come first and can be changed; the workspace's are marked and have no button", async () => {
     open([HOOK, OWN, REPLACED, REPORT]);
     const shown = await rows();
@@ -121,7 +135,10 @@ describe("[보안] an agent's secrets", () => {
       ["SENTRY_TOKEN워크스페이스", 0],
       ["REPORT_API_KEY워크스페이스", 0],
     ]);
-    expect(within(shown[2] as HTMLElement).getByText("안 씀")).toBeDefined();
+    expect(
+      shown[2]?.querySelector("td:not(:first-child) [data-slot=badge]")
+        ?.textContent,
+    ).toBe("안 씀");
     expect(
       screen.queryByRole("link", { name: "워크스페이스 비밀 값" }),
     ).toBeNull();
@@ -279,8 +296,8 @@ describe("[보안] an agent's secrets", () => {
       for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
     }
-    const list = await screen.findByRole("list", { name: "허용 주소" });
-    expect(list.textContent).not.toContain("붙는 비밀 값");
+    const list = await screen.findByRole("table", { name: "허용 주소" });
+    expect(list.textContent).not.toContain("붙는 비밀 값:");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "SERVER_TOKEN 변경" }));
     const dialog = await screen.findByRole("dialog", { name: "SERVER_TOKEN" });
@@ -383,7 +400,10 @@ describe("[보안] an agent's secrets", () => {
         ),
       );
       const [row] = await rows();
-      expect(within(row as HTMLElement).getByText("막힘")).toBeDefined();
+      expect(
+        row?.querySelector("td:not(:first-child) [data-slot=badge]")
+          ?.textContent,
+      ).toBe("막힘");
       expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
       expect(row?.textContent).not.toContain("요청 없음");
     },
@@ -459,9 +479,10 @@ describe("[보안] an agent's secrets", () => {
       },
     );
     await rows();
-    const list = await screen.findByRole("list", { name: "허용 주소" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(list.textContent).not.toContain("비밀 값");
+    const list = await screen.findByRole("table", { name: "허용 주소" });
+    const allowed = within(list).getAllByRole("row").slice(1);
+    expect(allowed).toHaveLength(1);
+    expect(allowed[0]?.textContent).not.toContain("비밀 값");
   });
 
   test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {
@@ -471,12 +492,13 @@ describe("[보안] an agent's secrets", () => {
           items: [destination("hooks.example.com"), destination("npm.example")],
         }),
     });
-    const list = await screen.findByRole("list", { name: "허용 주소" });
+    const list = await screen.findByRole("table", { name: "허용 주소" });
     await waitFor(() =>
-      expect(within(list).getAllByRole("listitem")).toHaveLength(4),
+      expect(within(list).getAllByRole("row")).toHaveLength(5),
     );
     const lines = within(list)
-      .getAllByRole("listitem")
+      .getAllByRole("row")
+      .slice(1)
       .map((item) => item.textContent ?? "");
     expect(lines[0]).toContain("붙는 비밀 값: DEPLOY_HOOK_KEY");
     expect(lines[1]).not.toContain("붙는 비밀 값");

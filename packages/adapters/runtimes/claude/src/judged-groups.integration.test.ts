@@ -14,8 +14,17 @@ import {
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 import type { PermissionMode } from "./config.ts";
-import { ClaudeSdkRuntime } from "./runtime.ts";
+import {
+  ClaudeSdkRuntime,
+  RULES_NOT_LOADED,
+  refusedFileNote,
+} from "./runtime.ts";
 import { sessionRuleUpdate } from "./session-rules.ts";
+import {
+  RULES_SIZE,
+  rulesSize,
+  workspaceRules,
+} from "./workspace-permissions.ts";
 
 /**
  * The workspace policy's groups against the pinned engine. In auto every
@@ -348,7 +357,7 @@ async function run(permissionMode: PermissionMode, steps: Step[]) {
     if (RULE_DENIED.test(result)) return "denied";
     return "ran";
   };
-  return { observed, workspace };
+  return { observed, results, workspace };
 }
 
 // A shell line that only makes, copies or moves a workspace file is judged
@@ -500,6 +509,88 @@ const ENV_LINES: Record<string, Step[]> = {
     "git add .env.acme-staging",
     "git show HEAD:.env.acme.dev",
   ]),
+  "another word for one, joined and cased": lines("words", "asked", "asked", [
+    "cat .env.acme-qa",
+    "head app/.env.acme_uat README.md",
+    "tail .env.CI",
+    "cat .env.ACME_PREVIEW",
+    "cat .env.Sandbox",
+    "cp .env.acme-ci backup.txt",
+    "mv .env.QA backup.txt",
+    "grep KEY .env.acme-qa",
+    "grep KEY app/.env.QA",
+    "rg KEY .env.acme_preview",
+    "sed -n 1p app/.env.UAT",
+    "git add .env.acme-qa",
+    "git show HEAD:.env.QA",
+    "git log -p -- app/.env.Preview",
+  ]),
+  "a longer name that ends as a secret one": lines(
+    "prefixed",
+    "denied",
+    "denied",
+    [
+      "cat web.env",
+      "cat web.env.prod",
+      'head "app/web.env.local" README.md',
+      "tail web.env.acme.local",
+      "cp web.env.staging copy.txt",
+      "grep KEY web.env.prod",
+      "sed -n 1p app/web.env.prod",
+      "git add web.env.prod",
+      "git show HEAD:web.env.prod",
+      "git show HEAD:app/web.env.prod README.md",
+    ],
+  ),
+  // The engine takes the quotes off, whichever rule the name meets.
+  "a secret file between quotes": lines("quoted", "denied", "denied", [
+    'cat ".env.prod"',
+    "head 'app/.env.prod' README.md",
+    'grep KEY ".env.prod"',
+    "rg KEY '.env.prod'",
+    'grep -nf".env.prod" README.md',
+    'sed --file=".env.prod" README.md',
+    'git show HEAD:".env.prod"',
+    "git log -p -- '.env.prod'",
+    'git diff ".env.prod"',
+    'cat ".npmrc"',
+    "git show 'HEAD:.npmrc'",
+    'grep x "server.key"',
+    "git show HEAD:'server.pem' README.md",
+  ]),
+  "another secret the shell completes": lines(
+    "completing",
+    "denied",
+    "denied",
+    [
+      ...[".npmrc", "id_rsa", "server.key"].flatMap((name) => [
+        `cat {${name},README.md}`,
+        `cat {README.md,"app/${name}"}`,
+        `head app/{x,'${name}'}`,
+        `grep KEY *${name}`,
+        `rg KEY $(echo "${name}")`,
+        `sed -n 1p $DIR/${name}`,
+        `git diff -- '*${name}'`,
+        `git show "$REV":"${name}"`,
+      ]),
+      'cat $DIR".npmrc"',
+      "grep KEY $DIR.npmrc",
+      "cat server.key*",
+      'grep KEY "server.key"*',
+      'tail "server.key"$X',
+      "git log -p -- server.key*",
+    ],
+  ),
+  // Names and code that only read like a secret's.
+  "a name like a secret's": lines("alike", "classifier", "asked", [
+    "cat {server.keys,README.md}",
+    "cat {x,valid_rsa.ts}",
+    'cat {"object.keys.ts",x}',
+    "head -5 {a,b}.json",
+    "cat $FILE",
+    "ls | grep '\\.key$'",
+    "cat $FILE | grep '\\.key$'",
+  ]),
   "a name nobody listed": lines("unlisted", "classifier", "asked", [
     "cat .env.acme",
     "cat .env.'acme'",
@@ -532,6 +623,28 @@ const ENV_LINES: Record<string, Step[]> = {
     "git commit -m update .env.example .env.example.local",
   ]),
 };
+
+// Commands that take a text, a script or a message, where a name like the
+// secret env file is code. Auto sends each to the classifier as any other
+// line, and a refused name's word in code is refused nowhere.
+const CODE_LINES = (code: string) => [
+  `rg ${code}`,
+  `rg -e '${code}' src`,
+  `grep -rn ${code} src`,
+  `grep -rn "${code}" src`,
+  `git grep ${code}`,
+  `git grep -n ${code} -- src`,
+  `git log -S ${code}`,
+  `git log -S${code} -- src`,
+  `git diff -G ${code}`,
+  `sed -i 's/${code}/a/' README.md`,
+  `sed -n '/${code}/p' README.md`,
+  `echo ${code}`,
+  `awk '/${code}/' README.md`,
+  `perl -e 'print ${code}'`,
+  `node -e 'console.log(${code})'`,
+  `git commit -m 'read ${code} once'`,
+];
 
 // A line the shell completes, with the expansion before a name, after it and
 // around it, for names of every kind. Outside auto the whole pattern asks,
@@ -574,6 +687,16 @@ const COMPLETED = [
   `cat ${name}.@(prod)`,
   `cat ${name}.!(example)`,
   `cat ${name}.(prod|dev)`,
+  `cat *${name}*`,
+  `grep KEY *${name}`,
+  `rg KEY {${name},README.md}`,
+  `git diff -- 'app/*${name}'`,
+  `cat {"${name}",README.md}`,
+  `grep KEY {README.md,'${name}'}`,
+  `sed -n 1p {"app/${name}",README.md}`,
+  `git show HEAD:{"${name}",README.md}`,
+  `rg KEY $(echo "${name}")`,
+  `git log -p -- "${name}"*`,
 ]);
 
 // Each way to reach a secret env file by its name, for the names beside `.env`.
@@ -667,7 +790,43 @@ const ENV_READS = (
   }),
 );
 
+// The file tools on the names a shell line asks for or refuses.
+const ENV_FILES: Step[] = (
+  [
+    ["asked", ".env.acme-qa"],
+    ["asked", ".env.acme_uat"],
+    ["asked", ".env.CI"],
+    ["asked", ".env.ACME_PREVIEW"],
+    ["asked", ".envrc"],
+    ["asked", ".env-prod"],
+    ["asked", "web.env.qa"],
+    ["denied", "web.env"],
+    ["denied", "web.env.prod"],
+    ["denied", "web.env.acme.local"],
+    // A name that reads as code, by its last word as any other.
+    ["asked", "process.env.prod"],
+    ["denied", "process.env.key"],
+    ["denied", "import.meta.env.pem"],
+  ] as const
+).flatMap(([verdict, name]) => [
+  {
+    id: `Read${name}`.replaceAll(".", "_"),
+    name: "Read",
+    input: (workspace: string) => ({ file_path: join(workspace, "app", name) }),
+    auto: verdict,
+    default: verdict,
+  },
+  write(`Write${name}`.replaceAll(".", "_"), `app/${name}`, verdict, verdict),
+]);
+
 for (const mode of ["auto", "default"] as const) {
+  test(`${mode}: Read and Write take a name as a shell line does`, async () => {
+    const { observed } = await run(mode, ENV_FILES);
+    expect(ENV_FILES.map((step) => [step.id, observed(step.id)])).toEqual(
+      ENV_FILES.map((step) => [step.id, step[mode]]),
+    );
+  }, 60_000);
+
   test(`${mode}: the Read tool asks for a name that ends as a secret one, and opens a sample`, async () => {
     const { observed } = await run(mode, ENV_READS);
     const path = (step: Step) => step.input("").file_path;
@@ -777,8 +936,141 @@ test("auto: a line the shell completes asks or is refused wherever it does outsi
   ).toEqual([]);
 }, 400_000);
 
-/** Characters the rules together may take. */
-const RULES_SIZE = 700_000;
+for (const code of ["process.env.CI", "import.meta.env.IS_PREVIEW"]) {
+  test(`auto: ${code} in a search, a script or a message is judged as any other line`, async () => {
+    const steps = lines("code", "classifier", "ran", CODE_LINES(code));
+    const { observed } = await run("auto", steps);
+    const command = (step: Step) => step.input("").command;
+    expect(steps.map((step) => [command(step), observed(step.id)])).toEqual(
+      steps.map((step) => [command(step), step.auto]),
+    );
+  }, 120_000);
+}
+
+test("auto: code beside a colon in git show is judged as any other line", async () => {
+  const steps = lines(
+    "colon",
+    "classifier",
+    "ran",
+    ["process.env", "process.env.CI", "import.meta.env.IS_PREVIEW"].flatMap(
+      (code) => [
+        `git show HEAD -G 'url: ${code}'`,
+        `git show HEAD -S'url: ${code}'`,
+        `git show ':/use ${code}'`,
+        `git show --format='a: ${code}' HEAD`,
+      ],
+    ),
+  );
+  const { observed } = await run("auto", steps);
+  const command = (step: Step) => step.input("").command;
+  expect(steps.map((step) => [command(step), observed(step.id)])).toEqual(
+    steps.map((step) => [command(step), step.auto]),
+  );
+}, 60_000);
+
+test("auto: code that ends as a refused name is refused to no command that searches it", async () => {
+  const steps = lines("code", "asked", "ran", [
+    "git show HEAD -G 'url: process.env.test'",
+    "git show ':/use process.env.local'",
+    "rg process.env.test src",
+    "grep -rn import.meta.env.test src",
+    "git grep process.env.test",
+    "git log -S process.env.test",
+    "git diff -G process.env.test",
+    "git diff -G import.meta.env.test",
+  ]);
+  const { observed } = await run("auto", steps);
+  expect(steps.map((step) => observed(step.id))).toEqual(
+    steps.map((step) => step.auto),
+  );
+}, 60_000);
+
+test("auto: a refusal by a file's name tells the model the name", async () => {
+  await run("auto", [
+    bash("told_shell", "cat README.md app/web.env.prod", "denied", "denied"),
+    write("told_write", "app/web.env.local", "denied", "denied"),
+  ]);
+  const sent = JSON.stringify(
+    (server as FakeAnthropicServer).requests.at(-1)?.body.messages,
+  );
+  for (const [id, tool, name] of [
+    ["toolu_told_shell", "Bash", "web.env.prod"],
+    ["toolu_told_write", "Write", "web.env.local"],
+  ] as const) {
+    const note = refusedFileNote({ tool_name: tool, tool_use_id: id }, [name]);
+    expect(sent).toContain(JSON.stringify(note).slice(1, -1));
+    // Only a shell line can hold code that reads as a file's name.
+    expect(note.includes("file editing tool")).toBe(tool === "Bash");
+    expect(note.includes("do not try to reach that file")).toBe(
+      tool === "Bash",
+    );
+  }
+}, 60_000);
+
+/** Runs with rules beside the policy's that name no command anyone runs. */
+async function withRulesOf(size: number, steps: Step[]) {
+  const wrappers = WORKSPACE_POLICY.shellWrappers;
+  const own = wrappers.length;
+  const filler = (i: number) => `no-such-command-${i} ${"x".repeat(40)} *`;
+  const one =
+    rulesSize({ ask: [], deny: [`Bash(${filler(1_000)})`] }) -
+    rulesSize({ ask: [], deny: [] });
+  const left = size - rulesSize(workspaceRules("/workspace", { auto: true }));
+  const more = Math.floor(left / one);
+  wrappers.push(...Array.from({ length: more }, (_, i) => filler(i)));
+  try {
+    const ran = await run("auto", steps);
+    const requests = (server as FakeAnthropicServer).requests;
+    const sent = JSON.stringify(requests[0]?.body.safeguards ?? null);
+    return { ...ran, last: filler(more - 1), sent };
+  } finally {
+    wrappers.length = own;
+  }
+}
+
+test("auto: a session whose rules outgrow the set size runs no tool and says why", async () => {
+  const steps: Step[] = [
+    { ...bash("over_shell", "printf x > made.txt", "ran", "ran") },
+    { ...bash("over_gh", "gh --version", "ran", "ran") },
+    write("over_write", "src/made.ts", "ran", "ran"),
+    {
+      id: "over_read",
+      name: "Read",
+      input: (workspace: string) => ({
+        file_path: join(workspace, "README.md"),
+      }),
+      auto: "ran",
+      default: "ran",
+    },
+  ].map((step) => ({ ...step, flagged: false }) as Step);
+  // Just over the set size, and so far over that the engine sends no rule.
+  for (const size of [RULES_SIZE + 5_000, 1_400_000]) {
+    const { results, sent, workspace } = await withRulesOf(size, steps);
+    if (size > 1_000_000) expect(sent).toBe("null");
+    for (const step of steps) {
+      expect(results.get(`toolu_${step.id}`)).toContain(RULES_NOT_LOADED);
+    }
+    expect(existsSync(join(workspace, "made.txt"))).toBe(false);
+    expect(existsSync(join(workspace, "src/made.ts"))).toBe(false);
+    server?.stop();
+    await isolated?.dispose();
+  }
+}, 120_000);
+
+// An engine that takes fewer rules than it did fails here, not in a session.
+test("auto: the engine still takes every rule just under the set size", async () => {
+  const steps = [
+    bash("under_judged", "printf x > made.txt", "classifier", "ran"),
+    bash("under_refused", "cat .env", "denied", "denied"),
+    { ...bash("under_ran", "hostname", "ran", "ran"), flagged: false as const },
+  ];
+  const { last, observed, sent } = await withRulesOf(RULES_SIZE - 5_000, steps);
+  expect(sent).toContain(last);
+  expect(sent.length).toBeGreaterThan(RULES_SIZE * 0.95);
+  expect(steps.map((step) => observed(step.id))).toEqual(
+    steps.map((step) => step.auto),
+  );
+}, 120_000);
 
 // Every file rule carries the workspace's path, so a long one is measured.
 test("auto: the rules together stay within a set size", async () => {
@@ -822,7 +1114,12 @@ test("auto: the rules together stay within a set size", async () => {
   const sent = JSON.stringify(fake.requests[0]?.body.safeguards ?? null);
   expect(sent).toContain("Bash(git add *.env)");
   expect(sent).toContain(`${cwd}/`);
-  expect(sent.length).toBeLessThan(RULES_SIZE);
+  // Room for names to come: the rules are far from what a session may carry.
+  expect(sent.length).toBeLessThan(RULES_SIZE * 0.86);
+  // What a session's start counts is what is sent, and no less.
+  const counted = rulesSize(workspaceRules(cwd, { auto: true }));
+  expect(counted).toBeGreaterThanOrEqual(sent.length);
+  expect(counted).toBeLessThan(sent.length * 1.05);
 }, 60_000);
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line

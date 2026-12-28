@@ -7,8 +7,8 @@ export const secretsKo = {
   "secrets.onlyManagers": "에이전트 관리자와 어드민만 볼 수 있습니다.",
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 연결 탭에서 넣습니다.",
-  "secrets.elsewhere.mcp": "MCP 서버의 키:",
-  "secrets.elsewhere.integrations": "Slack과 GitHub 연결:",
+  "secrets.elsewhere":
+    "MCP 서버의 키는 {mcp}, Slack과 GitHub 연결은 {integrations}에서 정합니다.",
   "secrets.workspaceValues":
     "워크스페이스 표시가 있는 값은 어드민이 워크스페이스 설정에서 바꿉니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
@@ -23,7 +23,7 @@ export const secretsKo = {
   "secrets.requestsFor.keeps":
     '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
   "secrets.column.last": "마지막 사용",
-  "secrets.column.changed": "바꾼 때",
+  "secrets.column.changed": "값을 바꾼 때",
   "secrets.never": "없음",
   "secrets.unknownPerson": "알 수 없음",
   "secrets.empty.workspace":
@@ -186,8 +186,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyManagers": "Only the agent's admins and admins can see this.",
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Connections tab.",
-  "secrets.elsewhere.mcp": "Keys of MCP servers:",
-  "secrets.elsewhere.integrations": "Slack and GitHub:",
+  "secrets.elsewhere":
+    "Keys of MCP servers are set in {mcp}, and Slack and GitHub in {integrations}.",
   "secrets.workspaceValues":
     "Values marked Workspace are changed by admins in the workspace settings.",
   "secrets.workspaceValues.go": "Workspace secrets",
@@ -204,7 +204,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.requestsFor.keeps":
     'Save without choosing to keep this limit. Choosing "Read only" or "All requests" removes it.',
   "secrets.column.last": "Last used",
-  "secrets.column.changed": "Changed",
+  "secrets.column.changed": "Value changed",
   "secrets.never": "Never",
   "secrets.unknownPerson": "Unknown",
   "secrets.empty.workspace":
@@ -366,8 +366,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "エージェントの管理者とワークスペースの管理者だけが見られます。",
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントの接続タブで登録します。",
-  "secrets.elsewhere.mcp": "MCP サーバーのキー:",
-  "secrets.elsewhere.integrations": "Slack と GitHub の接続:",
+  "secrets.elsewhere":
+    "MCP サーバーのキーは{mcp}、Slack と GitHub の接続は{integrations}で設定します。",
   "secrets.workspaceValues":
     "「ワークスペース」の値は、管理者がワークスペース設定で変更します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
@@ -383,7 +383,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.requestsFor.keeps":
     "選ばずに保存すると、この制限はそのままです。「読み取りのみ」か「すべてのリクエスト」を選ぶと、制限はなくなります。",
   "secrets.column.last": "最終使用",
-  "secrets.column.changed": "変更",
+  "secrets.column.changed": "値の変更",
   "secrets.never": "なし",
   "secrets.unknownPerson": "不明",
   "secrets.empty.workspace":

@@ -101,6 +101,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `checkpoints` | Kiel | platform · db |  |
 | `decision` | Kiel | platform | 답할 자격·승인 가능성 판단이 같이 있어 Musterrolle과 맞닿음 |
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
+| `package-security` | Kiel | platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 기본 브랜치의 잠금 파일 읽기. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db |  |
 | `sessions` | Kiel | platform · db · route |  |

@@ -1,7 +1,6 @@
 /**
  * Settings > Monitoring. `{key}` is the destination's credential as
- * `monitoring.key.*` names it; `{object}` is the same with its Korean object
- * particle, and the bare name in the other languages.
+ * `monitoring.key.*` names it.
  */
 export const monitoringKo = {
   "monitoring.title": "모니터링 연동",
@@ -78,7 +77,7 @@ export const monitoringKo = {
   "monitoring.projectId.required": "프로젝트 ID를 입력하세요.",
   "monitoring.id.invalid":
     "영문, 숫자, 기호만 쓸 수 있습니다. 콜론(:)은 쓸 수 없습니다.",
-  "monitoring.credential.required": "{object} 입력하세요.",
+  "monitoring.credential.required": "{key} 값을 입력하세요.",
   "monitoring.credential.invalid": "영문, 숫자, 기호만 쓸 수 있습니다.",
   "monitoring.again.endpoint": "엔드포인트를 바꾸면 {key}도 다시 입력하세요.",
   "monitoring.again.site": "사이트를 바꾸면 {key}도 다시 입력하세요.",
@@ -94,7 +93,7 @@ export const monitoringKo = {
   "monitoring.fix": "고친 뒤 다시 시도하세요.",
 
   "monitoring.failure.credential_refused":
-    "인증 실패({status}) · {object} 확인하세요",
+    "인증 실패({status}) · {key} 값을 확인하세요",
   "monitoring.failure.credential_refused.one":
     "인증 실패({status}) · {key} 값과 {signal} 권한을 확인하세요",
   "monitoring.failure.not_found":
@@ -124,7 +123,7 @@ export const monitoringKo = {
   "monitoring.failure.addresses_pending":
     "아직 주소를 확인할 수 없음 · 잠시 뒤 다시 시도하세요",
   "monitoring.failure.credential_unreadable":
-    "저장한 {object} 읽을 수 없음 · 다시 입력하세요",
+    "저장한 {key} 값을 읽을 수 없음 · 다시 입력하세요",
 
   "monitoring.connected": "연결했습니다.",
   "monitoring.saved": "저장했습니다.",
@@ -135,7 +134,7 @@ export const monitoringKo = {
   "monitoring.disconnect.title": "Werft 서버 연결을 해제할까요?",
   "monitoring.disconnect.engineTitle": "{name} 연결을 해제할까요?",
   "monitoring.disconnect.consequence":
-    "{name} 전송이 멈추고 저장한 {object} 삭제합니다. 이미 보낸 데이터는 {place}에 남습니다.",
+    "{name} 전송이 멈추고 저장한 {key} 값을 삭제합니다. 이미 보낸 데이터는 {place}에 남습니다.",
   "monitoring.disconnect.noKey":
     "{name} 전송이 멈춥니다. 이미 보낸 데이터는 {place}에 남습니다.",
   "monitoring.disconnect.receiver": "받은 곳",
@@ -219,7 +218,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.projectId.required": "Enter the project ID.",
   "monitoring.id.invalid":
     "Use only English letters, digits and symbols. Colons (:) are not allowed.",
-  "monitoring.credential.required": "Enter the {object}.",
+  "monitoring.credential.required": "Enter the {key}.",
   "monitoring.credential.invalid":
     "Use only English letters, digits and symbols.",
   "monitoring.again.endpoint": "To change the endpoint, enter the {key} again.",
@@ -236,7 +235,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.fix": "Fix it, then try again.",
 
   "monitoring.failure.credential_refused":
-    "Authentication failed ({status}) · Check the {object}",
+    "Authentication failed ({status}) · Check the {key}",
   "monitoring.failure.credential_refused.one":
     "Authentication failed ({status}) · Check the {key} and its {signal} permission",
   "monitoring.failure.not_found":
@@ -265,7 +264,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.failure.addresses_pending":
     "The address cannot be checked yet · Try again in a moment",
   "monitoring.failure.credential_unreadable":
-    "Cannot read the stored {object} · Enter it again",
+    "Cannot read the stored {key} · Enter it again",
 
   "monitoring.connected": "Connected.",
   "monitoring.saved": "Saved.",
@@ -276,7 +275,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.disconnect.title": "Disconnect the Werft server?",
   "monitoring.disconnect.engineTitle": "Disconnect {name}?",
   "monitoring.disconnect.consequence":
-    "Sending to {name} stops and the stored {object} is deleted. Data already sent stays at {place}.",
+    "Sending to {name} stops and the stored {key} is deleted. Data already sent stays at {place}.",
   "monitoring.disconnect.noKey":
     "Sending to {name} stops. Data already sent stays at {place}.",
   "monitoring.disconnect.receiver": "the destination",
@@ -359,7 +358,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.projectId.required": "プロジェクト ID を入力してください。",
   "monitoring.id.invalid":
     "半角英数字と記号のみ使えます。コロン（:）は使えません。",
-  "monitoring.credential.required": "{object}を入力してください。",
+  "monitoring.credential.required": "{key}を入力してください。",
   "monitoring.credential.invalid": "半角英数字と記号のみ使えます。",
   "monitoring.again.endpoint":
     "エンドポイントを変更する場合は、{key}ももう一度入力してください。",
@@ -378,7 +377,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.fix": "修正してから、もう一度お試しください。",
 
   "monitoring.failure.credential_refused":
-    "認証に失敗しました（{status}）。{object}を確認してください。",
+    "認証に失敗しました（{status}）。{key}を確認してください。",
   "monitoring.failure.credential_refused.one":
     "認証に失敗しました（{status}）。{key}と{signal}の権限を確認してください。",
   "monitoring.failure.not_found":
@@ -408,7 +407,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.failure.addresses_pending":
     "まだアドレスを確認できません。しばらくしてから、もう一度お試しください。",
   "monitoring.failure.credential_unreadable":
-    "保存済みの{object}を読み取れません。もう一度入力してください。",
+    "保存済みの{key}を読み取れません。もう一度入力してください。",
 
   "monitoring.connected": "接続しました。",
   "monitoring.saved": "保存しました。",
@@ -419,7 +418,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.disconnect.title": "Werft サーバーの接続を解除しますか？",
   "monitoring.disconnect.engineTitle": "{name} の接続を解除しますか？",
   "monitoring.disconnect.consequence":
-    "{name} への送信が止まり、保存済みの{object}は削除されます。送信済みのデータは{place}に残ります。",
+    "{name} への送信が止まり、保存済みの{key}は削除されます。送信済みのデータは{place}に残ります。",
   "monitoring.disconnect.noKey":
     "{name} への送信が止まります。送信済みのデータは{place}に残ります。",
   "monitoring.disconnect.receiver": "送信先",

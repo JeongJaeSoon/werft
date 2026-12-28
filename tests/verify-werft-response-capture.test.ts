@@ -1025,9 +1025,8 @@ describe("maskBody: encoded separators and cut nested JSON", () => {
   });
 });
 
-// Secrets are built by concatenation from a placeholder word.
 describe("maskBody: quoted form values, form pairs and JSON inside strings", () => {
-  const S = ["SENT", "INEL"].join("");
+  const S = "SENTINEL";
   const leaks = (text: string) => maskBody(text).includes(S);
 
   test("a quoted form value with a space is hidden to its closing quote", () => {
@@ -1096,10 +1095,10 @@ describe("maskBody: session as a word, not a key", () => {
 });
 
 // Every input of the earlier masking reviews, in one table so a later change
-// that reopens one of them fails here. Secrets are built by concatenation from
-// a placeholder word; `keep` lists text that must stay readable.
+// that reopens one of them fails here. A placeholder word stands for the secret;
+// `keep` lists text that must stay readable.
 describe("maskBody: review inputs", () => {
-  const S = ["SENT", "INEL"].join("");
+  const S = "SENTINEL";
   const str = JSON.stringify;
   let layers = str({ session: { id: S } });
   for (let i = 0; i < 4; i++) layers = str({ detail: layers });
@@ -1345,7 +1344,7 @@ describe("maskBody: review inputs", () => {
 
 describe("maskBody: a value hidden once is not hidden again", () => {
   test("a form pair in a JSON message reads as one hidden value", () => {
-    const pw = ["pass", "word"].join("");
+    const pw = "password";
     const out = maskBody(JSON.stringify({ message: `a=1&${pw}=one%26two` }));
     expect(out).toBe(`{"message":"a=1&${pw}=(hidden)"}`);
   });
@@ -1373,7 +1372,7 @@ describe("formatCapture: a doubly encoded invite path", () => {
   // 6a56b53 Consider: the invite segment and a space in the token, both
   // encoded twice.
   test("the token after it is not printed", () => {
-    const S = ["SENT", "INEL"].join("");
+    const S = "SENTINEL";
     const line = formatCapture({
       method: "GET",
       url: `http://h/in%2576ite/one%2520${S}`,
@@ -1388,7 +1387,7 @@ describe("formatCapture: a doubly encoded invite path", () => {
 describe("maskBody: numbers under a secret name", () => {
   // 0e6434b Act-on 1: a number below a secret name keeps its length only.
   test("parsed and cut", () => {
-    const n = ["9876", "54321"].join("");
+    const n = "987654321";
     expect(maskBody(`{"token":{"id":${n}},"ok":1}`)).not.toContain(n);
     expect(maskBody(`{"token":{"meta":{"id":${n}`)).not.toContain(n);
     expect(maskBody(`{"error":{"code":404},"ok":1}`)).toContain('"code":404');

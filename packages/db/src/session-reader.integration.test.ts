@@ -628,7 +628,8 @@ async function waitForLockWait(pool: Pool, table: string) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const { rows } = await pool.query(
-      "SELECT 1 FROM pg_locks WHERE relation = $1::regclass AND NOT granted",
+      `SELECT 1 FROM pg_locks WHERE relation = $1::regclass AND NOT granted
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
       [table],
     );
     if (rows.length > 0) return;

@@ -13,8 +13,7 @@ import { join } from "node:path";
  * prose (they may name the functions to say so, as this file does).
  */
 const READERS = ["pg_read_file", "pg_read_binary_file", "pg_ls_dir"] as const;
-const THE_MIGRATION =
-  /^packages\/db\/migrations\/\d{4}_installation_database_network_files\.sql$/;
+const BASELINE = "packages/db/migrations/20261226193415_baseline.sql";
 
 const root = join(import.meta.dir, "..");
 
@@ -55,26 +54,36 @@ test("a function that reads the database server's files is named in the one migr
     }
     if (READERS.some((reader) => text.includes(reader))) naming.push(path);
   }
-  expect(naming.filter((path) => !THE_MIGRATION.test(path))).toEqual([]);
-  expect(naming.filter((path) => THE_MIGRATION.test(path))).toHaveLength(1);
-  const migration = readFileSync(join(root, naming[0] as string), "utf8");
-  expect(READERS.map((reader) => count(migration, reader))).toEqual([2, 0, 0]);
+  expect(naming).toEqual([BASELINE]);
+  const statements = readFileSync(join(root, BASELINE), "utf8")
+    .split("--> statement-breakpoint")
+    .map((statement) => statement.trim());
+  const reading = statements.filter((statement) =>
+    READERS.some((reader) => statement.includes(reader)),
+  );
+  expect(reading).toHaveLength(1);
+  const made = reading[0] as string;
+  expect(READERS.map((reader) => count(made, reader))).toEqual([2, 0, 0]);
   // Both are constants written out in a plain SQL body: no statement is
   // built from text, and the function takes nothing to build one from.
-  expect(migration).toContain(
-    'CREATE OR REPLACE FUNCTION "installation_database_network_files"() RETURNS TABLE',
+  expect(made).toStartWith(
+    "CREATE FUNCTION public.installation_database_network_files() RETURNS TABLE",
   );
-  expect(migration).toContain("LANGUAGE sql");
-  expect(migration).toContain("SECURITY DEFINER");
-  expect(migration).toContain("SET search_path = pg_catalog, pg_temp");
-  expect(migration).toContain(
+  expect(made).toContain("LANGUAGE sql SECURITY DEFINER");
+  expect(made).toContain("SET search_path TO 'pg_catalog', 'pg_temp'");
+  expect(made).toContain(
     "pg_catalog.pg_read_file('/proc/net/fib_trie', 0, 1048576)",
   );
-  expect(migration).toContain(
+  expect(made).toContain(
     "pg_catalog.pg_read_file('/proc/net/if_inet6', 0, 1048576, true)",
   );
-  expect(migration).toContain(
-    'REVOKE EXECUTE ON FUNCTION "installation_database_network_files"() FROM PUBLIC;',
-  );
-  expect(migration).not.toMatch(/plpgsql|\bformat\s*\(|\bEXECUTE\s+(?!ON\b)/i);
+  expect(made).not.toMatch(/plpgsql|\bformat\s*\(|\bEXECUTE\b/i);
+  expect(
+    statements.filter((statement) =>
+      statement.includes("installation_database_network_files"),
+    ),
+  ).toEqual([
+    made,
+    "REVOKE ALL ON FUNCTION public.installation_database_network_files() FROM PUBLIC;",
+  ]);
 }, 60_000);

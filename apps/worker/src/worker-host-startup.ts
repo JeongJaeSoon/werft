@@ -94,6 +94,8 @@ export class WorkerStartup {
   // What the startup report says, on the monotonic clock.
   private startKind: WorkerStartKind | undefined;
   private workspaceDone: { at: number; ms: number } | undefined;
+  /** What the package managers take from the engine's environment. */
+  private packageVariables: Readonly<Record<string, string>> | undefined;
 
   constructor(private readonly deps: WorkerStartupDeps) {}
 
@@ -192,8 +194,17 @@ export class WorkerStartup {
     const attached = gateway.attachedEnvironment?.bind(gateway);
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
     const egressTrust = await this.deps.options.egressTrust?.(claim);
+    const environments = sessionEnvironments(claim.session_environment);
     return {
-      ...sessionEnvironments(claim.session_environment),
+      ...environments,
+      ...(this.packageVariables === undefined
+        ? {}
+        : {
+            sessionEnvironment: {
+              ...environments.sessionEnvironment,
+              ...this.packageVariables,
+            },
+          }),
       ...(attached === undefined
         ? {}
         : {
@@ -236,17 +247,18 @@ export class WorkerStartup {
     if (!goingOn()) return;
     // Nor this: the proxy is. Without it an install fails. A Go module named
     // private with no route to it would go to github.com directly.
-    await this.deps.options
+    this.packageVariables = await this.deps.options
       .packageManagers?.(
         claim.packages.access.token,
         claim.packages.github,
         routed ? goPrivateModules(claim.workspace) : [],
       )
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
         this.deps.logger.warn("worker.package_managers.not_written", {
           reason: describe(error),
-        }),
-      );
+        });
+        return undefined;
+      });
   }
 
   /**

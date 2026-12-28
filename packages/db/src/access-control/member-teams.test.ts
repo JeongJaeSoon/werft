@@ -30,6 +30,55 @@ afterAll(async () => {
   await client.close();
 });
 
+test("the lists count every match in the workspace, whatever page is read", async () => {
+  const [here, elsewhere] = [randomUUID(), randomUUID()];
+  for (const id of [here, elsewhere]) {
+    await db.insert(workspaces).values({ id, slug: id, name: "w" });
+  }
+  const admin = await person(db, here, "admin");
+  const other = await person(db, elsewhere, "admin");
+  const some = await person(db, here, "member");
+  await person(db, here, "member");
+  await newTeam(db, other);
+  const teamIds = [await newTeam(db, admin), await newTeam(db, admin)];
+  const teams = createPostgresTeamStore(db);
+  const members = createPostgresInviteStore(db);
+
+  const page = await teams.list(here, { limit: 1 });
+  expect(page).toMatchObject({ items: [{}], total: 2 });
+  expect(
+    await teams.list(here, { limit: 1, cursor: page.nextCursor ?? "" }),
+  ).toMatchObject({ items: [{}], nextCursor: null, total: 2 });
+  const [first] = page.items;
+  expect(
+    await teams.list(here, { limit: 5, q: first?.name ?? "" }),
+  ).toMatchObject({ total: 1 });
+  await teams.delete({
+    actor: acting(admin),
+    receiptId: randomUUID(),
+    teamId: teamIds[0] ?? "",
+  });
+  expect((await teams.list(here, { limit: 5 })).total).toBe(1);
+
+  const people = await members.listMembers(here, { limit: 1 });
+  expect(people).toMatchObject({ items: [{}], total: 3 });
+  expect(
+    await members.listMembers(here, {
+      limit: 1,
+      cursor: people.next_cursor ?? "",
+    }),
+  ).toMatchObject({ total: 3 });
+  expect(
+    await members.listMembers(here, { limit: 1, q: idOf(some) }),
+  ).toMatchObject({ total: 1 });
+  expect(
+    await members.listMembers(here, {
+      limit: 1,
+      user_ids: [idOf(some), idOf(admin), idOf(other)],
+    }),
+  ).toMatchObject({ total: 2 });
+});
+
 describe("a team's member_count", () => {
   test("counts the active people only, in the list and in the team read; the team read still names every one", async () => {
     const workspaceId = randomUUID();

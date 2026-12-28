@@ -145,7 +145,7 @@ export function modelCallsSearch(
     session: uuid(search.session),
     conversation: uuid(search.conversation),
     call: text(search.call),
-    on: dayRange(search.on) && String(search.on),
+    on: text(search.call) && dayRange(search.on) && String(search.on),
   };
   return Object.fromEntries(
     Object.entries(kept).filter(([, value]) => value !== undefined),

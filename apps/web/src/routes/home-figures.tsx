@@ -3,17 +3,20 @@ import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
-  ListSessionsResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
 import { readOnceMore, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  CostLine,
+  costMeasure,
   costWithUnknownPrice,
+  hatchNote,
   OPERATIONS_MESSAGES,
   SESSION_COUNT_MORE,
-  shortSessionId,
+  USAGE_COST_TREND_MESSAGES,
+  UsageBars,
+  usageCosts,
+  usageRows,
   viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
@@ -29,15 +32,12 @@ import {
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
-import { failedRead, useAgentCosts, useWaits } from "./home-todos.tsx";
+import { failedRead, useWaits } from "./home-todos.tsx";
 import { SEATS_ID } from "./operations-search.ts";
-import { usagePeriod, usageSummaryQuery } from "./usage.tsx";
-
-const TOP_AGENTS = 4;
+import { usagePeriod } from "./usage.tsx";
 
 export function HomeNow({ now }: { readonly now: number }) {
   const { t } = useI18n();
@@ -87,17 +87,6 @@ export function NowFigures({
   const lists = useCan("sessions:read");
   const listOf = (status: "running" | "needs_input" | "idle") =>
     lists ? <Link to="/sessions" search={{ status }} /> : undefined;
-  const running = useQuery({
-    queryKey: scopedKey(client, "home-running"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions", {
-          params: { query: { status: "running" } },
-        }),
-      ) as Promise<ListSessionsResponse>,
-    refetchInterval: readOnceMore(30_000),
-    retry: false,
-  });
   const waits = useWaits(now);
   // The list `useWaits` starts from, read here for its failure.
   const waiting = useQuery(waitingSessionsQuery(client));
@@ -118,7 +107,6 @@ export function NowFigures({
       : n === null
         ? SESSION_COUNT_MORE
         : n.toLocaleString("en-US");
-  const first = running.isError ? undefined : running.data?.items[0];
   const slots = operator && !limits.isError ? limits.data : undefined;
   const line = slots?.usage.sessions_in_line;
   // A failed read says so, with a retry, rather than leaving an unknown figure
@@ -126,7 +114,6 @@ export function NowFigures({
   // `waits` starts with `waiting` itself, so it is not listed twice.
   const failed = [
     ...(operator ? [limits] : []),
-    running,
     counts,
     waiting,
     ...waits.reads.slice(1),
@@ -143,13 +130,7 @@ export function NowFigures({
         <Stat
           label={t("home.now.running")}
           value={figure(figures?.running)}
-          note={
-            first
-              ? [first.agent?.name, first.title ?? shortSessionId(first.id)]
-                  .filter(Boolean)
-                  .join(" · ")
-              : undefined
-          }
+          note={undefined}
           link={listOf("running")}
         />
         <Stat
@@ -247,8 +228,9 @@ function Stat({
         link ?? <div />,
         {
           className: cn(
-            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground @3xl:p-4",
-            link && "no-underline hover:bg-hover",
+            "block min-w-0 rounded-card bg-card px-4 py-3 text-card-foreground shadow-card",
+            link &&
+              "no-underline transition-shadow hover:shadow-pop motion-reduce:transition-none",
           ),
         },
         <Text key="label" variant="meta" className="block">
@@ -270,7 +252,7 @@ function Stat({
   );
 }
 
-/** The last 30 days' cost by day, and the agents that spent most of it. */
+/** The last 30 days' cost by day. */
 export function HomeCost() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -288,39 +270,13 @@ export function HomeCost() {
       ) as Promise<UsageSeriesResponse>,
     retry: false,
   });
-  const mine = useQuery({
-    ...usageSummaryQuery(client, "me", since.slice(0, 10)),
-    enabled: operator,
-  });
-  const agents = useAgentCosts();
   const messages = OPERATIONS_MESSAGES[locale];
-  const usd = messages.format.usd;
-  const buckets = series.data?.buckets ?? [];
-  const sum = (pick: (bucket: (typeof buckets)[number]) => number) =>
-    buckets.reduce((total, bucket) => total + pick(bucket), 0);
-  const sessionCost = sum((b) => Number(b.cost_usd));
-  const conversationCost = sum((b) => Number(b.conversation_cost_usd));
-  const rows = (agents.data?.rows ?? [])
-    .flatMap((row) =>
-      row.key === null
-        ? []
-        : [
-            {
-              id: row.key,
-              name: row.label ?? row.key,
-              cost:
-                Number(row.cost_usd ?? 0) +
-                Number(row.conversation?.cost_usd ?? 0),
-              sessions: row.session_count,
-            },
-          ],
-    )
-    .slice(0, TOP_AGENTS);
-  const max = Math.max(0, ...rows.map((row) => row.cost));
-  const sessionCount = sum((b) => b.session_count);
+  const costs = usageCosts(series.data);
+  const rows = series.data ? usageRows(series.data) : [];
+  const hatch = hatchNote(rows, USAGE_COST_TREND_MESSAGES[locale]);
   return (
     <Section
-      className="@container min-w-0"
+      className="min-w-0"
       title={title}
       badge={<Text variant="meta">{t("home.cost.period")}</Text>}
       actions={
@@ -329,108 +285,55 @@ export function HomeCost() {
         </MoreLink>
       }
     >
-      <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-3">
-        <Card className="min-w-0 gap-3 p-4 @3xl:col-span-2">
-          {series.isError ? (
-            <LoadFailure
-              error={series.error}
-              onRetry={() => void series.refetch()}
+      <Card className="min-w-0 gap-3 p-4">
+        {series.isError ? (
+          <LoadFailure
+            error={series.error}
+            onRetry={() => void series.refetch()}
+          />
+        ) : series.data ? (
+          <>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <StatValue asChild>
+                <p className="m-0">
+                  {costWithUnknownPrice(
+                    messages,
+                    costs.total,
+                    series.data.unknown_price?.call_count ?? 0,
+                  )}
+                </p>
+              </StatValue>
+              <Text as="span" variant="meta">
+                {[
+                  messages.usageKpis.estimated,
+                  ...(costs.conversations > 0
+                    ? [
+                        messages.usageKpis.costSplit(
+                          messages.format.usd(costs.sessions),
+                          messages.format.usd(costs.conversations),
+                        ),
+                      ]
+                    : []),
+                ].join(" · ")}
+              </Text>
+            </div>
+            <UsageBars
+              dated
+              rows={rows}
+              unit={series.data.bucket ?? "day"}
+              label={title}
+              measure={costMeasure(messages.format.usd)}
             />
-          ) : series.data ? (
-            <>
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                <StatValue asChild>
-                  <p className="m-0">
-                    {costWithUnknownPrice(
-                      messages,
-                      sessionCost + conversationCost,
-                      series.data.unknown_price?.call_count ?? 0,
-                    )}
-                  </p>
-                </StatValue>
-                <Text as="span" variant="meta">
-                  {`${messages.usageKpis.estimated} · ${messages.usageKpis.costSplit(
-                    usd(sessionCost),
-                    usd(conversationCost),
-                  )}`}
-                </Text>
-              </div>
-              <CostLine
-                buckets={buckets}
-                unit={series.data.bucket}
-                label={title}
-                usd={usd}
-              />
-            </>
-          ) : (
-            <Skeleton
-              shape="block"
-              height="calc(var(--spacing) * 48)"
-              decorative
-            />
-          )}
-        </Card>
-        <Card className="min-w-0 gap-3 p-4">
-          <Text className="font-medium">{t("home.cost.byAgent")}</Text>
-          {agents.isError ? (
-            <LoadFailure
-              error={agents.error}
-              onRetry={() => void agents.refetch()}
-            />
-          ) : (
-            <ul
-              aria-label={t("home.cost.byAgent")}
-              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0"
-            >
-              {rows.map((row) => (
-                <li key={row.id} className="contents">
-                  <Link
-                    to="/agents/$id"
-                    params={{ id: row.id }}
-                    className="flex min-w-0 items-center gap-2 text-foreground no-underline hover:underline"
-                  >
-                    <AgentTile name={row.name} />
-                    <span className="truncate">{row.name}</span>
-                  </Link>
-                  <span
-                    aria-hidden="true"
-                    className="block h-1.5 rounded-full bg-surface-sunken"
-                  >
-                    <span
-                      className={cn("block h-full rounded-full bg-chart-mark")}
-                      style={{
-                        width: max === 0 ? 0 : `${(row.cost / max) * 100}%`,
-                      }}
-                    />
-                  </span>
-                  <span className="text-right tabular-nums">
-                    {usd(row.cost)}
-                  </span>
-                  <Text
-                    as="span"
-                    variant="meta"
-                    className="text-right tabular-nums"
-                  >
-                    {row.sessions.toLocaleString("en-US")}
-                  </Text>
-                </li>
-              ))}
-            </ul>
-          )}
-          {series.data ? (
-            <Text variant="meta">
-              {mine.data && !mine.isError
-                ? t("home.cost.noteMine", {
-                    count: messages.format.count(sessionCount),
-                    mine: usd(Number(mine.data.cost_usd ?? 0)),
-                  })
-                : t("home.cost.note", {
-                    count: messages.format.count(sessionCount),
-                  })}
-            </Text>
-          ) : null}
-        </Card>
-      </div>
+            {hatch ? <Text variant="meta">{hatch}</Text> : null}
+          </>
+        ) : (
+          <Skeleton
+            shape="block"
+            height="calc(var(--spacing) * 48)"
+            decorative
+          />
+        )}
+      </Card>
     </Section>
   );
 }

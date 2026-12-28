@@ -5,7 +5,6 @@ import {
   type WaitNotice,
   type WaitNoticeSubject,
   waitNoticeText,
-  waitOverText,
 } from "./slack-wait-notice.ts";
 
 const day = (at: string) => new Date(`${at}T03:00:00Z`);
@@ -32,7 +31,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "armed" },
-    `PR #412의 머지가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+    `PR #412의 병합이 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
   ],
   [
     "pr_checks",
@@ -112,7 +111,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "expired", while: "waiting" },
-    `${UNTIL}까지 PR #412의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
+    `${UNTIL}까지 PR #412의 병합이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
   ],
   [
     "pr_checks",
@@ -147,12 +146,12 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "needs_person", seen: "merged" },
-    "PR #412의 머지가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
+    "PR #412의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
   ],
   [
     "pr_merged",
     { is: "needs_person", seen: "closed" },
-    "PR #412: 머지하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
+    "PR #412: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
   ],
   [
     "pr_checks",
@@ -174,65 +173,6 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
     );
   }
 });
-
-test.each([
-  [
-    "ko",
-    "PR #412의 머지 기다리기가 끝났어요.",
-    "새 PR의 CI 기다리기를 껐어요.",
-  ],
-  [
-    "ja",
-    "PR #412 のマージ待ちは終わりました。",
-    "新しい PR の CI 待ちをオフにしました。",
-  ],
-  [
-    "en",
-    "The wait for PR #412 to be merged is over.",
-    "The wait for CI on the new PR was turned off.",
-  ],
-] as const)(
-  "the armed line says its wait is over, or that a person turned it off: %s",
-  (locale, ended, turnedOff) => {
-    expect(
-      waitOverText(
-        locale,
-        { kind: "pr_merged", pullRequestNumber: 412 },
-        "expired",
-      ),
-    ).toBe(ended);
-    expect(
-      waitOverText(
-        locale,
-        { kind: "pr_checks", pullRequestNumber: null },
-        "cancelled_by_person",
-      ),
-    ).toBe(turnedOff);
-  },
-);
-
-test.each([
-  ["ko", "PR #412의 CI 기다리기를 껐어요. 하던 일은 끝까지 해요."],
-  [
-    "ja",
-    "PR #412 の CI 待ちをオフにしました。進行中だった作業は最後まで行います。",
-  ],
-  [
-    "en",
-    "The wait for CI on PR #412 was turned off. Work already under way goes on to its end.",
-  ],
-] as const)(
-  "turned off with its work under way, the line says that goes on; one over by itself does not: %s",
-  (locale, said) => {
-    const subject = { kind: "pr_checks", pullRequestNumber: 412 } as const;
-    expect(waitOverText(locale, subject, "cancelled_by_person", true)).toBe(
-      said,
-    );
-    expect(waitOverText(locale, subject, "done", true)).toBe(
-      waitOverText(locale, subject, "done"),
-    );
-  },
-);
 
 test.each([...USER_LOCALE_VALUES])(
   "where the reason is withheld, it is the line any refusal of the budget gets there: %s",
@@ -272,8 +212,6 @@ test("a wait for a reply is told as one, naming no pull request, in every langua
       waitNoticeText(locale, subject, { is: "armed" }),
       waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
       waitNoticeText(locale, subject, { is: "asker_gone" }),
-      waitOverText(locale, subject, "done"),
-      waitOverText(locale, subject, "cancelled_by_person", true),
     ]) {
       expect(said).not.toMatch(/PR|pull request|\{(pr|until)\}/);
     }

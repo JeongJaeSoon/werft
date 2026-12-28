@@ -115,13 +115,13 @@ describe("SideNavSections", () => {
     expect(current()).toEqual(["위험 구역"]);
   });
 
-  test("폰에서는 구역이 접힌 막대(40)와 여백 16 아래에 서도록 scroll-margin을 덮는다", () => {
+  test("폰에서는 구역이 접힌 막대(44)와 여백 16 아래에 서도록 scroll-margin을 덮는다", () => {
     renderPage();
     const root = document.querySelector(
       "[data-slot=side-nav-layout]",
     ) as HTMLElement;
     expect(root.className.split(" ")).toContain(
-      "max-md:[&_[id][tabindex='-1']]:scroll-mt-14",
+      "max-md:[&_[id][tabindex='-1']]:scroll-mt-15",
     );
   });
 

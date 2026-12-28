@@ -32,7 +32,7 @@ describe("SettingsSection", () => {
     expect(section.querySelector("form")).toBeNull();
   });
 
-  test("제목·설명 아래에 구분선을 긋지 않고 본문까지 gap-4를 둔다", () => {
+  test("제목·설명 아래에 구분선을 긋지 않고 본문까지 제목 간격을 둔다", () => {
     const { getByRole } = render(
       <SettingsSection title="채널" description="이 채널의 설명입니다.">
         <p>본문</p>
@@ -42,7 +42,9 @@ describe("SettingsSection", () => {
     const head = section.firstElementChild as HTMLElement;
     expect(head.textContent).toContain("이 채널의 설명입니다.");
     expect(head.className.split(/\s+/)).not.toContain("border-b");
-    expect(section.className.split(/\s+/)).toContain("gap-4");
+    expect(section.className.split(/\s+/)).toContain(
+      "gap-(--werft-space-heading)",
+    );
   });
 
   test("제목 줄의 sm 버튼은 기본 버튼과 같은 높이·좌우 여백으로 맞춘다", () => {
@@ -121,7 +123,7 @@ describe("SettingsSection", () => {
     expect(add.parentElement?.className).toContain("flex-wrap");
   });
 
-  test("rows는 테두리 상자 안에, box는 본문을 상자로 감싼다", () => {
+  test("rows는 카드 안에, box는 본문을 카드로 감싼다", () => {
     const { getByRole, container } = render(
       <SettingsSection title="상자" box rows={<SettingRow title="행" />}>
         <p>본문</p>
@@ -133,7 +135,7 @@ describe("SettingsSection", () => {
         ?.getAttribute("data-framed"),
     ).toBe("true");
     const boxed = getByRole("region", { name: "상자" }).querySelector(
-      ".border.rounded-card, .rounded-card.border",
+      ".shadow-card.rounded-card",
     );
     expect(boxed?.textContent).toContain("본문");
     const plain = render(
@@ -173,16 +175,16 @@ describe("Section titleProps", () => {
     title.current?.focus();
     expect(document.activeElement === heading).toBe(true);
     expect(heading.className).toContain("outline-none");
-    expect(heading.className).toContain("font-medium");
+    expect(heading.className).toContain("font-semibold");
     expect(getByRole("region", { name: "카드" })).toBeTruthy();
   });
 });
 
 describe("Card inset", () => {
-  test("inset은 카드 배경 대신 muted 배경과 p-3을 쓴다", () => {
+  test("inset은 카드 배경 대신 가라앉은 배경과 p-3을 쓴다", () => {
     const { container } = render(<Card variant="inset">안</Card>);
     const card = container.querySelector("[data-slot=card]");
-    expect(card?.className).toContain("bg-muted/40");
+    expect(card?.className).toContain("bg-surface-sunken");
     expect(card?.className).toContain("p-3");
     expect(card?.className).not.toContain("bg-card");
     expect(card?.className).not.toContain("py-4");

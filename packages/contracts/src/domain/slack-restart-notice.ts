@@ -42,7 +42,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
     wait: {
       pr_checks: "{pr} · CI가 끝나면 · {until}까지",
       pr_review: "{pr} · 리뷰가 달리면 · {until}까지",
-      pr_merged: "{pr} · 머지되면 · {until}까지",
+      pr_merged: "{pr} · 병합되면 · {until}까지",
       slack_reply: "스레드에 답글이 오면 · {until}까지",
     },
     followUp: "스레드 다시 확인 · {until}",
@@ -51,7 +51,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       armed: "다시 걸었어요.",
       rearmed: "다시 걸었어요.",
       past: "기한이 지나 다시 걸 수 없어요.",
-      pull_request_closed: "이미 머지되거나 닫힌 PR이라 다시 걸 수 없어요.",
+      pull_request_closed: "이미 병합되거나 닫힌 PR이라 다시 걸 수 없어요.",
       taken: "같은 것을 이미 기다리고 있어요.",
       note_deleted: "이어서 할 일을 적은 메모가 지워져 다시 걸 수 없어요.",
       closed: "작업이 닫혀 다시 걸 수 없어요.",

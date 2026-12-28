@@ -126,6 +126,24 @@ export function createModelCallRecordsDropped() {
   };
 }
 
+export const PACKAGES_BLOCKED_METRIC = `${METRIC_PREFIX}_malicious_packages_blocked_total`;
+
+/** How many downloads of versions known to be malicious were refused. */
+export function createPackagesBlocked() {
+  let blocked = 0;
+  return {
+    add() {
+      blocked += 1;
+    },
+    ...counterOf(() => ({
+      name: "malicious_packages_blocked_total",
+      type: "counter",
+      help: "Package versions known to be malicious that were refused to a session, as recorded by this api process since it started. One version counts once for each attempt of a session.",
+      samples: [{ labels: {}, value: blocked }],
+    })),
+  };
+}
+
 export const MODEL_CALL_DAYS_UNLIKE_METRIC = `${METRIC_PREFIX}_model_call_days_unlike_total`;
 
 /** How often a read of a month found its days added up unlike its calls. */
@@ -140,6 +158,43 @@ export function createModelCallDaysUnlike() {
       type: "counter",
       help: "Reads of the model calls whose days added up did not match the calls, since this api process started. Each was answered from the calls themselves. A few just after a day is added up are of a call written late, and stop with the reconciler's next pass.",
       samples: [{ labels: {}, value: reads }],
+    })),
+  };
+}
+
+export const DB_CONNECTION_WAIT_METRIC = `${METRIC_PREFIX}_api_db_connection_wait_seconds`;
+
+// Upper bounds in seconds. A line that stands still is given up on at 5 s.
+const DB_CONNECTION_WAIT_BUCKETS = [0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 5];
+
+/** How long the requests of this process waited for a pooled connection. */
+export function createDbConnectionWaits() {
+  const within = DB_CONNECTION_WAIT_BUCKETS.map(() => 0);
+  let count = 0;
+  let sum = 0;
+  return {
+    observe(ms: number) {
+      const seconds = ms / 1_000;
+      count += 1;
+      sum += seconds;
+      DB_CONNECTION_WAIT_BUCKETS.forEach((bound, at) => {
+        if (seconds <= bound) within[at] = (within[at] ?? 0) + 1;
+      });
+    },
+    ...counterOf(() => ({
+      name: "api_db_connection_wait_seconds",
+      type: "histogram",
+      help: "Time each statement or transaction of the request pool waited in line for a database connection, 0 when one was free, since this api process started. One that gave up waiting is in it too.",
+      samples: [
+        ...DB_CONNECTION_WAIT_BUCKETS.map((bound, at) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: within[at] ?? 0,
+        })),
+        { suffix: "_bucket", labels: { le: "+Inf" }, value: count },
+        { suffix: "_sum", labels: {}, value: sum },
+        { suffix: "_count", labels: {}, value: count },
+      ],
     })),
   };
 }
@@ -171,14 +226,20 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
   const modelCallRecordsDropped = createModelCallRecordsDropped();
   const modelCallDaysUnlike = createModelCallDaysUnlike();
+  const dbConnectionWaits = createDbConnectionWaits();
+  const packagesBlocked = createPackagesBlocked();
   const families = () =>
     [
       slackEventResponses,
       authorizerRefusals,
       modelCallRecordsDropped,
       modelCallDaysUnlike,
+      dbConnectionWaits,
+      packagesBlocked,
     ].map((counter) => counter.family());
   return {
+    dbConnectionWaits,
+    packagesBlocked,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,

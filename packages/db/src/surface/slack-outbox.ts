@@ -49,7 +49,6 @@ import {
   gte,
   inArray,
   isNull,
-  lte,
   ne,
   type SQL,
   sql,
@@ -98,7 +97,6 @@ import {
   budgetRefusalOfTurn,
   cutTurnAtSave,
   endedByPerson,
-  executionsJoined,
   expression,
   firstAnswerableTurnRow,
   firstTurnActor,
@@ -137,12 +135,11 @@ import {
   waitsAtSave,
   withHowItGoesOn,
   withoutNullNotes,
-  workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
-import { approvalWaits } from "./approval-wait-notices.ts";
+import { approvalRowHolds } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -154,6 +151,7 @@ import { calledMembers } from "./called-people.ts";
 import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
 import { cutTurnNotesOf } from "./cut-turn-notes.ts";
 import {
+  cardStanding,
   detachLinks,
   linkDetached,
   maySendNow,
@@ -168,6 +166,7 @@ import {
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
 import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
+import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -284,8 +283,6 @@ const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();
 const joinedRequests = pendingRequestsJoined();
 const joinedAttempts = attemptsJoined();
-const joinedLaunches = workerLaunchesJoined();
-const joinedExecutions = executionsJoined();
 // A turn that ended with something to post: its reply, its failure, or an
 // outcome an operator may yet confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
@@ -414,7 +411,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalRowHolds(db, row, alias === "o")}
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
@@ -551,8 +548,7 @@ function createPostgresSlackCardSettleStore(
             json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
-            NOT ${stillShared(db, sql.raw("st"))} AS detached,
-            ${toldPlaceOf("st")} AS told,
+            ${cardStanding(db, "st")},
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
@@ -1542,63 +1538,7 @@ export function createPostgresSlackOutboxStore(
       unnoticedSlackChannels(db, { limit, versions: noticeVersions }),
     untoldBudgetAlerts: (limit) => untoldBudgetAlerts(db, limit),
 
-    async capacityWaits(limit, waitedMs) {
-      // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.
-      const key = sql`'capacity_wait:' || ${sessionLinks.id} || ':' || ${joinedLaunches.executionId} || ':' || ${joinedLaunches.generation}`;
-      return db
-        .select({
-          sessionLinkId: sessionLinks.id,
-          sessionId: joinedSessions.id,
-          workspaceId: sessionLinks.workspaceId,
-          agentId: sessionLinks.agentId,
-          slackAppId: slackApps.id,
-          installationId: sessionLinks.installationId,
-          channelId: sessionLinks.channelId,
-          threadTs: sessionLinks.threadId,
-          locale: workLocale,
-          executionId: joinedLaunches.executionId,
-          generation: joinedLaunches.generation,
-        })
-        .from(joinedLaunches.table)
-        .innerJoin(
-          joinedExecutions.table,
-          eq(joinedExecutions.id, joinedLaunches.executionId),
-        )
-        .innerJoin(
-          joinedSessions.table,
-          eq(joinedSessions.id, joinedLaunches.sessionId),
-        )
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, joinedSessions.id))
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, sessionLinks.installationId),
-        )
-        .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .where(
-          and(
-            isNull(joinedLaunches.slotReleasedAt),
-            // Claimed before the pass cleared the wait: it runs already.
-            isNull(joinedLaunches.claimedAttemptId),
-            eq(joinedExecutions.desiredState, "running"),
-            lte(
-              joinedLaunches.capacityWaitSince,
-              sql`clock_timestamp() - make_interval(secs => ${waitedMs / 1_000})`,
-            ),
-            // The threads that hear of a turn's failure hear of its wait.
-            isNull(sessionLinks.revokedAt),
-            eq(sessionLinks.muted, false),
-            reportsTurns(sql.raw('"session_links"')),
-            // A progress link's message says so in place (progressDue).
-            sql`NOT ${keepsProgressMessage(sql.raw('"session_links"'))}`,
-            isNull(sessionLinks.closedAt),
-            ne(slackInstallations.status, "revoked"),
-            sql`NOT EXISTS (SELECT 1 FROM ${t} o WHERE o.dedupe_key = ${key})`,
-          ),
-        )
-        .orderBy(asc(joinedLaunches.capacityWaitSince))
-        .limit(limit);
-    },
-
+    lateStarts: (limit) => lateStartsDue(db, limit),
     progressDue: (limit, waitedMs) => progressDue(db, limit, waitedMs),
 
     async workReportsDue(limit) {

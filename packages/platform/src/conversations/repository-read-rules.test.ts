@@ -4,6 +4,7 @@ import {
   CONVERSATION_TURN_REQUESTER_KIND_VALUES,
 } from "@werft-ai/contracts";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { MASKED } from "../text-checks.ts";
 import {
   LogTail,
@@ -822,9 +823,13 @@ describe("tidyLogLine", () => {
   });
 });
 
+function keyEdges() {
+  const lines = fakeSecret("private-key").trimEnd().split("\n");
+  return { begin: lines[0] ?? "", end: lines.at(-1) ?? "" };
+}
+
 describe("privateKeyLines", () => {
-  const begin = ["-----BEGIN", "OPENSSH PRIVATE", "KEY-----"].join(" ");
-  const end = ["-----END", "OPENSSH PRIVATE", "KEY-----"].join(" ");
+  const { begin, end } = keyEdges();
 
   test("the lines after a BEGIN line, to its END line, are inside; the BEGIN line is left to the masking", () => {
     const inside = privateKeyLines();
@@ -902,8 +907,7 @@ describe("LogTail", () => {
   });
 
   test("a private key's block is masked whole, held or not when it began", () => {
-    const begin = ["-----BEGIN", "EC PRIVATE", "KEY-----"].join(" ");
-    const end = ["-----END", "EC PRIVATE", "KEY-----"].join(" ");
+    const { begin, end } = keyEdges();
     const tail = new LogTail();
     tail.push(begin);
     // Enough lines of the block that its start is let go.

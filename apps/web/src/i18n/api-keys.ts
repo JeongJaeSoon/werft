@@ -24,9 +24,10 @@ export const apiKeysKo = {
   "apiKeys.orgTitle": "조직 API 키",
   "apiKeys.orgIntro":
     "사람에 묶이지 않는 조직 소유 키입니다. Terraform·CI·SCIM 같은 자동화가 워크스페이스 관리 API를 부를 때 씁니다.",
-  "apiKeys.orgPending": "준비 중입니다",
+  "apiKeys.orgIssued": "발급한 키",
+  "apiKeys.orgPending": "아직 만들 수 없습니다",
   "apiKeys.orgPendingBody":
-    "아직 발급할 수 없습니다. 세션을 다루는 자동화에는 에이전트 키를 쓰세요. 발급할 수 있게 되면 만료일은 반드시 정해야 합니다.",
+    "세션을 다루는 자동화에는 에이전트 키를 씁니다. 만들 수 있게 되면 만료일을 꼭 정해야 합니다.",
   "apiKeys.newPersonalTitle": "새 개인 키",
   "apiKeys.newAgentTitle": "새 에이전트 키",
   "apiKeys.generate": "키 만들기",
@@ -129,9 +130,10 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.orgTitle": "Organization API keys",
   "apiKeys.orgIntro":
     "Keys the organization owns, tied to no person, for automation such as Terraform, CI or SCIM that calls the workspace admin API.",
-  "apiKeys.orgPending": "Coming soon",
+  "apiKeys.orgIssued": "Issued keys",
+  "apiKeys.orgPending": "You can't create one yet",
   "apiKeys.orgPendingBody":
-    "You can't issue one yet. For automation that works with sessions, use an agent key. Once they're available, every one will need an expiry date.",
+    "For automation that works with sessions, use an agent key. Once they're available, every one will need an expiry date.",
   "apiKeys.newPersonalTitle": "New personal key",
   "apiKeys.newAgentTitle": "New agent key",
   "apiKeys.generate": "Generate key",
@@ -235,9 +237,10 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.orgTitle": "組織 API キー",
   "apiKeys.orgIntro":
     "人に紐づかない、組織が所有するキーです。Terraform・CI・SCIM などの自動化がワークスペース管理 API を呼び出すときに使います。",
-  "apiKeys.orgPending": "準備中です",
+  "apiKeys.orgIssued": "発行したキー",
+  "apiKeys.orgPending": "まだ作成できません",
   "apiKeys.orgPendingBody":
-    "まだ発行できません。セッションを扱う自動化にはエージェントキーを使ってください。発行できるようになったら、有効期限の設定が必須になります。",
+    "セッションを扱う自動化にはエージェントキーを使ってください。発行できるようになったら、有効期限の設定が必須になります。",
   "apiKeys.newPersonalTitle": "新しい個人キー",
   "apiKeys.newAgentTitle": "新しいエージェントキー",
   "apiKeys.generate": "キーを作成",

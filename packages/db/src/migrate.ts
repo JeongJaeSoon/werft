@@ -7,14 +7,20 @@ import {
 } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { APPLIED_MIGRATIONS_SQL } from "./migration-head.ts";
 import {
   type AppliedMigration,
-  appliedMigrationsProblem,
   MIGRATIONS_FOLDER,
   type Migration,
+  migrationRefusal,
+  pendingMigrations,
   readMigrations,
 } from "./migration-journal.ts";
-import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+import {
+  connectionPassword,
+  createEnforcedPool,
+  type PoolTimeouts,
+} from "./pool.ts";
 import * as schema from "./schema.ts";
 import { noteFreshDatabase } from "./sessions/fresh-database.ts";
 
@@ -36,20 +42,8 @@ export const NO_TRANSACTION_MARKER = "-- migrate:no-transaction";
 export function runsOutsideTransaction(statements: readonly string[]): boolean {
   return statements[0]?.trimStart().startsWith(NO_TRANSACTION_MARKER) ?? false;
 }
-const expectedLegacyTables = [
-  "api_keys",
-  "events",
-  "pull_requests",
-  "queue_messages",
-  "sessions",
-  "turns",
-  "unassigned_sessions",
-  "workers",
-] as const;
 
 export interface MigrationSummary {
-  /** Journal rows written for a legacy M0 schema that predates Drizzle. */
-  readonly adopted: number;
   /** Migrations newly applied in this run. */
   readonly applied: number;
   /** Journal rows after the run. */
@@ -95,8 +89,7 @@ export async function migrateDatabase(
   });
   try {
     await takeMigrationLock(lock);
-    const adopted = await adoptLegacyM0Schema(pool, migrationsFolder);
-    const before = await countJournal(pool);
+    let run: MigrationRun;
     const client = await pool.connect();
     // A migration's RAISE NOTICE is what it reports to the operator; the
     // server's own notices ("… does not exist, skipping") are not.
@@ -110,25 +103,19 @@ export async function migrateDatabase(
     };
     client.on("notice", notice);
     try {
-      const { unknown } = await applyPendingMigrations(
+      run = await applyPendingMigrations(
         client,
         readMigrations(migrationsFolder),
       );
-      if (unknown > 0) {
-        logger.info("db.migrate.newer_database", { migrations: unknown });
-      }
     } finally {
       client.off("notice", notice);
       client.release();
     }
-    const total = await countJournal(pool);
-    const summary: MigrationSummary = {
-      adopted,
-      applied: total - before,
-      total,
-    };
-    const outcome =
-      adopted > 0 ? "adopted" : summary.applied > 0 ? "applied" : "noop";
+    const { unknown, ...summary } = run;
+    if (unknown > 0) {
+      logger.info("db.migrate.newer_database", { migrations: unknown });
+    }
+    const outcome = summary.applied > 0 ? "applied" : "noop";
     logger.info(`db.migrate.${outcome}`, { ...summary });
     return summary;
   } finally {
@@ -154,19 +141,6 @@ async function takeMigrationLock(client: PoolClient): Promise<void> {
   }
 }
 
-async function countJournal(pool: Pool): Promise<number> {
-  const journal = await pool.query<{ exists: boolean }>(
-    "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists",
-  );
-  if (!journal.rows[0]?.exists) {
-    return 0;
-  }
-  const count = await pool.query<{ count: string }>(
-    'SELECT count(*)::text AS count FROM "drizzle"."__drizzle_migrations"',
-  );
-  return Number(count.rows[0]?.count ?? 0);
-}
-
 /** One connection: a pg client, or a PGlite database in tests. */
 interface SqlConnection {
   query(text: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
@@ -181,11 +155,18 @@ export async function migrate(
   database: object,
   config: { readonly migrationsFolder: string },
 ): Promise<void> {
+  await applyMigrations(database, readMigrations(config.migrationsFolder));
+}
+
+/** The same with the migrations themselves, for ones no folder holds. */
+export async function applyMigrations(
+  database: object,
+  migrations: readonly Migration[],
+): Promise<void> {
   const db = database as { readonly $client?: SqlConnection | Pool };
   if (db.$client === undefined) {
     throw new Error("migrate needs a drizzle database with a $client");
   }
-  const migrations = readMigrations(config.migrationsFolder);
   if (!(db.$client instanceof Pool)) {
     // PGlite runs Postgres in single-user mode, where a concurrent index
     // build fails ("tuple concurrently updated"); with one connection there
@@ -209,32 +190,32 @@ export async function migrate(
   }
 }
 
+interface MigrationRun extends MigrationSummary {
+  /** Journal rows a newer build left. */
+  readonly unknown: number;
+}
+
 // Pending is every packaged migration the database has no row for, not only
 // those newer than its newest row: a branch merged late brings a migration
 // older than ones already applied. Runs of ordinary migrations share one
-// transaction. `unknown` counts the rows a newer build left.
+// transaction.
 async function applyPendingMigrations(
   client: SqlConnection,
   migrations: readonly Migration[],
-): Promise<{ unknown: number }> {
-  const packaged = new Set(migrations.map(({ when }) => when));
-  await createJournalTable(client);
-  const { rows } = await client.query(
-    'SELECT hash, created_at AS "when" FROM "drizzle"."__drizzle_migrations"',
+): Promise<MigrationRun> {
+  const applied = await readApplied(client);
+  const replaced = migrations.find(({ replaces }) => replaces)?.replaces;
+  const problem = migrationRefusal(
+    migrations,
+    applied,
+    applied.length === 0 && (await hasSessions(client)),
   );
-  const applied = (rows as { hash: string; when: string | number }[]).map(
-    ({ hash, when }): AppliedMigration => ({ hash, when: Number(when) }),
-  );
-  const problem = appliedMigrationsProblem(migrations, applied);
   if (problem) {
     throw new Error(`Refusing to migrate, nothing was changed: ${problem}`);
   }
-  const done = new Set(applied.map(({ when }) => when));
+  const pending = pendingMigrations(migrations, applied);
   let batch: Migration[] = [];
-  for (const migration of migrations) {
-    if (done.has(migration.when)) {
-      continue;
-    }
+  for (const migration of pending) {
     if (!runsOutsideTransaction(migration.sql)) {
       batch.push(migration);
       continue;
@@ -247,7 +228,35 @@ async function applyPendingMigrations(
     await recordAppliedMigrations(client, [migration]);
   }
   await applyInTransaction(client, batch);
-  return { unknown: [...done].filter((when) => !packaged.has(when)).length };
+  const known = new Set(
+    [...migrations, ...(replaced?.migrations ?? [])].map(({ when }) => when),
+  );
+  return {
+    applied: pending.length,
+    total: applied.length + pending.length,
+    unknown: applied.filter(({ when }) => !known.has(when)).length,
+  };
+}
+
+async function readApplied(client: SqlConnection): Promise<AppliedMigration[]> {
+  if (!(await exists(client, "drizzle.__drizzle_migrations"))) return [];
+  const { rows } = await client.query(APPLIED_MIGRATIONS_SQL);
+  return (rows as { hash: string; when: string }[]).map(({ hash, when }) => ({
+    hash,
+    when: Number(when),
+  }));
+}
+
+/** Whether the tables of a Werft are there, whatever its version. */
+const hasSessions = (client: SqlConnection) =>
+  exists(client, "public.sessions");
+
+async function exists(client: SqlConnection, name: string): Promise<boolean> {
+  const { rows } = await client.query(
+    "SELECT to_regclass($1) IS NOT NULL AS found",
+    [name],
+  );
+  return (rows[0] as { found: boolean }).found;
 }
 
 async function applyInTransaction(
@@ -271,83 +280,6 @@ async function applyInTransaction(
     // is the one to report.
     await client.query("ROLLBACK").catch(() => {});
     throw error;
-  }
-}
-
-async function adoptLegacyM0Schema(
-  pool: Pool,
-  migrationsFolder: string,
-): Promise<number> {
-  const state = await pool.query<{
-    claim_token: boolean;
-    migration_journal: string | null;
-    receipts: string | null;
-    sessions: string | null;
-    turn_sequence: string | null;
-  }>(`
-    SELECT
-      to_regclass('public.sessions')::text AS sessions,
-      to_regclass('public.events_attempt_sequence_uniq')::text AS receipts,
-      to_regclass('public.turns_session_sequence_uniq')::text AS turn_sequence,
-      to_regclass('drizzle.__drizzle_migrations')::text AS migration_journal,
-      EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'queue_messages'
-          AND column_name = 'claim_token'
-      ) AS claim_token
-  `);
-  const current = state.rows[0];
-  if (!current || current.sessions === null || current.migration_journal) {
-    return 0;
-  }
-
-  const tables = await pool.query<{ table_name: string }>(`
-    SELECT table_name FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-  `);
-  const present = new Set(tables.rows.map(({ table_name }) => table_name));
-  const missing = expectedLegacyTables.filter((table) => !present.has(table));
-  if (missing.length > 0) {
-    throw new Error(
-      `Refusing to adopt incomplete legacy M0 schema; missing: ${missing.join(", ")}`,
-    );
-  }
-
-  const migrations = readMigrations(migrationsFolder);
-  // 0002/0003 are detected by their last statement so a partially applied
-  // raw init is not recorded as complete.
-  const applied0002 = current.receipts !== null;
-  const applied0003 = current.turn_sequence !== null;
-  if ((applied0002 && !current.claim_token) || (applied0003 && !applied0002)) {
-    throw new Error(
-      "Refusing to adopt legacy schema with migrations applied out of order",
-    );
-  }
-  const appliedCount = applied0003
-    ? 4
-    : applied0002
-      ? 3
-      : current.claim_token
-        ? 2
-        : 1;
-  if (migrations.length < appliedCount) {
-    throw new Error(
-      `Legacy schema requires ${appliedCount} migration files, found ${migrations.length}`,
-    );
-  }
-  const applied = migrations.slice(0, appliedCount);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await recordAppliedMigrations(client, applied);
-    await client.query("COMMIT");
-    return applied.length;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
   }
 }
 
@@ -380,6 +312,46 @@ async function createJournalTable(client: SqlConnection): Promise<void> {
   `);
 }
 
+/** What infra/compose.core.yml falls back to for POSTGRES_PASSWORD. */
+export const COMPOSE_DEFAULT_OWNER_PASSWORD = "dev";
+
+/** What asks for the owner's new password and puts it in the database. */
+const OWNER_PASSWORD_PROMPT = String.raw`docker exec -it <postgres container> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'`;
+
+/**
+ * Why migrate refuses the environment of a Compose installation whose
+ * database owner has a blank password or the one compose.core.yml ships,
+ * unless it is a test stack; null when it does not. The chart and an outside
+ * database pass APP_DATABASE_URL and are not asked: their owner is not
+ * Compose's to set. Says what to change, never the value. test-ops.sh upgrade
+ * asks the same before it stops anything.
+ */
+export function ownerPasswordRefusal(
+  environment: Readonly<Record<string, string | null | undefined>>,
+): string | null {
+  if (environment.APP_DATABASE_URL || !environment.POSTGRES_APP_PASSWORD)
+    return null;
+  if (environment.INSTALLATION_PROFILE?.trim() === "test") return null;
+  const password = connectionPassword(environment.DATABASE_URL ?? "");
+  if (password !== undefined && password !== COMPOSE_DEFAULT_OWNER_PASSWORD)
+    return null;
+  return `the database owner's password (POSTGRES_PASSWORD) is blank or the compose file's public default. Change it in the database first, then in the setting; the setting alone leaves migrate unable to connect. 1) make a value: openssl rand -hex 16. 2) type it at the prompt of: ${OWNER_PASSWORD_PROMPT}. 3) set POSTGRES_PASSWORD to the same value and run the same command again. No data is lost. A test stack sets INSTALLATION_PROFILE=test instead`;
+}
+
+/**
+ * What is left to do where the database refused the owner's password in the
+ * setting: the change ownerPasswordRefusal asks for stopped halfway.
+ */
+export function ownerPasswordMismatch(
+  setting: string | null | undefined,
+): string {
+  const refused =
+    "the database does not take the owner's password in the setting (POSTGRES_PASSWORD)";
+  if (!setting || setting === COMPOSE_DEFAULT_OWNER_PASSWORD)
+    return `${refused}, which is still the compose file's public default: the database is already changed and the setting is left. Set POSTGRES_PASSWORD to the value you typed into the database and run the same command again. If that value is lost, make another (openssl rand -hex 16) and type it at the prompt of: ${OWNER_PASSWORD_PROMPT}; then set POSTGRES_PASSWORD to it. No data is lost`;
+  return `${refused}: only one of the two was changed. If the setting was changed, the database is left: type the setting's value at the prompt of: ${OWNER_PASSWORD_PROMPT}. If the database was changed, the setting is left: set POSTGRES_PASSWORD to the value you typed into the database. Then run the same command again. No data is lost`;
+}
+
 /** `db:migrate`, the one-shot step: its lines name it werft-migrate. */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
@@ -392,7 +364,11 @@ export async function main(
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required to run database migrations");
   }
-  const { adopted, applied, total } = await migrateDatabase(databaseUrl);
+  const refusal = ownerPasswordRefusal(environment);
+  if (refusal !== null) {
+    throw new Error(`Refusing to migrate, nothing was changed: ${refusal}`);
+  }
+  const { applied, total } = await migrateDatabase(databaseUrl);
   const pool = createEnforcedPool(
     databaseUrl,
     createLogger(),
@@ -400,10 +376,7 @@ export async function main(
     MIGRATION_POOL_TIMEOUTS,
   );
   try {
-    await noteFreshDatabase(
-      drizzle(pool, { schema }),
-      adopted === 0 && applied === total,
-    );
+    await noteFreshDatabase(drizzle(pool, { schema }), applied === total);
   } finally {
     await pool.end();
   }

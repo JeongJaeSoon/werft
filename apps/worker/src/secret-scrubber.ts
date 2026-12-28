@@ -1,6 +1,6 @@
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
-import { REDACTED, SecretScrubber } from "@werft-ai/system";
+import { hiddenValueIn, REDACTED, SecretScrubber } from "@werft-ai/system";
 
 import type { WorkerLogger } from "./console-logger.ts";
 
@@ -50,10 +50,15 @@ export function scrubbingGateway(
   "appendEvents" | "pendingControl" | "registerPending"
 > {
   return {
-    appendEvents: (request) => gateway.appendEvents(scrubber.scrub(request)),
+    appendEvents: (request) =>
+      gateway.appendEvents(scrubber.forReader(request)),
     pendingControl: (request) => gateway.pendingControl(request),
-    registerPending: (request) =>
-      gateway.registerPending(scrubber.scrub(request)),
+    // Nobody is asked to allow a call they are not shown: a request that could
+    // not be checked throws, and the call is refused.
+    registerPending: async (request) =>
+      gateway.registerPending(
+        scrubber.scrub(request, { hidden: hiddenValueIn }),
+      ),
   };
 }
 
@@ -74,7 +79,7 @@ export function scrubbingLogger(
         event,
         current === undefined || fields === undefined
           ? fields
-          : current.scrub(fields),
+          : current.forLog(fields),
       );
     };
   return {

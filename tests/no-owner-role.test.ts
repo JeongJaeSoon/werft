@@ -5,7 +5,7 @@ import * as ts from "typescript";
 
 // The workspace roles are admin and member. A role named "owner" written back
 // into product code, or into a new migration, is refused here; what is listed
-// below uses the word for something else, or is history.
+// below uses the word for something else.
 
 const root = join(import.meta.dir, "..");
 
@@ -21,15 +21,6 @@ const ALLOWED_SOURCES: Record<string, string> = {
   "scripts/verify/stop-resume.mjs":
     "the verify persona named owner, signed in as the first admin",
 };
-
-/** Migrations that name the role: the ones before the merge, and the merge. */
-const ALLOWED_MIGRATIONS = [
-  /^0100_auth_identity\.sql$/,
-  /^0142_agent_admins\.sql$/,
-  /^0277_login_settings\.sql$/,
-  /^0300_setup_links\.sql$/,
-  /^\d{4}_merge_owner_into_admin\.sql$/,
-];
 
 const SOURCE_ROOTS = ["apps", "packages", "scripts"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "migrations"]);
@@ -131,20 +122,14 @@ describe("no workspace role named owner", () => {
     expect(found).toEqual([]);
   }, 120_000);
 
-  test("no migration names the role but the listed ones", () => {
+  test("no migration names the role", () => {
     const folder = join(root, "packages", "db", "migrations");
-    const naming = readdirSync(folder)
-      .filter((name) => name.endsWith(".sql"))
-      .filter((name) =>
-        readFileSync(join(folder, name), "utf8").includes("'owner'"),
-      );
+    const files = readdirSync(folder).filter((name) => name.endsWith(".sql"));
+    expect(files.length).toBeGreaterThan(0);
     expect(
-      naming.filter(
-        (name) => !ALLOWED_MIGRATIONS.some((allowed) => allowed.test(name)),
+      files.filter((name) =>
+        readFileSync(join(folder, name), "utf8").includes("'owner'"),
       ),
     ).toEqual([]);
-    for (const allowed of ALLOWED_MIGRATIONS) {
-      expect(naming.some((name) => allowed.test(name))).toBe(true);
-    }
   });
 });

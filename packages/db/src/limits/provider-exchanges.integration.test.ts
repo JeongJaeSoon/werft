@@ -352,46 +352,6 @@ integration("the provider exchange ledger under concurrent writers", () => {
     expect(outcomes.sort()).toEqual(["budget_exceeded", "created"]);
   }, 20_000);
 
-  test("migration 0280 keeps the rows still leased when its transaction began", async () => {
-    const who = await owner();
-    const migration = await Bun.file(
-      new URL(
-        "../../migrations/0280_provider_exchange_release.sql",
-        import.meta.url,
-      ),
-    ).text();
-    const sweep = migration.split("--> statement-breakpoint").at(-1) ?? "";
-    expect(sweep).toContain("DELETE");
-    const stale = crypto.randomUUID();
-    const leased = crypto.randomUUID();
-    const migrating = await held();
-    try {
-      await migrating.asDb.insert(providerExchanges).values([
-        {
-          exchangeId: stale,
-          ...who,
-          reserve: RESERVE,
-          leaseExpiresAt: sql`now() - interval '1 second'`,
-        },
-        {
-          exchangeId: leased,
-          ...who,
-          reserve: RESERVE,
-          leaseExpiresAt: sql`clock_timestamp() + interval '200 milliseconds'`,
-        },
-      ]);
-      // As if the ALTER waited for its lock past the lease.
-      await migrating.run("SELECT pg_sleep(0.4)");
-      await migrating.run(sweep);
-    } finally {
-      await migrating.end();
-    }
-    const left = (await db.select().from(providerExchanges))
-      .map((row) => row.exchangeId)
-      .filter((id) => id === stale || id === leased);
-    expect(left).toEqual([leased]);
-  }, 20_000);
-
   test("after a report the judge sees its cost and tokens as stored spend, and its row gone", async () => {
     const who = await owner();
     const exchangeId = crypto.randomUUID();

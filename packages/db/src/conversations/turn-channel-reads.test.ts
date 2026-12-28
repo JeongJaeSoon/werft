@@ -516,6 +516,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
       };
       const foundTs = `${Math.floor(Date.now() / 1000) - 120}.000200`;
       const reads = createChannelReads({
+        timeZoneOf: async () => null,
         gate: {
           judge: async () => ({ outcome: "open", channel }),
           searchRefusal: async () => null,
@@ -530,7 +531,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
             rateLimited: false,
           }),
         },
-        openPass: () => "opened",
+        openPass: async () => "opened",
         turns: createPostgresConversationReadToolStore(db),
         posts: {
           channelIdOf: async () => "C0HOME",

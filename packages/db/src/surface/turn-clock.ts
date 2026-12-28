@@ -1,20 +1,21 @@
 import type { WaitAskerOfAgent } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { parseTurnSequence } from "../control-shared.ts";
 import { wokenTurns } from "../conversations/index.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, routines, sessions } from "../schema.ts";
+import { agents, routines, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
  * Whose clock a turn's "today" is read on: a routine's own zone, or the zone
  * of the person it works for. Null when it is no one's.
  */
-export type TurnClock =
-  | { timeZone: string }
-  | { person: WaitAskerOfAgent }
-  | null;
+type TurnClock = { timeZone: string } | { person: WaitAskerOfAgent } | null;
+
+/** The clock, or that there is no such turn: its caller named it wrong. */
+export type TurnClockRead = TurnClock | "turn_not_found";
 
 type Asker = { kind: string | null; id: string | null };
 
@@ -29,17 +30,26 @@ function personOf(
 
 /**
  * A session's turn is on the clock of the input that caused it: the agent's
- * own turn after a routine's run is still that routine's.
+ * own turn after a routine's run is still that routine's. `turnId` is the
+ * turn's public id, its sequence in the session.
  */
 export async function clockOfSessionTurn(
   db: Database,
   input: { sessionId: string; turnId: string },
-): Promise<TurnClock> {
-  const cause = await causeOfTurn(db, {
-    sessionId: input.sessionId,
-    turn: { id: Number(input.turnId) },
-  });
-  if (cause === null) return null;
+): Promise<TurnClockRead> {
+  const sequence = parseTurnSequence(input.turnId);
+  if (sequence === null) return "turn_not_found";
+  const { sessionId } = input;
+  const cause = await causeOfTurn(db, { sessionId, turn: { sequence } });
+  if (cause === null) {
+    // No such turn, or the agent's own with nobody's before it.
+    const found = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
+      .limit(1);
+    return found.length === 0 ? "turn_not_found" : null;
+  }
   if (cause.kind === "routine") {
     const [routine] = await db
       .select({ timeZone: routines.timeZone })
@@ -52,7 +62,7 @@ export async function clockOfSessionTurn(
     .select({ workspaceId: agents.workspaceId, agentId: agents.id })
     .from(sessions)
     .innerJoin(agents, eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)))
-    .where(eq(sessions.id, input.sessionId));
+    .where(eq(sessions.id, sessionId));
   return agent === undefined ? null : personOf(agent, cause);
 }
 
@@ -64,7 +74,7 @@ export async function clockOfSessionTurn(
 export async function clockOfConversationTurn(
   db: Database,
   turnId: string,
-): Promise<TurnClock> {
+): Promise<TurnClockRead> {
   const [turn] = rowsOf<{
     workspace_id: string;
     agent_id: string;
@@ -96,7 +106,7 @@ export async function clockOfConversationTurn(
       WHERE t.id = ${turnId}::uuid
       LIMIT 1`),
   );
-  if (turn === undefined) return null;
+  if (turn === undefined) return "turn_not_found";
   if (turn.time_zone !== null) return { timeZone: turn.time_zone };
   return personOf(
     { workspaceId: turn.workspace_id, agentId: turn.agent_id },

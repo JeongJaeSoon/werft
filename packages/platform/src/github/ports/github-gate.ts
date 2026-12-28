@@ -272,7 +272,8 @@ export type GitHubTokenUse =
   | "session"
   | "release_instructions"
   | "conversation_read"
-  | "config_read";
+  | "config_read"
+  | "lockfile_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -314,6 +315,25 @@ export interface GitHubConfigReadGate {
   configRead(
     read: GitHubConfigRead,
   ): Promise<Pick<GitHubApi, "getBranchHead" | "readTree" | "readBlob"> | null>;
+}
+
+/** What reading a default branch's lockfiles, and who merged them, takes. */
+export const LOCKFILE_READ_PERMISSIONS: GitHubPermissions = Object.freeze({
+  contents: "read",
+  pull_requests: "read",
+});
+
+export interface GitHubLockfileReadGate {
+  /**
+   * An API holding a `LOCKFILE_READ_PERMISSIONS` token, asked for as a config
+   * read is: by the repository's author App. No registered one means no grant.
+   */
+  lockfileRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<
+    GitHubApi,
+    "getRepository" | "getBranchHead" | "readBlob" | "history"
+  > | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */

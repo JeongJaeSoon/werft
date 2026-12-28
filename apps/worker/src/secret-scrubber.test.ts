@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
-import { claimSecrets, SCRUBBED, SecretScrubber } from "./secret-scrubber.ts";
+import {
+  claimSecrets,
+  SCRUBBED,
+  SecretScrubber,
+  scrubbingGateway,
+  scrubbingLogger,
+} from "./secret-scrubber.ts";
 
 describe("claimSecrets", () => {
   test("holds the remote MCP route's token beside the others", () => {
@@ -87,5 +93,65 @@ describe("SecretScrubber", () => {
   test("with nothing to hide it changes nothing", () => {
     const value = { a: ["b", { c: "d" }] };
     expect(new SecretScrubber([]).scrub(value)).toEqual(value);
+  });
+});
+
+describe("a text too long to be checked", () => {
+  const unchecked = "a ".repeat(17 * 1024 * 1024);
+  const scrubber = new SecretScrubber([crypto.randomUUID()]);
+
+  function rig() {
+    const events: unknown[] = [];
+    const asked: unknown[] = [];
+    const gateway = scrubbingGateway(
+      {
+        appendEvents: async (request) => {
+          events.push(request);
+          return {} as never;
+        },
+        pendingControl: async () => ({}) as never,
+        registerPending: async (request) => {
+          asked.push(request);
+          return {} as never;
+        },
+      },
+      scrubber,
+    );
+    return { gateway, events, asked };
+  }
+
+  test("is left out of an event, and the event goes on with the rest", async () => {
+    const { gateway, events } = rig();
+    await gateway.appendEvents({
+      events: [{ text: unchecked, turn: "7" }],
+    } as never);
+    expect(events).toHaveLength(1);
+    const [sent] = events as [{ events: [{ text: string; turn: string }] }];
+    expect(sent.events[0].turn).toBe("7");
+    expect(sent.events[0].text.length).toBeLessThan(500);
+    expect(sent.events[0].text).not.toBe("");
+    expect(sent.events[0].text).not.toContain("a a");
+  });
+
+  test("keeps a request from being asked at all", async () => {
+    const { gateway, asked } = rig();
+    await expect(
+      gateway.registerPending({ input: { command: unchecked } } as never),
+    ).rejects.toMatchObject({ code: "INPUT_TOO_LARGE" });
+    expect(asked).toEqual([]);
+  });
+
+  test("is left out of a log line, and the line is written", () => {
+    const lines: unknown[] = [];
+    const write = (event: string, fields?: Record<string, unknown>) => {
+      lines.push([event, fields]);
+    };
+    scrubbingLogger(
+      { info: write, warn: write, error: write },
+      () => scrubber,
+    ).info("turn_failed", { message: unchecked, turn: 7 });
+    expect(lines).toEqual([
+      ["turn_failed", { message: expect.not.stringContaining("a a"), turn: 7 }],
+    ]);
   });
 });

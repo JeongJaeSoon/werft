@@ -29,6 +29,7 @@
     "@werft-ai/runtime-codecs": "workspace:*",
     "@werft-ai/storage": "workspace:*",
     "@werft-ai/system": "workspace:*",
+    "@aws-sdk/client-kms": "3.1131.0",
     "@hono/zod-openapi": "1.6.3",
     "drizzle-orm": "0.45.2",
     "hono": "4.13.26",
@@ -39,12 +40,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@94soon/secret-filter": "0.4.0",
     "@aws-sdk/client-s3": "^3.888.0",
-    "@electric-sql/pglite": "0.3.10",
     "@scalar/api-reference": "1.72.1",
-    "@types/pg": "8.15.5",
     "@werft-ai/runtime-core": "workspace:*",
-    "@werft-ai/testkit": "workspace:*"
+    "@werft-ai/testkit": "workspace:*",
+    "@electric-sql/pglite": "0.3.10",
+    "@types/pg": "8.15.5"
   }
 }

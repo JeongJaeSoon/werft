@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CHECK_ON_GITHUB, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
+  surfaceOutboxSaid,
   waitsAtSaveDedupeKey,
   waitsAtSaveNoticeText,
 } from "@werft-ai/platform";
@@ -56,31 +57,34 @@ async function enqueueEndingDm(
       agentId: notice.agentId,
       slackAppId: app.slackAppId,
       installationId: notice.subject.installationId,
-      kind: "approval_dm",
+      ...surfaceOutboxSaid({
+        kind: "approval_dm",
+        body: {
+          tells: notice.tells,
+          text: [
+            notice.text(locale),
+            ...notice.urls.map((url) => `${CHECK_ON_GITHUB[locale]}: ${url}`),
+          ].join("\n"),
+          locale,
+          approver_as: notice.as,
+          ...(notice.memberOf === undefined
+            ? {}
+            : {
+                member_of: {
+                  user_id: notice.userId,
+                  channels: notice.memberOf.map((channel) => ({
+                    agent_id: channel.agentId,
+                    channel_id: channel.channelId,
+                  })),
+                },
+              }),
+        },
+      }),
       channelId: notice.subject.slackUserId,
       threadTs: "",
       slackUserId: null,
       sessionId: notice.sessionId,
       sessionLinkId: null,
-      body: {
-        text: [
-          notice.text(locale),
-          ...notice.urls.map((url) => `${CHECK_ON_GITHUB[locale]}: ${url}`),
-        ].join("\n"),
-        locale,
-        approver_as: notice.as,
-        ...(notice.memberOf === undefined
-          ? {}
-          : {
-              member_of: {
-                user_id: notice.userId,
-                channels: notice.memberOf.map((channel) => ({
-                  agent_id: channel.agentId,
-                  channel_id: channel.channelId,
-                })),
-              },
-            }),
-      },
       dedupeKey: dedupeKeyOf(notice.receiptId, notice.userId),
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -94,16 +98,23 @@ const endingDmOf = ({ receiptId, userId }: EndingNoticeOf) =>
   sql`SELECT 1 FROM slack_outbox o
     WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}`;
 
-/** The expired request's line to the person: a direct message, or a thread's. */
+/**
+ * The expired request's line to the person: a direct message, a thread's, or
+ * the thread's call that names them, unless a direct message took its place.
+ */
 const expiredLineOf = ({
   sessionId,
   turnId,
   userId,
 }: Omit<EndingNoticeOf, "receiptId">) => {
-  const key = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:' || ${userId}`;
+  const stage = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:'`;
+  const key = sql`${stage} || ${userId}`;
   return sql`SELECT 1 FROM slack_outbox o
     WHERE o.session_id = ${sessionId}
-      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':'))`;
+      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':')
+        OR (starts_with(o.dedupe_key, ${stage})
+          AND o.body #> '{calls,people}' @> jsonb_build_array(jsonb_build_object('user_id', ${userId}::text))
+          AND NOT EXISTS (SELECT 1 FROM slack_outbox d WHERE d.dedupe_key = ${key})))`;
 };
 
 /**
@@ -142,6 +153,7 @@ async function tellAtSave(
   if (!answers) return false;
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
+    tells: "save.waits",
     text: (locale) =>
       waitsAtSaveNoticeText(locale, { savedAt, work, named: inside }),
     dedupeKey: (_workspaceId, linkId) => waitsAtSaveDedupeKey(endingId, linkId),

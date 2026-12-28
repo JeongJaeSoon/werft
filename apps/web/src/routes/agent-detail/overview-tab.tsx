@@ -14,6 +14,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  formatElapsed,
   IconTile,
   KeyValueList,
   MoreLink,
@@ -38,12 +39,14 @@ import {
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
-import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
+import { MemberPhoto } from "../../components/agent-avatar.tsx";
+import { useAgentManagers } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
 import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { useSessionRowStatus } from "../session-overview.tsx";
+import { useWaits } from "../home-todos.tsx";
+import { useSessionRowStatus, WaitWords } from "../session-overview.tsx";
 import { sessionCountsQuery } from "../sessions.tsx";
 import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
 import {
@@ -83,8 +86,10 @@ type Reading = string | { readonly missing: string } | undefined;
  * The counts hold only the sessions the viewer may read, as the list does.
  */
 function Figures({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
+  const now = useMinute(true);
+  const waits = useWaits(now, true, agentId);
   const counts = useQuery(sessionCountsQuery(client, { agent_id: agentId }));
   const count = (status: "running" | "needs_input"): Reading =>
     counts.isError
@@ -98,7 +103,6 @@ function Figures({ agentId }: { readonly agentId: string }) {
       <Figure
         label={t("agent.glance.running")}
         value={count("running")}
-        note={t("agent.glance.runningNote")}
         link={
           <Link
             to="/sessions"
@@ -109,7 +113,15 @@ function Figures({ agentId }: { readonly agentId: string }) {
       <Figure
         label={t("agent.glance.waiting")}
         value={count("needs_input")}
-        note={t("agent.glance.waitingNote")}
+        note={
+          waits.known && waits.oldest ? (
+            <span className="text-(color:--werft-tone-attention-fg)">
+              {t("home.now.oldest", {
+                age: formatElapsed(waits.oldest, locale, now),
+              })}
+            </span>
+          ) : undefined
+        }
         link={
           <Link
             to="/sessions"
@@ -199,7 +211,7 @@ function Figure({
   readonly value: Reading;
   /** A Badge drawn after the figure, about the figure itself. */
   readonly flag?: ReactNode;
-  readonly note: string;
+  readonly note?: ReactNode;
   /** The screen that lists what the figure counts; none for a missing one. */
   readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
 }) {
@@ -244,18 +256,26 @@ function Figure({
   );
 }
 
+const shownTime = (session: SessionSummary) =>
+  session.last_event_at ?? session.created_at;
+
 /** The newest sessions created for this agent that the reader can see. */
 function NewestSessions({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const sessions = useQuery(agentSessionsQuery(client, agentId));
-  const items = sessions.data?.items;
+  // By the time each row shows, which is not what the list is ordered by.
+  const items =
+    sessions.data &&
+    [...sessions.data.items].sort(
+      (a, b) => Date.parse(shownTime(b)) - Date.parse(shownTime(a)),
+    );
   return (
     <Section
       className="min-w-0"
       title={t("agent.sessions.title")}
-      actions={
-        <MoreLink asChild size="control">
+      badge={
+        <MoreLink asChild size="control" arrow>
           <Link to="/sessions" search={{ agent_id: agentId }}>
             {t("agent.sessions.all")}
           </Link>
@@ -303,18 +323,16 @@ function NewestSessions({ agentId }: { readonly agentId: string }) {
 
 function RecentSession({ session }: { readonly session: SessionSummary }) {
   const { t, locale } = useI18n();
-  const { dot, status, detail } = useSessionRowStatus(session, useMinute(true));
+  const { dot, status, detail, wait } = useSessionRowStatus(
+    session,
+    useMinute(true),
+  );
   const name =
     session.title ??
     (session.title_deleted_at
       ? t("session.sourceDeleted")
       : shortSessionId(session.id));
-  const when = (
-    <TableTime
-      value={session.last_event_at ?? session.created_at}
-      locale={locale}
-    />
-  );
+  const when = <TableTime value={shownTime(session)} locale={locale} />;
   return (
     <TableRow>
       <TableCell summary={when}>
@@ -330,6 +348,7 @@ function RecentSession({ session }: { readonly session: SessionSummary }) {
       </TableCell>
       <TableCell variant="nowrap" keepOnPhone={true}>
         <StatusText status={dot}>{status}</StatusText>
+        <WaitWords wait={wait} />
         {detail}
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
@@ -352,14 +371,14 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
     ...agentUsageQuery(client, agent.id),
     enabled: manages,
   }).data;
-  const names = useAgentManagerNames(agent.id);
+  const managers = useAgentManagers(agent.id);
   const members = admins?.managing_team?.member_names.length;
   return (
     <Section
       className="min-w-0"
       title={t("agent.people.title")}
-      actions={
-        <MoreLink asChild size="control">
+      badge={
+        <MoreLink asChild size="control" arrow>
           <Link
             to="/agents/$id"
             params={{ id: agent.id }}
@@ -385,9 +404,31 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
                     count: members,
                   }),
           },
-          ...(names === ""
+          ...(managers.people.length === 0
             ? []
-            : [{ label: t("agentAdmins.title"), value: names }]),
+            : [
+                {
+                  label: t("agentAdmins.title"),
+                  value: (
+                    <span className="flex flex-wrap gap-x-4 gap-y-1">
+                      {managers.people.map(({ name, photo }) => (
+                        <span
+                          key={name}
+                          className="inline-flex min-w-0 items-center gap-1.5 *:first:size-5"
+                        >
+                          <MemberPhoto name={name} photo={photo} />
+                          <span className="min-w-0">{name}</span>
+                        </span>
+                      ))}
+                      {managers.more === 0 ? null : (
+                        <span className="text-subtle-foreground">
+                          {t("agent.people.more", { count: managers.more })}
+                        </span>
+                      )}
+                    </span>
+                  ),
+                },
+              ]),
           // `audience_limited` is another thing: whom a shared session reaches.
           ...(usage === undefined
             ? []
@@ -487,7 +528,12 @@ function Connections({ agentId }: { readonly agentId: string }) {
   ] as const;
   return (
     <Section className="min-w-0" title={t("agent.connections.title")}>
-      <RowList variant="joined" aria-label={t("agent.connections.title")}>
+      <RowList
+        variant="joined"
+        framed={false}
+        className="[&>li]:border-b [&>li]:px-0"
+        aria-label={t("agent.connections.title")}
+      >
         {rows.map(({ tab, name, icon, read, state, note }) => {
           const { dot, text } = read.isError ? unread : state;
           const meta = note.filter(Boolean).join(" · ");

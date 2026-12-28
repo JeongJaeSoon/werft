@@ -255,7 +255,11 @@ function* printerSettings(bytes: Uint8Array): Generator<Uint8Array> {
 export async function scanFile(
   file: { name: string; bytes: Uint8Array },
   by: {
-    finds: (text: string) => boolean;
+    /**
+     * Whether a text, of the file `name` when it is one, keeps the file from
+     * being sent. Throws when it could not be checked.
+     */
+    finds: (text: string, name?: string) => boolean;
     pdfText: PdfText;
     /** As `performance.now()` counts. */
     deadline: number;
@@ -267,8 +271,10 @@ export async function scanFile(
   let left = bounds.unpackedBytes;
   let parts = 0;
   let secret = false;
+  // Of the file whose contents are read; none while a name itself is.
+  let name: string | undefined;
   const found = (seen: string) => {
-    if (!by.finds(seen)) return;
+    if (!by.finds(seen, name)) return;
     secret = true;
     throw new Error("The file has a secret value");
   };
@@ -334,10 +340,12 @@ export async function scanFile(
       await look(cut(words.replace(/[\r\n\f]+/g, "")));
     } else if (["PK\x03\x04", "PK\x05\x06"].includes(text(bytes, 0, 4))) {
       for (const part of zipParts(bytes)) {
+        name = undefined;
         await look([part.name]);
         const whole = part.deflated
           ? await unpack(inflateRaw, part.packed)
           : part.packed;
+        name = part.name;
         await visit(whole, depth + 1);
       }
     } else if (text(bytes, 0, 3) === "\x1f\x8b\x08") {
@@ -353,6 +361,7 @@ export async function scanFile(
 
   try {
     await look([file.name]);
+    name = file.name;
     await visit(file.bytes, 0);
     return "clear";
   } catch {

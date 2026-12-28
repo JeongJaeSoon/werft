@@ -9,7 +9,7 @@ outcome: "Install a production server from the published chart"
 
 ## What you will do [#무엇을-하게-되나]
 
-Cluster installation operators install a production Werft server on Kubernetes using the published Helm chart and verify readiness. Prepare PostgreSQL and a persistent S3-compatible bucket outside the chart, and treat chart installation success separately from session checkpoint restoration.
+Install a production Werft server on a Kubernetes cluster with the published Helm chart and check readiness. Prepare PostgreSQL and a persistent S3-compatible bucket separately. An installed chart does not confirm that session data can be restored, so check a restore separately.
 
 ## Before you begin [#준비물]
 
@@ -21,17 +21,19 @@ Cluster installation operators install a production Werft server on Kubernetes u
 | S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
 | External network | Anonymous pull of chart and images from `ghcr.io` |
 
-A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, set `config.aws.endpointUrl` and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
+On a CNI that does not enforce NetworkPolicy, workers are not isolated. Under the default protection mode `locked`, the api refuses to start if the bucket differs from the settings above. For a non-AWS endpoint, set `config.aws.endpointUrl` and check [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for how to choose the chart and images.
 
-The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store).
+The chart does not create PostgreSQL, the object store, the Secret, or a Git server. The scheduler creates a worker Pod for each session. The published images cover both `linux/amd64` and `linux/arm64`. Workers must be able to reach the repository URLs in the settings document through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) sets up the database and object store too.
 
-The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
+The examples below assume that both the namespace and the release are named `werft`. If the release name does not contain `werft`, the fullname becomes `<release>-werft`, so replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` with the real values. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare the [access path](/run-server/self-hosting/access) for opening the console remotely.
+
+Before you start, check that `kubectl config current-context` and `KUBECONFIG` point at the target cluster. `helm` reads `KUBECONFIG` (or `~/.kube/config`), so on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` in a root shell.
 
 ### Clusters with a service mesh (Istio) [#service-mesh]
 
-On a cluster without Istio there is nothing to do. The labels below have no effect. You only need a CNI that enforces NetworkPolicy.
+On a cluster without Istio there is nothing to do, and the labels below have no effect.
 
-On a cluster with sidecar injection or ambient mode turned on, the chart and the scheduler put `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels on the Pods below, which keeps them out of the mesh. Both are set as Pod labels only, never as annotations. A Pod label wins over the namespace's injection setting, so you do not need to change the namespace. Both labels are needed because each mode reads a different one. Ambient mode does not look at `sidecar.istio.io/inject`, so in an ambient namespace a Pod with only `inject: "false"` still joins ztunnel.
+On a cluster with sidecar injection or ambient mode turned on, the chart and the scheduler put the `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels on the Pods below to keep them out of the mesh. A Pod label wins over the namespace's injection setting, so you do not need to change the namespace, and no annotation is used. Each mode reads a different label, so both are needed. Ambient mode does not look at `sidecar.istio.io/inject`, so a Pod with only `inject: "false"` still joins ztunnel.
 
 The supported Istio is 1.31 or later (the officially supported releases). `istio.io/dataplane-mode: none` is available from Istio 1.22. Based on the Istio documentation as of 2026-12-20: [sidecar injection labels](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/), [supported releases](https://istio.io/latest/docs/releases/supported-releases/), [taking a Pod out of ambient](https://istio.io/latest/docs/ambient/usage/add-workloads/), [dataplane modes overview](https://istio.io/latest/docs/overview/dataplane-modes/), [1.22 change notes](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/).
 
@@ -45,20 +47,20 @@ The supported Istio is 1.31 or later (the officially supported releases). `istio
 | The migrate, upgrade check and cut-turn-retry-since Jobs, the checkpoint-gc, session-archive and session-purge CronJobs | A classic sidecar keeps the Pod alive after its work ends, so the hook fails at its deadline and the install or upgrade fails with it. |
 | Worker image pre-pull | Not a hook but a DaemonSet that always runs. The sidecar's `istio-init` asks for `NET_ADMIN`, which Pod Security may refuse, and every node gets a sidecar's resources. |
 
-The api, scheduler, reconciler, slack and metrics Pods get no such label. They follow the namespace's setting.
+The api, scheduler, reconciler, slack and metrics Pods do not get this label. They follow the namespace's setting.
 
-Three things follow from keeping these Pods out of the mesh.
+Operators should know three things about the Pods outside the mesh.
 
 - **Observability**: the Pods outside the mesh (workers, egress proxy, response server, hook Jobs, CronJobs, image pre-pull) do not appear in Istio telemetry (metrics, traces, access logs) or in the Kiali graph.
-- **Transport encryption**: the worker to egress proxy to api path is plaintext, not mesh mTLS. A policy that requires mTLS between all Pods does not cover it.
-- **mTLS on the database and object store**: the hook Jobs outside the mesh (migrate, upgrade check, cut-turn-retry-since) and the CronJobs (checkpoint-gc, session-archive, session-purge) send plaintext to the database and the object store. If an in-cluster database or object store is inside the mesh with mTLS STRICT, that connection is refused and the install and upgrade fail. Create a PeerAuthentication that sets only that port of that service to PERMISSIVE or, in sidecar mode, take the port out of inbound interception (`traffic.sidecar.istio.io/excludeInboundPorts`). A database or object store outside the cluster (a managed service) is not affected.
+- **Transport encryption**: the worker → egress proxy → api path is plaintext, not mesh mTLS. If a policy requires mTLS between all Pods, this path is an exception to it.
+- **mTLS on the database and object store**: the hook Jobs outside the mesh (migrate, upgrade check, cut-turn-retry-since) and the CronJobs (checkpoint-gc, session-archive, session-purge) send plaintext to the database and the object store. If an in-cluster database or object store is inside the mesh with mTLS STRICT, the connection is refused and the install and upgrade fail. Create a PeerAuthentication that sets only that port of that service to PERMISSIVE or, in sidecar mode, take the port out of inbound interception (`traffic.sidecar.istio.io/excludeInboundPorts`). A database or object store outside the cluster (a managed service) is not affected.
 
-If the release namespace itself is subject to sidecar injection or ambient, the chart's NetworkPolicy (on by default) blocks the mesh's own traffic. This was observed on a kind cluster running Istio 1.31.6.
+If the release namespace itself is subject to sidecar injection or ambient, the chart's NetworkPolicy (on by default) blocks the mesh's traffic. We confirmed this on a kind cluster running Istio 1.31.6.
 
 - **Sidecar mode**: the slack Pod's egress policy (`<fullname>-slack-egress`) opens only DNS (53), `443` and the database port. The slack Pod's sidecar cannot reach istiod on `15012`, so the Pod never becomes Ready.
 - **Ambient mode**: the slack Pod cannot send to ztunnel's HBONE port `15008`. The api's NetworkPolicy does not admit connections on `15008` either, so connections to the api from inside the mesh are blocked.
 
-The recommended fix is to take the release namespace out of sidecar injection and ambient: remove the injection label (`istio-injection`, `istio.io/rev`) and the `istio.io/dataplane-mode` label from the namespace. The list below then does not apply. Alternatively, add a NetworkPolicy of your own that opens only those ports (`15012`, `15008`). Keeping the five Pods api, scheduler, reconciler, slack and metrics inside the mesh is not supported yet (follow-up D1).
+We recommend taking the release namespace out of sidecar injection and ambient. Remove the injection label (`istio-injection`, `istio.io/rev`) and the `istio.io/dataplane-mode` label from the namespace, and you can skip the api list below. Otherwise, add your own NetworkPolicy that opens only those ports (`15012`, `15008`). Keeping all five Pods (api, scheduler, reconciler, slack, metrics) inside the mesh is not supported yet.
 
 If the api is inside the mesh, check the following.
 
@@ -95,7 +97,7 @@ spec:
       mode: PERMISSIVE
 ```
 
-Do not add a NetworkPolicy that opens istiod or DNS to workers to keep a sidecar alive. NetworkPolicies add up, so the worker's DNS path opens with it, and the isolation check judges it reachable.
+Do not add a NetworkPolicy that opens istiod or DNS to workers to keep a sidecar alive. NetworkPolicies add up, so the worker's DNS path opens too, and the isolation check returns `reachable`.
 
 ## Steps [#단계]
 
@@ -109,7 +111,7 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-Confirm `images` prints `digest` values for `controlHost` and `egressProxy` along with the `workers` list (including the Claude worker). Do not copy these into per-install values—doing so overrides future chart updates. To deploy only a single worker image, set `images.workers: []` and `images.worker` (repository, digest, runtime) from the chart's `files/release-images.json`, and follow the single-image procedure in [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+`images` must show the `digest` values of `controlHost` and `egressProxy` and the `workers` list (including the Claude worker). Do not copy these into per-install values; they would override the new list when you move to the next chart. To deploy only a single worker image, set `images.workers: []` and `images.worker` (repository, digest, runtime) from that chart's `files/release-images.json` in values, and upgrade with the single-image procedure in [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
 ### 2. Namespace and Secret [#2-namespace와-secret]
 
@@ -123,7 +125,7 @@ Create the Secret from a `0700` directory with one file per key (named after the
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > System > AI models > Add connection**.
+`PLATFORM_SECRET_KEY` is the key that encrypts stored credentials, and Pods do not start without it. To sign S3 requests with IRSA, omit both AWS keys and set `secrets.objectStoreKeys: false` and `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret; enter them after install in **Settings > System > AI models > Add connection**.
 
 ```bash
 kubectl create namespace werft
@@ -134,7 +136,7 @@ Keep the Secret directory at mode `0700` and its files readable only by the oper
 
 ### 3. Per-install values [#3-설치별-values]
 
-Place per-install configuration in a single `values-<installation>.yaml` file with a unique `installationId` and checkpoint bucket (keep the chart's default `images.*` digests).
+Put per-install values in a single `values-<installation>.yaml`. Set an `installationId` and a checkpoint bucket that no other installation uses, and leave the `images.*` digests at the chart's defaults.
 
 ```yaml
 installationId: werft-main
@@ -143,11 +145,11 @@ config:
     bucket: <bucket>
 ```
 
-The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install. Bring those of another installation over with **Settings > System > Export & import**. Check `helm show values` for all defaults.
+`config.aws.region` defaults to `ap-northeast-1`; set it for another region. Set model connections, repositories, MCP servers, and limits in the web console after install, and bring those of another installation over with **Settings > System > Export & import**. The API opens the provider, repository, and bucket hosts from these settings, so there is no address to allow yourself. See `helm show values` for all defaults.
 
-Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
+Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so the number of concurrent sessions is roughly node allocatable / `worker.memoryMb`. On a single node with 16GiB allocatable, that is about two. For small nodes, see the values examples in [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치). The `helm` NOTES after install show the same calculation.
 
-Set the console's public origin under `api.extraEnv` as `CONSOLE_ORIGIN` (`scheme://host[:port]`): the Ingress host for an AWS internal ALB, or the reverse proxy address from [step 5](#5-aws-밖-클러스터의-콘솔-접속) on other clusters.
+Set the console's public origin under `api.extraEnv` as `CONSOLE_ORIGIN` (`scheme://host[:port]`): the Ingress host if you open the console through an Ingress, or otherwise the reverse proxy address from [step 5](#5-aws-밖-클러스터의-콘솔-접속).
 
 ```yaml
 api:
@@ -155,11 +157,11 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Connections & tools > App integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
+Installing and signing in work without it. You cannot, however, start Slack app creation, Slack or GitHub account linking, GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, or MCP OAuth connect and re-auth. Slack event URLs are also derived from this value, so use an https origin if events arrive at the console address. If they arrive at another public entrance, an admin saves its https address under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). To change the value after install, rerun the step 4 command with the same `VERSION`.
 
 #### Availability settings (optional) [#가용성-설정선택]
 
-The chart can create a HorizontalPodAutoscaler (HPA) for the api, PodDisruptionBudgets (PDB) for the api and the egress proxy, and zone and node spreading for both Deployments. All are off by default, and while they are off the render is the same as a chart without these values. `values-aws.example.yaml` turns them all on. These are the defaults when on:
+The chart can create a HorizontalPodAutoscaler (HPA) for the api, PodDisruptionBudgets (PDB) for the api and the egress proxy, and zone and node spreading for both Deployments. All are off by default, and `values-aws.example.yaml` turns them all on. These are the defaults when on:
 
 ```yaml
 api:
@@ -181,11 +183,11 @@ egressProxy:
     enabled: true
 ```
 
-- **api autoscaling** (`api.autoscaling`): when the api Pods' average CPU use goes above `targetCPUUtilizationPercentage`% of `api.resources.requests.cpu` (default `250m`), the HPA adds Pods up to `maxReplicas`, and removes them down to `minReplicas` when it falls. The cluster needs a metrics API (metrics-server). When on, the Deployment carries no `replicas` and the HPA sets the count, so `api.replicas` is not read. The upgrade that turns it on can drop the api to one Pod until the HPA raises it back to `minReplicas`, so turn it on at a quiet time. The 70% default is not a measured value; tune it from the api's CPU in operation.
-- **api stop wait**: on a stop signal the chart's api Pod sleeps 5 seconds in a `preStop` hook before it stops, and `terminationGracePeriodSeconds` is `55`. The pause keeps a connection that arrives before the Pod leaves the Service from hitting an already closed listener. The HPA takes an api Pod down on every scale-in, so turn `api.autoscaling` on only with a chart that has this `preStop`. If you set `api.terminationGracePeriodSeconds` yourself, do not go below `55`.
+- **api autoscaling** (`api.autoscaling`): when the api Pods' average CPU use goes above `targetCPUUtilizationPercentage`% of `api.resources.requests.cpu` (default `250m`), the HPA adds Pods up to `maxReplicas`, and removes them down to `minReplicas` when it falls. The cluster needs a metrics API (metrics-server), and `api.replicas` is not read. The upgrade that turns it on can briefly drop the api to 1 Pod, so turn it on at a quiet time. The 70% default is not a measured value; tune it from the api's CPU in operation.
+- **api stop wait**: on a stop signal an api Pod sleeps 5 seconds in `preStop` before it stops, and `terminationGracePeriodSeconds` is `55`. The pause keeps connections that arrive before the Pod leaves the Service from failing. The HPA takes an api Pod down on every scale-in, so turn `api.autoscaling` on only with a chart that has this `preStop`. If you set `api.terminationGracePeriodSeconds` yourself, do not go below `55`.
 - **Database connections**: the api sizes its pool from `maxReplicas` and the database's `max_connections` ([Database connections](/run-server/self-hosting/reference/database)). Even on a small database each api Pod may open up to 16, so keep `max_connections` at `maxReplicas` × 16 + 68 or more. With `maxReplicas: 4`, that is 132. If it is lower, the api logs a warning when it starts.
-- **PDB** (`podDisruptionBudget`): a node drain (`kubectl drain`) or a cluster autoscaler scale-down evicts at most `maxUnavailable` Pods (an integer of 1 or more) at a time. It does not hold back a rollout or an HPA scale-down. An egress proxy Pod going down does not wait for the worker connections through it; they are cut.
-- **Spreading** (`topologySpread`): Pods prefer an even spread over zones (`topology.kubernetes.io/zone`) and nodes (`kubernetes.io/hostname`) (`ScheduleAnyway`). A Pod still starts when it cannot be spread.
+- **PDB** (`podDisruptionBudget`): a node drain (`kubectl drain`) or the cluster autoscaler evicts at most `maxUnavailable` Pods (an integer of 1 or more) at a time. It does not hold back a rollout or an HPA scale-down. An egress proxy Pod going down cuts the worker connections through it without waiting for them.
+- **Spreading** (`topologySpread`): Pods prefer an even spread over zones (`topology.kubernetes.io/zone`) and nodes (`kubernetes.io/hostname`), but still start when they cannot be spread (`ScheduleAnyway`).
 
 A wrong value (not an integer or 0, `maxReplicas` below `minReplicas`, or the HPA on without `api.resources.requests.cpu`) fails the `helm` render. To turn them on or off, rerun step 4 with the same `VERSION`, then check:
 
@@ -195,7 +197,7 @@ kubectl -n werft get hpa,pdb
 
 ### 4. Install and roll out [#4-설치와-rollout]
 
-Verify DB, S3, Secret, and CNI readiness, then install the chart.
+Once the DB, S3, Secret, and CNI are ready, install the chart.
 
 1. Run Helm install. If it fails with `Kubernetes cluster unreachable: Get "http://localhost:8080/version"`, export `KUBECONFIG` as noted in Before you begin and rerun.
 
@@ -204,11 +206,13 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-The migrate Job updates the schema first, then api, egress-proxy, reconciler, scheduler, and slack deploy together.
+The migrate Job applies the schema first, then api, egress-proxy, reconciler, scheduler, and slack deploy together.
 
-A new install puts the workers in `<release namespace>-workers`. To keep them in the release namespace alone, as before, add `--set worker.namespace.name=werft` (the release namespace's name) to the command above. In a values file, nest it as `name: werft` under `namespace:` under `worker:`, not as a dotted key. The chart then makes no namespace and the worker resources land in the release namespace, but the scheduler Role can read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. So it can start a Pod under another ServiceAccount (IRSA included), and delete the control-plane Pods or create a Pod with their labels to receive the connections their Service routes. The risk list is in the isolation page. See [Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace).
+A new install puts the workers in `<release namespace>-workers`. To keep them in the release namespace alone, add `--set worker.namespace.name=werft` (the release namespace's name) to the command above. In a values file, nest it as `name: werft` under `namespace:` under `worker:`, not as a dotted key.
 
-2. Wait for the migrate Job and each Deployment rollout (omit `slack` if `slack.enabled: false`, and adjust `<release>-werft-…` if your release name does not contain `werft`).
+The scheduler Role can then read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. It can also start a Pod under another ServiceAccount (IRSA included), delete the control-plane Pods, or create a Pod with their labels to receive the connections their Service routes. The risk list is in [Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace).
+
+2. Check that the migrate Job and each Deployment rollout finished. With `slack.enabled: false`, take `slack` out of the loop; if your release name does not contain `werft`, use `<release>-werft-…`.
 
 ```bash
 kubectl -n werft get job werft-migrate
@@ -217,15 +221,15 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) and start over.
+If the first install fails on an image path or pull permission error, fix the values and rerun the same command. If you change a worker image after the Deployments exist, the upgrade checks apply. If there are no sessions yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) and start over.
 
-3. Optional: pre-pull worker images to reduce first-session startup latency (an image is about 750 MB to download and about 1.9 GB unpacked, and is not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
+3. Optional: to start the first session sooner, pull the worker image to the nodes in advance. It is about 750 MB to download and about 1.9 GB unpacked. With `worker.prePull.enabled: true` in values, the chart runs a DaemonSet Pod on every worker node (selected by `worker.nodeSelector` and `worker.tolerations`) to pull the image, and pulls new images on upgrade too.
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-To pre-pull manually on each node instead of using the DaemonSet, list the chart's worker image references and run `crictl pull` with the engine image(s) your installation uses in `<worker-image>` (on k3s use `sudo k3s crictl pull '<worker-image>'`, and prefix `<registry>/` when `images.registry` is set).
+To pull on a node yourself, look up the chart's worker image references with the command below and run `crictl pull` with the reference of the engine your installation uses in place of `<worker-image>` (on k3s use `sudo k3s crictl pull '<worker-image>'`, and prefix `<registry>/` when `images.registry` is set).
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -235,9 +239,29 @@ sudo crictl pull '<worker-image>'
 
 ### 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]
 
-On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). The chart renders the console Ingress (`ingress.console.enabled`) only when `ingress.className` is `alb`; on other clusters (k3s, GKE, etc.), enabling `ingress.enabled` forwards only `/v1`, `/docs`, `/healthz`, and `/readyz` without opening `/`.
+On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). On other clusters (k3s, GKE, etc.), open it through the cluster's Ingress controller, or without an Ingress through a port-forward and a reverse proxy.
 
-Outside AWS, the supported console path runs a persistent loopback port-forward via systemd on a host that can reach the cluster, behind a TLS reverse proxy that blocks `/internal`. Writing a custom console Ingress is unsupported because controllers differ in how they block `/internal` (for example, k3s's default Traefik).
+**Through an Ingress controller.** In your per-install values file, set `ingress.className` to the controller's IngressClass name and turn the console on. `kubectl get ingressclass` lists the names (k3s defaults to `traefik`). The chart refuses to render if the name is empty. For controllers other than ALB, only the chart's rendering has been checked; access through a real controller has not been tried.
+
+```yaml
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: <console-host>
+  tls:
+    - hosts: [<console-host>]
+      secretName: <tls-secret>
+  console:
+    enabled: true
+```
+
+- Set `CONSOLE_ORIGIN` in step 3 to `https://<console-host>`. The controller must pass the `Host` header through unchanged.
+- To keep event streams (SSE) from being cut, turn response buffering off and set the idle timeout to at least 300 seconds. How to do so depends on the controller; put any annotations it needs in `ingress.annotations`.
+- Keep this entrance reachable from the internal network only. Open the public entrance that Slack calls separately, as in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기).
+- The workers' `/internal` is served only on port 3200 of `werft-api-internal`, which this Ingress does not point to. After applying, confirm that `curl -si -X POST https://<console-host>/internal/worker/x` returns `404`. Unlike with ALB, api itself answers, so the `content-type` is `application/json`.
+
+**Through a port-forward and a reverse proxy.** Keep a loopback port-forward running under systemd on a host that can reach the cluster, and put a TLS reverse proxy that refuses `/internal` in front of it.
 
 1. Save `/etc/systemd/system/werft-console.service`, replacing `<kubectl>` with the path from `command -v kubectl` and `<kubeconfig>` with your kubeconfig path (`/etc/rancher/k3s/k3s.yaml` on k3s).
 
@@ -257,7 +281,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-`--address 127.0.0.1` binds only to loopback; do not open it in the firewall. Worker `/internal` lives on port 3200 of `werft-api-internal`, unreachable via this Service. If host port 3000 is in use, change both the local `3000` and the proxy upstream together. Keep `Restart=always`: when the api Pod rotates, port-forward logs `error: lost connection to pod` and exits with code 0, so `Restart=on-failure` will not restart it (reconnecting takes at least `RestartSec`'s 5 seconds).
+`--address 127.0.0.1` binds only to loopback; do not open it in the firewall. The worker `/internal` is on port 3200 of `werft-api-internal`, so this Service cannot reach it. If host port 3000 is already in use, change the first `3000` and the proxy upstream together. Keep `Restart=always`. When the api Pod is replaced, the port-forward logs `error: lost connection to pod` and exits with code 0, so `Restart=on-failure` would not restart it. Reconnecting takes at least `RestartSec`'s 5 seconds.
 
 2. Enable the unit and verify loopback `/readyz` returns `200`.
 
@@ -271,11 +295,11 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. On ALB, any other controller, or a standalone proxy, also block requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
+3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy refuses `/internal`, keeps the `Host` header, and turns SSE buffering off. Set `CONSOLE_ORIGIN` in step 3 to this proxy's https origin. This proxy also answers requests whose path contains a backslash (`\`) or `%5C` with `400`. Bun turns backslashes into `/`, so `/x/..\internal/x` can become `/internal/x`.
 
 ### 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
 
-A worker Pod's execution isolation level is one of Light, Standard and Dedicated VM. An agent's default is Standard. Each level runs worker Pods on a different runtime, and Standard can be chosen on any installation, and Dedicated VM needs a VM runtime on the installation.
+A worker Pod's execution isolation level is Light, Standard, or Dedicated VM, and an agent's default is Standard. Each level runs worker Pods on a different runtime. Dedicated VM can be chosen only when the installation has a VM runtime.
 
 | Level | Technical name | What the installation prepares |
 | --- | --- | --- |
@@ -283,13 +307,13 @@ A worker Pod's execution isolation level is one of Light, Standard and Dedicated
 | Standard · gVisor | gVisor (`runsc`). A user-space kernel between the programs and the node kernel | `runsc` and the containerd shim on the nodes, and a RuntimeClass. `worker.runtimeClassName` |
 | Dedicated VM · Kata | A microVM (Kata Containers). One VM and its own kernel per Pod | A node pool that can use KVM, Kata Containers, and a RuntimeClass. `worker.vm.runtimeClassName` |
 
-Standard runs on gVisor when the installation has put a gVisor RuntimeClass in `worker.runtimeClassName`. An installation that has not runs worker Pods on the node's default runtime, as it does today. An installation that already has `worker.runtimeClassName` set behaves the same: the value now means "the runtime of standard-level workers" rather than "the runtime of all workers".
+Standard runs on gVisor only when the installation has a gVisor RuntimeClass in `worker.runtimeClassName`. Left empty, it runs on the node's default runtime. This value applies only to standard-level workers.
 
-Light means no runtime name is set on the Pod, so a worker Pod runs on the node's default runtime. On a cluster whose default runtime has been changed to something other than runc, Light is not runc.
+Light starts on the node's default runtime, with no runtime name. On a cluster whose default runtime was changed to something other than runc, it is not runc.
 
-The workers of an agent at the Dedicated VM level start on the runtime in `worker.vm.runtimeClassName`. If that value is empty but `worker.runtimeClassName` names gVisor, they start under the Standard level's runtime, and the session's screen and the agent's admins' Slack DM say so. With both values empty, such a session waits in line.
+Dedicated VM starts on the runtime in `worker.vm.runtimeClassName`. If that value is empty, it starts on the gVisor in `worker.runtimeClassName`, and the session's screen and a Slack DM to the agent's managers say so. If both values are empty, the session waits in line.
 
-1. The cluster operator prepares the cluster first. The chart does not create a RuntimeClass; it only takes its name. Install gVisor (`runsc`) and its containerd shim (`containerd-shim-runsc-v1`) on the nodes workers run on, register a `runsc` handler with containerd, and create a RuntimeClass pointing at that handler. A managed gVisor node pool such as GKE Sandbox already has both.
+1. Prepare the cluster first. The chart does not create a RuntimeClass; it only takes its name. Install gVisor (`runsc`) and its containerd shim (`containerd-shim-runsc-v1`) on the nodes workers run on, register a `runsc` handler with containerd, and create a RuntimeClass pointing at that handler. A managed gVisor node pool such as GKE Sandbox already has both.
 
 ```yaml
 apiVersion: node.k8s.io/v1
@@ -306,7 +330,9 @@ worker:
   runtimeClassName: gvisor
 ```
 
-The scheduler sets this as `runtimeClassName` on the worker Pod it creates for each session. The isolation check Job's Pod and the response server Pod (turned on with `conversationRuntime.enabled`) start under the same name. The response server Pod never gets the Dedicated VM level's name (`worker.vm.runtimeClassName`). The rest of the chart's Pods (api, egress proxy, scheduler and the others) and the pre-pull DaemonSet stay on the node's default runtime. Running workers are recreated with the new setting, as with any other worker setting change. If the gVisor nodes are tainted, send worker Pods there with the RuntimeClass `scheduling` field, and with pre-pull on, set `worker.nodeSelector` and `worker.tolerations` to match. The response server Pod is placed by the same two values, so gVisor (`runsc`) must be on those nodes. A name the cluster does not have makes worker Pod and response server Pod creation fail, so no session starts and no conversation turn is handled. After turning it on, run one session and check the worker Pod's runtime.
+The scheduler sets this as `runtimeClassName` on the worker Pod it creates for each session. The isolation check Job's Pod and the response server Pod (turned on with `conversationRuntime.enabled`) start under the same name. The response server never gets the Dedicated VM level's name (`worker.vm.runtimeClassName`). The other chart Pods and the pre-pull DaemonSet stay on the node's default runtime. Running workers are recreated with the new setting.
+
+If the gVisor nodes are tainted, send worker Pods there with the RuntimeClass `scheduling` field, and with pre-pull on, set `worker.nodeSelector` and `worker.tolerations` to match. The response server Pod is placed by the same two values, so those nodes need gVisor (`runsc`) too. With a name the cluster does not have, worker Pods and response server Pods are not created, so neither sessions nor conversation turns are handled. After turning it on, run one session and check the worker Pod's runtime.
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -314,7 +340,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
 ```
 
-3. For the Dedicated VM level, put the RuntimeClass name of that runtime in `worker.vm.runtimeClassName`. The cluster operator prepares the node pool that can use KVM, Kata Containers and its RuntimeClass. The RuntimeClass `scheduling` field sends worker Pods to that node pool. The chart does not create a RuntimeClass; it only takes its name. A name the cluster does not have makes worker Pod creation fail at that level, and no session starts. With the value set, on an installation with the scheduler and `isolationCheck.enabled` (on by default) on, the isolation check Job runs once more under this runtime after every install and upgrade (step 3 of Check below). That Job also starts its Pod under the same name, so a wrong name can leave the Job unfinished and fail the install or upgrade.
+3. For the Dedicated VM level, put a RuntimeClass name in `worker.vm.runtimeClassName`. The cluster operator prepares the node pool that can use KVM, Kata Containers, and the RuntimeClass, whose `scheduling` field sends worker Pods to that node pool. With a name the cluster does not have, sessions at that level do not start. On an installation with the scheduler and `isolationCheck.enabled` (on by default) on, the isolation check Job runs once more under this runtime after every install and upgrade (step 3 of Check below). A wrong name can leave that Job unfinished and fail the install or upgrade.
 
 ```yaml
 worker:
@@ -322,35 +348,35 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
-Both names follow the same rules.
+The same rules apply to both names.
 
 - Surrounding whitespace is dropped, and a value that is empty or only whitespace, or `null`, counts as unset.
-- The name left must follow the Kubernetes object name rules (lowercase letters, digits, `-` and `.`, at most 253 characters). Uppercase letters or an invisible character such as U+FEFF fail the render. With this rule the chart and the scheduler read one value as the same name.
-- `worker.vm.runtimeClassName` cannot be the same name as `worker.runtimeClassName`. Setting them equal fails the render. One runtime under two levels leaves the Dedicated VM level no isolation of its own. To fix it, empty `worker.vm.runtimeClassName` or put another RuntimeClass there.
-- Changing the name of one level recreates only the workers of that level with the new setting; workers of the other level stay as they are.
+- The name must follow the Kubernetes object name rules (lowercase letters, digits, `-` and `.`, at most 253 characters). Uppercase letters or an invisible character such as U+FEFF fail the render.
+- The same name in both values fails the render, because the Dedicated VM level would have no isolation of its own. Empty `worker.vm.runtimeClassName` or put another RuntimeClass there.
+- Changing the name of one level recreates only the workers of that level.
 
 On EKS, prepare the nodes like this.
 
-- **Standard · gVisor**: install `runsc` and the containerd shim on the nodes and create a RuntimeClass. The gVisor documentation requires containerd 2.0 or newer. Any instance type works, with or without nested virtualization. It does not work where you cannot install a runtime on the node, such as Fargate.
-- **Dedicated VM · Kata**: needs nodes that can use KVM: an instance with nested virtualization turned on, or a bare metal (`.metal`) instance. In the AWS EC2 User Guide's list as of 2026-12-19, the instances that can use nested virtualization are M7i, M7i-flex, M8i, M8id, M8i-flex, C7i, C7i-flex, C8i, C8id, C8i-flex, R7i, R7iz, R8i, R8id, R8i-flex, X8i, I7i and I7ie, all of them Intel. Turn nested virtualization on when you launch the instance. The guide says to consider bare metal if performance or latency matters.
-- **Not confirmed**: how to turn on nested virtualization in an EKS node group, how slow Kata Containers is on nested virtualization, and any official case of running Kata Containers on EKS nested-virtualization nodes were not confirmed. Check on a test cluster before you decide the node pool.
+- **Standard · gVisor**: install `runsc` and the containerd shim on the nodes and create a RuntimeClass. The gVisor documentation requires containerd 2.0 or newer. Any instance type works, but not a place where you cannot install a runtime on the node, such as Fargate.
+- **Dedicated VM · Kata**: needs nodes that can use KVM: an instance with nested virtualization turned on, or a bare metal (`.metal`) instance. In the AWS EC2 User Guide's list as of 2026-12-19, the instances that can use nested virtualization are M7i, M7i-flex, M8i, M8id, M8i-flex, C7i, C7i-flex, C8i, C8id, C8i-flex, R7i, R7iz, R8i, R8id, R8i-flex, X8i, I7i and I7ie, all of them Intel. Turn nested virtualization on when you launch the instance. Consider bare metal if performance or latency matters.
+- **Not confirmed**: how to turn on nested virtualization in an EKS node group, how fast Kata Containers is on nested virtualization, and any official case of running it that way on EKS. Check on a test cluster before you decide the node pool.
 
 Known limits:
 
-- **Performance**: gVisor handles system calls in a user-space kernel. Work that opens and closes many files (git clone and checkout, package installs, builds) and network throughput are slower than on runc, and each sandbox uses a little more memory.
-- **Some syscalls**: Not every Linux system call or `/proc` and `/sys` entry is implemented (for example io_uring, eBPF, kernel modules). Tools that depend on them fail or behave differently. See the syscall compatibility tables in the gVisor documentation.
-- **Tools in the worker**: git, package installs (npm, pip and so on) and ordinary builds usually work, more slowly. The worker image has no browser; a repository task that starts a browser with its own sandbox may need extra flags. Werft does not detect tools that break when this is on and does not warn in the console, so before turning it on, run a session against a real repository on a test cluster.
-- **Network isolation**: gVisor adds a kernel boundary; it does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
-- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check. A worker turn running on the Dedicated VM level's runtime (Kata Containers) has not been measured either.
+- **Performance**: work that opens and closes many files (git clone and checkout, package installs, builds) and network throughput are slower than on runc, and each sandbox uses a little more memory, because gVisor handles system calls in a user-space kernel.
+- **Some syscalls**: not every Linux system call or `/proc` and `/sys` entry is implemented (for example io_uring, eBPF, kernel modules). Tools that depend on them fail or behave differently. See the syscall compatibility tables in the gVisor documentation.
+- **Tools in the worker**: git, package installs (npm, pip and so on) and ordinary builds usually work, only more slowly. A repository task that starts a browser with its own sandbox may need extra settings. Werft does not detect or report tools that break, so before turning it on, run a session against a real repository on a test cluster.
+- **Network isolation**: gVisor does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn on a real `runsc` or on the Dedicated VM level's runtime (Kata Containers) has not been measured yet, so run one session after turning it on and check.
 
 ### 7. User namespace (optional) [#7-user-namespace선택]
 
-By default, root (uid 0) inside a worker Pod has the same uid as root on the node. With a user namespace on, the uids in the Pod map to unprivileged uids on the node, so a process that escapes the container does not get root on the node. It can be turned on or off independently of gVisor, and it is off by default.
+By default, root (uid 0) inside a worker Pod has the same uid as root on the node. With a user namespace on, it maps to an unprivileged uid on the node, so a process that escapes the container does not get root there. It is turned on or off independently of gVisor, and is off by default.
 
-1. Before turning it on, check that the cluster accepts it. If any of these does not hold, the worker Pod does not start.
+1. Before turning it on, check that the cluster accepts it. If any of these does not hold, the worker Pod stays `Pending` or fails to be created, and no session starts. Neither the chart nor the console checks these conditions for you.
    - **Kubernetes version**: it must support `hostUsers: false` on a Pod (1.30 or newer), and the `UserNamespacesSupport` feature gate must be on in the version you run.
-   - **Container runtime**: containerd or CRI-O with user namespace support. The node kernel and the OCI runtime (runc, crun) must match.
-   - **Volume types**: the volume behind the workspace PVC the worker Pod uses (the StorageClass driver) and the in-memory volumes for `/tmp` and home must support idmapped mounts. A volume that does not has its mount refused.
+   - **Container runtime**: containerd or CRI-O with user namespace support, and a node kernel and OCI runtime (runc, crun) to match.
+   - **Volume types**: the workspace PVC's volume (the StorageClass driver) and the in-memory volumes for `/tmp` and home must support idmapped mounts. A volume that does not has its mount refused.
 
 2. Put it in your values file and rerun the step 4 command with the same `VERSION`. Set it to `false` or remove it to go back. Only the booleans `true` and `false` are accepted; text (`"false"`, `"no"`, or a value given with `--set-string`) fails the render.
 
@@ -359,24 +385,23 @@ worker:
   userNamespace: true
 ```
 
-Only the scheduler takes this value. It sets `hostUsers: false` on the worker Pod it creates for each session, and the isolation check Job (`werft-isolation-check`) that runs after every install and upgrade starts its Pod with the same value. The chart's other Pods (api, egress proxy and the rest) and the pre-pull DaemonSet are unchanged. Running workers are recreated with the new setting when you turn it on or off. The chart does not check the conditions above, so after turning it on, run one session and check that the worker Pod starts and that `hostUsers` is `false`.
+This value goes on the worker Pod the scheduler creates for each session and on the isolation check Job's (`werft-isolation-check`) Pod, as `hostUsers: false`. The other chart Pods and the pre-pull DaemonSet are unchanged. Running workers are recreated when you turn it on or off. Before turning it on, run a session against a real repository on a test cluster. After turning it on, run one session again and check that the worker Pod starts and that `hostUsers` is `false`.
 
 ```bash
 kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,HOST_USERS:.spec.hostUsers
 ```
 
-A Docker Compose install has no such value. Docker's user namespace (`userns-remap`) is a setting of the whole Docker daemon on that host, so it cannot be turned on for one container, and Werft neither turns it on nor off. If you need it, set it on the host by following Docker's documentation, knowing that it affects every container of the daemon and the ownership of existing volumes.
+A Docker Compose install has no such value. Docker's user namespace (`userns-remap`) is a setting of the host's whole Docker daemon, so Werft neither turns it on nor off. If you need it, set it on the host by following Docker's documentation, knowing that it affects every container of the daemon and the ownership of existing volumes.
 
 Known limits:
 
-- **When workers do not start**: if any condition above does not hold, the worker Pod stays `Pending` or fails to be created and no session starts. Werft neither checks the conditions in advance nor warns in the console, so before turning it on, run a session against a real repository on a test cluster.
 - **Scope of isolation**: it only reduces privilege on the node and does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
-- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`, and CI confirms on kind, with crun as containerd's runtime, that a `hostUsers: false` Pod starts and its root maps to a uid other than the node's root. A worker turn running on a real user namespace, the case where it is on together with gVisor, and real clusters such as EKS or GKE have not been measured yet.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`, and CI confirms on kind (with crun as containerd's runtime) that such a Pod's root maps to a uid other than the node's root. A worker turn on a real user namespace, running it together with gVisor, and real clusters such as EKS or GKE have not been measured yet.
 
 ### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
 
-A session whose repository uses docker runs a root docker daemon inside that session's Kata VM. The docker slot is privileged but gets no host device. What that session's tools can read is in [Docker sessions](/run-server/self-hosting/explanation/isolation#docker-session). `worker.vm.docker.enabled: true` lays out where such sessions run. Launching docker sessions is not in yet, so for now a session still starts without docker when this is on.
+A session whose repository uses docker runs a root docker daemon inside that session's Kata VM. The docker slot is privileged but gets no host device. What that session's tools can read is in [Docker sessions](/run-server/self-hosting/explanation/isolation#docker-session). `worker.vm.docker.enabled: true` lays out where such sessions run. Launching docker sessions is not available yet, so for now a session still starts without docker when this is on.
 
 ```yaml
 worker:
@@ -386,10 +411,10 @@ worker:
       enabled: true
 ```
 
-On, the chart draws the following.
+When on, the chart creates the following.
 
-- **A namespace of its own**: `worker.vm.docker.namespace.name`, or `<release namespace>-docker` when empty. Its Pod Security Admission labels are enforce `privileged`, audit and warn `baseline`. With `namespace.create: false` the operator makes that namespace and gives it these labels. It holds a scheduler Role, the worker ServiceAccount and the worker NetworkPolicy. The NetworkPolicy lets out to the egress proxy alone, and draws no direct way to the api even with `networkPolicy.worker.allowDirectGateway` on.
-- **Two rules (ValidatingAdmissionPolicy)**: the docker namespace's policy refuses these Pods, whoever makes them.
+- **A namespace of its own**: `worker.vm.docker.namespace.name`, or `<release namespace>-docker` when empty. Its Pod Security Admission labels are enforce `privileged`, audit and warn `baseline`. With `namespace.create: false` the operator makes that namespace and gives it these labels. It holds a scheduler Role, the worker ServiceAccount and the worker NetworkPolicy. The NetworkPolicy lets traffic out only to the egress proxy, and opens no direct path to the api even with `networkPolicy.worker.allowDirectGateway` on.
+- **Two refusal rules (ValidatingAdmissionPolicy)**: the docker namespace's policy refuses these Pods, whoever makes them.
   - A Pod without `worker.vm.runtimeClassName`, or with another one
   - A Pod without the worker labels
   - A Pod with host network, PID, IPC or a host port
@@ -407,7 +432,7 @@ On, the chart draws the following.
   - A Pod whose init containers are not `docker-disk` alone, or whose `docker-disk` runs another image than the worker container, another command or args than the scheduler's, wider rights than the worker container, env beyond the docker disk size or a mount other than the docker disk at `/disk`, or is a sidecar
 
   The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
-- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. Before dockerd starts, the script stops if it sees a host device or no VM. The chart draws the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the admission rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
+- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. If the script sees a host device or no VM, it stops without starting dockerd. The chart creates the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the refusal rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
 - **Closed networks**: in `worker.vm.docker.image`, change only the registry and keep the digest. A tool that copies the manifest as it is, such as `crane copy`, keeps the digest on the mirror. Werft scans the pinned image for vulnerabilities daily, and changes the tag and the digest together when it moves to a new version.
 
 You need three things.
@@ -419,8 +444,8 @@ You need three things.
 A docker session Pod uses the docker slot's share on top of the worker's. Leave that much room on the nodes.
 
 - **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
-- **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. The `docker-disk` init container, on the worker image with the worker container's rights, makes an XFS image file of `diskMb` on it, and the docker container loop-mounts that file inside the VM. Docker uses no more than the file's size. If the guest kernel cannot mount XFS over loop, the docker container does not start. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
-- **Docker network MTU**: the docker container reads the Pod's `eth0` MTU and gives every network dockerd makes (the default bridge, the networks compose makes) the same value. This covers a Pod network whose MTU is below Docker's default of 1500. If the MTU cannot be read or is not a number, the docker container writes the reason (`no_pod_mtu`) and does not start. A compose network that sets `com.docker.network.driver.mtu` in `driver_opts` keeps its own value; one set above the Pod's MTU is outside this cover.
+- **Docker disk**: a volume made for each Pod and removed with it. Its size is `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system, and it comes from `storageClass` (empty uses the cluster's default). The `docker-disk` init container, on the worker image with the worker container's rights, makes an XFS image file of `diskMb` on it, and the docker container loop-mounts that file inside the VM. Docker uses no more than the file's size. If the guest kernel cannot mount XFS over loop, the docker container does not start. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+- **Docker network MTU**: the docker container reads the Pod's `eth0` MTU and gives every network dockerd makes (the default bridge, the networks compose makes) the same value. This covers a Pod network whose MTU is below Docker's default of 1500. If the MTU cannot be read or is not a number, the docker container writes the reason (`no_pod_mtu`) and does not start. A compose network that sets `com.docker.network.driver.mtu` in `driver_opts` keeps its own value, and one set above the Pod's MTU is not covered.
 
 The chart refuses to render in these cases.
 
@@ -432,26 +457,26 @@ The chart refuses to render in these cases.
 - `worker.vm.docker.enabled` is not `true` or `false` (the text `"true"` is refused too).
 - The cluster can be read and has no such RuntimeClass.
 
-Turned off, or with its namespace renamed, the namespace docker leaves is labelled restricted and stays under the rules. After no worker or workspace is left there, the next upgrade still leaves the namespace, the rules and their bindings: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them once the chart stops drawing them. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it. The namespace, the rules and their bindings stay after uninstall. To remove them all, delete the namespace first, then the rules.
+If you turn it off or rename its namespace, the namespace no longer used is labelled restricted and stays under the refusal rules. The namespace, the rules and their bindings stay after a further upgrade with no worker or workspace left there, and after uninstall: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them. To remove them all, delete the namespace first, then the rules. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it.
 
 #### Isolation check for docker sessions [#docker-gate]
 
-With docker on, the scheduler checks for itself that this cluster keeps docker sessions apart. It starts one Pod in the docker namespace, shaped like a docker session's but with no session credentials or workspace, and deletes it when the check ends. It checks four things.
+With docker on, the scheduler checks for itself that this cluster isolates docker sessions. It starts one Pod in the docker namespace, shaped like a docker session's but with no session credentials or workspace, and deletes it when the check ends. It checks four things.
 
 - The handler of `worker.vm.runtimeClassName` is Kata, and the docker slot runs on another kernel than the node's.
 - The docker slot's start script saw no host device and ran inside a VM.
 - The rules refuse a privileged Pod in the docker namespace and in the worker namespace (server dry run). When another rule such as Pod Security refuses it first, this item does not pass. Do not loosen that rule to make it pass.
 - The Pod gets no IPv6 address. The check covers only clusters whose Pods use IPv4 alone.
 
-The scheduler checks at once when the docker settings change, and once a day otherwise. When it starts, it does not check again if there is a result for the same settings from the last day. Each check creates and deletes one Kata Pod and its disk (`worker.vm.docker.diskMb`, about 8 GiB by default), and may bring up a new node if no Kata node has room. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.
+The scheduler checks at once when the docker settings change, and once a day otherwise. When it starts, it does not check again if there is a result for the same settings from the last day. Each check creates and deletes one Kata Pod and its disk (`worker.vm.docker.diskMb`, about 8 GiB by default), and may bring up a new node if no Kata node has room. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Settings > System > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.
 
 This version has no test yet of what root inside the VM reaches on the network. So no installation passes for now, and docker sessions do not start whatever the check says.
 
-- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, the rules were seen refusing the docker session Pod changed one way at a time, by server dry run. The device resource and DRA lines have not been measured yet. The scheduler's isolation check has not been measured on a real cluster yet, nor on EKS or an IPv6 cluster. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
+- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, we confirmed by server dry run that the rules refuse the docker session Pod changed one way at a time. The device resource and DRA lines have not been measured yet. The scheduler's isolation check has not been measured on a real cluster yet, including EKS and IPv6 clusters. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
 
 ## Verify [#확인]
 
-1. Verify in-cluster api readiness (`/readyz` body with `200`, `/docs` `200`). If readiness fails after 30 attempts, the script stops its own port-forward PID and exits non-zero.
+1. Check api readiness inside the cluster (`/readyz` body with `200`, `/docs` `200`). If it is not ready within 30 attempts, the script stops the port-forward it started and exits non-zero.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -474,23 +499,33 @@ else
 fi
 ```
 
-This checks only an empty installation's readiness and does not prove worker execution or checkpoint restore. Run the checks in [Configure user access](/run-server/self-hosting/access) on your real user path as well.
+This checks only an empty installation's readiness. Check worker execution and checkpoint restore separately, and run the checks in [Configure user access](/run-server/self-hosting/access) on your real user path as well.
 
-2. For step 5's console proxy, confirm `/readyz` returns `200` and `/internal/x` is rejected by the proxy (`application/json` means the request reached api and the proxy rules must be fixed). Follow [Configure user access](/run-server/self-hosting/access) for encoded and dot-segment path checks.
+2. At step 5's console proxy address, check that `/readyz` returns `200` and that the proxy refuses `/internal/x` (`application/json` means the request reached the api, so fix the proxy rules). Follow [Configure user access](/run-server/self-hosting/access) for encoded and dot-segment path checks.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. Read the worker isolation verdict. With the scheduler on, a hook Job runs after every install and upgrade. The standard Job `werft-isolation-check` runs under `worker.runtimeClassName` (the node's default runtime when it is empty), and an installation with `worker.vm.runtimeClassName` set gets the `-vm` Job `werft-isolation-check-vm` as well, which runs once more under that runtime. The two Jobs differ only in the runtime name; the probes and verdicts are the same. Each Job starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector` and `worker.tolerations`, tries the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup; before that it opens one connection to a control address nothing answers, `192.0.2.1:9`), checks whether the cloud metadata address (`169.254.169.254`) answers, and leaves its verdict on the last line of its log. It does not try the internet or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
-   - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe does not test the worker's DNS settings: it tests whether a worker that knows the address could reach the cluster DNS directly, that is, whether the NetworkPolicy blocks that path.
-   - The metadata address gets two AWS IMDS requests and no other. It counts as reached when `PUT /latest/api/token` gets any response, or `GET /latest/meta-data/` gets a 2xx. The log keeps the status codes only; the token and the response content are never read. A node that requires IMDSv2 with a hop limit of `1` answers the GET with `401` and the PUT response never reaches the Pod, so it passes. A pass does not prove the node setting, because a worker NetworkPolicy that blocks the address passes too. The criteria are those of AWS IMDS, so on another cloud such as GCP or Azure a pass tells you nothing about its metadata service. The IPv6 IMDS endpoint of AWS (`fd00:ec2::254`) is not tried.
-   - When the worker namespace (`worker.namespace`; a new install gets `<release namespace>-workers`) is not the release namespace, the Job runs in the worker namespace, under the worker NetworkPolicy there. The release's Service variables are not there. So a hook Job in the release namespace, `werft-isolation-handoff`, takes the Services' addresses when it runs (the egress proxy and the api's three ports), writes them into the ConfigMap `werft-isolation-handoff` of the worker namespace, and the check Job tries those addresses. The render reads nothing from the cluster, so a first install, an upgrade, `helm template` and GitOps are all judged the same way. If no address was handed over, the verdict is `unproven` and the log points at `kubectl -n werft logs job/werft-isolation-handoff`.
-   - An install that has its own NetworkPolicy blocking egress in the release namespace must let the hook Pod (`<fullname>-isolation-handoff`) reach `kubernetes.default` (the API server). If it cannot, the verdict stays `unproven`; the install or upgrade does not fail.
-   - An install moved from the release namespace to a worker namespace keeps the Job from before the move in the release namespace. Its Pod does not count as a worker, so it does not hold up a move; you can delete it.
-   - The hook adds up to about 54 seconds to every upgrade when the metadata address and the node ports are blocked (longer with `imds_open`), so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
-   - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace. Read the `-vm` Job's verdict with the same command and only the Job name changed to `werft-isolation-check-vm`.
+3. Read the worker isolation verdict. With the scheduler on, a hook Job runs after every install and upgrade. The standard Job `werft-isolation-check` runs under `worker.runtimeClassName` (the node's default runtime when it is empty), and an installation with `worker.vm.runtimeClassName` set gets the `-vm` Job `werft-isolation-check-vm` as well, which runs once more under that runtime. The two Jobs differ only in the runtime name; the probes and verdicts are the same.
+
+   Each Job starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector` and `worker.tolerations`, tries the following, and leaves its verdict on the last line of its log. First it opens one connection to a control address nothing answers, `192.0.2.1:9`. It does not try the internet or the database.
+
+   - Does it reach the api's three ports (`3000`, `3100`, `3200`)? With `networkPolicy.worker.allowDirectGateway: true`, `3200` is left out.
+   - Does it reach the cluster DNS (TCP 53 at the resolver's address, and a name lookup)?
+   - Does the cloud metadata address (`169.254.169.254`) answer?
+
+   No verdict stops an install or upgrade. A Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota), however, fails the hook and can fail the release. Turn the check off with `isolationCheck.enabled: false`.
+
+   Keep these in mind when you read the verdict.
+   - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe tests not the worker's DNS settings but whether a worker that knows the address could reach the cluster DNS directly (whether the NetworkPolicy blocks that path).
+   - The metadata address gets only two AWS IMDS requests. It counts as reached when `PUT /latest/api/token` gets any response, or `GET /latest/meta-data/` gets a 2xx. The log keeps the status codes only; the token and the response content are never read. A node that requires IMDSv2 with a hop limit of `1` answers the GET with `401` and the PUT response never reaches the Pod, so it passes. A worker NetworkPolicy that blocks the address passes too, so a pass does not prove the node setting. The criteria are those of AWS IMDS, so a pass tells you nothing about the metadata service of another cloud such as GCP or Azure. The IPv6 IMDS endpoint of AWS (`fd00:ec2::254`) is not tried.
+   - When the worker namespace (`worker.namespace`; a new install gets `<release namespace>-workers`) is not the release namespace, the Job runs in the worker namespace, under the worker NetworkPolicy there. The release's Service variables are not there, so a hook Job in the release namespace, `werft-isolation-handoff`, hands over the Services' addresses (the egress proxy and the api's three ports) when it runs, by writing them into the ConfigMap `werft-isolation-handoff` of the worker namespace. The render reads nothing from the cluster, so a first install, an upgrade, `helm template` and GitOps are all judged the same way. If no address was handed over, the verdict is `unproven` and the log points at `kubectl -n werft logs job/werft-isolation-handoff`.
+   - If you have your own NetworkPolicy blocking egress in the release namespace, let the hook Pod (`<fullname>-isolation-handoff`) reach `kubernetes.default` (the API server). If it cannot, the verdict stays `unproven`; the install or upgrade does not fail.
+   - An install moved from the release namespace to a worker namespace keeps the Job from before the move in the release namespace. Its Pod does not count as a worker, so it does not hold up the move, and you can delete it.
+   - The hook adds up to about 54 seconds to every upgrade (when the metadata address and the node ports are blocked; longer with `imds_open`). In that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
+   - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace. For the `-vm` Job, change only the Job name to `werft-isolation-check-vm`.
    - A hook Job in the release namespace, `werft-isolation-vm`, starts the `-vm` Job as a copy of the standard one and prints its log in helm's output too. When a node has no handler for the RuntimeClass, the install or upgrade fails without waiting for the 240 seconds, and helm's output has a `FAIL     the handler of RuntimeClass <name> is not on node <node>` line. Install that runtime on the nodes worker Pods run on, or correct `worker.vm.runtimeClassName`, and run the step 4 command again. When the Job does not finish within 240 seconds for another reason, the Pod's last warning event follows `did not finish:`. This hook Pod must also reach `kubernetes.default` (the API server); if it cannot, the verdict is `unproven`.
 
 ```bash
@@ -498,7 +533,13 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. It shows "Passed" only when every Job this install or upgrade runs has finished and found everything blocked. One place reached shows "Did not pass", and a Job that has not finished shows "Could not tell". Jobs from before this install or upgrade, and Jobs it no longer runs, do not count. A result from another version shows as "Needs a new check". "Not checked" means no check has run. What was reached is told by name, never by its address in the cluster.
+The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. Read the console's label as below. Jobs from before this install or upgrade, and Jobs it no longer runs, do not count. What was reached is told by name, never by its address in the cluster.
+
+- **Passed**: every Job this install or upgrade runs has finished and found everything blocked.
+- **Did not pass**: at least one place was reached.
+- **Could not tell**: a Job has not finished.
+- **Needs a new check**: the result is from another version.
+- **Not checked**: no check has run.
 
 <a id="isolation-verdict" />
 
@@ -509,15 +550,17 @@ The scheduler reads the result of the finished Jobs and keeps it in the database
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
 | `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. Something in the Pod (a service mesh sidecar, ztunnel) accepted a connection to an address nothing answers (`192.0.2.1:9`), so it cannot tell whether an address was reached; an `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` line says so. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`). If the control address line is there, check that the check Pod and the worker Pods carry the `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels, and the mesh injection settings of their namespace ([Clusters with a service mesh (Istio)](#service-mesh)) |
 
-4. Check the kubelet configuration for every node workers run on (the node pool `worker.nodeSelector` picks). The worker image protects engine memory from tools running as the same user.
+4. Check the kubelet configuration for every node workers run on (the node pool `worker.nodeSelector` picks).
 
 - **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
 
-For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).
+The worker image protects engine memory from tools running as the same user. For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).
 
 ### Read the node port lines [#node-ports]
 
-The isolation check Job of step 3 also tries to connect to the kubelet port `10250` and the ssh port `22` of the node it runs on. Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Kubernetes documentation also says that [traffic between a Pod and the node it runs on is always allowed](https://kubernetes.io/docs/concepts/services-networking/network-policies/). The log has one line per port ahead of the verdict line. These lines change neither the verdict nor the Job's exit code, stop no install or upgrade, and do not print the node's address. Read them even when the verdict is `isolated`. No other port is tried.
+The isolation check Job of step 3 also tries to connect to the kubelet port `10250` and the ssh port `22` of the node it runs on. Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Kubernetes documentation also says that [traffic between a Pod and the node it runs on is always allowed](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+
+The log has one line per port ahead of the verdict line, without the node's address. These lines change neither the verdict nor the Job's exit code and stop no install or upgrade, so read them even when the verdict is `isolated`. No other port is tried.
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
@@ -525,19 +568,21 @@ The isolation check Job of step 3 also tries to connect to the kubelet port `102
 | `ok       node port <port> blocked (no answer)` | No answer within 5 seconds | Nothing |
 | `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. The connection failed at once (as it does both where nothing listens on the port and where the network refuses it), the check ended before trying it, or the check Pod was given no node address | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
 
-If the Job or its Pod is gone and the log cannot be read, run the `helm upgrade --install` command of step 4 again with the same `VERSION`, then read it with the `logs` command above. The Job is made anew by every install and upgrade.
+If the Job or its Pod is gone and the log cannot be read, run the `helm upgrade --install` command of step 4 again with the same `VERSION`, then read it with the `logs` command above. Every install and upgrade creates the Job anew.
 
 ## Troubleshooting [#자주-막히는-곳]
 
-- **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).
-- **Pod/Job failures and CNI isolation**: Use Pod and Job logs to separate missing Secret keys, invalid `installationId`, S3 protection errors, and image pull failures. A CNI without NetworkPolicy enforcement gives no worker isolation, and a fixture chart render does not prove a published chart install.
-- **The api log says `Egress trace ID refused: it is held to another address`**: Workers must reach the egress proxy only through the chart's ClusterIP Service. The proxy binds an attempt's egress trace ID (`egress-trace-…`) to the worker's starting source address and refuses a request that shows it from another one. Only that request is refused: the ID cannot be used from another address, and the worker it is bound to keeps using it. The line names the attempt (`attempt_id`), the bound address (`bound_address`) and the asking address (`asking_address`), once per attempt and asking address in each api process. Exposing the proxy via NodePort or LoadBalancer with `externalTrafficPolicy: Cluster` triggers SNAT that alters the source address, so a worker's own requests are refused too, and several workers seen at one address are not told apart; use `externalTrafficPolicy: Local` only. A refused request opens no [allowed addresses](/agents/network-access). Calling a dual-stack Service by name can also alternate address families, but Werft resolves the proxy to a single ClusterIP in each worker Pod's `hostAliases`, so default installs are unaffected.
-- **Slow api readiness after node reboot**: At startup, api retries for up to 90 seconds waiting for the object store and PostgreSQL, logging `Waiting for the object store before starting` or `Waiting for the database before starting`, then exits with `Refusing to start` if still unreachable so Kubernetes restarts it. Because `kubectl rollout status` can report stale pre-restart success, check `/readyz` directly with [Verify](#확인); if not ready within 30 attempts, retry after a few minutes while inspecting `kubectl -n werft get pods` (including `RESTARTS`) and `kubectl -n werft logs deploy/werft-api`.
+- **Day-one checks**: Right after install, 1 hour later, and before the end of the day, look at `kubectl -n werft get job,deploy,pods,pvc`, the api, scheduler, and reconciler logs, each `--health`, and disk, inode, and PVC headroom. Also check backup failure alerts, the checkpoint GC schedule, key revocation contacts, and provider cost limits (use the real names if your release or namespace differs).
+- **Pod/Job failures and CNI isolation**: Use Pod and Job logs to separate missing Secret keys, invalid `installationId`, S3 protection errors, and image pull failures. A CNI without NetworkPolicy enforcement gives no worker isolation. A fixture chart that renders does not mean the published chart installs.
+- **The api log says `Egress trace ID refused: it is held to another address`**: Workers must reach the egress proxy only through the chart's ClusterIP Service. The proxy binds an attempt's egress trace ID (`egress-trace-…`) to the source address the worker started from, and refuses only the requests that show the ID from another address. The worker at the bound address keeps using it, and a refused request opens no [allowed addresses](/agents/network-access). The line names the attempt (`attempt_id`), the bound address (`bound_address`) and the asking address (`asking_address`), once per attempt and asking address in each api process.
+
+  If you expose the proxy via NodePort or LoadBalancer, use `externalTrafficPolicy: Local` only. With `Cluster`, SNAT changes the source address, so a worker's own requests are refused too, and several workers seen at one address are not told apart. Calling a dual-stack Service by name can also alternate address families, but Werft resolves the proxy to a single ClusterIP in each worker Pod's `hostAliases`, so default installs are unaffected.
+- **Slow api readiness after node reboot**: At startup the api waits up to 90 seconds for the object store and PostgreSQL to answer, logging `Waiting for the object store before starting` or `Waiting for the database before starting`. With no answer in 90 seconds it exits with `Refusing to start` and Kubernetes restarts it. `kubectl rollout status` can report success from the state before that, so check `/readyz` directly with [Verify](#확인). If it is not ready within 30 attempts, retry after a few minutes while watching `kubectl -n werft get pods` (including `RESTARTS`) and `kubectl -n werft logs deploy/werft-api`.
 - **Step 5 console disconnects**: Check `sudo journalctl -u werft-console.service`. Seeing `Forwarding from 127.0.0.1:3000` after `lost connection to pod` confirms it reattached to the new api Pod.
 
 ## Roll back [#되돌리기]
 
-Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
+Do not automatically roll back to a previous revision. After a failed first install, look at the namespace's resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), keeping PVCs and the checkpoints left in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
 
 ## Next steps [#다음에-읽을-곳]
 

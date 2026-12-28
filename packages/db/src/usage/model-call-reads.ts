@@ -34,6 +34,7 @@ import {
   named,
   readPeriod,
   seenInDays,
+  wantedOf,
 } from "./model-call-month.ts";
 import { exchangeNumbered, type Moved, recordset } from "./model-call-parts.ts";
 import {
@@ -108,20 +109,24 @@ const keptByOthers = (reader: ModelCallReader, filter: ModelCallFilter): SQL =>
 export const keptBy = (
   reader: ModelCallReader,
   filter: ModelCallFilter,
-): SQL =>
-  filter.text === undefined
+): SQL => {
+  const wanted = wantedOf(filter);
+  return wanted === undefined
     ? keptByOthers(reader, filter)
-    : sql`${keptByOthers(reader, filter)} AND ${named(reader, filter.text)}`;
+    : sql`${keptByOthers(reader, filter)} AND ${named(reader, wanted)}`;
+};
 
 /** The calls `c` of a period with a text looked for, read from each shelf. */
 const inPeriodOf = async (
   db: Database,
   reader: ModelCallReader,
   period: ModelCallPeriod,
-  { text, ...filter }: ModelCallFilter = {},
-): Promise<SQL> =>
-  sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-    AND ${and(text === undefined ? undefined : named(reader, text), inPlaceOf(filter)) ?? sql`true`}`;
+  filter: ModelCallFilter = {},
+): Promise<SQL> => {
+  const wanted = wantedOf(filter);
+  return sql`${await inReach(db, reader)} AND ${inPeriod(period)}
+    AND ${and(wanted && named(reader, wanted), inPlaceOf(filter)) ?? sql`true`}`;
+};
 
 /** Rows of many shelves as one's: `sums` added up by all their other columns. */
 function tally(sums: readonly string[]) {
@@ -347,7 +352,7 @@ export async function modelCallSummary(
             days ? fromDays(days) : both(cubeOf(calls), waitsOf(calls)),
             days,
           ),
-        { text: filter.text, inPlace: inPlaceOf(filter), onUnlike },
+        { wanted: wantedOf(filter), inPlace: inPlaceOf(filter), onUnlike },
       );
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
@@ -442,7 +447,7 @@ export async function modelCallTook(
       rows: await median(tx, tookOf(calls)),
       unlike: 0,
     }),
-    { text: filter.text, inPlace: inPlaceOf(filter) },
+    { wanted: wantedOf(filter), inPlace: inPlaceOf(filter) },
   );
   return row?.ms ?? null;
 }
@@ -833,7 +838,7 @@ export async function modelCallPage(
   if (inDays) {
     // For one who sees little, a look at each call of the period is long.
     const rows = await oneMoment(db, async (tx) => {
-      const seen = await seenInDays(tx, reader, period, filter.text);
+      const seen = await seenInDays(tx, reader, period, wantedOf(filter));
       return (
         seen &&
         planned<ModelCallRow>(

@@ -12,7 +12,11 @@ import type {
   ModelCallStore,
 } from "@werft-ai/platform";
 import { and, eq, inArray, max, type SQL, sql } from "drizzle-orm";
-import { agentSpans, agentsHiddenFrom } from "../access-control/index.ts";
+import {
+  agentSpans,
+  agentsHiddenFrom,
+  conversationVisibleTo,
+} from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -38,6 +42,8 @@ import {
 import {
   createPartLines,
   type Moved,
+  naming,
+  overlaps,
   partsOfNumber,
   recordset,
   shelvesOf,
@@ -231,7 +237,9 @@ export async function modelCallNames(
   );
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
-        ${servedTitle("s")} AS "sessionTitle", v.channel_name AS "channelName",
+        ${servedTitle("s")} AS "sessionTitle",
+        CASE WHEN v.kind = 'channel' THEN json_build_object(
+          'agentId', v.agent_id, 'channelId', v.channel_id) END AS channel,
         v.kind AS "conversationKind", t.execution_id AS "executionId",
         conversation_calls.conversation_turn_id AS "conversationTurnId",
         (CASE WHEN COALESCE(u.priced_by, conversation_calls.priced_by) = 'unknown' THEN NULL
@@ -302,6 +310,21 @@ export function createPostgresModelCallStore(
 
     agentsHiddenFrom: (workspaceId, viewer) =>
       agentsHiddenFrom(db, workspaceId, viewer),
+
+    channelsCalling: async ({ workspaceId, viewer }, period) =>
+      rowsOf<{ id: string; agentId: string; channelId: string }>(
+        await db.execute(sql`SELECT v.id, v.agent_id AS "agentId",
+            v.channel_id AS "channelId"
+          FROM ${conversations} v
+          WHERE v.workspace_id = ${workspaceId}::uuid AND v.kind = 'channel'
+            AND (EXISTS (SELECT 1 FROM ${modelCalls} c
+                WHERE c.conversation_id = v.id AND ${inPeriod(period)})
+              OR EXISTS (SELECT 1 FROM ${modelCallArchives} a
+                WHERE a.workspace_id = v.workspace_id
+                  AND ${overlaps(period)} AND ${naming(sql`v.id`)}))
+            AND ${conversationVisibleTo(viewer, sql`v.id`)}
+          ORDER BY v.id`),
+      ),
 
     agentSpans: (workspaceId, userId) => agentSpans(db, workspaceId, userId),
 

@@ -46,6 +46,8 @@
 | `conversation_calls` | 비용 | 대화의 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `achievement_judgment_usage` | 비용 | 성과를 판정하는 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `tool_calls` | 도구 | 어느 도구를 불렀고 되었나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
+| `package_versions` | 도구 | 공개 패키지의 어느 버전이 언제 처음, 마지막으로 설치되었나 | 해당 없음 | 설치한 공개 패키지의 버전 |
+| `session_package_versions` | 도구 | 세션이 공개 패키지의 어느 버전을 설치했나 | 지움 | 설치한 공개 패키지의 버전 |
 | `authz_decisions` | 감사 | 누가 무엇을 하려 했고 허락되었나 | 남김 | 권한 판정·도구 감사·바깥 접속 기록 |
 | `authz_decision_repeats` | 감사 | 같은 읽기 허용이 한 시간에 몇 번 더 있었나 | 해당 없음 | 권한 판정·도구 감사·바깥 접속 기록 |
 | `receipts` | 감사 | 명령이 어떻게 되었나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |

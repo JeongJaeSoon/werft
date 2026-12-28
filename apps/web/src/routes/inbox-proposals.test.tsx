@@ -57,16 +57,16 @@ function routes(
 }
 
 const panel = () => screen.findByRole("complementary", { name: "상세" });
+const list = () => screen.getByRole("list", { name: "답할 요청" });
+const rows = () => within(list()).getAllByRole("listitem");
 
 test("a proposal lists in the all and suggestion tabs with when it came", async () => {
   renderAt(
     "/inbox?tab=suggestion",
     routes(() => [proposal(FIRST, "보안 경고")]),
   );
-  const row = await screen.findByRole("row", { name: /보안 경고/ });
-  expect(within(row).getAllByRole("cell")[2]?.textContent).toMatch(
-    /11:02.* 받음$/,
-  );
+  await screen.findByRole("link", { name: /보안 경고/ });
+  expect(rows()[0]?.textContent).toMatch(/11:02.* 받음$/);
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "전체 1",
     "제안 1",
@@ -127,8 +127,8 @@ test("what an older server withholds is neither listed nor counted", async () =>
       NO_AGENTS,
     ),
   );
-  await screen.findByRole("row", { name: /용량 점검/ });
-  expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  await screen.findByRole("link", { name: /용량 점검/ });
+  expect(rows()).toHaveLength(1);
   expect(
     await screen.findByRole("link", { name: "수신함 할 일 1개" }),
   ).toBeTruthy();
@@ -149,7 +149,7 @@ test("start opens the session and its result stays once the row is gone", async 
   const detail = await panel();
   await user.click(await within(detail).findByRole("button", { name: "시작" }));
   await waitFor(() =>
-    expect(screen.queryByRole("row", { name: /보안 경고/ })).toBeNull(),
+    expect(screen.queryByRole("link", { name: /보안 경고/ })).toBeNull(),
   );
   expect(within(detail).getByRole("status").textContent).not.toBe("");
   expect(within(detail).getByRole("heading", { level: 2 }).textContent).toBe(
@@ -329,9 +329,7 @@ for (const [name, button, path, result] of [
     );
     await user.click(screen.getByRole("link", { name: "만료 점검" }));
     release();
-    await waitFor(() =>
-      expect(screen.getByRole("table").textContent).not.toContain("보안 경고"),
-    );
+    await waitFor(() => expect(list().textContent).not.toContain("보안 경고"));
     expect(
       within(await panel()).getByRole("heading", { level: 2 }).textContent,
     ).toBe("만료 점검");
@@ -349,11 +347,11 @@ test("a list that cannot be read again keeps what it showed", async () => {
             next_cursor: null,
           }),
   });
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   fails = true;
   await services.queryClient.invalidateQueries();
   expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
-  expect(screen.getByRole("row", { name: /보안 경고/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /보안 경고/ })).toBeTruthy();
 });
 
 test("the badge stops short while the proposals cannot be read", async () => {
@@ -431,7 +429,7 @@ test("skip drops the row and picks the next", async () => {
     await within(detail).findByRole("button", { name: "넘기기" }),
   );
   await waitFor(() =>
-    expect(screen.queryByRole("row", { name: /보안 경고/ })).toBeNull(),
+    expect(screen.queryByRole("link", { name: /보안 경고/ })).toBeNull(),
   );
   expect(within(detail).getByRole("heading", { level: 2 }).textContent).toBe(
     "용량 점검",
@@ -453,7 +451,7 @@ test("a refused skip leaves the row and says so", async () => {
     await within(detail).findByRole("button", { name: "넘기기" }),
   );
   expect(await within(detail).findByRole("alert")).toBeTruthy();
-  expect(screen.getByRole("row", { name: /보안 경고/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /보안 경고/ })).toBeTruthy();
 });
 
 test("a list cut at the server's page says so and its badge stops short", async () => {
@@ -503,7 +501,7 @@ test("a cut list alone stops the badge short", async () => {
         }),
     }),
   );
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   await waitFor(() => expect(badge()).toContain("1+"));
 });
 
@@ -516,7 +514,7 @@ test("the badge stops short while the docker notices are unread", async () => {
         apiError(500, "INTERNAL", "boom"),
     }),
   );
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   await waitFor(() => expect(badge()).toContain("1+"));
 });
 
@@ -569,7 +567,7 @@ test("what a proposal saw lists its thread, or says it read nothing", async () =
     "/inbox",
     routes(() => [proposal(FIRST, "보안 경고")]),
   );
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   expect((await panel()).textContent).toContain(NOTHING_READ);
   cleanup();
 
@@ -590,7 +588,7 @@ test("what a proposal saw lists its thread, or says it read nothing", async () =
       }),
     ]),
   );
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   const read = await panel();
   expect(read.textContent).toContain("acme/billing");
   expect(read.textContent).not.toContain(NOTHING_READ);
@@ -619,22 +617,16 @@ test("answering the only proposal of its tab moves to a row of the whole list", 
     }),
   );
   const user = await setupUser();
-  await screen.findByRole("row", { name: /보안 경고/ });
+  await screen.findByRole("link", { name: /보안 경고/ });
   await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
   const detail = await panel();
   await user.click(
     await within(detail).findByRole("button", { name: "넘기기" }),
   );
-  await waitFor(() =>
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(
-      2,
-    ),
-  );
+  await waitFor(() => expect(rows()).toHaveLength(1));
   expect((await panel()).textContent).toContain("acme/billing");
   await waitFor(() =>
-    expect(document.activeElement).toBe(
-      within(screen.getByRole("table")).getByRole("link"),
-    ),
+    expect(document.activeElement).toBe(within(list()).getByRole("link")),
   );
 });
 
@@ -654,5 +646,5 @@ test("proposals that cannot be read are said and tried again", async () => {
   const retry = await screen.findByRole("button", { name: "다시 시도" });
   fails = false;
   await user.click(retry);
-  expect(await screen.findByRole("row", { name: /보안 경고/ })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: /보안 경고/ })).toBeTruthy();
 });

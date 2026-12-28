@@ -62,8 +62,8 @@ The worker keeps events queued until the gateway acknowledges them. A `question`
 
 Engine (Claude Code CLI) telemetry is disabled and no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
 
-1. **Engine message scrubbing**: the Claude adapter replaces sensitive key values, `Bearer` token patterns, and named patterns such as `password=` with `[REDACTED]` before creating events. Colon-delimited values (`password: â¦`) or values without a clear delimiter redact the entire text block.
-2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `<redacted>` (re-encoded forms such as base64 are not detected).
+1. **Engine message scrubbing**: before creating events, the Claude adapter replaces only keys and secret values, with `[Hidden key: AWS]` or `[Hidden value]`. A text that could not be checked for secrets is left out, and a sentence saying so takes its place. Of colon-delimited values (`password: â¦`) and those named with `password=`, only the value is hidden.
+2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `[Hidden value]`. It finds them written in base64 or URL encoding too.
 3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line as documented in [Log and event redaction](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
 
 #### Access control and retention [#접근-권한과-보존-기간]
@@ -337,7 +337,7 @@ werft.llm_request werft.tool werft.turn
 
 - **No traces arrive in the collector**: look at the state and the reason under [Monitoring](#모니터링-연동) in the console and press **Send a test**. If it is connected and only some arrive, look at `OTEL_TRACES_SAMPLER`.
 - **It is connected, but data of Slack or the workers is missing**: that process cannot reach the API's ingest address. In a compose file of your own, give `api`, `slack`, `scheduler`, `reconciler` and `egress-proxy` the same `TRACE_INGEST_URL`.
-- **An entire tool result is replaced with `[REDACTED]`**: colon-delimited patterns such as `password: â¦` trigger full-block redaction in the event mapper.
+- **Part of a tool result shows as `[Hidden value]`**: the event mapper hides the value after a name that stands for a secret, such as `password: â¦`. If a sentence saying the text could not be checked stands for all of it, the text was too long (over 32 MiB) or its check ran out of time.
 - **Langfuse password changes do not take effect**: initial credentials are baked when volumes are created; run `down -v` before restarting.
 - **Datadog compose rendering fails**: missing `DD_ENV` or `DD_VERSION` in `/etc/werft/datadog.env` causes `docker compose config` to reject the render.
 - **Duplicate Datadog monitors appear**: edit existing monitors, dashboards, and log pipelines rather than re-running create requests.

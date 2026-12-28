@@ -62,8 +62,8 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 エンジン（Claude Code CLI）自体の telemetry は無効化され、OTel 環境変数はエンジンへ渡されません。イベントには assistant テキスト、ツール入出力、質問・権限要求の入力が含まれ、秘密値は三層でマスクします。
 
-1. **エンジンメッセージ整理**: Claude adapter が機密キー値、`Bearer` トークン形式、`password=` などの名前付き値を `[REDACTED]` に置換してからイベントを作成します。コロン形式（`password: â¦`）や終端が判別できない値はテキスト全体をマスクします。
-2. **claim 秘密値置換**: worker がその attempt に渡された秘密値そのものを検索して `<redacted>` に置換します（base64 などで再エンコードされた値は検出できません）。
+1. **エンジンメッセージ整理**: Claude adapter がキーと秘密の値だけを `[伏せたキー: AWS]` や `[伏せた値]` に置き換えてからイベントを作成します。秘密の値がないか確認できなかった文章は載せず、確認できなかったという文に替えます。コロン形式（`password: â¦`）や `password=` の形で名前の付いた値も、値だけをマスクします。
+2. **claim 秘密値置換**: worker がその attempt に渡された秘密値を検索して `[伏せた値]` に置き換えます。base64 や URL エンコードで書かれた値も見つけます。
 3. **プロセスログマスキング**: API・worker・egress proxy の stdout ログは[ログとイベントのマスク](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)規則（`sanitizeText`）で行単位にマスクします。
 
 #### アクセス権限と保存期間 [#접근-권한과-보존-기간]
@@ -337,7 +337,7 @@ werft.llm_request werft.tool werft.turn
 
 - **トレースがコレクターに届かない**: コンソールの[モニタリング連携](#모니터링-연동)で状態と理由を確認し、**テスト送信**を押します。接続済みなのに一部しか届かない場合は `OTEL_TRACES_SAMPLER` を確認します。
 - **接続済みなのに Slack や worker のデータだけない**: そのプロセスが API の受信アドレスに届いていません。自作の compose ファイルでは、`api`、`slack`、`scheduler`、`reconciler`、`egress-proxy` に同じ `TRACE_INGEST_URL` を入れます。
-- **ツール結果全体がイベントで `[REDACTED]` になる**: `password: â¦` のようなコロン区切り文字列が含まれると、mapper がテキスト全体をマスクします。
+- **ツール結果の一部がイベントで `[伏せた値]` になる**: `password: â¦` のように、秘密を表す名前の後の値は mapper がマスクします。文章全体が確認できなかったという文に替わっている場合は、長すぎる（32 MiB 超）か、時間内に検査が終わらなかった文章です。
 - **Langfuse のパスワード変更が反映されない**: 初期アカウントとパスワードはボリューム作成時に固定されるため、`down -v` でボリュームを消してから再起動してください。
 - **Datadog の compose レンダーが失敗する**: `/etc/werft/datadog.env` に `DD_ENV` または `DD_VERSION` がないと `docker compose config` が拒否します。
 - **Datadog monitor が重複作成される**: 既存の monitor・dashboard・log pipeline を変更する場合は create ではなく update で上書きしてください。

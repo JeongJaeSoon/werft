@@ -53,6 +53,8 @@ import {
   sessionCleanups,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
   turns,
   workspaces,
 } from "../schema.ts";
@@ -423,6 +425,58 @@ test("what is told of a day is the same before and after it is moved, to each re
   for (const [what, answer] of Object.entries(before)) {
     expect([what, after[what]]).toEqual([what, answer]);
   }
+}, 60_000);
+
+test("a channel whose calls were all moved is among those looked for by name, to who may see it", async () => {
+  const it = await world();
+  const { workspaceId, agentId } = it;
+  const installationId = randomUUID();
+  await db
+    .insert(slackInstallations)
+    .values({ id: installationId, workspaceId, appId: "A1", teamId: "T1" });
+  const channel = async (
+    channelId: string,
+    kind: "public_channel" | "private_channel",
+  ) => {
+    const id = randomUUID() as ConversationId;
+    await db.insert(conversations).values({
+      id,
+      workspaceId,
+      agentId,
+      kind: "channel",
+      teamId: "T1",
+      channelId,
+    });
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      installationId,
+      surfaceKind: kind,
+      externalSurfaceId: channelId,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "full",
+    });
+    return id;
+  };
+  const open = await channel("C1", "public_channel");
+  const closed = await channel("C2", "private_channel");
+  const call = await it.call(at(HOUR), { conversationId: open });
+  await it.call(at(HOUR), { conversationId: closed });
+  await moved();
+  const { ann } = it.readers;
+  const next = { since: at(DAY), until: at(2 * DAY) };
+
+  expect(await store.channelsCalling(ann, WHOLE)).toEqual([
+    { id: open, agentId, channelId: "C1" },
+  ]);
+  expect(await store.channelsCalling(ann, next)).toEqual([]);
+  const found = await listed(ann, WHOLE, {
+    text: "a name no call has",
+    channelsNamed: [open],
+  });
+  expect(idsOf(found)).toEqual([call]);
 }, 60_000);
 
 test("a call on the table and one moved of the same day are each counted once", async () => {

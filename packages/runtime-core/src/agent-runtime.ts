@@ -46,8 +46,8 @@ export type CarriedAnswers = {
   }[];
   /**
    * Denied, not answered in time, or allowed by someone who may no longer
-   * approve: refused, asking neither auto mode nor the host, until an input
-   * brings none. Those the run holds itself stand beside them. Counts over
+   * approve: refused, whichever agent makes the call, asking neither auto
+   * mode nor the host, until an input brings none. Those the run holds itself stand beside them. Counts over
    * an allow for the same call.
    */
   refusedCalls?: readonly {

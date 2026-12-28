@@ -168,12 +168,12 @@ export const skillRepositorySkillsKo = {
   "skills.repos.approval.compare": "GitHub에서 바뀐 내용 보기",
   "skills.repos.approval.review": "검토하고 승인",
   "skills.repos.approval.reviewFor": "{name} v{version} 검토하고 승인",
-  "skills.repos.approval.dialogTitle": "{name} v{version}을(를) 승인할까요?",
+  "skills.repos.approval.dialogTitle": "{name} v{version} 버전을 승인할까요?",
   "skills.repos.approval.dialogConsequence":
     "승인하면 이 버전이 현재 버전이 되고, 이 스킬을 쓰는 에이전트의 새 세션이 이 버전을 받습니다. 이미 시작한 세션도 다음 턴부터 이 버전을 받습니다.",
   "skills.repos.approval.confirm": "승인",
   "skills.repos.approval.approving": "승인하는 중…",
-  "skills.repos.approval.approved": "{name} v{version}을(를) 승인했습니다.",
+  "skills.repos.approval.approved": "{name} v{version} 버전을 승인했습니다.",
   "skills.repos.approval.refusal.baseline_changed":
     "자동 검사의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 검사한 뒤 승인합니다.",
   "skills.repos.approval.refusal.repository_changed":

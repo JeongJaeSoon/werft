@@ -58,9 +58,9 @@ function agentRoutes(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: "공개 웹 읽기" })).closest(
-    "section",
-  ) as HTMLElement;
+  (
+    await screen.findByRole("switch", { name: "이 에이전트의 공개 웹 읽기" })
+  ).closest("li") as HTMLElement;
 
 const puts = (calls: readonly { method: string; body?: unknown }[]) =>
   calls
@@ -90,9 +90,9 @@ describe("[보안] public web reading in the console", () => {
       "URL과 query에 내용을 실어",
       "Werft CA를 믿지 않는 도구",
       "세션 안의 curl",
-      "나이 검사를 거치지 않을 수 있습니다",
     ])
       expect(dialog.textContent).toContain(warning);
+    expect(dialog.textContent).not.toContain("나이 검사");
     expect(puts(api.calls)).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "켜기" }));
     await waitFor(() =>
@@ -141,7 +141,7 @@ describe("[보안] public web reading in the console", () => {
       AGENT_TAB,
       agentRoutes({ public_web_read: true, workspace_public_web_read: false }),
     );
-    const lines = await screen.findByRole("list", { name: "막힌 기록" });
+    const lines = await screen.findByRole("table", { name: "막힌 기록" });
     // Once, for the address written as an IP, not for the name beside it.
     expect(
       lines.textContent?.split(

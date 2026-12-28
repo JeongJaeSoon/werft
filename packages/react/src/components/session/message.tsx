@@ -42,13 +42,13 @@ export function Message({
       data-slot="message"
       data-from={from}
       className={cn(
-        "flex w-fit min-w-0 max-w-[85%] flex-col gap-1 rounded-card border px-3 py-2 text-sm",
+        "flex w-fit min-w-0 max-w-[85%] flex-col gap-1 rounded-card border px-3 py-2 text-control leading-5",
         user ? "ml-auto bg-secondary" : "bg-card",
         error && "border-destructive",
         className,
       )}
     >
-      <header className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground text-xs">
+      <header className="flex flex-wrap items-baseline gap-x-2 text-caption text-muted-foreground leading-4">
         <span className="font-medium text-foreground">{author}</span>
         {occurredAt ? (
           <time dateTime={occurredAt}>
@@ -64,7 +64,7 @@ export function Message({
             <span
               data-receipt={receipt.status}
               className={cn(
-                "text-muted-foreground text-xs",
+                "text-caption text-muted-foreground leading-4",
                 receipt.status === "failed" && "text-destructive",
               )}
             >
@@ -72,7 +72,7 @@ export function Message({
             </span>
           ) : null}
           {error ? (
-            <p className="text-destructive text-xs [overflow-wrap:anywhere]">
+            <p className="text-caption text-destructive leading-4[overflow-wrap:anywhere]">
               {error}
             </p>
           ) : null}
