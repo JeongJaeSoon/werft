@@ -112,7 +112,7 @@ export function createSessionShareService(deps: {
       if (!share) throw NOT_FOUND();
       const { audience_teams, ...view } = shareView(share);
       // A key reads no team's name: it is told the ids alone.
-      return caller.subject.principal.kind === "user" && audience_teams
+      return caller.subject.principal?.kind === "user" && audience_teams
         ? { ...view, audience_teams }
         : view;
     },
