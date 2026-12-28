@@ -12,6 +12,7 @@ export const SETTINGS_TRANSFER_KIND_VALUES = [
   "mcp_server",
   "api_connection",
   "egress",
+  "masking_rule",
   "setting",
 ] as const;
 export type SettingsTransferKind =
@@ -31,6 +32,8 @@ export const SETTINGS_LEFT_OUT_VALUES = [
   "bad_address",
   /** A name the platform keeps for itself, or a tool reads its settings from. */
   "bad_name",
+  /** A masking rule the filter cannot use, alone or beside the others. */
+  "bad_rule",
   /** The audit export, on an API without an object store. */
   "object_store_disabled",
   /** A time zone this installation's database does not know. */

@@ -3,6 +3,7 @@
 import type {
   EgressEntryMethod,
   GitHubPackagesAllowEntry,
+  MaskingRuleFile,
   RepositoryCeiling,
   SettingsPlan,
   SettingsTodoItem,
@@ -262,6 +263,12 @@ export function useLineText() {
         ? null
         : t("settingsTransfer.value.tools", { tools: tools.join(", ") });
     }
+    if (line.kind === "masking_rule") {
+      const { regex, blocks_push } = line.value as MaskingRuleFile;
+      return blocks_push
+        ? t("settingsTransfer.value.masking_push", { regex })
+        : regex;
+    }
     if (line.kind !== "egress" && line.kind !== "api_connection") return null;
     const { kind, methods, path_patterns } = line.value as Rules;
     return kind === "block"
@@ -274,7 +281,11 @@ export function useLineText() {
   const value = (line: PlanLine): string =>
     line.kind === "setting"
       ? valueText(line.id, line.value)
-      : [line.address ?? "—", apiText(line), opens(line)]
+      : [
+          line.address ?? (line.kind === "masking_rule" ? null : "—"),
+          apiText(line),
+          opens(line),
+        ]
           .filter((part) => part !== null)
           .join(" · ");
   /** What is here now; null when the reader may not see it. */
@@ -290,6 +301,8 @@ const FIELDS = {
   branch: "settingsTransfer.field.branch",
   methods: "settingsTransfer.field.methods",
   paths: "settingsTransfer.field.paths",
+  regex: "settingsTransfer.field.regex",
+  blocks_push: "settingsTransfer.field.blocks_push",
 } as const satisfies Record<string, MessageKey>;
 
 const REASONS = {
@@ -299,6 +312,7 @@ const REASONS = {
   private_address: "settingsTransfer.why.private_address",
   bad_address: "settingsTransfer.why.bad_address",
   bad_name: "settingsTransfer.why.bad_name",
+  bad_rule: "settingsTransfer.why.bad_rule",
   object_store_disabled: "settingsTransfer.why.object_store_disabled",
   unknown_time_zone: "settingsTransfer.why.unknown_time_zone",
   unknown: "settingsTransfer.why.unknown",

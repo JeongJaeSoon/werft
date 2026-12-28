@@ -5,7 +5,10 @@ import {
   canonicalJsonOfJson,
   type EgressEntryMethod,
   egressFileSchema,
+  type MaskingRuleFile,
   type McpServerFile,
+  maskingRuleFileSchema,
+  maskingRuleNameSchema,
   mcpServerFileSchema,
   mcpServerIdSchema,
   type SettingsNeed,
@@ -497,6 +500,30 @@ const egress: TransferList<EgressEntry> = {
   }),
 };
 
+const maskingRules: TransferList<MaskingRuleFile> = {
+  kind: "masking_rule",
+  parse(document) {
+    const rules = new Map<string, MaskingRuleFile>();
+    for (const [written, value] of recordOf(document.masking_rules)) {
+      const path = `masking_rules.${written}`;
+      const name = parsed(maskingRuleNameSchema, written, path);
+      if (rules.has(name)) throw invalid(path, "two rules have this name");
+      rules.set(name, parsed(maskingRuleFileSchema, value, path));
+    }
+    return rules;
+  },
+  file: (held) => Object.fromEntries(sorted([...held])),
+  address: () => null,
+  differs: (a, b) =>
+    differing({
+      regex: [a.regex, b.regex],
+      blocks_push: [a.blocks_push, b.blocks_push],
+    }),
+  need: () => null,
+  notes: () => [],
+  value: (entry) => entry,
+};
+
 /** By the list's definition id, in the order a plan tells them. */
 export const TRANSFER_LISTS = {
   connections,
@@ -504,6 +531,7 @@ export const TRANSFER_LISTS = {
   mcp_servers: mcpServers,
   api_connections: apiConnections,
   egress,
+  masking_rules: maskingRules,
 } as const;
 export type TransferListId = keyof typeof TRANSFER_LISTS;
 

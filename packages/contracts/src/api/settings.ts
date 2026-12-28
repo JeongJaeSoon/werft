@@ -715,6 +715,15 @@ export const API_SETTING_LISTS = defineSettingLists({
     receipt: "allow_egress_destination",
     move: { file: true },
   },
+  // The company repository's rules stay in its file, which names its own.
+  masking_rules: {
+    ...workspace,
+    table: "masking_rules",
+    identity: "name",
+    applies: "next_turn",
+    receipt: "create_masking_rule",
+    move: { file: true },
+  },
   skills: {
     ...workspace,
     table: "extension_bundles",

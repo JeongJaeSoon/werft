@@ -16,6 +16,9 @@ export const settingsTransferKo = {
   "settingsTransfer.in.mcp_servers.hint": "주소, 로그인 방식, 도구 권한",
   "settingsTransfer.in.api_connections": "API 연결 {count}개",
   "settingsTransfer.in.api_connections.hint": "주소, 메서드와 경로, 인증 방식",
+  "settingsTransfer.in.masking_rules": "가림 규칙 {count}개",
+  "settingsTransfer.in.masking_rules.hint":
+    "화면에서 추가한 규칙의 이름과 정규식. 회사 저장소의 규칙은 들어가지 않습니다.",
   "settingsTransfer.in.settings": "그 밖의 설정 {count}개",
   "settingsTransfer.in.settings.hint":
     "웹 검색, 허용 주소, 보관 기간처럼 기본값에서 바꾼 것",
@@ -73,6 +76,7 @@ export const settingsTransferKo = {
   "settingsTransfer.kind.mcp_server": "MCP 서버",
   "settingsTransfer.kind.api_connection": "API 연결",
   "settingsTransfer.kind.egress": "바깥 접속",
+  "settingsTransfer.kind.masking_rule": "가림 규칙",
   "settingsTransfer.kind.setting": "그 밖의 설정",
   "settingsTransfer.egress.allow": "허용 주소",
   "settingsTransfer.egress.block": "차단 주소",
@@ -106,6 +110,7 @@ export const settingsTransferKo = {
     "사설 네트워크의 주소라 이 설치에서 직접 추가해야 함",
   "settingsTransfer.why.bad_address": "이 설치에서 쓸 수 없는 주소",
   "settingsTransfer.why.bad_name": "Werft나 도구가 따로 쓰는 이름",
+  "settingsTransfer.why.bad_rule": "쓸 수 없는 가림 규칙",
   "settingsTransfer.why.object_store_disabled":
     "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 설치 관리자가 저장소를 연결한 뒤 설정에서 켜세요.",
   "settingsTransfer.why.unknown_time_zone":
@@ -117,6 +122,8 @@ export const settingsTransferKo = {
   "settingsTransfer.field.branch": "기본 브랜치",
   "settingsTransfer.field.methods": "메서드",
   "settingsTransfer.field.paths": "경로",
+  "settingsTransfer.field.regex": "정규식",
+  "settingsTransfer.field.blocks_push": "git push도 막기",
   "settingsTransfer.apply": "{count}개 가져오기",
   "settingsTransfer.applyOnly": "{count}개만 가져오기",
   "settingsTransfer.applying": "가져오는 중…",
@@ -192,6 +199,7 @@ export const settingsTransferKo = {
   "settingsTransfer.value.count": "{value}개",
   "settingsTransfer.value.installed": "GitHub App이 닿는 모든 저장소",
   "settingsTransfer.value.tools": "허용한 도구: {tools}",
+  "settingsTransfer.value.masking_push": "{regex} (git push도 막기)",
   "settingsTransfer.value.api": "GitHub API 주소: {address}",
 };
 
@@ -217,6 +225,9 @@ export const settingsTransferEn: Record<
   "settingsTransfer.in.api_connections": "API connections: {count}",
   "settingsTransfer.in.api_connections.hint":
     "Address, methods and paths, authentication method",
+  "settingsTransfer.in.masking_rules": "Masking rules: {count}",
+  "settingsTransfer.in.masking_rules.hint":
+    "Names and regular expressions of the rules added on the screen. The company repository's rules are not included.",
   "settingsTransfer.in.settings": "Other settings: {count}",
   "settingsTransfer.in.settings.hint":
     "What you changed from the default, such as web search, allowed addresses and retention",
@@ -276,6 +287,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.kind.mcp_server": "MCP server",
   "settingsTransfer.kind.api_connection": "API connection",
   "settingsTransfer.kind.egress": "Outside access",
+  "settingsTransfer.kind.masking_rule": "Masking rule",
   "settingsTransfer.kind.setting": "Other settings",
   "settingsTransfer.egress.allow": "Allowed address",
   "settingsTransfer.egress.block": "Blocked address",
@@ -312,6 +324,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.why.bad_address":
     "This installation cannot use the address",
   "settingsTransfer.why.bad_name": "Werft or a tool keeps this name for itself",
+  "settingsTransfer.why.bad_rule": "This masking rule can't be used",
   "settingsTransfer.why.object_store_disabled":
     "Not imported, because this installation has no file storage. Turn it on in settings after an installation administrator connects one.",
   "settingsTransfer.why.unknown_time_zone":
@@ -323,6 +336,8 @@ export const settingsTransferEn: Record<
   "settingsTransfer.field.branch": "default branch",
   "settingsTransfer.field.methods": "methods",
   "settingsTransfer.field.paths": "paths",
+  "settingsTransfer.field.regex": "regular expression",
+  "settingsTransfer.field.blocks_push": "block git push",
   "settingsTransfer.apply": "Import ({count})",
   "settingsTransfer.applyOnly": "Import only these ({count})",
   "settingsTransfer.applying": "Importing…",
@@ -404,6 +419,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.value.count": "{value}",
   "settingsTransfer.value.installed": "Every repository the GitHub App reaches",
   "settingsTransfer.value.tools": "Allowed tools: {tools}",
+  "settingsTransfer.value.masking_push": "{regex} (also blocks git push)",
   "settingsTransfer.value.api": "GitHub API address: {address}",
 };
 
@@ -429,6 +445,9 @@ export const settingsTransferJa: Record<
   "settingsTransfer.in.api_connections": "API 接続 {count}件",
   "settingsTransfer.in.api_connections.hint":
     "アドレス、メソッドとパス、認証方法",
+  "settingsTransfer.in.masking_rules": "マスキングルール {count}件",
+  "settingsTransfer.in.masking_rules.hint":
+    "画面で追加したルールの名前と正規表現。会社のリポジトリのルールは入りません。",
   "settingsTransfer.in.settings": "その他の設定 {count}件",
   "settingsTransfer.in.settings.hint":
     "Web 検索、許可アドレス、保管期間など、既定値から変えたもの",
@@ -487,6 +506,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.kind.mcp_server": "MCP サーバー",
   "settingsTransfer.kind.api_connection": "API 接続",
   "settingsTransfer.kind.egress": "外部アクセス",
+  "settingsTransfer.kind.masking_rule": "マスキングルール",
   "settingsTransfer.kind.setting": "その他の設定",
   "settingsTransfer.egress.allow": "許可アドレス",
   "settingsTransfer.egress.block": "遮断アドレス",
@@ -520,6 +540,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.why.bad_address":
     "このインストール環境では使えないアドレス",
   "settingsTransfer.why.bad_name": "Werft またはツールが予約している名前",
+  "settingsTransfer.why.bad_rule": "使えないマスキングルール",
   "settingsTransfer.why.object_store_disabled":
     "このインストール環境にファイル保存先がないため、取り込みませんでした。インストール環境の管理者が保存先を接続したあと、設定でオンにしてください。",
   "settingsTransfer.why.unknown_time_zone":
@@ -531,6 +552,8 @@ export const settingsTransferJa: Record<
   "settingsTransfer.field.branch": "デフォルトブランチ",
   "settingsTransfer.field.methods": "メソッド",
   "settingsTransfer.field.paths": "パス",
+  "settingsTransfer.field.regex": "正規表現",
+  "settingsTransfer.field.blocks_push": "git push もブロック",
   "settingsTransfer.apply": "{count}件を取り込む",
   "settingsTransfer.applyOnly": "この{count}件だけを取り込む",
   "settingsTransfer.applying": "取り込んでいます…",
@@ -611,5 +634,6 @@ export const settingsTransferJa: Record<
   "settingsTransfer.value.count": "{value}件",
   "settingsTransfer.value.installed": "GitHub App が届くすべてのリポジトリ",
   "settingsTransfer.value.tools": "許可したツール: {tools}",
+  "settingsTransfer.value.masking_push": "{regex}（git push もブロック）",
   "settingsTransfer.value.api": "GitHub API のアドレス: {address}",
 };

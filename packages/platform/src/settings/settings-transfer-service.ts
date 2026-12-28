@@ -4,6 +4,7 @@ import {
   canonicalJsonOfJson,
   type ExportSettingsResponse,
   type ImportSettingsResponse,
+  type MaskingRuleInput,
   type SettingsExportCounts,
   type SettingsPlan,
   type SettingsTodo,
@@ -34,6 +35,7 @@ import {
   apiAddressesToJudge,
   type JudgedAddress,
   type JudgedAddresses,
+  maskingRulesToJudge,
   planSettingsTransfer,
   readSettingsFile,
   type SettingsFile,
@@ -85,6 +87,11 @@ export function createSettingsTransferService(deps: {
     port: number,
     acknowledgedPrivate: boolean,
   ) => Promise<{ network: "public" | "private" }>;
+  /** Of new masking rules, the names of those that cannot be used here. */
+  unusableMaskingRules: (
+    here: readonly MaskingRuleInput[],
+    added: readonly MaskingRuleInput[],
+  ) => Promise<readonly string[]>;
 }) {
   const { authorization, store, definitions } = deps;
 
@@ -208,7 +215,12 @@ export function createSettingsTransferService(deps: {
     now: Parameters<typeof addressesToJudge>[1],
   ): Promise<JudgedAddresses> {
     const { repositories, egress } = addressesToJudge(file, now);
-    return answersOf([
+    const masking = maskingRulesToJudge(file, now);
+    const unusable =
+      masking.added.length === 0
+        ? []
+        : await deps.unusableMaskingRules(masking.here, masking.added);
+    const addresses = await answersOf([
       ...repositories.map(
         ([id, { url }]): Ask => [
           `repositories:${id}`,
@@ -232,6 +244,12 @@ export function createSettingsTransferService(deps: {
         [...file.lists].flatMap(([listId, entries]) =>
           [...entries].map(([id, entry]) => [listId, id, entry] as const),
         ),
+      ),
+    ]);
+    return new Map([
+      ...addresses,
+      ...unusable.map(
+        (name) => [`masking_rules:${name}`, { leave: "bad_rule" }] as const,
       ),
     ]);
   }

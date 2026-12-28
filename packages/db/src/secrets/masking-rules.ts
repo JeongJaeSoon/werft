@@ -1,8 +1,11 @@
-import type { MaskingRuleId } from "@werft-ai/contracts";
-import type {
-  MaskingRepositoryRecord,
-  MaskingRuleRecord,
-  MaskingRuleStore,
+import { randomUUID } from "node:crypto";
+import type { MaskingRuleFile, MaskingRuleId } from "@werft-ai/contracts";
+import {
+  type MaskingRepositoryRecord,
+  type MaskingRuleRecord,
+  type MaskingRuleStore,
+  type SettingListSection,
+  settingsStale,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { lockManager, userDisplayName } from "../access-control/index.ts";
@@ -122,6 +125,37 @@ async function savedRule(
   if (rule === undefined) throw new Error("the saved rule is not readable");
   return rule;
 }
+
+/** The screen's rules as the settings file moves them; the company file moves itself. */
+export const maskingRulesSection: SettingListSection<Database> = {
+  list: "masking_rules",
+  read: async (tx, workspaceId) =>
+    (await rulesOf(tx, workspaceId)).map(({ name, regex, blocksPush }) => ({
+      id: name,
+      entry: { regex, blocks_push: blocksPush } satisfies MaskingRuleFile,
+      active: true,
+      need: null,
+    })),
+  async write(tx, { principal, workspaceId, userId }, adds) {
+    const store = createPostgresMaskingRuleStore(tx);
+    const receipts: string[] = [];
+    for (const { id: name, entry } of adds) {
+      const receiptId = randomUUID();
+      const added = await store.add({
+        principal,
+        actorUserId: userId,
+        workspaceId,
+        receiptId,
+        setRevision: (await lockedSet(tx, workspaceId)).revision,
+        id: randomUUID() as string as MaskingRuleId,
+        rule: { name, ...(entry as MaskingRuleFile) },
+      });
+      if (added.outcome !== "saved") throw settingsStale();
+      receipts.push(receiptId);
+    }
+    return receipts;
+  },
+};
 
 export function createPostgresMaskingRuleStore(db: Database): MaskingRuleStore {
   /** A rule's receipt: its name and what of it changed, never its pattern. */

@@ -209,6 +209,7 @@ const LISTS = [
   "repositories",
   "mcp_servers",
   "api_connections",
+  "masking_rules",
   "settings",
 ] as const;
 
@@ -230,6 +231,10 @@ const IN = {
   api_connections: {
     title: "settingsTransfer.in.api_connections",
     hint: "settingsTransfer.in.api_connections.hint",
+  },
+  masking_rules: {
+    title: "settingsTransfer.in.masking_rules",
+    hint: "settingsTransfer.in.masking_rules.hint",
   },
   settings: {
     title: "settingsTransfer.in.settings",

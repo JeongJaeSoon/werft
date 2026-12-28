@@ -45,6 +45,7 @@
 | `mcp_servers` | `workspace_mcp_servers` | `workspace.manage` | `next_session` | `create_workspace_mcp_server` | ○ (`sign_in`) |
 | `api_connections` | `api_connections` | `api_connection.manage` | `next_session` | `create_api_connection` | ○ (`key`) |
 | `egress` | `egress_bundles` | `workspace.manage` | `next_call` | `allow_egress_destination` | ○ |
+| `masking_rules` | `masking_rules` | `workspace.manage` | `next_turn` | `create_masking_rule` | ○ |
 | `skills` | `extension_bundles` | `workspace.manage` | `next_session` | `register_extension` | × `has_files` |
 | `skill_repositories` | `skill_repositories` | `workspace.manage` | `next_session` | `register_skill_repository` | × `has_files`, `this_installation` |
 | `achievement_categories` | `achievement_categories` | `achievement_rule.manage` | `next_run` | `create_achievement_category` | × `people_agents` |

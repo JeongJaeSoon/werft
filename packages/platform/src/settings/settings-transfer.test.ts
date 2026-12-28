@@ -4,6 +4,7 @@ import {
   apiConnectionFileSchema,
   defineSettings,
   egressFileSchema,
+  maskingRuleFileSchema,
   mcpServerFileSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -399,6 +400,11 @@ describe("a settings file's plan", () => {
         schema: egressFileSchema,
         reached: ["host", "port"],
         rest: ["kind", "methods[]", "path_patterns[]"],
+      },
+      masking_rules: {
+        schema: maskingRuleFileSchema,
+        reached: [],
+        rest: ["blocks_push", "regex"],
       },
     };
     expect(Object.keys(known).sort()).toEqual(

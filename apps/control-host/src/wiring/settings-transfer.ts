@@ -9,8 +9,10 @@ import {
   createSettingsTransferService,
   type EndpointNetwork,
   type SettingsDocumentStore,
+  unusableRules,
 } from "@werft-ai/platform";
 import { egressDestinationServiceOf } from "../api/egress/egress-destination-routes.ts";
+import { maskingRuleReader } from "./masking-rules.ts";
 import {
   SECTIONS_WITHOUT_OBJECT_STORE,
   SETTING_SECTIONS,
@@ -60,5 +62,7 @@ export function wireSettingsTransfer(deps: {
       network,
       objectStoreUrl,
     }).judge,
+    unusableMaskingRules: (here, added) =>
+      unusableRules(maskingRuleReader, here, added),
   });
 }

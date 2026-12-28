@@ -407,7 +407,10 @@ export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
 export * from "./secrets/key-custody.ts";
-export { createPostgresMaskingRuleStore } from "./secrets/masking-rules.ts";
+export {
+  createPostgresMaskingRuleStore,
+  maskingRulesSection,
+} from "./secrets/masking-rules.ts";
 export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";

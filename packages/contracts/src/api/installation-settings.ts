@@ -33,6 +33,8 @@ export const settingsDocumentSchema = z.discriminatedUnion("version", [
       api_connections: entries.optional(),
       /** The whole workspace's allowed and blocked addresses. */
       egress: z.array(z.record(z.string(), z.unknown())).optional(),
+      /** The masking rules added on the settings screen, by name. */
+      masking_rules: entries.optional(),
       /** Settings of one value that differ from their default, by id. */
       settings: z.record(z.string().min(1), z.unknown()).optional(),
     })
@@ -57,6 +59,7 @@ export const settingsExportCountsSchema = z.strictObject({
   mcp_servers: held,
   api_connections: held,
   egress: held,
+  masking_rules: held,
   settings: held,
 });
 export type SettingsExportCounts = z.infer<typeof settingsExportCountsSchema>;

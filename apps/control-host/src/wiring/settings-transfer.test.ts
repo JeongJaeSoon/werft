@@ -29,6 +29,7 @@ import {
   SecretKey,
   SessionServiceError,
   type SettingSection,
+  unusableRules,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -109,6 +110,18 @@ async function installation(
     reread,
     repositoryNetwork: asked,
     egressAddress: egress.judge,
+    unusableMaskingRules: (here, added) =>
+      unusableRules(
+        {
+          read: async (text) =>
+            text.includes("BAD") ||
+            (text.includes("HALF-A") && text.includes("HALF-B"))
+              ? { kind: "invalid", issues: [] }
+              : { kind: "rules", rules: [] },
+        },
+        here,
+        added,
+      ),
   });
   const count = async (table: string) => {
     const [row] = (
@@ -125,6 +138,7 @@ async function installation(
     mcp: await count("workspace_mcp_servers"),
     api: await count("api_connections"),
     egress: await count("egress_bundle_entries"),
+    masking: await count("masking_rules"),
     receipts: await count("receipts"),
     config: await count("installation_config"),
   });
@@ -312,6 +326,10 @@ const FILE = {
     },
     { kind: "block", host: "ads.example.com", port: 443 },
   ],
+  masking_rules: {
+    "고객 번호": { regex: "HB-[0-9]{6}", blocks_push: false },
+    배포키: { regex: "DEPLOY-[0-9]{12}", blocks_push: true },
+  },
   settings: EVERY_SETTING,
 } satisfies Document;
 
@@ -481,6 +499,7 @@ describe("an import", () => {
       mcp: before.mcp + 2,
       api: before.api + 1,
       egress: before.egress + 2,
+      masking: before.masking + 2,
     });
     expect(after.receipts - before.receipts).toBe(receipt_ids.length);
     const { rows } = (await target.db.execute(
@@ -645,6 +664,36 @@ describe("an import", () => {
       .connections as Document;
     expect(fresh).toBeDefined();
     expect(kept).toEqual(before.connections as Document);
+  });
+
+  test("a masking rule that cannot be used, alone or beside the others, is left out", async () => {
+    const rule = (regex: string) => ({ regex, blocks_push: false });
+    const leftOut = async (masking_rules: Document) => {
+      const plan = await planOf(target, target.owner, {
+        version: 2,
+        masking_rules,
+      });
+      return {
+        add: names(plan.add),
+        leave: plan.leave.map(({ id, reason, fields }) => [id, reason, fields]),
+      };
+    };
+    expect(await leftOut({ good: rule("OK"), bad: rule("BAD") })).toEqual({
+      add: ["masking_rule:good"],
+      leave: [["bad", "bad_rule", []]],
+    });
+    await imported(target, target.owner, {
+      version: 2,
+      masking_rules: { half: rule("HALF-A") },
+    });
+    expect(await leftOut({ other: rule("HALF-B") })).toEqual({
+      add: [],
+      leave: [["other", "bad_rule", []]],
+    });
+    expect(await leftOut({ half: rule("HALF-C") })).toEqual({
+      add: [],
+      leave: [["half", "different", ["regex"]]],
+    });
   });
 
   test("a setting only the primary owner changes is left out for an admin", async () => {

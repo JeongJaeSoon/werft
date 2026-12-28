@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   canonicalJsonOfJson,
+  type MaskingRuleFile,
   type SettingDefinition,
   type SettingsPlan,
   type SettingsPlanAdd,
@@ -45,10 +46,13 @@ export type SettingsFile = {
   source: unknown;
 };
 
-/** What the outside said of an address: its network, or why it is left out. */
+/**
+ * What the outside said of an address, its network or why it is left out; or
+ * that the filter cannot use a masking rule.
+ */
 export type JudgedAddress =
   | { network: "public" | "private" }
-  | { leave: "private_address" | "bad_address" };
+  | { leave: "private_address" | "bad_address" | "bad_rule" };
 /**
  * By `<list>:<id>`, and by `apiAddressKey` for an entry's API address; one not
  * asked about is absent.
@@ -398,5 +402,23 @@ export function addressesToJudge(file: SettingsFile, now: SettingsNow) {
     ]
       .filter(isNew("egress"))
       .filter(([, entry]) => entry.kind === "allow"),
+  };
+}
+
+const maskingRulesOf = (entries: Iterable<readonly [string, unknown]>) =>
+  [...entries].map(([name, entry]) => ({
+    name,
+    ...(entry as MaskingRuleFile),
+  }));
+
+/** The file's new masking rules, and those here that they are used beside. */
+export function maskingRulesToJudge(file: SettingsFile, now: SettingsNow) {
+  const held = now.lists.get("masking_rules") ?? [];
+  const names = new Set(held.map(({ id }) => id));
+  return {
+    here: maskingRulesOf(held.map(({ id, entry }) => [id, entry])),
+    added: maskingRulesOf(file.lists.get("masking_rules") ?? []).filter(
+      ({ name }) => !names.has(name),
+    ),
   };
 }
