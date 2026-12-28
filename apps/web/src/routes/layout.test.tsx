@@ -57,7 +57,10 @@ const agentsRow = (ownerless: number) => ({
   name: `에이전트 관리 관리자가 없는 에이전트 ${ownerless}개`,
 });
 
-const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
+const signedIn = {
+  "GET /v1/auth/me": () => json(200, me()),
+  "PATCH /v1/auth/me": () => new Response(null, { status: 204 }),
+};
 
 // The work side with no agent and no session: the inbox, then each list's
 // heading link and the row that stands for it folded.

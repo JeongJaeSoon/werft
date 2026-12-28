@@ -1,4 +1,11 @@
-import { Alert, AlertDescription, Button, Text } from "@werft-ai/ui";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  type SayAside,
+  SayAsideContext,
+  Text,
+} from "@werft-ai/ui";
 import { X } from "lucide-react";
 import {
   createContext,
@@ -39,12 +46,13 @@ export type NotifyOptions = {
  * A short notice floating over the page bottom. It never takes focus or
  * moves the layout. Each notice mounts a fresh region on `document.body`, so
  * a modal dialog opened earlier has not hidden it from assistive technology.
+ * The answer takes the notice back, if it still shows.
  */
-export type Notify = (text: string, options?: NotifyOptions) => void;
+export type Notify = (text: ReactNode, options?: NotifyOptions) => () => void;
 
 type Current = {
   readonly id: number;
-  readonly text: string;
+  readonly text: ReactNode;
   readonly options: NotifyOptions;
 };
 
@@ -57,10 +65,14 @@ export function useToast(dismissLabel?: string): {
   // out before it is dismissed, and it must not hide that notice either.
   const [held, setHeld] = useState<Current | null>(null);
   const [heldHeight, setHeldHeight] = useState(0);
+  const count = useRef(0);
   const notify = useCallback<Notify>((text, options = {}) => {
     const set =
       options.tone === "error" && options.persistent ? setHeld : setCurrent;
-    set((previous) => ({ id: (previous?.id ?? 0) + 1, text, options }));
+    count.current += 1;
+    const id = count.current;
+    set({ id, text, options });
+    return () => set((now) => (now?.id === id ? null : now));
   }, []);
   const dismiss = useCallback(() => setCurrent(null), []);
   const release = useCallback(() => setHeld(null), []);
@@ -97,19 +109,36 @@ const NotifyContext = createContext<Notify | null>(null);
 
 /**
  * One toast for a whole area, so a notice outlives the screen that raised it
- * (a deleted team's page is gone by the time the list says so).
+ * (a deleted team's page is gone by the time the list says so). What a press
+ * came to is said here too, once it has no button to be said beside. Inside
+ * another it adds nothing: the app has one, so what a screen says stays after
+ * the screen is left.
  */
-export function ToastProvider({
-  dismissLabel,
-  children,
-}: {
+export function ToastProvider(props: ToastProviderProps) {
+  return useContext(NotifyContext) === null ? (
+    <OwnToast {...props} />
+  ) : (
+    props.children
+  );
+}
+
+type ToastProviderProps = {
   readonly dismissLabel: string;
   readonly children: ReactNode;
-}) {
+};
+
+function OwnToast({ dismissLabel, children }: ToastProviderProps) {
   const { notify, toast } = useToast(dismissLabel);
+  const aside = useCallback<SayAside>(
+    (what, kind) =>
+      notify(what, kind === "error" ? { tone: "error", persistent: true } : {}),
+    [notify],
+  );
   return (
     <NotifyContext.Provider value={notify}>
-      {children}
+      <SayAsideContext.Provider value={aside}>
+        {children}
+      </SayAsideContext.Provider>
       {toast}
     </NotifyContext.Provider>
   );
@@ -129,7 +158,7 @@ function Toast({
   onHeight,
   onDone,
 }: {
-  readonly text: string;
+  readonly text: ReactNode;
   readonly options: NotifyOptions;
   readonly dismissLabel: string | undefined;
   /** The height of an error holding the corner; this sits above it. */
@@ -186,7 +215,7 @@ function Toast({
   };
   // The region exists empty first: a live region inserted with its text
   // already in it is not announced by every screen reader.
-  const [shown, setShown] = useState("");
+  const [shown, setShown] = useState<ReactNode>("");
   useEffect(() => {
     const fill = setTimeout(() => setShown(text), 50);
     const done = persistent

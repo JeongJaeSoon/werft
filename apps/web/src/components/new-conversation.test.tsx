@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { resizeViewport, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  resizeViewport,
+  setupUser,
+  whyNot,
+} from "@werft-ai/ui/test-support/dom";
 import { agentOverviewKo as agentsKo } from "../i18n/agent-overview.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent, workRoutes } from "../test-support/fake-work.ts";
@@ -139,16 +143,12 @@ describe("who sees the session the dialog starts", () => {
 });
 
 describe("the new conversation dialog", () => {
-  test("an empty message sends nothing, says why and puts focus on the box", async () => {
+  test("an empty message is not sent, and the button says why", async () => {
     const { posted } = start();
     const { user, dialog, text } = await openDialog();
     await user.type(text, "   ");
-    await user.click(within(dialog).getByRole("button", { name: "보내기" }));
-    expect(within(dialog).getByText("첫 글을 적어 주세요.").isConnected).toBe(
-      true,
-    );
-    expect(text.getAttribute("aria-invalid")).toBe("true");
-    expect(document.activeElement === text).toBe(true);
+    const send = within(dialog).getByRole("button", { name: "보내기" });
+    expect(await whyNot(user, send)).toBe("첫 글을 적어 주세요.");
     expect(posted()).toEqual([]);
   });
 
@@ -293,9 +293,9 @@ describe("the new conversation dialog", () => {
       answer: () =>
         apiError(409, "CREDENTIAL_UNBOUND", "Release lost a binding"),
     });
-    const { user, dialog, text } = await openDialog();
+    const { user, text } = await openDialog();
     await user.type(text, "요약해 주세요{Enter}");
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "에이전트 관리자에게 문의하세요",
     );
     expect(posted()).toHaveLength(1);
@@ -314,12 +314,12 @@ describe("the new conversation dialog", () => {
             reason_code,
           }),
       });
-      const { user, dialog, text } = await openDialog();
+      const { user, text } = await openDialog();
       const reads = () =>
         api.calls.filter((call) => call.path === "/v1/agents").length;
       const before = reads();
       await user.type(text, "요약해 주세요{Enter}");
-      await within(dialog).findByRole("alert");
+      await screen.findByRole("alert");
       expect(posted()).toHaveLength(1);
       await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
       expect(reads() > before, reason_code).toBe(again);
@@ -333,7 +333,7 @@ describe("the new conversation dialog", () => {
     });
     const { user, dialog, text } = await openDialog();
     await user.type(text, "요약{Enter}");
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(within(dialog).getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(posted()).toHaveLength(2));
     await user.type(text, "!{Enter}");
@@ -354,7 +354,7 @@ describe("the new conversation dialog", () => {
     });
     const { user, dialog, text } = await openDialog();
     await user.type(text, "요약{Enter}");
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(within(dialog).getByRole("radio", { name: /배포 담당/ }));
     await user.click(within(dialog).getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(posted()).toHaveLength(2));
@@ -389,8 +389,9 @@ describe("the new conversation dialog", () => {
     });
     const first = await openDialog();
     await first.user.type(first.text, "요약{Enter}");
-    await within(first.dialog).findByRole("alert");
-    await first.user.keyboard("{Escape}");
+    await screen.findByRole("alert");
+    // The reason first, then the dialog.
+    await first.user.keyboard("{Escape}{Escape}");
     await waitFor(() => expect(first.dialog.isConnected).toBe(false));
     const again = await openDialog();
     // The last refusal is not shown again.

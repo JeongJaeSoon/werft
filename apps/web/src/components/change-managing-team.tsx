@@ -22,6 +22,7 @@ import {
   formatRelativeTime,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Sheet,
   SheetContent,
   Skeleton,
@@ -296,7 +297,7 @@ function ChangeForm({
       ) : (
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
-      {change.error ? <FormError>{refusal(change.error)}</FormError> : null}
+      {change.error ? <RefusalNote>{refusal(change.error)}</RefusalNote> : null}
       <div data-window-foot className="flex flex-wrap gap-2">
         <Button
           type="submit"

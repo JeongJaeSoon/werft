@@ -151,6 +151,7 @@ export const slackEn = {
   "slack.eventsUrl.failed": "Registration failed",
   "slack.eventsUrl.unsent": "Not sent yet",
   "slack.eventsUrl.recheck": "Recheck",
+  "slack.eventsUrl.checking": "Checking with Slack again.",
   "slack.eventsUrl.done": "Slack has checked the Request URL.",
   "slack.eventsUrl.reinstall":
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
@@ -249,7 +250,6 @@ export const slackEn = {
   "slack.proactive.savedOn": "Propose first is on.",
   "slack.proactive.savedOff": "Propose first is off.",
   "slack.channelColumn": "Channel",
-  "slack.listenRefused": "Not saved",
   "slack.reportColumn": "Reports",
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",

@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -30,6 +31,7 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   Text,
   Textarea,
   useEnterSends,
@@ -54,7 +56,6 @@ import {
   published,
   RosterStateDot,
 } from "./agent-state.tsx";
-import { FormError } from "./auth-page.tsx";
 import { reasonCode } from "./refusal.ts";
 
 const emergencyStopped = (agent: AgentListItem) =>
@@ -139,11 +140,14 @@ export function NewConversation({
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [missing, setMissing] = useState<"text" | "agent" | null>(null);
+  const sendButton = useRef<HTMLButtonElement>(null);
   // An answer that never came may still have made the session: the same key
   // and body get that session back.
   const unanswered = useRef<Attempt | null>(null);
-  const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
+  const lengthError =
+    utf8.encode(message).length > MESSAGE_MAX_BYTES
+      ? t("agent.newSession.messageTooLong", { max: MESSAGE_MAX_BYTES / 1024 })
+      : undefined;
   const needle = find.trim().toLocaleLowerCase(locale);
   const listed = needle
     ? agents.filter((agent) =>
@@ -168,7 +172,6 @@ export function NewConversation({
       setFind("");
       setPicked(null);
       setMessage("");
-      setMissing(null);
       unanswered.current = null;
       void queryClient.invalidateQueries(sessionListsFilter(client));
       void queryClient.invalidateQueries(agentSessionListsFilter(client));
@@ -188,20 +191,22 @@ export function NewConversation({
     },
   });
 
+  const withheld = create.isPending
+    ? undefined
+    : agent === undefined
+      ? t("shell.start.needAgent")
+      : message.trim() === ""
+        ? t("shell.start.needText")
+        : lengthError;
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (create.isPending) return;
-    if (message.trim() === "") {
-      setMissing("text");
-      document.getElementById(textId)?.focus();
-      return;
-    }
     // `agent` is startable, so it has active settings to start on.
-    if (agent === undefined) {
-      setMissing("agent");
+    if (withheld !== undefined || agent === undefined) {
+      // Enter in the text: the button says why once it has the keyboard.
+      if (message.trim() !== "") sendButton.current?.focus();
       return;
     }
-    if (tooLong) return;
     const body: CreateBody = {
       agent_id: agent.id,
       message,
@@ -247,10 +252,7 @@ export function NewConversation({
         if (create.isPending) return;
         // Closed by mistake, the message and the key of an unanswered send
         // are still there; only the last notices go.
-        if (next) {
-          setMissing(null);
-          create.reset();
-        }
+        if (next) create.reset();
         setOpen(next);
       }}
     >
@@ -311,10 +313,7 @@ export function NewConversation({
             ) : (
               <RadioGroup
                 value={agent?.id ?? ""}
-                onValueChange={(value) => {
-                  setPicked(value);
-                  setMissing(null);
-                }}
+                onValueChange={setPicked}
                 disabled={create.isPending}
                 aria-labelledby={legendId}
                 // One column no wider than the box: a long description would
@@ -369,34 +368,20 @@ export function NewConversation({
               value={message}
               readOnly={create.isPending}
               aria-describedby={hintId}
-              aria-invalid={missing === "text" || tooLong ? true : undefined}
+              aria-invalid={lengthError ? true : undefined}
               onKeyDown={onTextKey}
-              onChange={(event) => {
-                setMessage(event.target.value);
-                setMissing(null);
-              }}
+              onChange={(event) => setMessage(event.target.value)}
             />
             <FieldDescription id={hintId}>
               {enterSends ? `${t("shell.start.hint")} ` : null}
               {t("shell.start.titleNote")}
             </FieldDescription>
-            <FieldError>
-              {missing === "text"
-                ? t("shell.start.needText")
-                : tooLong
-                  ? t("agent.newSession.messageTooLong", {
-                      max: MESSAGE_MAX_BYTES / 1024,
-                    })
-                  : null}
-            </FieldError>
+            <FieldError>{lengthError}</FieldError>
           </Field>
           <Text variant="sub" data-share-scope={shareScope}>
             {t(shareLineKey(shareScope, agent?.audience_limited === true))}
           </Text>
-          {missing === "agent" ? (
-            <FormError>{t("shell.start.needAgent")}</FormError>
-          ) : null}
-          {error ? <FormError>{error}</FormError> : null}
+          <RefusalNote>{error}</RefusalNote>
           <DialogFooter className="flex-row justify-end">
             <DialogClose asChild>
               <Button
@@ -407,13 +392,15 @@ export function NewConversation({
                 {t("agent.newSession.cancel")}
               </Button>
             </DialogClose>
-            <Button
-              type="submit"
-              disabled={create.isPending}
-              busy={create.isPending && t("shell.start.sending")}
-            >
-              {t("shell.start.send")}
-            </Button>
+            <DisabledReason mode="control" reason={withheld}>
+              <Button
+                ref={sendButton}
+                type="submit"
+                busy={create.isPending && t("shell.start.sending")}
+              >
+                {t("shell.start.send")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -26,11 +26,13 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
   formatSettingLabel,
   LINK_TOUCH_CLASS,
+  RefusalNote,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -48,7 +50,6 @@ import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
 import { published } from "./agent-state.tsx";
-import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import {
   type ChannelPick,
@@ -134,8 +135,10 @@ export function PreviewChat({
   const fieldId = useId();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
+  const lengthError =
+    utf8.encode(message).length > MESSAGE_MAX_BYTES
+      ? t("agent.newSession.messageTooLong", { max: MESSAGE_MAX_BYTES / 1024 })
+      : undefined;
   // An answer that never came may still have started the session; the same
   // key and body get that session back instead of a second one.
   const unanswered = useRef<Attempt | null>(null);
@@ -214,14 +217,14 @@ export function PreviewChat({
   };
   const failure = start.error ?? send.error;
 
+  const withheld = pending
+    ? undefined
+    : message.trim() === ""
+      ? t("agent.newSession.messageRequired")
+      : lengthError;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (pending) return;
-    if (message.trim() === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
+    if (pending || withheld !== undefined) return;
     if (sessionId !== null) {
       const again = unsent.current;
       const followUp =
@@ -306,34 +309,25 @@ export function PreviewChat({
             rows={3}
             value={message}
             readOnly={pending}
-            aria-invalid={blank || tooLong ? true : undefined}
-            onChange={(event) => {
-              setMessage(event.target.value);
-              setBlank(false);
-            }}
+            aria-invalid={lengthError ? true : undefined}
+            onChange={(event) => setMessage(event.target.value)}
           />
-          <FieldError>
-            {blank
-              ? t("agent.newSession.messageRequired")
-              : tooLong
-                ? t("agent.newSession.messageTooLong", {
-                    max: MESSAGE_MAX_BYTES / 1024,
-                  })
-                : null}
-          </FieldError>
+          <FieldError>{lengthError}</FieldError>
         </Field>
         {failure ? (
-          <FormError>{agentRefusal(t, failure, role)}</FormError>
+          <RefusalNote>{agentRefusal(t, failure, role)}</RefusalNote>
         ) : null}
         <div>
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={pending}
-            busy={pending && t("agents.preview.sending")}
-          >
-            {t("agents.preview.send")}
-          </Button>
+          <DisabledReason mode="control" reason={withheld}>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={pending}
+              busy={pending && t("agents.preview.sending")}
+            >
+              {t("agents.preview.send")}
+            </Button>
+          </DisabledReason>
         </div>
       </form>
     </div>
@@ -520,7 +514,7 @@ export function PublishDialog({
       {read.data?.managing_slack_channel_id === undefined ? null : (
         <Text variant="meta">{t("agents.publish.inviteHint", { agent })}</Text>
       )}
-      {failure === null ? null : <FormError>{failure}</FormError>}
+      <RefusalNote>{failure}</RefusalNote>
     </ConfirmDialog>
   );
 }

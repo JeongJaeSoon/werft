@@ -9,10 +9,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
+  RefusalNote,
   Textarea,
 } from "@werft-ai/ui";
 import {
@@ -117,8 +119,10 @@ function ReasonForm({
 }: ReasonFormProps) {
   const { t } = useI18n();
   const [reason, setReason] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = reason.trim().length > REASON_MAX;
+  const lengthError =
+    reason.trim().length > REASON_MAX
+      ? t("agent.estop.reasonTooLong", { max: REASON_MAX })
+      : undefined;
   const write = useMutation<string, ApiError, string>({
     mutationFn: send,
     onSuccess: (message) => {
@@ -127,16 +131,15 @@ function ReasonForm({
     },
     onSettled: reread,
   });
+  const withheld = write.isPending
+    ? undefined
+    : reason.trim() === ""
+      ? t("agent.estop.reasonRequired")
+      : lengthError;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (write.isPending) return;
-    const trimmed = reason.trim();
-    if (trimmed === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
-    write.mutate(trimmed);
+    if (write.isPending || withheld !== undefined) return;
+    write.mutate(reason.trim());
   };
   return (
     <form
@@ -160,22 +163,13 @@ function ReasonForm({
           value={reason}
           readOnly={write.isPending}
           required
-          onChange={(event) => {
-            setReason(event.target.value);
-            setBlank(false);
-          }}
+          onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription>{reasonHint}</FieldDescription>
-        <FieldError className="text-control">
-          {blank
-            ? t("agent.estop.reasonRequired")
-            : tooLong
-              ? t("agent.estop.reasonTooLong", { max: REASON_MAX })
-              : null}
-        </FieldError>
+        <FieldError className="text-control">{lengthError}</FieldError>
       </Field>
       {notice}
-      {write.error ? <FieldError>{refusal(write.error)}</FieldError> : null}
+      {write.error ? <RefusalNote>{refusal(write.error)}</RefusalNote> : null}
       {/* Side by side on a phone too, as the design draws them. */}
       <DialogFooter className="flex-row justify-end">
         <DialogClose asChild>
@@ -183,14 +177,16 @@ function ReasonForm({
             {t("common.cancel")}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          variant={danger ? "destructive" : "default"}
-          disabled={write.isPending}
-          busy={write.isPending ? pendingLabel : undefined}
-        >
-          {submitLabel}
-        </Button>
+        <DisabledReason mode="control" reason={withheld}>
+          <Button
+            type="submit"
+            variant={danger ? "destructive" : "default"}
+            disabled={write.isPending}
+            busy={write.isPending ? pendingLabel : undefined}
+          >
+            {submitLabel}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );

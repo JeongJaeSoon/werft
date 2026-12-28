@@ -32,6 +32,7 @@ import {
   AlertDescription,
   Button,
   ConfirmDialog,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -40,6 +41,7 @@ import {
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Skeleton,
   Stepper,
   Text,
@@ -86,7 +88,7 @@ import {
 } from "./agent-preview.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
 import { published as isPublished } from "./agent-state.tsx";
-import { FormError, Notice } from "./auth-page.tsx";
+import { Notice } from "./auth-page.tsx";
 import { BudgetZeroBanner } from "./budget-zero.tsx";
 import { CharacterPicker } from "./character-picker.tsx";
 import { characterIn, sameCharacter } from "./character-value.ts";
@@ -788,7 +790,6 @@ function NameStep({
   const { t } = useI18n();
   const { errors } = form.formState;
   const { everywhere, choices, error, refetch } = useTeamChoices();
-  const [teamMissing, setTeamMissing] = useState(false);
   const typedName = useWatch({ control: form.control, name: "name" });
   const teamSelect = useId();
   const only = choices?.length === 1 ? choices[0]?.id : undefined;
@@ -824,6 +825,12 @@ function NameStep({
       </section>
     );
   const savedTeam = choices?.find((choice) => choice.id === team)?.name;
+  const lacks =
+    !locked && team === ""
+      ? t("agents.flow.teamRequired")
+      : typedName?.trim()
+        ? undefined
+        : t("common.fillFirst");
   const derived = slugFromName(typedName ?? "");
   const name = form.register("name", {
     onChange: (event: { target: { value: string } }) => {
@@ -836,19 +843,9 @@ function NameStep({
     <form
       className={AGENT_FORM}
       noValidate
-      onSubmit={form.handleSubmit(
-        (values) => {
-          if (!locked && team === "") {
-            setTeamMissing(true);
-            document.getElementById(teamSelect)?.focus();
-            return;
-          }
-          onNext(values);
-        },
-        // The form keeps focus on its first invalid field; the team only
-        // needs its error shown alongside.
-        () => setTeamMissing(!locked && team === ""),
-      )}
+      onSubmit={form.handleSubmit((values) => {
+        if (lacks === undefined) onNext(values);
+      })}
     >
       {/* The name field's label says the same word; the step keeps its
           heading for readers and for focus. */}
@@ -863,12 +860,8 @@ function NameStep({
           <NativeSelect
             id={teamSelect}
             required
-            aria-invalid={teamMissing && team === ""}
             value={team}
-            onChange={(event) => {
-              onTeamChange(event.target.value);
-              setTeamMissing(false);
-            }}
+            onChange={(event) => onTeamChange(event.target.value)}
           >
             <NativeSelectOption value="" disabled>
               {t("managingTeam.pickPlaceholder")}
@@ -883,9 +876,6 @@ function NameStep({
         <FieldDescription>
           {t(locked ? "agents.flow.teamLocked" : "agents.flow.teamHint")}
         </FieldDescription>
-        <FieldError>
-          {teamMissing && team === "" ? t("agents.flow.teamRequired") : null}
-        </FieldError>
       </Field>
       <Field>
         <FieldLabel>{t("agents.name")}</FieldLabel>
@@ -935,7 +925,9 @@ function NameStep({
           </Button>
         }
       >
-        <Button type="submit">{t("agents.flow.next")}</Button>
+        <DisabledReason mode="control" reason={lacks}>
+          <Button type="submit">{t("agents.flow.next")}</Button>
+        </DisabledReason>
       </StepFooter>
     </form>
   );
@@ -1001,7 +993,6 @@ function JobStep({
           const budgetUsd = budgetUsdOf(budget);
           if (budgetUsd === null) {
             setBudgetInvalid(true);
-            document.getElementById(BUDGET_FIELD)?.focus();
             return;
           }
           if (runs) await onSave(values, chosen, budgetUsd);
@@ -1144,7 +1135,7 @@ function PreviewStep({
           agentName={name}
         />
       )}
-      {failure ? <FormError>{failure}</FormError> : null}
+      <RefusalNote>{failure}</RefusalNote>
       <StepFooter
         next="preview"
         back={

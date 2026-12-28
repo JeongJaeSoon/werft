@@ -150,6 +150,7 @@ export const slackJa = {
   "slack.eventsUrl.failed": "登録に失敗",
   "slack.eventsUrl.unsent": "まだ送っていません",
   "slack.eventsUrl.recheck": "再確認",
+  "slack.eventsUrl.checking": "Slack にもう一度確認しています。",
   "slack.eventsUrl.done": "Slack が Request URL を確認しました。",
   "slack.eventsUrl.reinstall":
     "manifest を Slack にもう一度送りました。アプリに新しい権限が加わり、アプリを再インストールすると適用されます。",
@@ -248,7 +249,6 @@ export const slackJa = {
   "slack.proactive.savedOn": "「先に提案する」をオンにしました。",
   "slack.proactive.savedOff": "「先に提案する」をオフにしました。",
   "slack.channelColumn": "チャンネル",
-  "slack.listenRefused": "保存されていません",
   "slack.reportColumn": "報告方式",
   "slack.report.notify_only": "通知のみ",
   "slack.report.progress": "進行メッセージ1件",

@@ -21,7 +21,6 @@ import {
   Code,
   ConfirmDialog,
   Field,
-  FieldError,
   FieldLabel,
   formatTableDateTime,
   RadioGroup,
@@ -30,7 +29,7 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, useId } from "react";
 import {
   agentsQuery,
   memberSummariesQuery,
@@ -213,58 +212,35 @@ export type ConversationNames = ReturnType<typeof useConversationNames>;
 
 /** A radio per reason in a row, one under another on a phone. */
 export function ReasonChoice<R extends string>({
-  ref,
   choices,
   value,
   onChange,
-  missing,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
   readonly choices: readonly (readonly [R, string])[];
   readonly value: R | null;
   readonly onChange: (reason: R) => void;
-  /** Asked to go on with none picked. */
-  readonly missing: boolean;
 }) {
   const { t } = useI18n();
   const id = useId();
   return (
-    <div ref={ref} className="flex flex-col gap-1">
-      <RadioGroup
-        value={value ?? ""}
-        onValueChange={(next) => onChange(next as R)}
-        aria-label={t("hiddenConversations.reason")}
-        aria-describedby={missing ? `${id}-missing` : undefined}
-        aria-required
-        className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
-      >
-        {choices.map(([reason, label]) => (
-          <Field
-            key={reason}
-            orientation="horizontal"
-            className="min-h-8 w-auto"
-          >
-            <RadioGroupItem
-              id={`${id}-${reason}`}
-              value={reason}
-              aria-invalid={missing || undefined}
-            />
-            <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
-              {label}
-            </FieldLabel>
-          </Field>
-        ))}
-      </RadioGroup>
-      <FieldError id={`${id}-missing`}>
-        {missing ? t("hiddenConversations.reasonNeeded") : null}
-      </FieldError>
-    </div>
+    <RadioGroup
+      value={value ?? ""}
+      onValueChange={(next) => onChange(next as R)}
+      aria-label={t("hiddenConversations.reason")}
+      aria-required
+      className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
+    >
+      {choices.map(([reason, label]) => (
+        <Field key={reason} orientation="horizontal" className="min-h-8 w-auto">
+          <RadioGroupItem id={`${id}-${reason}`} value={reason} />
+          <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
+            {label}
+          </FieldLabel>
+        </Field>
+      ))}
+    </RadioGroup>
   );
 }
-
-/** Takes the keyboard to the choice that is still to be made. */
-export const focusReason = (choice: HTMLElement | null) =>
-  choice?.querySelector<HTMLElement>('[role="radio"]')?.focus();
 
 /** Which conversation a step is about. */
 export function ConversationHead({

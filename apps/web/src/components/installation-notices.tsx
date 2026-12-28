@@ -8,7 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Alert, Button, Link, Text } from "@werft-ai/ui";
+import { Alert, Button, Link, RefusalNote, Text } from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
@@ -20,7 +20,6 @@ import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
-import { FormError } from "./auth-page.tsx";
 
 // Another admin may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
@@ -712,10 +711,10 @@ export function InstallationNotices() {
             </Button>
           </div>
           {close.error ? (
-            <FormError>
+            <RefusalNote>
               {t("shell.lostCheckpoints.closeFailed")}{" "}
               {t(errorKey(close.error.code))}
-            </FormError>
+            </RefusalNote>
           ) : null}
         </Alert>
       ) : null}
