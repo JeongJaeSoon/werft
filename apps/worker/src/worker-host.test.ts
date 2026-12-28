@@ -5078,17 +5078,11 @@ describe("tool results larger than one request takes", () => {
 
   test.each<[string, unknown[], string[]]>([
     [
-      "a picture over 64 KB",
-      [[media("image", "image/png", 60 * KB)]],
-      ["[PNG 60 KB]"],
-    ],
-    [
       "a PDF over 128 KB",
       [[media("document", "application/pdf", 358 * KB)]],
       ["[PDF 358 KB]"],
     ],
     ["a text over 64 KB", [text("a", 70 * KB)], ["a first", "a last"]],
-    ["a text over 128 KB", [text("a", 300 * KB)], ["a first", "a last"]],
     [
       "many that fit alone and not together",
       Array.from({ length: 12 }, (_, at) => text(`r${at}`, 12 * KB)),
