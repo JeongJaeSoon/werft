@@ -281,7 +281,7 @@ describe("자리 시간", () => {
   ];
 
   test("정리된 세션이 빠진다는 글은 줄이 있든 없든 같다", () => {
-    const words = "정리된 세션의 자리는 빠지므로";
+    const words = "정리된 세션의 자리는 빠집니다.";
     for (const given of [rows, [], undefined]) {
       const view = show(<SeatTimeCard rows={given} />);
       expect(view.container.textContent).toContain(words);

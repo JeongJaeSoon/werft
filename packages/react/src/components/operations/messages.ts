@@ -52,7 +52,6 @@ export type OperationsTab = "usage" | "calls" | "now" | "tools" | "limits";
 
 export interface OperationsHeadMessages {
   readonly title: string;
-  readonly description: string;
   readonly tabs: string;
   readonly tab: Readonly<Record<OperationsTab, string>>;
   /** Why a tab that is shown cannot be opened yet. */
@@ -233,7 +232,6 @@ export interface ToolTableMessages {
   readonly max: string;
   readonly total: string;
   readonly about: string;
-  readonly note: string;
   readonly empty: string;
   readonly noMatch: string;
 }
@@ -466,7 +464,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "최대",
         total: "합친 시간",
         about: "소개",
-        note: "결과가 아직 없는 호출은 호출 수에만 셉니다. 이름을 누르면 실패한 호출과 그 세션이 나옵니다.",
         empty: "이 기간에 불린 도구가 없습니다.",
         noMatch: "조건에 맞는 도구가 없습니다.",
       },
@@ -525,8 +522,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "사용량",
-        description:
-          "에이전트가 얼마나 돌고, 얼마를 쓰고, 어디서 기다리는지 봅니다.",
         tabs: "사용량 탭",
         tab: {
           usage: "비용",
@@ -599,7 +594,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
         scope: { me: "내 사용량", installation: "워크스페이스 전체" },
-        rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+        rule: "세션은 시작한 날에 셉니다",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
           return `${month}월 ${day}일 ${clock} 기준 · UTC`;
@@ -650,7 +645,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "最大",
         total: "合計時間",
         about: "紹介",
-        note: "結果がまだない呼び出しは、呼び出し数にのみ数えます。名前を押すと、失敗した呼び出しとそのセッションが表示されます。",
         empty: "この期間に呼ばれたツールはありません。",
         noMatch: "条件に合うツールはありません。",
       },
@@ -708,8 +702,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "利用状況",
-        description:
-          "エージェントの稼働量、費用、待ちが発生している場所を確認します。",
         tabs: "利用状況のタブ",
         tab: {
           usage: "費用",
@@ -783,7 +775,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
         scope: { me: "自分の使用量", installation: "ワークスペース全体" },
-        rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
+        rule: "セッションは開始した日に数えます",
         asOf: (iso) => {
           const { month, day, clock } = utcParts(iso);
           return `${month}月${day}日 ${clock} 時点・UTC`;
@@ -837,7 +829,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         max: "Max",
         total: "Total time",
         about: "About",
-        note: "A call with no result yet counts in calls only. Open a name to see its failed calls and their sessions.",
         empty: "No tools were called in this period.",
         noMatch: "No tools match.",
       },
@@ -895,8 +886,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       head: {
         title: "Usage",
-        description:
-          "How much agents run, what they spend, and where they wait.",
         tabs: "Usage tabs",
         tab: {
           usage: "Cost",
@@ -970,7 +959,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
         scope: { me: "My usage", installation: "Whole workspace" },
-        rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
+        rule: "Sessions count on the day they started",
         asOf: (iso) => {
           const { at, day, clock } = utcParts(iso);
           return `As of ${EN_MONTH.format(at)} ${day}, ${clock} · UTC`;

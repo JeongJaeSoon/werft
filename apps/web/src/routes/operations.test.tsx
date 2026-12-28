@@ -2211,7 +2211,7 @@ describe("사용량", () => {
       ...usageRoutes,
     });
     const rule = await screen.findByText(
-      "워크스페이스 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션은 시작한 날에 셉니다",
     );
     const readAt = await screen.findByText("10월 24일 12:40 기준 · UTC");
     expect(
@@ -2261,7 +2261,7 @@ describe("사용량", () => {
       screen.getByText(
         (_, el) =>
           el?.textContent ===
-          `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다`,
+          `${scope} · ${first} – 2026-10-24 (UTC) · 세션은 시작한 날에 셉니다`,
       );
     await waitFor(() => basis("워크스페이스 전체", "2026-09-25"));
     const user = await setupUser();

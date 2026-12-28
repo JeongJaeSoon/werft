@@ -84,7 +84,6 @@ export function ToolTable({
           )}
         </>
       }
-      note={messages.note}
     >
       <div className="px-4">{filter}</div>
       {error ?? (

@@ -968,6 +968,38 @@ describe("UsageCostTable", () => {
       ),
     ).toBeTruthy();
     talking.unmount();
+    // Calls nothing prices are in neither figure: with no other cost, it is
+    // unknown rather than free.
+    for (const [cost, each, session, divided] of [
+      [
+        "10.000000",
+        "2.500000",
+        "$10.00 + 단가 미상 4건",
+        "$2.50 + 단가 미상 4건",
+      ],
+      [
+        "0.000000",
+        "0.000000",
+        "금액 미상 (단가 미상 4건)",
+        "금액 미상 (단가 미상 4건)",
+      ],
+    ] as const) {
+      const unpriced = withPlatform(
+        <UsageOutcomes
+          data={{
+            ...outcomes,
+            cost_usd: cost,
+            cost_per_merged_pr_usd: each,
+            unknown_price: { call_count: 4, token_count: 900 },
+          }}
+        />,
+      );
+      expect(rows(unpriced)[1]?.[2]).toBe(divided);
+      expect(unpriced.container.textContent).toContain(
+        `작업 세션 12개 ${session},`,
+      );
+      unpriced.unmount();
+    }
     // An api from before the conversation cost answers without it.
     const older = withPlatform(
       <UsageOutcomes
@@ -1263,7 +1295,7 @@ describe("UsageBasis", () => {
       Node.TEXT_NODE,
     ]);
     expect(line?.textContent).toBe(
-      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+      "워크스페이스 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션은 시작한 날에 셉니다",
     );
   });
 

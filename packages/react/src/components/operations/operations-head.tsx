@@ -43,9 +43,8 @@ export function OperationsHead({
     <>
       <PageHeader
         title={messages.title}
-        description={messages.description}
         actions={aside}
-        className="max-md:mb-0 max-md:[&_p]:hidden"
+        className="max-md:mb-0"
       />
       <LinkTabs aria-label={messages.tabs} className="mb-4">
         {tabs.map((tab) =>

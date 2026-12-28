@@ -86,7 +86,6 @@ export function CostReviewCard({
           />
         ) : null
       }
-      note={messages.note}
     >
       {error ? (
         <div className="px-4">{error}</div>
