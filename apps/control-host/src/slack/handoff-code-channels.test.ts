@@ -569,8 +569,9 @@ test("[보안] a pull request is linked in the code channel only while everyone 
     await c.channels();
     return (await c.after(MINUTE)).filter((post) => holds(post, url));
   };
-  for (const ids of [WITH_ANOTHER, [...BOTH, "U0GUEST"]]) {
-    await c.membersNow(CODE, ids);
+  // One Slack says nothing of, and a guest.
+  for (const other of ["U0UNKNOWN", "U0GUEST"]) {
+    await c.membersNow(CODE, [...BOTH, other]);
     expect(await linked()).toEqual([]);
   }
   await c.membersNow(CODE, [...BOTH, "U0MATE"]);

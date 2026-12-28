@@ -376,7 +376,12 @@ for (const engine of ENGINES) {
       });
       await db
         .update(sessions)
-        .set({ requesterKind: "routine", requesterId: routine.id })
+        .set({
+          requesterKind: "routine",
+          requesterId: routine.id,
+          // A person's title: the routine's own name would not find it here.
+          titleRenamedAt: new Date(),
+        })
         .where(eq(sessions.id, sessionId));
 
       const filter = `?status=idle,stopped,failed&admission_state=closed,stopped&q=${title}`;

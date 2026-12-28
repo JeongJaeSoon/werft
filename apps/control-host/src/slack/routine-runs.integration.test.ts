@@ -1295,6 +1295,16 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         message.text,
       ]),
     ).toEqual([
+      // Said of the first of the runs in a row, never again of the next.
+      [
+        CHANNEL,
+        null,
+        routineNoticeText("en", {
+          kind: "budget_short",
+          name: "Monday pull requests",
+          once: false,
+        }),
+      ],
       [
         CHANNEL,
         null,
@@ -2893,6 +2903,15 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           message.text,
         ]),
       ).toEqual([
+        [
+          CHANNEL,
+          THREAD,
+          routineNoticeText("en", {
+            kind: "budget_short",
+            name: "Monday pull requests",
+            once: false,
+          }),
+        ],
         [
           CHANNEL,
           THREAD,
