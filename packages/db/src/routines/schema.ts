@@ -181,10 +181,10 @@ export const routines = pgTable(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
     ),
-    // CASE, not AND: Postgres may read the array length of a non-array first.
+    // An empty list is a look-around whose places no one chose yet.
     check(
       "routines_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND CASE WHEN jsonb_typeof(${table.sources}) = 'array' THEN jsonb_array_length(${table.sources}) >= 1 ELSE false END ELSE ${table.sources} IS NULL END`,
+      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND jsonb_typeof(${table.sources}) = 'array' ELSE ${table.sources} IS NULL END`,
     ),
     check(
       "routines_run_token_max_check",
