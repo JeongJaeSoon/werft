@@ -26,7 +26,7 @@ import {
   toldSession,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { proposalOfHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { POST_DELETED } from "./input-texts.ts";
@@ -84,9 +84,15 @@ function decodeCursor(text: string): Cursor | null {
   }
 }
 
-/** With its spaces out: a name is written with and without them. */
+/**
+ * With its spaces out: a name is written with and without them. One kind of
+ * space after the other takes a quarter of what a pattern does.
+ */
 const squeezed = (text: SQL) =>
-  sql`regexp_replace(lower(${text}), '\\s+', '', 'g')`;
+  [" ", "\n", "\t", "\r", "\u00a0", "\u3000"].reduce(
+    (left, space) => sql`replace(${left}, ${space}, '')`,
+    sql`lower(${text})`,
+  );
 
 /** How many of `words` a row's shown texts hold, whichever of them. */
 function hitsOf(words: readonly string[], texts: readonly SQL[]): SQL {
@@ -115,6 +121,13 @@ const shownText = (text: SQL, sources: SQL, workspaceId: SQL) =>
 /** A person alone reads all they see of a work; others less of some. */
 const alone = ({ audiences }: WorkPlace) =>
   audiences.every(({ kind }) => kind === "person");
+
+/**
+ * Asked of one row after the other. Left to the planner, the rules are turned
+ * into joins it takes to leave almost nothing, and it then reads and sorts all
+ * the agent's work for the newest twenty.
+ */
+const eachRow = (rule: SQL) => sql`CASE WHEN ${rule} THEN true ELSE false END`;
 
 /** Whether a message there can be handed on to the session `s`. */
 const handedOnFrom = (
@@ -191,7 +204,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
       done.sources AS answer_sources, ${hits} AS hits`,
     from: sql`${fromSessions("sessions")}
       LEFT JOIN LATERAL (SELECT ft.message, ft.sources FROM turns ft
-        WHERE ft.session_id = ${s}.id AND ft.sequence = 1) first ON true
+        WHERE ft.session_id = ${s}.id AND ft.sequence = 1 LIMIT 1) first ON true
       LEFT JOIN LATERAL (SELECT dt.sequence, dt.result_json, dt.sources
         FROM turns dt
         WHERE dt.session_id = ${s}.id AND dt.status = 'completed'
@@ -201,8 +214,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         ORDER BY et.sequence DESC LIMIT 1) ended ON true`,
     where: sql`${s}.workspace_id = ${place.workspaceId}::uuid
       AND ${place.except === null ? sql`true` : sql`${s}.id <> ${place.except}::uuid`}
-      AND ${sessionToldTo(db, place, place.audiences, place.viewers)}
-      AND NOT ${sessionCleanedUp(sql`${s}.id`)}`,
+      AND ${eachRow(sql`${sessionToldTo(db, place, place.audiences, place.viewers)}
+        AND NOT ${sessionCleanedUp(sql`${s}.id`)}`)}`,
   };
 }
 
@@ -340,10 +353,15 @@ export function createPostgresWorkStore(db: Database): WorkStore {
             : sql`(at, id) < (${after.at}::timestamptz, ${after.id}::uuid)`;
       const page = (part: Part, scope: SQL) =>
         ranked
-          ? sql`(SELECT * FROM (SELECT ${part.columns(part.hits)} ${part.from}
-              WHERE ${scope} AND ${part.where} AND ${filterOf(part, query)}
-              OFFSET 0) looked
-            WHERE hits > 0 AND ${past} ORDER BY ${order} LIMIT ${limit})`
+          ? // Counted in all of them, and only the page's read whole.
+            sql`(SELECT work.* FROM (SELECT * FROM (
+                SELECT ${part.id} AS id, ${part.at} AS at, ${part.hits} AS hits
+                ${part.from}
+                WHERE ${scope} AND ${part.where} AND ${filterOf(part, query)}
+                OFFSET 0) looked
+              WHERE hits > 0 AND ${past} ORDER BY ${order} LIMIT ${limit}) page
+            CROSS JOIN LATERAL (SELECT ${part.columns(sql`page.hits`)}
+              ${part.from} WHERE ${part.id} = page.id) work)`
           : sql`(SELECT ${part.columns(sql`0`)} ${part.from}
             WHERE ${scope} AND ${part.where} AND ${filterOf(part, query)}
               AND ${
@@ -360,7 +378,8 @@ export function createPostgresWorkStore(db: Database): WorkStore {
       // Release by release, each one's sessions read from the newest on: the
       // agent's others are never read for a page of the latest.
       const rows = rowsOf<WorkRow>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
           SELECT found.*, found.at::text AS at FROM (
             SELECT task.* FROM agent_releases ar
             CROSS JOIN LATERAL ${tasks} task
@@ -369,6 +388,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           ) found
           ORDER BY ${ranked ? sql`found.hits DESC, ` : sql``}found.at DESC, found.id DESC
           LIMIT ${limit}`),
+        ),
       );
       return {
         works: await worksOf(place, rows.slice(0, query.limit)),
@@ -380,7 +400,8 @@ export function createPostgresWorkStore(db: Database): WorkStore {
       const task = tasksOf(db, place, []);
       const proposal = proposalsOf(db, place, []);
       const [row] = rowsOf<WorkRow>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
           SELECT found.*, found.at::text AS at FROM (
             (SELECT ${task.columns(sql`0`)} ${task.from}
               WHERE sessions.id = ${id}::uuid
@@ -392,6 +413,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
             (SELECT ${proposal.columns(sql`0`)} ${proposal.from}
               WHERE p.id = ${id}::uuid AND ${proposal.where})
           ) found`),
+        ),
       );
       if (row === undefined) return null;
       const [work] = await worksOf(place, [row]);
