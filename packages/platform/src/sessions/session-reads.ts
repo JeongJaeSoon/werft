@@ -23,6 +23,7 @@ import {
   type TurnDetail,
 } from "@werft-ai/contracts";
 import {
+  type AuthorizationPolicy,
   type Caller,
   hiddenFromAudit,
   NOT_FOUND,
@@ -172,7 +173,7 @@ export function sessionDetails(
     | "slackChannels"
   >,
 ) {
-  const { authorization, reader, catalog } = deps;
+  const { reader, catalog } = deps;
   const { startChannelOf } = startChannelReads(deps.slackChannels);
   // Names only the limits reached: an unmetered session spends no dollars,
   // so its message never shows a dollar limit it cannot reach.
@@ -250,6 +251,7 @@ export function sessionDetails(
   async function detailOf(
     actor: Caller,
     sessionId: string,
+    authorization: AuthorizationPolicy = deps.authorization,
   ): Promise<SessionDetail> {
     const { viewer } = await viewerFor(authorization, actor);
     const record = await reader.getSession(actor.ownerId, sessionId, viewer);
@@ -515,11 +517,14 @@ export function sessionReads(
     },
 
     async getSession(actor: Caller, sessionId: string): Promise<SessionDetail> {
-      await requirePermitted(authorization, actor, "session.read", {
+      // The detail asks what else its reader may do, each time of the same
+      // person and session.
+      const oneRead = authorization.forOneRead?.() ?? authorization;
+      await requirePermitted(oneRead, actor, "session.read", {
         kind: "session",
         id: sessionId,
       });
-      return detailOf(actor, sessionId);
+      return detailOf(actor, sessionId, oneRead);
     },
 
     // Read through the events the session screen is sent, so an audit read
