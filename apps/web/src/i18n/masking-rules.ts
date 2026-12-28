@@ -16,10 +16,29 @@ export const maskingRulesKo = {
   "maskingRules.next": "다음 규칙",
   "maskingRules.file.invalid": "파일 오류 · 이전 규칙 적용 중",
   "maskingRules.file.invalid.none": "파일 오류 · 적용한 규칙 없음",
-  "maskingRules.file.unreachable": "저장소를 읽지 못함 · 이전 규칙 적용 중",
-  "maskingRules.file.unreachable.none": "저장소를 읽지 못함",
+  "maskingRules.file.unreachable": "저장소를 볼 수 없음 · 이전 규칙 적용 중",
   "maskingRules.file.line": "{line}번째 줄",
   "maskingRules.file.whole": "파일 전체",
+  "maskingRules.unseen.lastRead": "마지막으로 읽은 때",
+  "maskingRules.unseen.readAgain": "다시 읽으려면",
+  "maskingRules.unseen.readAgain.how":
+    "GitHub 앱이 {repository} 저장소를 볼 수 있게 해 주세요",
+  "maskingRules.unseen.delete": "규칙 {count}개 삭제",
+  "maskingRules.unseen.deleteOne": "규칙 1개 삭제",
+  "maskingRules.unseen.title": "{repository}의 규칙 {count}개를 삭제할까요?",
+  "maskingRules.unseen.titleOne": "{repository}의 규칙 1개를 삭제할까요?",
+  "maskingRules.unseen.stops":
+    "다음 글부터 이 규칙으로 가리지 않습니다: {names}",
+  "maskingRules.unseen.again":
+    "직접 추가한 같은 이름의 규칙을 다시 씁니다: {names}",
+  "maskingRules.unseen.returns":
+    "저장소를 다시 볼 수 있게 되면 그 파일의 규칙을 다시 씁니다.",
+  "maskingRules.unseen.names": "{names} 외 {count}개",
+  "maskingRules.unseen.visible": "저장소를 다시 볼 수 있어 삭제하지 않았습니다",
+  "maskingRules.unseen.unsure":
+    "GitHub에서 저장소를 확인하지 못해 삭제하지 않았습니다. 잠시 뒤 다시 해 주세요.",
+  "maskingRules.unseen.moved":
+    "그 사이 규칙이 바뀌어 삭제하지 않았습니다. 다시 확인해 주세요.",
   "maskingRules.name": "이름",
   "maskingRules.name.example": "송장 번호",
   "maskingRules.example": "예시 값",
@@ -71,10 +90,30 @@ export const maskingRulesEn: Record<keyof typeof maskingRulesKo, string> = {
   "maskingRules.file.invalid": "File error · earlier rules in use",
   "maskingRules.file.invalid.none": "File error · no rules in use",
   "maskingRules.file.unreachable":
-    "Could not read the repository · earlier rules in use",
-  "maskingRules.file.unreachable.none": "Could not read the repository",
+    "Can't see the repository · Using the previous rules",
   "maskingRules.file.line": "Line {line}",
   "maskingRules.file.whole": "Whole file",
+  "maskingRules.unseen.lastRead": "Last read",
+  "maskingRules.unseen.readAgain": "To read it again",
+  "maskingRules.unseen.readAgain.how":
+    "Give the GitHub App access to {repository}",
+  "maskingRules.unseen.delete": "Delete {count} rules",
+  "maskingRules.unseen.deleteOne": "Delete 1 rule",
+  "maskingRules.unseen.title": "Delete {count} rules from {repository}?",
+  "maskingRules.unseen.titleOne": "Delete 1 rule from {repository}?",
+  "maskingRules.unseen.stops":
+    "These rules stop masking from the next message: {names}",
+  "maskingRules.unseen.again":
+    "Your added rules with the same name apply again: {names}",
+  "maskingRules.unseen.returns":
+    "If the repository can be seen again, the rules in its file apply again.",
+  "maskingRules.unseen.names": "{names} and {count} more",
+  "maskingRules.unseen.visible":
+    "Nothing was deleted: the repository can be seen again",
+  "maskingRules.unseen.unsure":
+    "Nothing was deleted: GitHub did not say whether the repository can be seen. Try again in a moment.",
+  "maskingRules.unseen.moved":
+    "Nothing was deleted: the rules changed meanwhile. Look at them again.",
   "maskingRules.name": "Name",
   "maskingRules.name.example": "Invoice number",
   "maskingRules.example": "Example value",
@@ -128,10 +167,30 @@ export const maskingRulesJa: Record<keyof typeof maskingRulesKo, string> = {
   "maskingRules.file.invalid": "ファイルエラー · 以前のルールを適用中",
   "maskingRules.file.invalid.none": "ファイルエラー · 適用中のルールなし",
   "maskingRules.file.unreachable":
-    "リポジトリを読み取れません · 以前のルールを適用中",
-  "maskingRules.file.unreachable.none": "リポジトリを読み取れません",
+    "リポジトリを閲覧できない · 以前のルールを適用中",
   "maskingRules.file.line": "{line}行目",
   "maskingRules.file.whole": "ファイル全体",
+  "maskingRules.unseen.lastRead": "最後に読んだ日時",
+  "maskingRules.unseen.readAgain": "もう一度読むには",
+  "maskingRules.unseen.readAgain.how":
+    "GitHub App が {repository} を閲覧できるようにしてください",
+  "maskingRules.unseen.delete": "ルール{count}件を削除",
+  "maskingRules.unseen.deleteOne": "ルール1件を削除",
+  "maskingRules.unseen.title": "{repository} のルール{count}件を削除しますか？",
+  "maskingRules.unseen.titleOne": "{repository} のルール1件を削除しますか？",
+  "maskingRules.unseen.stops":
+    "次の文章から、このルールでは伏せません：{names}",
+  "maskingRules.unseen.again":
+    "直接追加した同じ名前のルールを再び使います：{names}",
+  "maskingRules.unseen.returns":
+    "リポジトリをもう一度閲覧できるようになると、そのファイルのルールを再び使います。",
+  "maskingRules.unseen.names": "{names} ほか{count}件",
+  "maskingRules.unseen.visible":
+    "リポジトリを閲覧できるようになったため、削除しませんでした",
+  "maskingRules.unseen.unsure":
+    "GitHub でリポジトリを確認できなかったため、削除しませんでした。しばらくしてからもう一度お試しください。",
+  "maskingRules.unseen.moved":
+    "その間にルールが変わったため、削除しませんでした。もう一度確認してください。",
   "maskingRules.name": "名前",
   "maskingRules.name.example": "送り状番号",
   "maskingRules.example": "値の例",

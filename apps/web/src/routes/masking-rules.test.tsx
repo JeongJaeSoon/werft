@@ -121,7 +121,7 @@ function show(routes: Routes, opened: OpenRule = null) {
 const listing =
   (items: MaskingRule[], repository: MaskingRepository | null = null) =>
   () =>
-    json(200, { items, repository });
+    json(200, { revision: 7, items, repository });
 
 const group = async (name: string) =>
   within(await screen.findByRole("region", { name: new RegExp(name) }));
@@ -166,39 +166,33 @@ describe("the masking rules in the order they win", () => {
     await screen.findByText("흔한 키와 토큰");
   });
 
-  for (const [state, commit, words] of [
-    ["invalid", "a".repeat(40), "파일 오류 · 이전 규칙 적용 중"],
-    ["invalid", null, "파일 오류 · 적용한 규칙 없음"],
-    ["unreachable", "a".repeat(40), "저장소를 읽지 못함 · 이전 규칙 적용 중"],
-    ["unreachable", null, "저장소를 읽지 못함"],
+  for (const [commit, words] of [
+    ["a".repeat(40), "파일 오류 · 이전 규칙 적용 중"],
+    [null, "파일 오류 · 적용한 규칙 없음"],
   ] as const)
-    test(`a file that is ${state} with ${commit === null ? "none" : "earlier rules"} in use says so, and why`, async () => {
+    test(`a file that cannot be used, with ${commit === null ? "none" : "earlier rules"} in use, says so and why`, async () => {
       show({
         [`GET ${LIST}`]: listing(
           [],
           company({
-            state,
+            state: "invalid",
             commit,
             applied_at: commit === null ? null : "2026-12-27T03:00:00.000Z",
             rules: commit === null ? [] : company().rules,
-            issues:
-              state === "invalid"
-                ? [
-                    { line: 15, message: "duplicate name" },
-                    { line: null, message: "too large" },
-                  ]
-                : [],
+            issues: [
+              { line: 15, message: "duplicate name" },
+              { line: null, message: "too large" },
+            ],
           }),
         ),
       });
       const file = await group("hanbit/werft");
-      expect(file.getByText(words)).toBeDefined();
-      expect(
-        file.queryAllByRole("term").map((term) => term.textContent),
-      ).toEqual(state === "invalid" ? ["15번째 줄", "파일 전체"] : []);
-      expect(file.queryByText("duplicate name") !== null).toBe(
-        state === "invalid",
+      file.getByText(words);
+      expect(file.getAllByRole("term").map((term) => term.textContent)).toEqual(
+        ["15번째 줄", "파일 전체"],
       );
+      file.getByText("duplicate name");
+      expect(file.queryByRole("button")).toBeNull();
     });
 
   test("more than ten are turned ten at a time and searched by name and pattern", async () => {
@@ -223,6 +217,127 @@ describe("the masking rules in the order they win", () => {
     expect(screen.queryByText("hanbit/werft")).toBeNull();
     await user.type(search, "z");
     await screen.findByText("찾는 규칙이 없습니다");
+  });
+});
+
+describe("a repository that can't be seen", () => {
+  const REPOSITORY = "DELETE /v1/workspace/masking-repository";
+  const unseen = (names: string[]) =>
+    company({
+      state: "unreachable",
+      rules: names.map((name) => ({ name, regex: "A", blocks_push: true })),
+    });
+  /** Opens the question; the window takes no press for its first moments. */
+  async function ask(count: number) {
+    const user = await setupUser();
+    const file = await group("hanbit/werft");
+    file.getByText("저장소를 볼 수 없음 · 이전 규칙 적용 중");
+    file.getByText("GitHub 앱이 hanbit/werft 저장소를 볼 수 있게 해 주세요");
+    expect(file.queryByRole("link")).toBeNull();
+    await user.click(
+      file.getByRole("button", { name: `규칙 ${count}개 삭제` }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", {
+        name: `hanbit/werft의 규칙 ${count}개를 삭제할까요?`,
+      }),
+    );
+    await new Promise((done) => setTimeout(done, 350));
+    return {
+      dialog,
+      confirm: () => user.click(dialog.getByRole("button", { name: "삭제" })),
+    };
+  }
+
+  test("says which rules stop and which added ones return, and deletes at the revision shown", async () => {
+    const names = ["하나", "둘", "셋", "넷", "다섯", "여섯", "일곱"];
+    const added = [rule("둘", { overridden: true }), rule("사번")];
+    let answer = listing(added, unseen(names));
+    const api = show({
+      [`GET ${LIST}`]: () => answer(),
+      [REPOSITORY]: () => {
+        answer = listing([rule("둘"), rule("사번")]);
+        return json(200, { names, receipt_id: crypto.randomUUID() });
+      },
+    });
+    const { dialog, confirm } = await ask(7);
+    dialog.getByText(
+      "다음 글부터 이 규칙으로 가리지 않습니다: 하나, 둘, 셋, 넷, 다섯 외 2개",
+    );
+    dialog.getByText("직접 추가한 같은 이름의 규칙을 다시 씁니다: 둘");
+    dialog.getByText(
+      "저장소를 다시 볼 수 있게 되면 그 파일의 규칙을 다시 씁니다.",
+    );
+    await confirm();
+    await waitFor(() => expect(screen.queryByText("hanbit/werft")).toBeNull());
+    expect(await rowsOf("직접 추가한 규칙")).toEqual([
+      "둘HB[0-9]{5}",
+      "사번HB[0-9]{5}",
+    ]);
+    expect(
+      api.calls
+        .find(({ method }) => method === "DELETE")
+        ?.headers.get("If-Match"),
+    ).toBe("7");
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("규칙 추가"),
+    );
+  });
+
+  test("no added rule of the same name is not mentioned", async () => {
+    show({ [`GET ${LIST}`]: listing([rule("사번")], unseen(["하나"])) });
+    const { dialog } = await ask(1);
+    expect(dialog.queryByText(/직접 추가한 같은 이름/)).toBeNull();
+  });
+
+  for (const [why, status, code, reason_code, words] of [
+    [
+      "seen again",
+      409,
+      "REVISION_CONFLICT",
+      "masking_repository_visible",
+      "저장소를 다시 볼 수 있어 삭제하지 않았습니다",
+    ],
+    [
+      "not known to be seen",
+      503,
+      "BACKEND_UNAVAILABLE",
+      "github_unreachable",
+      "GitHub에서 저장소를 확인하지 못해 삭제하지 않았습니다. 잠시 뒤 다시 해 주세요.",
+    ],
+    [
+      "of other rules by then",
+      412,
+      "VERSION_MISMATCH",
+      undefined,
+      "그 사이 규칙이 바뀌어 삭제하지 않았습니다. 다시 확인해 주세요.",
+    ],
+  ] as const)
+    test(`one ${why} is left, and the list read again`, async () => {
+      const api = show({
+        [`GET ${LIST}`]: listing([], unseen(["하나"])),
+        [REPOSITORY]: () =>
+          apiError(status, code, "server words", false, { reason_code }),
+      });
+      const { confirm } = await ask(1);
+      await confirm();
+      await screen.findByText(words);
+      await waitFor(() =>
+        expect(
+          api.calls.filter(({ path }) => path === LIST).length,
+        ).toBeGreaterThan(1),
+      );
+    });
+
+  test("with no rules of it in use, it is not listed", async () => {
+    show({
+      [`GET ${LIST}`]: listing(
+        [],
+        company({ state: "unreachable", commit: null, rules: [] }),
+      ),
+    });
+    await screen.findByText("항상 가림");
+    expect(screen.queryByText("hanbit/werft")).toBeNull();
   });
 });
 

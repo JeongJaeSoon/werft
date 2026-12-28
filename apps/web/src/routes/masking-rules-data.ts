@@ -61,6 +61,8 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   rules_unusable: "maskingRules.error.together",
   masking_rule_name_taken: "maskingRules.error.taken",
   rules_changing: "maskingRules.error.changing",
+  masking_repository_visible: "maskingRules.unseen.visible",
+  github_unreachable: "maskingRules.unseen.unsure",
 };
 
 /** Which field a refusal is about, its words, and what the filter itself said. */

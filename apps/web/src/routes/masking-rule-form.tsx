@@ -354,7 +354,10 @@ function RuleFields({
           className={`${ROW} max-md:grid-cols-[minmax(0,1fr)_max-content] max-md:items-center`}
         >
           <FieldLabel>{t("maskingRules.blocksPush")}</FieldLabel>
-          <Switch checked={blocksPush} onCheckedChange={setBlocksPush} />
+          {/* A field stretches its own children. */}
+          <div className="flex">
+            <Switch checked={blocksPush} onCheckedChange={setBlocksPush} />
+          </div>
         </Field>
         {!preview.shown || untried?.field === "regex" ? null : (
           <div className={ROW}>

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { MaskingRepository, MaskingRule } from "@werft-ai/contracts";
+import type { MaskingRepository, MaskingRuleList } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -21,7 +21,7 @@ import {
   ExternalLink,
   Plus,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { MaskingRuleForm } from "./masking-rule-form.tsx";
@@ -31,6 +31,7 @@ import {
   type RuleLink,
   ruleFileUrl,
 } from "./masking-rules-data.ts";
+import { UnseenRepository } from "./masking-rules-unseen.tsx";
 
 /** A group longer than this is turned a page at a time, and can be searched. */
 const LONG = 10;
@@ -62,16 +63,13 @@ export function MaskingRules({
     return (
       <LoadFailure error={listed.error} onRetry={() => void listed.refetch()} />
     );
-  const { items, repository } = listed.data;
   if (open === null)
-    return (
-      <RuleGroups rules={items} repository={repository} RuleLink={RuleLink} />
-    );
+    return <RuleGroups listed={listed.data} RuleLink={RuleLink} />;
   return (
     <MaskingRuleForm
       key={open}
       open={open}
-      rules={items}
+      rules={listed.data.items}
       RuleLink={RuleLink}
       onLeave={onLeave}
     />
@@ -89,25 +87,26 @@ const found = <R extends { readonly name: string; readonly regex: string }>(
       );
 
 function RuleGroups({
-  rules,
-  repository,
+  listed,
   RuleLink,
 }: {
-  readonly rules: readonly MaskingRule[];
-  readonly repository: MaskingRepository | null;
+  readonly listed: MaskingRuleList;
   readonly RuleLink: RuleLink;
 }) {
   const { t } = useI18n();
+  const { items: rules, repository } = listed;
   const [term, setTerm] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
   const inFile = repository?.rules ?? [];
   const wanted = term.trim();
   const fileFound = found(inFile, wanted);
   const mineFound = found(rules, wanted);
-  const failing =
-    repository?.state === "invalid" || repository?.state === "unreachable";
+  const unseen = repository?.state === "unreachable";
   const showsFile =
     repository !== null &&
-    (wanted === "" ? inFile.length > 0 || failing : fileFound.length > 0);
+    (wanted === ""
+      ? inFile.length > 0 || repository.state === "invalid"
+      : fileFound.length > 0);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {inFile.length > LONG || rules.length > LONG ? (
@@ -123,28 +122,53 @@ function RuleGroups({
           />
         </div>
       ) : null}
-      <div className="min-w-0 divide-y rounded-card bg-card shadow-card">
+      <div
+        ref={panel}
+        className="min-w-0 divide-y rounded-card bg-card shadow-card"
+      >
         {showsFile ? (
           <RuleGroup
             // A search starts each group at its first page again.
             key={`file ${wanted}`}
             title={
-              <Link
-                href={ruleFileUrl(repository)}
-                target="_blank"
-                newTabLabel={t("shell.docsNewTab")}
-                className="inline-flex min-w-0 items-center gap-1 font-semibold text-foreground"
-              >
-                <GitHubMark className="me-1 size-4 flex-none" />
-                <span className="wrap-anywhere">{repository.full_name}</span>
-                <ExternalLink
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  className="size-3.5 flex-none text-muted-foreground"
-                />
-              </Link>
+              unseen ? (
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <GitHubMark className="me-1 size-4 flex-none" />
+                  <span className="wrap-anywhere">{repository.full_name}</span>
+                </span>
+              ) : (
+                <Link
+                  href={ruleFileUrl(repository)}
+                  target="_blank"
+                  newTabLabel={t("shell.docsNewTab")}
+                  className="inline-flex min-w-0 items-center gap-1 font-semibold text-foreground"
+                >
+                  <GitHubMark className="me-1 size-4 flex-none" />
+                  <span className="wrap-anywhere">{repository.full_name}</span>
+                  <ExternalLink
+                    aria-hidden="true"
+                    strokeWidth={1.5}
+                    className="size-3.5 flex-none text-muted-foreground"
+                  />
+                </Link>
+              )
             }
-            status={failing ? <FileProblem repository={repository} /> : null}
+            status={
+              unseen ? (
+                <Problem
+                  status="wait"
+                  words={t("maskingRules.file.unreachable")}
+                >
+                  <UnseenRepository
+                    {...listed}
+                    repository={repository}
+                    panel={panel}
+                  />
+                </Problem>
+              ) : repository.state === "invalid" ? (
+                <FileProblem repository={repository} />
+              ) : null
+            }
             rows={fileFound.map((rule) => (
               <RuleRow key={rule.name} name={rule.name}>
                 <Pattern regex={rule.regex} />
@@ -172,13 +196,15 @@ function RuleGroups({
                 key={rule.id}
                 name={
                   <Link asChild variant="table">
-                    <RuleLink
-                      rule={rule.id}
-                      className={cn(
-                        rule.overridden && "text-muted-foreground line-through",
+                    <RuleLink rule={rule.id}>
+                      {rule.overridden ? (
+                        // On a child: the link's own no-underline wins on it.
+                        <span className="text-muted-foreground line-through">
+                          {rule.name}
+                        </span>
+                      ) : (
+                        rule.name
                       )}
-                    >
-                      {rule.name}
                     </RuleLink>
                   </Link>
                 }
@@ -346,33 +372,46 @@ function Turn({
   );
 }
 
-/** Why the file at the branch's tip is not what is in use, and what is. */
-function FileProblem({
-  repository: { state, commit, issues },
+/** Why the rules in use are not the repository's of now; unfolded, the rest. */
+function Problem({
+  status,
+  words,
+  children,
 }: {
-  readonly repository: MaskingRepository;
+  readonly status: "failed" | "wait";
+  readonly words: string;
+  readonly children: ReactNode;
 }) {
-  const { t } = useI18n();
-  const words =
-    state === "invalid"
-      ? commit === null
-        ? t("maskingRules.file.invalid.none")
-        : t("maskingRules.file.invalid")
-      : commit === null
-        ? t("maskingRules.file.unreachable.none")
-        : t("maskingRules.file.unreachable");
-  if (issues.length === 0)
-    return <StatusText status="failed">{words}</StatusText>;
   return (
     <details className="group min-w-0 open:order-last open:w-full max-md:order-last max-md:w-full">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-control [&::-webkit-details-marker]:hidden">
-        <StatusText status="failed">{words}</StatusText>
+        <StatusText status={status}>{words}</StatusText>
         <ChevronDown
           aria-hidden="true"
           strokeWidth={1.5}
           className="size-3.5 group-open:rotate-180"
         />
       </summary>
+      {children}
+    </details>
+  );
+}
+
+function FileProblem({
+  repository: { commit, issues },
+}: {
+  readonly repository: MaskingRepository;
+}) {
+  const { t } = useI18n();
+  return (
+    <Problem
+      status="failed"
+      words={t(
+        commit === null
+          ? "maskingRules.file.invalid.none"
+          : "maskingRules.file.invalid",
+      )}
+    >
       <dl className="m-0 mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 border-y py-2 text-description leading-5 md:grid-cols-[240px_minmax(0,1fr)] md:gap-x-6">
         {issues.map(({ line, message }) => (
           <div key={`${line} ${message}`} className="contents">
@@ -385,6 +424,6 @@ function FileProblem({
           </div>
         ))}
       </dl>
-    </details>
+    </Problem>
   );
 }
