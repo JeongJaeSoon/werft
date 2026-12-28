@@ -772,7 +772,7 @@ domains:
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
-      - tests/docs-meta-pairs.
+      - tests/docs-menu.
       - tests/docs-not-found.
       - tests/docs-permission-tables.
       - tests/docs-reader-contract.
