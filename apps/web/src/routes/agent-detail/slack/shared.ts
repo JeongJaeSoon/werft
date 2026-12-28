@@ -32,12 +32,21 @@ export type BindingChange =
       readonly row?: undefined;
     }
   | {
-      readonly kind: "reaction" | "report" | "listen" | "account" | SharedUse;
+      readonly kind:
+        | "reaction"
+        | "report"
+        | "listen"
+        | "account"
+        | "no_home"
+        | SharedUse;
       /** Only what the control changed. */
       readonly edit: BindingEdit;
       /** On a change made in a row: the row and its name, to say which one was refused. */
       readonly row?: { readonly id: string; readonly name: string };
     };
+
+export const isLive = (row: Binding) =>
+  row.status !== "left" && row.status !== "gone";
 
 export const SECTION = {
   slack: "slack-overview",

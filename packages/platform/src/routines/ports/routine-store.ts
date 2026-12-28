@@ -4,6 +4,7 @@ import type {
   NamedPerson,
   RoutineHold,
   RoutineKind,
+  RoutineRunReadReason,
   RoutineRunReason,
   RoutineSchedule,
   RoutineSkipReason,
@@ -64,7 +65,10 @@ export type RoutineRecord = {
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
   kind: RoutineKind;
-  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  /**
+   * The places a `look_around` routine watches; empty while no one chose any,
+   * and null for any other.
+   */
   sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
@@ -135,8 +139,7 @@ export type RoutineRunRecord = {
 
 /** A run as the console reads it. */
 export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
-  /** The stored reason, or the deleted source that closed the run. */
-  reason: RoutineRunReason | null;
+  reason: RoutineRunReadReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
   /**
@@ -525,9 +528,9 @@ export interface RoutineStore {
   runNowAudited(
     workspaceId: string,
     routineId: string,
-    way: { block: RoutineSkipReason | null; marks?: LookAroundRunMark[] },
+    way: { block: RoutineRunReadReason | null; marks?: LookAroundRunMark[] },
     audit: RoutineAudit & { teamChangedAt: string | null },
   ): Promise<
-    { runId: string } | { block: RoutineSkipReason } | "team_changed" | null
+    { runId: string } | { block: RoutineRunReadReason } | "team_changed" | null
   >;
 }

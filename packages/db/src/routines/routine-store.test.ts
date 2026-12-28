@@ -143,12 +143,12 @@ describe("routine store", () => {
     expect([task.kind, task.sources]).toEqual(["task", null]);
   });
 
-  test("the kind check: a look-around routine has one place or more and no thread; a task routine has no places", async () => {
+  test("the kind check: a look-around routine has a list of places, empty while none is chosen, and no thread; a task routine has no list", async () => {
     const place = [{ id: crypto.randomUUID(), kind: "past_tasks" as const }];
     expect([
       await outcome(created({ kind: "look_around", sources: place })),
-      await outcome(created({ kind: "look_around", sources: null })),
       await outcome(created({ kind: "look_around", sources: [] })),
+      await outcome(created({ kind: "look_around", sources: null })),
       await outcome(
         created({ kind: "look_around", sources: {} as typeof place }),
       ),
@@ -163,7 +163,7 @@ describe("routine store", () => {
       await outcome(created({ kind: "other" as "task" })),
     ]).toEqual([
       "accepted",
-      "routines_kind_check",
+      "accepted",
       "routines_kind_check",
       "routines_kind_check",
       "routines_kind_check",
@@ -2159,6 +2159,36 @@ describe("routine store", () => {
     expect(await store.runBudgetRefused({ ...run, turnSequence: 2 })).toBe(
       false,
     );
+  });
+
+  test("a look-around with no place yet keeps a time passed as one with none to look at, which its first run is not told of", async () => {
+    const routine = await store.create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [],
+        nextRunAt: Date.now() - 60_000,
+      }),
+    );
+    expect(routine.sources).toEqual([]);
+    const skipped = await store.claim(
+      (claimed) => ({
+        ...skipDue("unchanged", 1)(claimed),
+        marks: [],
+        nextRunAt: dueOf(claimed.routine) + 1_000,
+      }),
+      { routineId: routine.id },
+    );
+    expect(skipped?.routine.consecutiveMisses).toBe(0);
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
+    expect(page.runs.map((run) => [run.state, run.reason])).toEqual([
+      ["skipped", "no_sources"],
+    ]);
+    const first = await store.claim(startDue, { routineId: routine.id });
+    if (first?.run == null) throw new Error("no run");
+    expect(await store.skipsBefore(first.run)).toEqual([]);
   });
 
   test("skipsBefore counts what did not run since the routine's last run that opened, by reason, a down server by its times", async () => {

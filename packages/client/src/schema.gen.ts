@@ -28500,8 +28500,8 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                /** @description Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value. */
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "guest_instructions" | "writer_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input" | "source_deleted") | null;
+                /** @description Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. `no_sources`: a look-around with no place to look at chosen yet, so no run opened and nothing was spent. A later release may add a value. */
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "guest_instructions" | "writer_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input" | "source_deleted" | "no_sources") | null;
                 missed_count: number;
                 /** @description True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field. */
                 manual?: boolean;
@@ -28902,6 +28902,8 @@ export interface components {
                 name: string;
                 /** @enum {string} */
                 state: "known" | "unknown";
+                /** @description True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told. */
+                archived?: boolean;
             }[];
         };
         OpenApiDocument: {

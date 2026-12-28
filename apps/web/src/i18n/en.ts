@@ -212,6 +212,13 @@ export const slackEn = {
   "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
+  "slack.noHome": "No home channel",
+  "slack.noHomeHint":
+    "Notices and proposals for the home channel are no longer posted.",
+  "slack.clearHome": "Remove home",
+  "slack.homeCleared": "Home channel removed.",
+  "slack.homeArchivedWhy":
+    "This channel is archived in Slack, so nothing can be posted there. Choose a new home channel.",
   "slack.channelConnected": "Channel connected.",
   "slack.home": "Home channel",
   "slack.setHome": "Set home",
@@ -373,7 +380,7 @@ export const slackEn = {
   "slack.judgments.reason.malformed": "Unreadable answer",
   "slack.advanced": "Advanced",
   "slack.homeChannel": "Home channel",
-  "slack.homeUnset": "Not selected",
+  "slack.homeUnset": "Not set",
   "slack.channelId": "Channel ID: {id}",
   "slack.privateChannel": "Private channel {id}",
   "slack.archivedChannel": "#{name} (archived)",

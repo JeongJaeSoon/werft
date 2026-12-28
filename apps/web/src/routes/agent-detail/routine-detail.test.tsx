@@ -539,6 +539,22 @@ describe("루틴 한 줄의 쪽", () => {
     expect(screen.queryByText("볼 곳")).toBeNull();
   });
 
+  test("a look-around with no place chosen yet says so, and still offers its channels", async () => {
+    const look = routine({
+      kind: "look_around",
+      sources: [],
+      allowed: { ...EVERYTHING, set_channels: true },
+    });
+    renderAt(detailAt(look.id), page(look));
+    const label = await screen.findByText("볼 곳");
+    expect(label.nextElementSibling?.textContent).toBe(
+      "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
+    );
+    expect(
+      await screen.findByRole("button", { name: "볼 채널" }),
+    ).toBeDefined();
+  });
+
   test("a workspace MCP server the reader cannot look up is named by its id, and the agent's list is not asked for when no place is a server", async () => {
     const serverId = crypto.randomUUID();
     let asked = 0;
@@ -964,12 +980,13 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         }),
         run({ state: "open", ended_at: null, proposals: made({ open: 1 }) }),
         run({ state: "skipped", reason: "unchanged", proposals: made() }),
+        run({ state: "skipped", reason: "no_sources", proposals: made() }),
         run(),
       ]),
     );
     const rows = await bodyRows(
       await screen.findByRole("table", { name: "회차 기록" }),
-      8,
+      9,
     );
     const lines = (row: HTMLElement) => [
       stateOf(row).dot,
@@ -999,6 +1016,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       ],
       ["run", "도는 중"],
       ["idle", "바뀐 게 없어 열지 않음"],
+      ["idle", "볼 곳이 없어 열지 않음"],
       ["done", "끝남"],
     ]);
   });
@@ -1752,6 +1770,11 @@ describe("둘러보기의 열린 제안", () => {
     [
       "home_off",
       "홈 채널에서 에이전트를 꺼 두어 Slack에 올리지 못했습니다. 켜면 다음 실행부터 올립니다.",
+      true,
+    ],
+    [
+      "home_archived",
+      "홈 채널이 Slack에서 보관되어 올리지 못했습니다. 홈 채널을 새로 고르면 다음 실행부터 올립니다.",
       true,
     ],
     [

@@ -10,7 +10,10 @@ import {
   readRoutineSchedule,
   routineCounts,
 } from "../routines/index.ts";
-import type { RoutineDraftUnread } from "../surface/ports/routine-proposal-card.ts";
+import type {
+  RoutineDraftUnread,
+  SurfaceRoutineProposalCard,
+} from "../surface/ports/routine-proposal-card.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 
 /**
@@ -27,6 +30,12 @@ export type ConversationRoutineDraft = {
   resultsIn?: RoutineResultsIn | undefined;
   /** The places a look-around watches; absent, the routine is a task. */
   sources?: RoutineDraftSource[] | undefined;
+  /**
+   * The channels a look-around was asked to watch, as they were named; null is
+   * the one it was asked in. None is among `sources`: an admin of the agent
+   * chooses those once the routine is made.
+   */
+  askedChannels?: (string | null)[] | undefined;
 };
 
 /** The thread the draft is in, or a new thread in its channel each run. */
@@ -73,6 +82,8 @@ type NamedPlaces = NonNullable<
  * is of the agent's only one, and refuses it when there is none or several.
  * Past tasks cannot be read by a run yet, so they are left out: only a worker
  * from before that was said names them, and a draft of nothing else is refused.
+ * A channel is left out too, and the card says so (`askedChannelsOf`): with
+ * nothing else named, the look-around has no place yet.
  */
 export function routineDraftSources(
   named: NamedPlaces,
@@ -83,7 +94,7 @@ export function routineDraftSources(
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
   const places = new Map<string, RoutineDraftSource>();
   for (const place of named) {
-    if (place.kind === "past_tasks") continue;
+    if (place.kind === "past_tasks" || place.kind === "channel") continue;
     if (place.kind === "connector") {
       const server = serverOf(place.server, usable.servers);
       if (server === undefined) return "unknown_server";
@@ -111,7 +122,48 @@ export function routineDraftSources(
       });
     }
   }
-  return places.size === 0 ? "unknown_server" : [...places.values()];
+  return places.size === 0 && !named.some(({ kind }) => kind === "channel")
+    ? "unknown_server"
+    : [...places.values()];
+}
+
+/** The channels among the places the model named, each once. */
+export const askedChannelsOf = (named: NamedPlaces): (string | null)[] => [
+  ...new Set(
+    named.flatMap((place) =>
+      place.kind === "channel" ? [place.channel?.trim() || null] : [],
+    ),
+  ),
+];
+
+// A channel's id, bare or in the link a post carries it in, with its name.
+const CHANNEL_LINK = /^(?:<#)?([CG][A-Z0-9]{2,40})(?:\|([^>]*))?>?$/;
+
+/**
+ * The same as the draft's card names them, in the channel it goes up in. Only
+ * of that one does the card say more than what the person wrote: whether
+ * another exists or is private is not for everyone who reads the card.
+ */
+export function askedChannelsOn(
+  asked: readonly (string | null)[],
+  here: { channelId: string; isPrivate: boolean },
+): NonNullable<SurfaceRoutineProposalCard["asked_channels"]> {
+  const names = new Set<string>();
+  let isHere = false;
+  for (const channel of asked) {
+    const [, id, linked] = CHANNEL_LINK.exec(channel ?? "") ?? [];
+    if (channel === null || id === here.channelId) isHere = true;
+    else
+      names.add(
+        (id === undefined ? channel : (linked ?? "")).replace(/^#/, ""),
+      );
+  }
+  return [
+    ...(isHere
+      ? [{ here: here.isPrivate ? "private" : "public" } as const]
+      : []),
+    ...[...names].map((name) => ({ name })),
+  ];
 }
 
 // Two servers' names may differ by case alone, so the name as written wins.

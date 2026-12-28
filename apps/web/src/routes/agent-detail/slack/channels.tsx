@@ -80,6 +80,7 @@ import {
   useSlackBindings,
   useSlackChannelNames,
   useSlackChannels,
+  useSlackHome,
   useSlackNotice,
 } from "./queries.ts";
 import { RemoveChannel } from "./remove-channel.tsx";
@@ -88,6 +89,7 @@ import {
   type Binding,
   type BindingChange,
   eventSubscriptionsUrl,
+  isLive,
   SECTION,
   SECTION_TARGET,
   slackFailure,
@@ -672,7 +674,9 @@ export function SlackChannels({
                   ? "agentSlack.listen.saved"
                   : change.kind === "account"
                     ? "slack.agentAccount.saved"
-                    : "slack.saved",
+                    : change.kind === "no_home"
+                      ? "slack.homeCleared"
+                      : "slack.saved",
           ),
         );
       setPicking(false);
@@ -738,6 +742,8 @@ export function SlackChannels({
     unnamedIds,
     manages && !channels.isPending,
   );
+  const home = rows.find((row) => row.home);
+  const homeInfo = useSlackHome(agentId, home, manages);
   const listed = [
     ...new Map(
       channels.data?.pages.flatMap((page) =>
@@ -817,14 +823,19 @@ export function SlackChannels({
   // On again is also how a guest's pause ends.
   const changeAccount = (row: Binding, name: string, on: boolean) =>
     edit("account", row, name, { agent_account: on });
+  const homeArchived = (row: Binding) =>
+    row.home &&
+    (homeInfo?.archived === true || row.membership?.error === ARCHIVED_ERROR);
   const nameOf = (row: Binding): string => {
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = lookedUpNames.data?.items.find(
-      (item) => item.id === row.external_surface_id,
-    );
-    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const lookedUp =
+      lookedUpNames.data?.items.find(
+        (item) => item.id === row.external_surface_id,
+      ) ?? (row.home ? homeInfo : undefined);
+    const archived =
+      homeArchived(row) || row.membership?.error === ARCHIVED_ERROR;
     const name =
       known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
     if (name)
@@ -848,6 +859,7 @@ export function SlackChannels({
         </span>
       );
     if (row.emergency_stop) return <EmergencyStopLine row={row} />;
+    if (homeArchived(row)) return t("slack.homeArchivedWhy");
     const trouble = joinTroubleOf(row);
     if (trouble)
       return (
@@ -1285,6 +1297,30 @@ export function SlackChannels({
             className="max-h-80 overflow-y-auto"
             aria-busy={channels.isFetching || input.trim() !== query}
           >
+            {pickHome && home?.external_surface_id ? (
+              <RowList variant="joined" className="mb-2">
+                <SettingRow
+                  title={t("slack.noHome")}
+                  description={t("slack.noHomeHint")}
+                  actions={
+                    <RowAction
+                      disabled={update.isPending}
+                      onClick={() =>
+                        update.mutate({
+                          kind: "no_home",
+                          edit: {
+                            channel_id: home.external_surface_id,
+                            home: false,
+                          },
+                        })
+                      }
+                    >
+                      {t("slack.clearHome")}
+                    </RowAction>
+                  }
+                />
+              </RowList>
+            ) : null}
             {listed.length > 0 ? (
               <RowList variant="joined">
                 {listed.map((channel) => {
@@ -1385,7 +1421,6 @@ export function SlackChannels({
 
 // A channel that hears nothing is not in use, whatever its mode says.
 const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";
-const isLive = (row: Binding) => row.status !== "left" && row.status !== "gone";
 
 /** The `/invite` line, for any channel the bot should join. */
 function InviteRow({

@@ -35,6 +35,10 @@ import {
   holdFixtureTeam,
   joinFixtureTeam,
 } from "../testing/fixture-team.ts";
+import {
+  PUBLISHED_NOTICE_LOCALE_CASES,
+  publishForNotice,
+} from "../testing/notice-locale-cases.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
@@ -641,6 +645,22 @@ describe("a guest's pause of a channel's agent account", () => {
         agent_account_guest_paused_at: at,
       },
     ]);
+  });
+
+  test("the channel's line is in the language the release fixed, else its publisher's, else English", async () => {
+    for (const at of PUBLISHED_NOTICE_LOCALE_CASES) {
+      const { agentId, admin, installationId } = await toldWorld();
+      await publishForNotice(client, agentId, at);
+      await set(admin, agentId, "C0GUEST", true);
+      await pauses().pause({ installationId, channelId: "C0GUEST" });
+      const lines = (await told()).filter(
+        ({ kind }) => kind === "channel_scope_notice",
+      );
+      expect(lines.map(({ text }) => text)).toEqual([
+        SLACK_NOTICE_MESSAGES[at.expected].agentAccountGuestPaused,
+      ]);
+      await db.delete(slackOutbox);
+    }
   });
 
   test("an account that is off, and a channel with no binding, are not paused and no one is told", async () => {

@@ -316,11 +316,12 @@ export const routineRunSchema = z
         "source_unreadable",
         "awaited_input",
         "source_deleted",
+        "no_sources",
       ])
       .nullable()
       .meta({
         description:
-          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
+          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. `no_sources`: a look-around with no place to look at chosen yet, so no run opened and nothing was spent. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({

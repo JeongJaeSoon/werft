@@ -897,6 +897,23 @@ describe("searching an agent's Slack channels", () => {
       );
     });
 
+    test("[보안] an archived channel is said to be, but not a private one to someone who is not in it", async () => {
+      const w = world();
+      const [closed] = w.slack.seedChannels([
+        {
+          name: "closed",
+          isPrivate: true,
+          isArchived: true,
+          members: [APP_ID],
+        },
+      ]);
+      const ids = [w.idOf("dev-archived"), closed?.id ?? ""];
+      expect((await w.lookup(ids, outside)).items).toEqual([
+        { id: ids[0], name: "dev-archived", state: "known", archived: true },
+        { id: ids[1], name: "unknown", state: "unknown" },
+      ] as never);
+    });
+
     test("a channel Slack sends without is_private is named as a private one is", async () => {
       const w = world({ unflagged: ["general"] });
       const id = w.idOf("general");

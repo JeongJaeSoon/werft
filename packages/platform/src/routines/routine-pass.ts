@@ -44,6 +44,7 @@ import {
   type HandedFindings,
   handedFindings,
   watchedChannels,
+  watchesNothing,
 } from "./look-around-channels.ts";
 import {
   lookAroundRoutineMark,
@@ -687,13 +688,17 @@ export async function runRoutinePass(
 
   // A look-around routine reads its places' marks before it is held: one it
   // may no longer read, or none changed since its last run that went
-  // through, opens no run. Only a run that opens keeps the marks.
+  // through, opens no run. Only a run that opens keeps the marks. With no
+  // place chosen yet nothing opens either: the time is kept as `unchanged`
+  // with an empty list of marks, which the store reads as `no_sources`, for an
+  // older release knows no such reason.
   const lookAroundBlock = async (
     routine: RoutineRecord,
   ): Promise<{
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
+    if (watchesNothing(routine)) return { block: "unchanged", marks: [] };
     const watched = await deps.watched(routine);
     if ("unreadable" in watched) return { block: "source_unreadable" };
     const marks = [...watched, lookAroundRoutineMark(routine)];

@@ -140,6 +140,7 @@ const RUN_REASON = {
   channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
+  no_sources: "agent.routines.run.reason.no_sources",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
   awaited_input: "agent.routines.run.reason.awaited_input",
   source_deleted: "agent.routines.run.reason.source_deleted",
@@ -279,6 +280,7 @@ function SourceList({
   const { t } = useI18n();
   const line = useSourceLine(agentId, sources);
   const channels = sources.filter((source) => source.kind === "channel");
+  if (sources.length === 0) return t("agent.routines.sources.none");
   return (
     <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
       {sources.map((source) =>
@@ -950,6 +952,7 @@ const UNPOSTED_REASON = {
   unposted: "agent.routines.unposted.unposted",
   no_home: "agent.routines.unposted.no_home",
   home_off: "agent.routines.unposted.home_off",
+  home_archived: "agent.routines.unposted.home_archived",
   home_outsiders: "agent.routines.unposted.home_outsiders",
   home_unconfirmed: "agent.routines.unposted.home_unconfirmed",
 } as const satisfies Record<LookAroundUnpostedReason, MessageKey>;
@@ -1227,7 +1230,9 @@ function RunTable({
             // was down, and a look-around with nothing new to look at.
             const whole =
               run.state === "skipped" &&
-              (run.reason === "server_down" || run.reason === "unchanged");
+              (run.reason === "server_down" ||
+                run.reason === "unchanged" ||
+                run.reason === "no_sources");
             // None on a `task` routine's run, nor from an older server.
             const made = run.proposals
               ? proposalsMade(t, run.proposals)

@@ -51,7 +51,7 @@ import type {
   SurfaceBindingLookup,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import { watchedChannels } from "./look-around-channels.ts";
+import { watchedChannels, watchesNothing } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
@@ -836,6 +836,7 @@ export function createRoutineService(deps: {
       return { block: "place_unreachable" };
     }
     if (routine.kind !== "look_around") return { block };
+    if (watchesNothing(routine)) return { block: "no_sources" };
     const marks = await deps.runs.watched(routine);
     return "unreadable" in marks
       ? { block: "source_unreadable" }

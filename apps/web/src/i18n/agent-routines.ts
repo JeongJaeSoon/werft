@@ -166,6 +166,9 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.sharing_unconfirmed":
     "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
+  "agent.routines.run.reason.no_sources": "볼 곳이 없어 열지 않음",
+  "agent.routines.sources.none":
+    "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
   "agent.routines.run.reason.awaited_input":
@@ -260,6 +263,8 @@ export const agentRoutinesKo = {
     "홈 채널이 없어 Slack에 올리지 못했습니다. 홈 채널을 정하면 다음 실행부터 올립니다.",
   "agent.routines.unposted.home_off":
     "홈 채널에서 에이전트를 꺼 두어 Slack에 올리지 못했습니다. 켜면 다음 실행부터 올립니다.",
+  "agent.routines.unposted.home_archived":
+    "홈 채널이 Slack에서 보관되어 올리지 못했습니다. 홈 채널을 새로 고르면 다음 실행부터 올립니다.",
   "agent.routines.unposted.home_outsiders":
     "홈 채널에 게스트나 다른 회사 사람이 있어 Slack에 올리지 않았습니다. 다른 채널에서 본 내용이 들어 있습니다.",
   "agent.routines.unposted.home_unconfirmed":
@@ -489,6 +494,9 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.sharing_unconfirmed":
     "Could not check whether another organization shares the channel",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
+  "agent.routines.run.reason.no_sources": "Nothing to look at, not started",
+  "agent.routines.sources.none":
+    "Nothing chosen yet. Choose channels to watch and the next run looks at them.",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
   "agent.routines.run.reason.awaited_input":
@@ -586,6 +594,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "There is no home channel, so it wasn't posted to Slack. Set one and the next run posts there.",
   "agent.routines.unposted.home_off":
     "The agent is off in the home channel, so it wasn't posted to Slack. Turn it on and the next run posts there.",
+  "agent.routines.unposted.home_archived":
+    "The home channel is archived in Slack, so it wasn't posted. Choose a new home channel and the next run posts there.",
   "agent.routines.unposted.home_outsiders":
     "It wasn't posted to Slack because the home channel has guests or people from another company, and it includes what the agent saw in other channels.",
   "agent.routines.unposted.home_unconfirmed":
@@ -816,6 +826,9 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.sharing_unconfirmed":
     "チャンネルが他の組織と共有されているか確認できませんでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
+  "agent.routines.run.reason.no_sources": "確認する場所がないため実行せず",
+  "agent.routines.sources.none":
+    "まだ選ばれていません。見るチャンネルを選ぶと、次の実行から確認します。",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
   "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
@@ -908,6 +921,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "ホームチャンネルがないため、Slack に投稿できませんでした。設定すると、次の実行から投稿します。",
   "agent.routines.unposted.home_off":
     "ホームチャンネルでエージェントがオフのため、Slack に投稿できませんでした。オンにすると、次の実行から投稿します。",
+  "agent.routines.unposted.home_archived":
+    "ホームチャンネルが Slack でアーカイブされたため、投稿できませんでした。ホームチャンネルを選び直すと、次の実行から投稿します。",
   "agent.routines.unposted.home_outsiders":
     "ホームチャンネルにゲストまたは他社の人がいるため、Slack に投稿しませんでした。ほかのチャンネルで確認した内容が含まれています。",
   "agent.routines.unposted.home_unconfirmed":

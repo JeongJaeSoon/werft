@@ -178,6 +178,21 @@ export function useSlackChannelNames(
   });
 }
 
+/**
+ * What Slack says of the home channel: the picker's list leaves an archived
+ * one out. Not archived while Slack's last answer is missing.
+ */
+export function useSlackHome(
+  agentId: string,
+  home: { readonly external_surface_id: string | null } | undefined,
+  enabled: boolean,
+) {
+  const id = home?.external_surface_id;
+  const read = useSlackChannelNames(agentId, id ? [id] : [], enabled);
+  const said = read.data?.items.find((item) => item.id === id);
+  return said && { ...said, archived: !read.isError && said.archived === true };
+}
+
 export function useSlackProactive(agentId: string) {
   const { client } = useWerft();
   return useQuery({

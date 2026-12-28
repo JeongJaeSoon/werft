@@ -3170,6 +3170,28 @@ describe("runRoutinePass, a look-around routine", () => {
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
   });
 
+  test("with no place chosen yet, a time passes with no session, no miss and no place asked about; the first time after one is chosen opens a run", async () => {
+    const { world, pass } = lookAround();
+    Object.assign(world.routine, { sources: [] });
+    world.watched = { unreadable: ["never asked"] };
+    for (const day of [0, 1, 2, 3]) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(world.keptMarks).toEqual([[], [], [], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 0 });
+    expect(world.created).toEqual([]);
+
+    Object.assign(world.routine, { sources: [CHANNEL_SOURCE] });
+    world.watched = [];
+    world.channels = [channelRead()];
+    world.nowMs = DUE + 4 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.created[0]?.[1].body.message).toContain(
+      "the Slack channel <#C0SUPPORT>, read for you",
+    );
+  });
+
   test("a place with no mark now opens the run whatever the last run read", async () => {
     const { world, pass } = lookAround();
     world.lastMarks = [

@@ -12,6 +12,7 @@ import {
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
+  askedChannelsOf,
   type ConversationReadToolStore,
   type ConversationRoutineDraft,
   type ConversationTaskDraft,
@@ -100,6 +101,7 @@ const routineDraftOf = (
   if (timeZone === undefined) {
     throw new Error("A routine's draft is written with no time zone settled");
   }
+  const asked = askedChannelsOf(decision.sources ?? []);
   return {
     name: normalizeSessionTitle(decision.name),
     instructions: decision.instructions,
@@ -111,6 +113,7 @@ const routineDraftOf = (
         ? undefined
         : decision.results_in,
     sources,
+    ...(asked.length > 0 && { askedChannels: asked }),
   };
 };
 

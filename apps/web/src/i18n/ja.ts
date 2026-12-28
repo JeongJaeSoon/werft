@@ -211,6 +211,13 @@ export const slackJa = {
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
+  "slack.noHome": "ホームチャンネルなし",
+  "slack.noHomeHint":
+    "ホームチャンネル向けのお知らせと提案は投稿されなくなります。",
+  "slack.clearHome": "ホームを解除",
+  "slack.homeCleared": "ホームチャンネルを解除しました。",
+  "slack.homeArchivedWhy":
+    "Slack でアーカイブされたチャンネルのため、投稿できません。ホームチャンネルを選び直してください。",
   "slack.channelConnected": "チャンネルを接続しました。",
   "slack.home": "ホームチャンネル",
   "slack.setHome": "ホームに設定",
@@ -369,7 +376,7 @@ export const slackJa = {
   "slack.judgments.reason.malformed": "回答を読めない",
   "slack.advanced": "詳細",
   "slack.homeChannel": "ホームチャンネル",
-  "slack.homeUnset": "未選択",
+  "slack.homeUnset": "未設定",
   "slack.channelId": "チャンネル ID: {id}",
   "slack.privateChannel": "非公開チャンネル {id}",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",

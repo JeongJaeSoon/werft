@@ -2132,6 +2132,15 @@ describe("editing a routine and running it now", () => {
       { block: "source_unreadable" },
     ]);
   });
+
+  test("a look-around with no place chosen yet is not run now, and says so", async () => {
+    const made = routine({ kind: "look_around", sources: [] });
+    const { service, ways } = world(manager, [made]);
+    expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
+      "AGENT_NOT_RUNNABLE no_sources",
+    );
+    expect(ways).toEqual([{ block: "no_sources" }]);
+  });
 });
 
 describe("what the list and the detail say the caller may do", () => {

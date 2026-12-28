@@ -471,6 +471,8 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
           ${OUTSIDERS_PRESENT_CODE}) THEN 'home_outsiders'
         WHEN o.error_code IN (${LOOK_AROUND_SHARING_UNCONFIRMED_CODE},
           ${OUTSIDERS_UNCONFIRMED_CODE}) THEN 'home_unconfirmed'
+        WHEN o.error_code = 'is_archived' AND ${watchedOtherChannels}
+          THEN 'home_archived'
         ELSE 'unposted' END
     FROM slack_outbox o, routine_runs rr, routines r
     WHERE p.source_kind = 'look_around' AND p.state = 'open'

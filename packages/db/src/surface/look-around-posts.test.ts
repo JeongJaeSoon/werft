@@ -816,6 +816,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     [LOOK_AROUND_CHANNEL_SHARED_CODE, "home_outsiders"],
     [OUTSIDERS_UNCONFIRMED_CODE, "home_unconfirmed"],
     [LOOK_AROUND_SHARING_UNCONFIRMED_CODE, "home_unconfirmed"],
+    ["is_archived", "home_archived"],
     ["channel_not_found", "unposted"],
   ])(
     "[보안] one the home channel did not get is taken back with why, and the next run looks again: %s",

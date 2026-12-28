@@ -600,6 +600,7 @@ export interface SlackBotApi {
     name: string;
     is_private: boolean;
     is_mpim?: boolean | undefined;
+    is_archived?: boolean | undefined;
   }>;
   /**
    * `conversations.info`: a channel's name and whether it is private. A

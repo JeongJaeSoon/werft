@@ -4,6 +4,7 @@ import {
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
+  type RoutineRunReadReason,
   type RoutineRunReason,
   type RoutineSchedule,
   type RoutineSkipReason,
@@ -144,6 +145,7 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
+  marks: LookAroundRunMark[] | null;
 };
 
 // The receipt each console move writes.
@@ -211,14 +213,19 @@ function runOf(row: RunRow): RoutineRunRecord {
  * A run's reason as it is read. No run fails with none stored but one closed
  * on a deleted source (`finishRun`), and those from before reasons were kept;
  * `sourceDeleted` is whether its session was stopped on one by the run's end.
+ * A time skipped with an empty list of marks had no place to look at.
  */
 const runReason = (
-  row: Pick<RunRow, "state" | "reason">,
+  row: Pick<RunRow, "state" | "reason" | "marks">,
   sourceDeleted: boolean,
-): RoutineRunReason | null =>
-  row.state === "failed" && row.reason === null && sourceDeleted
-    ? "source_deleted"
+): RoutineRunReadReason | null => {
+  if (row.state === "failed" && row.reason === null && sourceDeleted) {
+    return "source_deleted";
+  }
+  return row.reason === "unchanged" && row.marks?.length === 0
+    ? "no_sources"
     : row.reason;
+};
 
 /**
  * Whether the session is paused on a request of a routine's work that nobody
@@ -594,6 +601,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           FROM routine_runs s
           WHERE s.routine_id = ${run.routineId}::uuid
             AND s.state = 'skipped' AND s.scheduled_at < ${at}
+            -- Before a place was chosen there was nothing to miss.
+            AND s.marks IS DISTINCT FROM '[]'::jsonb
             AND s.scheduled_at > coalesce((
               SELECT max(p.scheduled_at) FROM routine_runs p
               WHERE p.routine_id = ${run.routineId}::uuid

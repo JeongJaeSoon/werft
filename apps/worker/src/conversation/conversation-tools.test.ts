@@ -348,6 +348,8 @@ describe("ConversationTools", () => {
           { kind: "issues", repository: "acme/app" },
           { kind: "connector", server: "tracker" },
           { kind: "past_tasks" },
+          { kind: "channel" },
+          { kind: "channel", channel: "#releases" },
         ],
         reason: "asked to keep an eye on the tracker",
       };

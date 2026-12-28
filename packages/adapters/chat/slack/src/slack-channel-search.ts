@@ -322,7 +322,12 @@ export function createSlackChannelSearchService(deps: {
 }) {
   const { authorization, api } = deps;
   const cache = deps.cache ?? createSlackChannelCache();
-  type NamedChannel = { id: string; name: string | null; isPrivate: boolean };
+  type NamedChannel = {
+    id: string;
+    name: string | null;
+    isPrivate: boolean;
+    isArchived?: boolean;
+  };
   const names = new Map<string, { at: number; value: NamedChannel }>();
   const pendingNames = new Map<string, Promise<NamedChannel>>();
   const rateLimitedUntil = new Map<string, number>();
@@ -411,6 +416,7 @@ export function createSlackChannelSearchService(deps: {
                 id,
                 name: channel.name,
                 isPrivate: channel.is_private || channel.is_mpim === true,
+                isArchived: channel.is_archived === true,
               };
             } catch (error) {
               if (error instanceof SlackRateLimitedError) {
@@ -471,7 +477,12 @@ export function createSlackChannelSearchService(deps: {
         items: await Promise.all(
           channels.map(async (channel) =>
             channel.name !== null && (await mayName(caller, agentId, channel))
-              ? { id: channel.id, name: channel.name, state: "known" as const }
+              ? {
+                  id: channel.id,
+                  name: channel.name,
+                  state: "known" as const,
+                  ...(channel.isArchived ? { archived: true } : {}),
+                }
               : { id: channel.id, name: "unknown", state: "unknown" as const },
           ),
         ),

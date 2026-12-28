@@ -21,7 +21,7 @@ import {
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
-import { useSlackBindings, useSlackChannels } from "./queries.ts";
+import { useSlackBindings, useSlackChannels, useSlackHome } from "./queries.ts";
 import {
   SECTION,
   SECTION_TARGET,
@@ -56,9 +56,12 @@ export function SlackHeader({
   const bindings = useSlackBindings(agentId);
   const channels = useSlackChannels(agentId, "", connected);
   const home = bindings.data?.items.find((row) => row.home);
-  const homeName = channels.data?.pages
-    .flatMap((page) => page.items)
-    .find((channel) => channel.id === home?.external_surface_id)?.name;
+  const homeInfo = useSlackHome(agentId, home, manages && connected);
+  const homeName =
+    channels.data?.pages
+      .flatMap((page) => page.items)
+      .find((channel) => channel.id === home?.external_surface_id)?.name ??
+    (homeInfo?.state === "known" ? homeInfo.name : undefined);
   const bindingsLost = bindings.isError && !bindings.data;
   // Only the first placeholder in reading order says it is loading.
   const placeholder = (spoken: boolean) => (
@@ -101,7 +104,9 @@ export function SlackHeader({
               : bindingsLost
                 ? "—"
                 : homeName
-                  ? `#${homeName}`
+                  ? homeInfo?.archived
+                    ? t("slack.archivedChannel", { name: homeName })
+                    : `#${homeName}`
                   : home?.external_surface_id
                     ? t(
                         home.surface_kind === "private_channel"
