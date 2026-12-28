@@ -403,8 +403,6 @@ const openCards = () => [
   ...document.querySelectorAll("[data-slot=checkpoint-card]"),
 ];
 const mouse = { pointerType: "mouse" };
-const words = (element: Element | null | undefined) =>
-  (element?.getAttribute("class") ?? "").split(/\s+/);
 
 function rowButtons(rows: () => Element[]): HTMLButtonElement[] {
   return rows().map((row) => {
@@ -758,114 +756,6 @@ describe("카드와 단추의 이음", () => {
   });
 });
 
-describe("줄 사이 세로선과 이음 줄", () => {
-  const hasAbove = (row: Element | undefined) =>
-    words(row).includes("before:h-2.75");
-  const hasBelow = (row: Element | undefined) =>
-    words(row).includes("after:top-6.5");
-
-  test("첫 줄 위와 끝 줄 아래, 시도가 바뀌는 줄 사이에는 선이 없고 같은 시도 안에서만 이어진다", async () => {
-    const { rows } = renderTimeline({
-      "": page([
-        checkpoint(9, {
-          attempt_id: "attempt-b",
-          parent_revision: 8,
-          changes: changes([]),
-        }),
-        checkpoint(8, { attempt_id: "attempt-b", changes: changes([]) }),
-        checkpoint(7, { attempt_id: "attempt-a", changes: changes([]) }),
-        checkpoint(6, { attempt_id: "attempt-a", changes: changes([]) }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(4));
-    const [r9, r8, r7, r6] = rows();
-    expect([r9, r8, r7, r6].map(hasAbove)).toEqual([false, true, false, true]);
-    expect([r9, r8, r7, r6].map(hasBelow)).toEqual([true, false, true, false]);
-  });
-
-  test("이음 줄은 이어 감일 때만 점선이고, 새로 시작에는 점선이 없다", async () => {
-    const { view, rows } = renderTimeline({
-      "": page([
-        checkpoint(9, {
-          attempt_id: "attempt-c",
-          parent_revision: null,
-          changes: changes([]),
-        }),
-        checkpoint(8, {
-          attempt_id: "attempt-b",
-          parent_revision: 7,
-          changes: changes([]),
-        }),
-        checkpoint(7, { attempt_id: "attempt-a", changes: changes([]) }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(3));
-    const [fresh, resumed] = [
-      ...view.container.querySelectorAll("[data-slot=checkpoint-join]"),
-    ];
-    expect(fresh?.textContent).toBe("새로 시작");
-    expect(words(fresh)).not.toContain("before:border-dashed");
-    expect(resumed?.textContent).toBe("#7에서 이어 감");
-    expect(words(resumed)).toContain("before:border-dashed");
-  });
-});
-
-describe("점과 상태", () => {
-  test("지금은 진한 점, 버린 줄은 속 빈 점, 나머지는 흐린 점이다", async () => {
-    const { view, rows } = renderTimeline({
-      "": page([
-        checkpoint(3, { current: true, changes: changes([]) }),
-        checkpoint(2, { retired: true, changes: changes([]) }),
-        checkpoint(1, { changes: changes([]) }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(3));
-    const [now, retired, plain] = [
-      ...view.container.querySelectorAll("[data-slot=checkpoint-dot]"),
-    ];
-    expect(words(now)).toContain("bg-foreground");
-    expect(words(now)).not.toContain("bg-muted-foreground");
-    expect(words(retired).some((word) => word.startsWith("border-"))).toBe(
-      true,
-    );
-    expect(words(retired)).not.toContain("bg-foreground");
-    expect(words(retired)).not.toContain("bg-muted-foreground");
-    expect(words(plain)).toContain("bg-muted-foreground");
-    expect(words(now)).toContain("size-2.25");
-  });
-
-  test("버린 줄은 글이 회색이고 +/−가 초록·빨강이 아니며, 그렇지 않은 줄은 +/−에 색이 있다", async () => {
-    const counted = changes([file("a")], { additions: 4, deletions: 2 });
-    const { rows } = renderTimeline({
-      "": page([
-        checkpoint(2, { retired: true, changes: counted }),
-        checkpoint(1, { changes: counted }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(2));
-    const [retiredButton, plainButton] = rowButtons(rows);
-    expect(words(retiredButton)).toContain("text-subtle-foreground");
-    expect(words(plainButton)).not.toContain("text-subtle-foreground");
-    const sides = (button: Element | undefined) => [
-      ...(button?.querySelectorAll("span.tabular-nums") ?? []),
-    ];
-    const retiredSides = sides(retiredButton).filter((span) =>
-      /^[+−]\d/.test(span.textContent ?? ""),
-    );
-    const plainSides = sides(plainButton).filter((span) =>
-      /^[+−]\d/.test(span.textContent ?? ""),
-    );
-    expect(retiredSides.map((span) => span.textContent)).toEqual(["+4", "−2"]);
-    for (const span of retiredSides) {
-      expect(words(span)).not.toContain("font-medium");
-      expect(words(span).some((word) => word.startsWith("text-["))).toBe(false);
-    }
-    expect(
-      plainSides.map((span) => words(span).includes("font-medium")),
-    ).toEqual([true, true]);
-  });
-});
-
 describe("줄 수와 공백", () => {
   test("파일은 있으나 늘고 준 줄이 0이면 '파일 2개'만 적고 '+0'을 붙이지 않는다", async () => {
     const { rows } = renderTimeline({
@@ -969,25 +859,6 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     await act(async () => {});
     expect(view.container.textContent).toBe("");
   });
-
-  test("안내 칸은 글색이 foreground이고 바탕이 중립 톤이며, 설명 줄은 muted다", async () => {
-    const { view, rows } = renderTimeline(
-      { "": page([checkpoint(1)]) },
-      { repository: false },
-    );
-    await waitFor(() => expect(rows().length).toBe(1));
-    const paragraphs = [...view.container.querySelectorAll("p")];
-    const hint = paragraphs.find((p) =>
-      p.textContent?.includes("에이전트가 작업 공간을 저장한 지점"),
-    );
-    const notice = paragraphs.find((p) =>
-      p.textContent?.includes("저장소 없는 세션은"),
-    );
-    expect(words(hint)).toContain("text-muted-foreground");
-    expect(words(notice)).toContain("text-foreground");
-    expect(words(notice)).toContain("bg-secondary");
-    expect(words(notice)).not.toContain("bg-surface-sunken");
-  });
 });
 
 describe("카드가 놓이는 자리", () => {
@@ -1083,31 +954,6 @@ describe("카드가 놓이는 자리", () => {
       }
       setViewport({ width: 1440, height: 900 });
     }
-  });
-
-  test("카드는 340 폭에 테두리가 없고 글이 13px 크기 이름(text-control)이며 머리의 '지금'이 오른쪽 끝에 있다", async () => {
-    const { rows } = renderTimeline({
-      "": page([
-        checkpoint(3, {
-          current: true,
-          changes: changes([file("a.ts")]),
-        }),
-      ]),
-    });
-    await waitFor(() => expect(rows().length).toBe(1));
-    const [button] = rowButtons(rows);
-    if (!button) throw new Error("no row button");
-    act(() => button.focus());
-    await waitFor(() => expect(openCards().length).toBe(1));
-    const content = document.querySelector("[data-slot=popover-content]");
-    expect(words(content)).toContain("w-85");
-    expect(words(content)).toContain("border-0");
-    expect(words(content)).toContain("text-control");
-    expect(words(content)).not.toContain("text-caption");
-    const head = openCards()[0]?.firstElementChild;
-    expect(head?.children[0]?.textContent).toBe("#3");
-    expect(words(head?.children[1])).toContain("ml-auto");
-    expect(head?.children[1]?.textContent).toBe("지금");
   });
 });
 

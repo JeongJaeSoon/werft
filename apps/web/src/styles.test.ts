@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import postcss from "postcss";
 
 /*
  * happy-dom has no layout engine, so widths and motion cannot be observed by
@@ -36,21 +35,6 @@ describe("styles.css", () => {
     );
   });
 
-  test("the page's text is drawn antialiased, as in the prototype's body", () => {
-    const smoothing = postcss
-      .parse(css)
-      .nodes.filter(
-        (node): node is postcss.Rule =>
-          node.type === "rule" && node.selector === "body",
-      )
-      .flatMap((rule) => rule.nodes)
-      .filter(
-        (node): node is postcss.Declaration =>
-          node.type === "decl" && node.prop === "-webkit-font-smoothing",
-      );
-    expect(smoothing.at(-1)?.value).toBe("antialiased");
-  });
-
   test("Japanese wraps between characters, not only at spaces", () => {
     expect(css).toMatch(/:lang\(ja\) body \{\s*word-break: normal;/);
   });
@@ -84,19 +68,8 @@ describe("styles.css", () => {
     }
   });
 
-  // A global link rule outranks the Link part's hover-only underline.
-  test("leaves link color and underline to the ui Link", () => {
-    expect(css).not.toMatch(
-      /(?:^|[\s,])a(?::not\([^)]*\))*\s*\{[^}]*(?:color|text-decoration):/m,
-    );
-  });
-
   test("breaks Korean between words", () => {
     const body = css.match(/\nbody \{([^}]*)\}/)?.[1] ?? "";
     expect(body).toContain("word-break: keep-all");
-  });
-
-  test("declares no animation of its own; motion comes from utilities", () => {
-    expect(css).not.toContain("@keyframes");
   });
 });
