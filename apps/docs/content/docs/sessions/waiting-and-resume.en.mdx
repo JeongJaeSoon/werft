@@ -186,7 +186,7 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use).
+It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use). If the session's screen or thread says its work could not be saved, files changed after the last save may be lost when you start over.
 
 - **Stays**: The title, who can see the session, its repositories, the linked Slack thread, and the conversation on screen. A line marks where the session started over.
 - **Cleared**: What the agent remembers of the conversation, and anything you chose **Allow for session** on. A session opened as a task does not do its first request again; it starts from what the next message says.
