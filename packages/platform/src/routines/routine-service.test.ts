@@ -147,6 +147,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     runTokenMax: null,
     kind: "task",
     sources: null,
+    updatesRepositoryId: null,
     state: "on",
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
@@ -412,6 +413,7 @@ function world(
           ? { block: null, place: {} as RoutineRunPlace }
           : { block: judged.block },
       watched: async () => judged.watched,
+      packageUpdates: async () => null,
     },
     now: () => NOW,
   });
@@ -647,6 +649,49 @@ describe("routine counts where a routine is made", () => {
       ),
     ).toBe("ok");
     expect(created).toHaveLength(1);
+  });
+});
+
+describe("a routine that updates a repository's packages", () => {
+  const manage = `workspace.manage workspace ${WORKSPACE} ${MAKER}`;
+  const make = (
+    at: ReturnType<typeof world>,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    outcome(
+      at.service.create(person(MAKER), AGENT, {
+        idempotencyKey: "k",
+        body: createBody({ updates_repository_id: REPO, ...overrides }),
+      }),
+    );
+
+  test("is made by an admin alone, of a repository the agent has on, as a task in a channel", async () => {
+    const maker = world([startIn(BINDING, MAKER), readAgent(MAKER)]);
+    expect(await make(maker)).toBe("FORBIDDEN role");
+    const admin = world([startIn(BINDING, MAKER), readAgent(MAKER), manage]);
+    expect(await make(admin, { updates_repository_id: "elsewhere" })).toBe(
+      "BAD_REQUEST repository_not_on",
+    );
+    for (const other of [
+      { kind: "look_around", sources: [{ kind: "past_tasks" }] },
+      { thread_ts: "1792800000.000100" },
+    ]) {
+      expect(await make(admin, other)).toBe("BAD_REQUEST updates_not_task");
+    }
+    expect([maker.created, admin.created]).toEqual([[], []]);
+    expect(await make(admin)).toBe("ok");
+    expect(admin.created).toMatchObject([{ updatesRepositoryId: REPO }]);
+  });
+
+  test("with nothing to update, none opens for a person either", async () => {
+    const made = routine({ updatesRepositoryId: REPO });
+    const { service } = world(
+      [readAgent(MANAGER), resumeAgent(MANAGER)],
+      [made],
+    );
+    expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
+      "AGENT_NOT_RUNNABLE unchanged",
+    );
   });
 });
 

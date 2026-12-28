@@ -59,7 +59,7 @@ import type {
   RoutineStore,
   RoutineTurnOn,
 } from "./ports/routine-store.ts";
-import type { RoutinePassDeps } from "./routine-pass.ts";
+import { packagesToUpdate, type RoutinePassDeps } from "./routine-pass.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -212,6 +212,7 @@ function routineView(
             .filter((source) => !guest || source.kind !== "channel")
             .map(sourceView)
         : null,
+    updates_repository_id: readable ? routine.updatesRepositoryId : null,
     state: routine.state,
     paused_reason: routine.pausedReason,
     // A paused routine keeps its next time for resuming, but will not run then.
@@ -261,7 +262,7 @@ export function createRoutineService(deps: {
     channel: WatchedChannel,
   ): Promise<RoutineChannelRefusal | null>;
   /** What a scheduled run is judged by, for one a person starts. */
-  runs: Pick<RoutinePassDeps, "placeOf" | "watched">;
+  runs: Pick<RoutinePassDeps, "placeOf" | "watched" | "packageUpdates">;
   /** Told of each routine turned back on; never waited for, and never rejects. */
   resumed?: ((routineId: string) => Promise<void>) | undefined;
   now?: () => number;
@@ -543,6 +544,31 @@ export function createRoutineService(deps: {
     );
   };
 
+  /** Only an admin has an agent keep a repository's packages updated. */
+  const requireMayUpdate = async (
+    caller: Caller,
+    agentId: string,
+    body: CreateRoutineRequest,
+  ): Promise<void> => {
+    await requirePermitted(authorization, caller, "workspace.manage", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+    if (body.kind !== "task" || body.thread_ts !== null) {
+      throw badRequest(
+        "updates_not_task",
+        "A routine that updates packages is a task made in a channel",
+      );
+    }
+    const repositories = await repositoriesOf(caller.ownerId, agentId);
+    if (!repositories.has(body.updates_repository_id ?? "")) {
+      throw badRequest(
+        "repository_not_on",
+        "The repository is not one the agent's GitHub settings turn on",
+      );
+    }
+  };
+
   /** The places a look-around routine is made with, each under a new id; null for a task routine. */
   const sourcesOf = async (
     workspaceId: string,
@@ -811,6 +837,9 @@ export function createRoutineService(deps: {
   ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
     const { block } = await deps.runs.placeOf(routine);
     if (block !== null) return { block };
+    if ((await packagesToUpdate(deps.runs.packageUpdates, routine)) === null) {
+      return { block: "unchanged" };
+    }
     const { threadTs } = routine;
     if (
       threadTs !== null &&
@@ -877,6 +906,9 @@ export function createRoutineService(deps: {
       const { body } = input;
       const teamChangedAt = await store.teamChangedAt(agentId);
       const place = await channelOf(caller, agentId, body.binding_id);
+      if (body.updates_repository_id !== undefined) {
+        await requireMayUpdate(caller, agentId, body);
+      }
       if (body.kind === "look_around") {
         // Its places are for those who see the agent: refused before they
         // are judged, no refusal tells anyone else what the agent may read.
@@ -937,6 +969,7 @@ export function createRoutineService(deps: {
           runTokenMax: body.run_token_max,
           kind: body.kind,
           sources,
+          updatesRepositoryId: body.updates_repository_id ?? null,
           nextRunAt: first,
         },
         teamChangedAt,

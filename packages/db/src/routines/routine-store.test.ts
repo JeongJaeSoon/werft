@@ -23,6 +23,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -1368,6 +1369,57 @@ describe("routine store", () => {
         [routineId],
       )
     ).rows;
+
+  test("a routine that updates a repository takes the present one's place, and its run's session is known to update it", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const make = async () => {
+      const made = await store.createAudited(
+        routineInput(world, { updatesRepositoryId }),
+        null,
+        {
+          ...audit(),
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: "hash",
+        },
+      );
+      if (made.outcome !== "created") throw new Error(made.outcome);
+      return made.routine;
+    };
+    const first = await make();
+    const other = await created();
+    const second = await make();
+    expect(second.updatesRepositoryId).toBe(updatesRepositoryId);
+    expect(
+      (await store.list(world.workspaceId, world.agentId))
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([other.id, second.id].sort());
+    expect(
+      (await receiptsOf(first.id)).map(({ operation }) => operation),
+    ).toEqual(["create_routine", "delete_routine"]);
+
+    const updated = () => db.select().from(schema.packageUpdateSessions);
+    for (const [routineId, sessions] of [
+      [other.id, 0],
+      [second.id, 1],
+    ] as const) {
+      const claim = await store.claim(startDue, { routineId });
+      if (claim?.run == null) throw new Error("no run");
+      await store.attachRunSession(claim.run.id, {
+        sessionId: world.sessionId,
+        sessionTokensAtStart: 0,
+        turnSequence: 1,
+        noticeTs: null,
+      });
+      expect(await updated()).toHaveLength(sessions);
+    }
+    expect(await updated()).toMatchObject([
+      { sessionId: world.sessionId, repositoryId: updatesRepositoryId },
+    ]);
+  });
 
   test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {
     const input = routineInput(world, { runTokenMax: 2_000_000 });

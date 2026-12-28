@@ -90,6 +90,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     runTokenMax: null,
     kind: "task",
     sources: null,
+    updatesRepositoryId: null,
     state: "on",
     pausedReason: null,
     nextRunAt: DUE,
@@ -603,6 +604,8 @@ function stage(
     rerouted: [] as string[],
     /** What a look-around routine's places read now. */
     watched: [] as Awaited<ReturnType<RoutinePassDeps["watched"]>>,
+    /** What there is to update, as each ask of it finds; the last stays. */
+    updates: [null] as (string | null)[],
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -770,6 +773,13 @@ function stage(
     watched: async (watchedRoutine) => {
       if (watchedRoutine.agentId !== routine.agentId) throw new Error("agent");
       return world.watched;
+    },
+    packageUpdates: async ({ createdByUserId, updatesRepositoryId }) => {
+      expect(createdByUserId).toBe(routine.createdByUserId);
+      expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
+      const [next = null, ...later] = world.updates;
+      if (later.length > 0) world.updates = later;
+      return next;
     },
     judgeLookAroundRuns: async (limit) => {
       world.judgesAsked.push(limit);
@@ -1005,6 +1015,44 @@ function stage(
 }
 
 const NOTHING = { opened: 0, skipped: 0, started: 0, ended: 0, failed: 0 };
+
+describe("a routine that updates a repository's packages", () => {
+  const updating = () =>
+    stage({ routine: { updatesRepositoryId: "app", consecutiveMisses: 2 } });
+
+  test("with nothing to update opens no session, posts nothing, and counts no miss", async () => {
+    const { world, pass } = updating();
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "unchanged" },
+    ]);
+    expect([world.noticed, world.queued, world.opened]).toEqual([[], [], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
+    expect(world.routine.nextRunAt).toBe(DUE + DAY);
+  });
+
+  test("tells a run what to update, on its repository", async () => {
+    const { world, pass } = updating();
+    world.updates = ["lib 1.0.6 -> 1.0.8"];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.opened.map(({ opening }) => opening)).toMatchObject([
+      {
+        message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}\n\nlib 1.0.6 -> 1.0.8`,
+        repositoryId: "app",
+      },
+    ]);
+  });
+
+  test("is over with no session when an update was taken up as its run opened", async () => {
+    const { world, pass } = updating();
+    world.updates = ["lib 1.0.6 -> 1.0.8", null];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "unchanged", sessionId: null },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+});
 
 describe("runRoutinePass", () => {
   test("at its time a routine gets one run, one line and one session under it, however often the pass runs", async () => {

@@ -81,6 +81,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
       watched: async () => ({ unreadable: [] }),
+      packageUpdates: async () => null,
     },
   });
   const followUps = createConversationFollowUpService({

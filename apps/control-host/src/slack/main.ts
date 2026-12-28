@@ -157,6 +157,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -817,6 +818,7 @@ export function slackRoutineRuns(deps: {
         slack: botApi,
       }),
     }),
+    packageUpdates: wirePackageUpdates(db, authorization),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     ...createPostgresRoutineRunLines(db, deps.outbox),
     codeChannels: codeChannels.gate,

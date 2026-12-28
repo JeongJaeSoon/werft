@@ -50,6 +50,7 @@ import {
   viewerFor,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -161,6 +162,7 @@ export function agentSettingRoutes(deps: {
         sharingOf,
       }),
       watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+      packageUpdates: wirePackageUpdates(db, authorization),
     },
   });
   const emergencyStop = createAgentEmergencyStopService({

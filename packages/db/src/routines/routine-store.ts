@@ -54,6 +54,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { textArrayLiteral, UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
@@ -120,6 +121,7 @@ type RoutineRow = StoredPause & {
   run_token_max: Big | null;
   kind: RoutineKind;
   sources: LookAroundSource[] | null;
+  updates_repository_id: string | null;
   state: RoutineState;
   next_run_at: Instant | null;
   consecutive_misses: number;
@@ -177,6 +179,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     runTokenMax: numberOrNull(row.run_token_max),
     kind: row.kind,
     sources: row.sources,
+    updatesRepositoryId: row.updates_repository_id,
     state: row.state,
     pausedReason: pausedReasonOf(row),
     nextRunAt: msOrNull(row.next_run_at),
@@ -351,8 +354,8 @@ export async function insertRoutine(
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
         found_by_search, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, kind, sources, state,
-        next_run_at, maker_checked, created_at)
+        channel_id, thread_ts, run_token_max, kind, sources,
+        updates_repository_id, state, next_run_at, maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -362,11 +365,40 @@ export async function insertRoutine(
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
+        ${input.updatesRepositoryId ?? null}, 'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
   return routineOf(row);
+}
+
+/** Deletes the workspace's routine that updates the repository, if it has one. */
+async function replaceUpdatesRoutine(
+  tx: Database,
+  { workspaceId, updatesRepositoryId }: RoutineCreateInput,
+  principal: Principal,
+): Promise<void> {
+  // One at a time makes a repository's routine: there may be only one.
+  await tx.execute(sql`
+    SELECT 1 FROM catalog_repositories WHERE id = ${updatesRepositoryId}
+    FOR NO KEY UPDATE`);
+  const [present] = rowsOf<Pick<RoutineRow, "id" | "state">>(
+    await tx.execute(sql`
+      SELECT id, state FROM routines
+      WHERE workspace_id = ${workspaceId}::uuid
+        AND updates_repository_id = ${updatesRepositoryId}
+        AND state <> 'deleted'
+      FOR UPDATE`),
+  );
+  if (present === undefined) return;
+  await moveRoutine(tx, present.id, "deleted", deletedSet);
+  await writeSucceededReceipt(tx, principal, {
+    id: randomUUID(),
+    operation: MOVE_OPERATIONS.deleted,
+    resource: { kind: "routine", id: present.id },
+    workspaceId,
+    result: { state_before: present.state, state_after: "deleted" },
+  });
 }
 
 const createScope = (workspaceId: string, agentId: string, key: string) => ({
@@ -657,6 +689,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         );
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, "open");
+        }
+        const [updates] = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT updates_repository_id AS id FROM routines
+            WHERE id = ${row.routine_id}::uuid
+              AND updates_repository_id IS NOT NULL`),
+        );
+        if (updates !== undefined) {
+          await recordUpdateSession(tx, session.sessionId, updates.id);
         }
         await emptyFindings(tx, runId);
         return runOf(row);
@@ -961,6 +1002,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
           return { outcome: "team_changed" as const };
         }
+        if (input.updatesRepositoryId) {
+          await replaceUpdatesRoutine(tx, input, audit.principal);
+        }
         const routine = await insertRoutine(tx, input, audit.principal);
         await insertAcceptance(
           tx,
@@ -979,6 +1023,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               channel_id: routine.channelId,
               thread_ts: routine.threadTs,
               run_token_max: routine.runTokenMax,
+              ...(routine.updatesRepositoryId !== null && {
+                updates_repository_id: routine.updatesRepositoryId,
+              }),
             },
           }),
           { ...scope, payloadHash: audit.payloadHash },

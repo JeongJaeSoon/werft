@@ -161,6 +161,7 @@ describe("routines, with the real stores and policy", () => {
         placeOf: async () =>
           block === null ? { block, place: {} as RoutineRunPlace } : { block },
         watched: async () => [],
+        packageUpdates: async () => null,
       },
       members: {
         answerMembership: async ({ userId }) =>
