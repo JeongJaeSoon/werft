@@ -406,11 +406,7 @@ describe("루틴 한 줄의 쪽", () => {
     const box = within(dialog).getByRole("textbox", { name: "할 일" });
     await user.type(box, " 짧게.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(
-        dialog.querySelector("[data-slot=field-error]")?.textContent,
-      ).toBeTruthy(),
-    );
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect((box as HTMLTextAreaElement).value).toBe(
       `${line.instructions} 짧게.`,
     );

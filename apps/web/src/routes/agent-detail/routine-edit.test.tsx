@@ -143,9 +143,7 @@ describe("루틴 고치기", () => {
     };
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
-        /^그 사이 루틴이 바뀌어 저장하지 않았습니다\./,
-      ),
+      await screen.findByText(/^그 사이 루틴이 바뀌어 저장하지 않았습니다\./),
     ).toBeDefined();
     expect(within(dialog).getByText(/다른 사람이 쓴 글/).textContent).toBe(
       "어제 실패한 배포\n평일 09:00 (Asia/Seoul)\n다른 사람이 쓴 글",
@@ -203,9 +201,7 @@ describe("루틴 고치기", () => {
     await user.click(await screen.findByRole("button", { name: "고치기" }));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     expect(
-      await within(screen.getByRole("dialog")).findByText(
-        "한 번 도는 일정의 시각이 이미 지났습니다.",
-      ),
+      await screen.findByText("한 번 도는 일정의 시각이 이미 지났습니다."),
     ).toBeDefined();
   });
 

@@ -1434,7 +1434,7 @@ describe("에이전트 상세 탭", () => {
         name: "복사",
       });
       button.click();
-      await within(section).findByText(failed);
+      await screen.findByText(failed);
 
       refuse = false;
       button.click();

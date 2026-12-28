@@ -6,8 +6,8 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
-  FieldError,
   Link,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { useHasPermission, useMe } from "../../../auth/guard.tsx";
 import { settingsLine } from "../../../components/settings-id.tsx";
@@ -151,7 +151,7 @@ export function SlackRemovalDialog({
       }
     >
       {mutation.error ? (
-        <FieldError>{slackFailure(mutation.error, t)}</FieldError>
+        <RefusalNote>{slackFailure(mutation.error, t)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

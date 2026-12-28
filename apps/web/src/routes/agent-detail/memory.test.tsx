@@ -632,7 +632,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    await within(list).findByText(/지금 버전은 지울 수 없습니다/);
+    await screen.findByText(/지금 버전은 지울 수 없습니다/);
     expect(
       within(list).getByRole("button", { name: "plan.md 내용 보기" }),
     ).toBeTruthy();
@@ -694,7 +694,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
           name: "삭제",
         }),
       );
-      await within(list).findByText(text);
+      await screen.findByText(text);
       expect(
         within(list).getAllByRole("button", { name: /plan\.md/ }).length,
       ).toBe(2);

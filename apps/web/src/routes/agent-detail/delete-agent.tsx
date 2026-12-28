@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Checkbox,
   ConfirmDialog,
@@ -12,13 +13,13 @@ import {
   FieldContent,
   FieldDescription,
   FieldLabel,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { useAdministersAgent } from "../../components/agent-access.tsx";
-import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
 import {
@@ -130,14 +131,8 @@ export function AgentDangerZone({
 
   return (
     <>
-      <OutcomeLine
-        outcome={refused === null ? null : { kind: "error", text: refused }}
-      />
-      <OutcomeLine
-        outcome={
-          stopNotice === null ? null : { kind: "notice", text: stopNotice }
-        }
-      />
+      <RefusalNote>{refused}</RefusalNote>
+      <DoneNotice>{stopNotice}</DoneNotice>
       <DangerZone
         id={anchor}
         ref={zone}

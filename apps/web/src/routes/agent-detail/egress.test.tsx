@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { EgressDenialReason } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { AGENT_LIST, listed } from "../../test-support/fake-secrets.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
 const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
@@ -685,21 +685,18 @@ describe("asking the workspace admins to allow a refused address", () => {
       ),
     ).toBeDefined();
 
-    const allowed = await askFor("docs.example.com:443");
-    expect(
-      await within(allowed).findByText(
-        "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
-      ),
-    ).toBeDefined();
+    const known = await askFor("docs.example.com:443");
+    expect((await refusalNote()).textContent).toBe(
+      "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+    );
     const user = await setupUser();
-    await user.keyboard("{Escape}");
+    await user.click(within(known).getByRole("button", { name: "취소" }));
 
     const never = await askFor("old.example.com:443");
-    expect(
-      await within(never).findByText(
-        "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
-      ),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toBe(
+      "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
+    );
+    expect(never.isConnected).toBe(true);
   });
 });
 
@@ -915,12 +912,13 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
       "GET /v1/auth/me": () => json(200, me()),
       [`POST ${DESTINATIONS}`]: () => (answers.shift() as () => Response)(),
     });
-    const dialog = await allow("docs.example.com:443");
+    await allow("docs.example.com:443");
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "사설 주소 허용" }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toBeTruthy();
+    const refused = await screen.findByRole("alert");
+    await waitFor(() => expect(refused.textContent).toBeTruthy());
     expect(
       posts(api).map(
         ([, body]) =>

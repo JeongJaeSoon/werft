@@ -454,14 +454,14 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
   });
 
   test("값을 저장하지 못하면 만든 연결을 거두고 까닭을 창에 남긴다", async () => {
-    const { api, dialog } = await reconnecting({
+    const { api } = await reconnecting({
       [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
       [`PUT ${CONNECTIONS}/${CONNECTION_ID}/key`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
       [`DELETE ${CONNECTIONS}/${CONNECTION_ID}`]: () =>
         json(200, { id: CONNECTION_ID }),
     });
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(
       api.calls
         .filter((call) => call.method !== "GET")

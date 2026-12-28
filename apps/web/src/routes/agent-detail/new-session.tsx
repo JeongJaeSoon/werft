@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -36,6 +37,7 @@ import {
   FieldSet,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -46,7 +48,6 @@ import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { published } from "../../components/agent-state.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import {
   budgetZeroRefusal,
   useBudgetZeroReason,
@@ -367,7 +368,7 @@ export function NewSessionButton({
       : "workspace";
   const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
   const shareScope = picked ?? remembered;
-  const [blank, setBlank] = useState(false);
+  const blank = message.trim() === "";
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
   // An answer that never came may still have made the session. Sending the
@@ -416,20 +417,19 @@ export function NewSessionButton({
   // The detail may be read again while the dialog is open and carry no settings
   // for a new request: say why. An unanswered one still sends as it was.
   const nothingToSend = agentId === null && sameAsUnanswered() === null;
-  const error =
-    nothingToSend && !create.isPending
+  const lengthError = tooLong
+    ? t("agent.newSession.messageTooLong", { max: MESSAGE_MAX_BYTES / 1024 })
+    : undefined;
+  const withheld = create.isPending
+    ? undefined
+    : nothingToSend
       ? line
-      : create.error
-        ? refusal(create.error)
-        : undefined;
+      : blank
+        ? t("agent.newSession.messageRequired")
+        : lengthError;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (create.isPending) return;
-    if (message.trim() === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
+    if (create.isPending || withheld !== undefined) return;
     const next =
       sameAsUnanswered() ??
       (agentId === null
@@ -489,21 +489,10 @@ export function NewSessionButton({
               rows={5}
               value={message}
               readOnly={create.isPending}
-              aria-invalid={blank || tooLong ? true : undefined}
-              onChange={(event) => {
-                setMessage(event.target.value);
-                setBlank(false);
-              }}
+              aria-invalid={tooLong ? true : undefined}
+              onChange={(event) => setMessage(event.target.value)}
             />
-            <FieldError>
-              {blank
-                ? t("agent.newSession.messageRequired")
-                : tooLong
-                  ? t("agent.newSession.messageTooLong", {
-                      max: MESSAGE_MAX_BYTES / 1024,
-                    })
-                  : null}
-            </FieldError>
+            <FieldError>{lengthError}</FieldError>
           </Field>
           <ShareScopeChoice
             value={shareScope}
@@ -511,7 +500,7 @@ export function NewSessionButton({
             disabled={create.isPending}
             audienceLimited={audienceLimited === true}
           />
-          {error ? <FormError>{error}</FormError> : null}
+          <RefusalNote>{create.error && refusal(create.error)}</RefusalNote>
           <DialogFooter>
             <DialogClose asChild>
               <Button
@@ -522,13 +511,15 @@ export function NewSessionButton({
                 {t("agent.newSession.cancel")}
               </Button>
             </DialogClose>
-            <Button
-              type="submit"
-              disabled={create.isPending}
-              busy={create.isPending && t("agent.newSession.submitting")}
-            >
-              {t("agent.newSession.submit")}
-            </Button>
+            <DisabledReason mode="control" reason={withheld}>
+              <Button
+                type="submit"
+                disabled={create.isPending}
+                busy={create.isPending && t("agent.newSession.submitting")}
+              >
+                {t("agent.newSession.submit")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -1483,7 +1483,7 @@ describe("설정 탭의 개인 대화 설정", () => {
       ).toBe("false"),
     );
     expect(
-      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+      await screen.findByText("개인 대화 설정을 저장했습니다."),
     ).toBeDefined();
     await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
     await waitFor(() =>
@@ -1601,7 +1601,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
     answer();
     expect(
-      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+      await screen.findByText("개인 대화 설정을 저장했습니다."),
     ).toBeDefined();
     expect(sent).toEqual([{ dm_enabled: false }]);
   });
@@ -1619,7 +1619,7 @@ describe("설정 탭의 개인 대화 설정", () => {
       await within(row).findByRole("switch", { name: "개인 대화" }),
     );
     expect(
-      await within(row).findByText(
+      await screen.findByText(
         "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
       ),
     ).toBeDefined();

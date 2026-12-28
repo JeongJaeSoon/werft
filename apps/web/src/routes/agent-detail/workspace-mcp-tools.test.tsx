@@ -94,7 +94,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       }),
     );
     expect(
-      await within(mcp).findByText(
+      await screen.findByText(
         "wiki에서 이 에이전트가 막은 도구를 저장했습니다. 실행 중인 세션에서도 다음 호출부터 거절됩니다.",
       ),
     ).toBeDefined();
@@ -274,7 +274,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
           name: "edit_page 이 에이전트에서 막기",
         }),
       );
-      expect(await within(mcp).findByText(says)).toBeDefined();
+      expect(await screen.findByText(says)).toBeDefined();
       await waitFor(() =>
         expect(
           api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)

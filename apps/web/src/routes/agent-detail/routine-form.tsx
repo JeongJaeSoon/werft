@@ -21,6 +21,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -243,7 +244,7 @@ export function RoutineFormDialog({
       pending={create.isPending}
       refusal={
         create.error ? (
-          <FieldError>{routineRefusal(t, create.error, role)}</FieldError>
+          <RefusalNote>{routineRefusal(t, create.error, role)}</RefusalNote>
         ) : null
       }
       onWritten={create.mutate}

@@ -23,12 +23,14 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Text,
@@ -177,12 +179,8 @@ export function AgentBasics({
   const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
   const card = savedCard(detail);
   const connection = savedConnection(detail);
-  const said = (setting: Setting) => (
-    // Mounted before it has words, so they are announced without moving focus.
-    <div aria-live="polite" className="empty:hidden">
-      {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
-    </div>
-  );
+  const said = (setting: Setting) =>
+    outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null;
   // The choice being saved shows until the answer; a refusal puts the saved
   // one back.
   const select = (
@@ -278,7 +276,7 @@ export function AgentBasics({
             description={t("agent.basic.slugHint")}
             meta={
               copyFailed ? (
-                <FieldError>{t("agent.card.copyFailed")}</FieldError>
+                <RefusalNote>{t("agent.card.copyFailed")}</RefusalNote>
               ) : null
             }
             stackOnPhone
@@ -570,13 +568,22 @@ function ChangeText({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button
-              type="submit"
-              aria-disabled={save.isPending || undefined}
-              busy={save.isPending && t("agent.card.saving")}
+            <DisabledReason
+              mode="control"
+              reason={
+                setting === "name" && !text.trim()
+                  ? t("common.fillFirst")
+                  : undefined
+              }
             >
-              {t("agent.card.save")}
-            </Button>
+              <Button
+                type="submit"
+                aria-disabled={save.isPending || undefined}
+                busy={save.isPending && t("agent.card.saving")}
+              >
+                {t("agent.card.save")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

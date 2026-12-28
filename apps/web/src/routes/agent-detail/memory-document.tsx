@@ -14,6 +14,7 @@ import {
   CodeBlock,
   cn,
   Heading,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -41,7 +42,6 @@ import {
   useState,
 } from "react";
 import { useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
@@ -558,7 +558,7 @@ function EditText({
         }}
       />
       {badHead ? (
-        <FormError>{t("agent.memory.files.badHead")}</FormError>
+        <RefusalNote>{t("agent.memory.files.badHead")}</RefusalNote>
       ) : changed ? (
         <Changed
           text={t("agent.memory.files.changed")}
@@ -569,9 +569,9 @@ function EditText({
           }}
         />
       ) : save.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonRefusal(t, save.error, REFUSED, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <Text variant="meta" id={hintId}>
         {t("agent.memory.files.editHint")}
@@ -717,9 +717,9 @@ function CutLines({
           }}
         />
       ) : cut.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonRefusal(t, cut.error, REFUSED, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button

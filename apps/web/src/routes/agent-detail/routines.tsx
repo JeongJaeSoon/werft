@@ -12,6 +12,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -263,12 +264,7 @@ export function RoutinesTab({
           </Button>
         ) : null}
       </div>
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {list.isPending ? (
         <Skeleton lines={2} label={t("agent.routines.loading")} />
       ) : list.error ? (

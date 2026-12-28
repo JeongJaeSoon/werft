@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { FieldError, SettingRow, Switch, Text } from "@werft-ai/ui";
+import { DoneNotice } from "@werft-ai/react/components";
+import { RefusalNote, SettingRow, Switch, Text } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
@@ -88,16 +89,11 @@ export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
             </li>
           </ul>
           {save.error ? (
-            <FieldError>
+            <RefusalNote>
               {refusalText(t, save.error, "workspace.manage", role)}
-            </FieldError>
+            </RefusalNote>
           ) : null}
-          <output
-            aria-live="polite"
-            className={notice ? "text-control" : "sr-only"}
-          >
-            {notice}
-          </output>
+          <DoneNotice>{notice}</DoneNotice>
         </>
       }
       control={

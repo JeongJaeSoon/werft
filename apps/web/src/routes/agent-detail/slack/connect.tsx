@@ -3,8 +3,8 @@ import {
   Button,
   Code,
   DangerZone,
-  FieldError,
   Heading,
+  RefusalNote,
   RowAction,
   RowList,
   SettingRow,
@@ -14,6 +14,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useSlackApp } from "./actions.ts";
+import { RecheckResult } from "./app.tsx";
 import {
   SlackAppCutShort,
   SlackDangerRows,
@@ -202,11 +203,8 @@ export function SlackConnect({
             }}
           />
         ) : null}
-        {errorText ? (
-          <div>
-            <FieldError>{errorText}</FieldError>
-          </div>
-        ) : null}
+        <RecheckResult slack={slack} site="app" />
+        {recheck.error ? null : <RefusalNote>{errorText}</RefusalNote>}
         {!active ? (
           <p className="m-0 text-muted-foreground">
             {t("slack.activateFirst")}

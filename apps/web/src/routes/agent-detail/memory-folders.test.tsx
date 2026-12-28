@@ -404,11 +404,11 @@ describe("기억 파일 고치기와 일부 삭제", () => {
     const field = await doc.findByRole("textbox", { name: "고치기" });
     fireEvent.change(field, { target: { value: "- 이름이 없다" } });
     await user.click(doc.getByRole("button", { name: "저장" }));
-    await doc.findByText(/맨 위의 이름과 설명은 --- 두 줄 사이에/);
+    await screen.findByText(/맨 위의 이름과 설명은 --- 두 줄 사이에/);
     expect(calls(api, "PUT", PATH)).toEqual([]);
     fireEvent.change(field, { target: { value: `${BODY}긴 글` } });
     await user.click(doc.getByRole("button", { name: "저장" }));
-    await doc.findByText(/글이 비어 있거나 너무 길어 저장하지 않았습니다/);
+    await screen.findByText(/글이 비어 있거나 너무 길어 저장하지 않았습니다/);
   });
 
   test("words that are not saved are asked about before another file or another page is opened", async () => {

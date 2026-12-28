@@ -283,7 +283,7 @@ describe("Slack first-suggestion line", () => {
       name: "먼저 제안하기",
     });
     await user.click(toggle);
-    const alert = await within(box).findByRole("alert");
+    const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("서버에서 처리하지 못했습니다");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(puts(api, "/slack/proactive")).toEqual([{ enabled: false }]);
@@ -338,7 +338,7 @@ describe("Slack first-suggestion line", () => {
     await user.click(
       await within(box).findByRole("switch", { name: "먼저 제안하기" }),
     );
-    const alert = await within(box).findByRole("alert");
+    const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
       "이 설치에는 응답 서버가 없어 먼저 제안하기를 켤 수 없습니다.",
     );
@@ -364,7 +364,7 @@ describe("Slack first-suggestion line", () => {
       name: "먼저 제안하기",
     });
     await user.click(toggle);
-    await within(box).findByRole("alert");
+    await screen.findByRole("alert");
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
@@ -742,8 +742,7 @@ describe("What a channel is listened to for", () => {
     const user = await setupUser();
     const pick = await openListen(user, "C3");
     await user.selectOptions(pick, "free");
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(
+    await screen.findByText(
       "채널 ID: C3의 듣기를 저장하지 못했습니다. 다른 조직에 공유했거나 초대 중인 채널이라 멘션만 듣습니다.",
     );
     await screen.findByText("다른 조직과 함께 쓰는 채널이라 멘션만 듣습니다.");
@@ -930,7 +929,7 @@ describe("A channel shared with another organization", () => {
       const settings = await openSettings(user, "C5");
       const files = within(settings).getByRole("switch", FILES);
       await user.click(files);
-      const alert = await within(settings).findByRole("alert");
+      const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(why);
       expect(files.getAttribute("aria-checked")).toBe("false");
       expect(files.getAttribute("aria-invalid")).toBe("true");

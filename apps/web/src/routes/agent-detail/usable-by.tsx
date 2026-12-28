@@ -17,6 +17,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  RefusalNote,
   RowListItem,
   SegmentedControl,
   SegmentedControlItem,
@@ -26,7 +27,6 @@ import {
 import { useId, useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useTeamChoices } from "../../components/managing-team.tsx";
 import { reasonCode } from "../../components/refusal.ts";
@@ -278,7 +278,7 @@ function UsageRows({
       {scope === "private" || changed || failure ? (
         <RowListItem className="flex-col items-stretch gap-3">
           {scope === "private" ? chosenTeams : null}
-          {failure ? <FormError>{failure}</FormError> : null}
+          <RefusalNote>{failure}</RefusalNote>
           {changed ? (
             <Button
               type="button"

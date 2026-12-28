@@ -390,7 +390,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     await user.click(
       await dialog.findByRole("button", { name: /폴더로 옮기기$/ }),
     );
-    await dialog.findByText(/담당 팀이 바뀌어 옮기지 않았습니다/);
+    await screen.findByText(/담당 팀이 바뀌어 옮기지 않았습니다/);
     await waitFor(() => expect(previews).toBe(2));
   });
 
@@ -467,7 +467,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     await waitFor(() => expect(go).toHaveProperty("disabled", false));
     await user.click(go);
     expect(
-      await within(dialog).findByText(/지우지 못했습니다\. 내용은 그대로/),
+      await screen.findByText(/지우지 못했습니다\. 내용은 그대로/),
     ).toBeTruthy();
   });
 });

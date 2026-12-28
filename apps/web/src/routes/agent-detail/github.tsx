@@ -34,6 +34,7 @@ import {
   Input,
   IntegrationHeader,
   Link,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowList,
@@ -617,9 +618,9 @@ function GitHubSettings({
   };
   const refusalAt = (at: Change["at"]) =>
     save.error && save.variables?.at === at ? (
-      <FieldError>
+      <RefusalNote>
         {t("agentGitHub.saveRefused", { reason: failure(save.error, t) })}
-      </FieldError>
+      </RefusalNote>
     ) : null;
   const [confirming, setConfirming] = useState(false);
   const [asked, setAsked] = useState<keyof typeof CONFIRM>("review");
@@ -661,7 +662,7 @@ function GitHubSettings({
   // Turning on fails under the header; turning off, in the danger zone.
   const enableError =
     enabled.update.error && !enabled.confirming && !data.enabled ? (
-      <FieldError>{failure(enabled.update.error, t)}</FieldError>
+      <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
     ) : null;
 
   return (
@@ -1069,7 +1070,7 @@ function GitHubSettings({
         </DangerZone>
       ) : null}
       {enabled.update.error && !enabled.confirming && data.enabled ? (
-        <FieldError>{failure(enabled.update.error, t)}</FieldError>
+        <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
       ) : null}
       <ConfirmDialog
         open={enabled.confirming}
@@ -1083,7 +1084,7 @@ function GitHubSettings({
         onConfirm={() => enabled.update.mutate(false)}
       >
         {enabled.update.error ? (
-          <FieldError>{failure(enabled.update.error, t)}</FieldError>
+          <RefusalNote>{failure(enabled.update.error, t)}</RefusalNote>
         ) : null}
       </ConfirmDialog>
       <ConfirmDialog

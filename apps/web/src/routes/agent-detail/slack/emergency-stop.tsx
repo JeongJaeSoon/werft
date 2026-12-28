@@ -10,12 +10,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
   focusBack,
   formatTableDateTime,
+  RefusalNote,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -112,8 +114,10 @@ function ReasonForm({
   const { client } = useWerft();
   const cache = useQueryClient();
   const [reason, setReason] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = reason.trim().length > REASON_MAX;
+  const lengthError =
+    reason.trim().length > REASON_MAX
+      ? t("slack.emergencyStop.reasonTooLong", { max: REASON_MAX })
+      : undefined;
   const { kind, row, name } = target;
   const write = useMutation({
     mutationFn: async (text: string) => {
@@ -152,16 +156,15 @@ function ReasonForm({
         queryKey: [...slackKey(client, agentId), "bindings"],
       }),
   });
+  const withheld = write.isPending
+    ? undefined
+    : reason.trim() === ""
+      ? t("slack.emergencyStop.reasonRequired")
+      : lengthError;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (write.isPending) return;
-    const trimmed = reason.trim();
-    if (trimmed === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
-    write.mutate(trimmed);
+    if (write.isPending || withheld !== undefined) return;
+    write.mutate(reason.trim());
   };
   const stop = kind === "stop";
   return (
@@ -191,25 +194,16 @@ function ReasonForm({
           value={reason}
           readOnly={write.isPending}
           required
-          aria-invalid={blank || tooLong ? true : undefined}
-          onChange={(event) => {
-            setReason(event.target.value);
-            setBlank(false);
-          }}
+          aria-invalid={lengthError ? true : undefined}
+          onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription>
           {t("slack.emergencyStop.reasonHint")}
         </FieldDescription>
-        <FieldError>
-          {blank
-            ? t("slack.emergencyStop.reasonRequired")
-            : tooLong
-              ? t("slack.emergencyStop.reasonTooLong", { max: REASON_MAX })
-              : null}
-        </FieldError>
+        <FieldError>{lengthError}</FieldError>
       </Field>
       {write.error ? (
-        <FieldError>{slackFailure(write.error, t)}</FieldError>
+        <RefusalNote>{slackFailure(write.error, t)}</RefusalNote>
       ) : null}
       <DialogFooter>
         <DialogClose asChild>
@@ -217,25 +211,27 @@ function ReasonForm({
             {t("slack.emergencyStop.cancel")}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          variant={stop ? "destructive" : "default"}
-          disabled={write.isPending}
-          busy={
-            write.isPending &&
-            t(
+        <DisabledReason mode="control" reason={withheld}>
+          <Button
+            type="submit"
+            variant={stop ? "destructive" : "default"}
+            disabled={write.isPending}
+            busy={
+              write.isPending &&
+              t(
+                stop
+                  ? "slack.emergencyStop.submitting"
+                  : "slack.emergencyStop.resumeSubmitting",
+              )
+            }
+          >
+            {t(
               stop
-                ? "slack.emergencyStop.submitting"
-                : "slack.emergencyStop.resumeSubmitting",
-            )
-          }
-        >
-          {t(
-            stop
-              ? "slack.emergencyStop.submit"
-              : "slack.emergencyStop.resumeSubmit",
-          )}
-        </Button>
+                ? "slack.emergencyStop.submit"
+                : "slack.emergencyStop.resumeSubmit",
+            )}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );

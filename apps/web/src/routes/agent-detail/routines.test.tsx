@@ -643,7 +643,7 @@ describe("에이전트 상세의 루틴 탭", () => {
       await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
       await user.selectOptions(form.getByLabelText("반복"), "once");
       await user.click(form.getByRole("button", { name: "시작" }));
-      expect(await form.findByText(words)).toBeDefined();
+      expect(await screen.findByText(words)).toBeDefined();
     },
   );
 

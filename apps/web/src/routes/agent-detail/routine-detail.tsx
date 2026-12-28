@@ -23,7 +23,7 @@ import type {
 } from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { DoneNotice, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -33,7 +33,6 @@ import {
   DangerZone,
   DangerZoneRow,
   EmptyState,
-  FieldError,
   formatTimestamp,
   ItemCount,
   KeyValueList,
@@ -41,6 +40,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   RowList,
   RowListItem,
@@ -586,17 +586,12 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>
+        <RefusalNote>
           {(act.variables === "run" && runBlocked(t, act.error)) ||
             routineRefusal(t, act.error, role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {routine.state === "ended" ? (
         <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
       ) : null}
