@@ -2,8 +2,8 @@ import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import { Button, formatTableDateTime, Text } from "@werft-ai/ui";
 import { useEffect, useId, useRef } from "react";
 import { useRearmSessionWait } from "../sessions.ts";
+import { useRefusal } from "./refusal-words.ts";
 import type { SessionActionProps } from "./session-actions.tsx";
-import { useRefusal } from "./session-actions.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 
 type RestartedItem = SessionRestartItem["items"][number];
