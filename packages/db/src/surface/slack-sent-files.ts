@@ -23,11 +23,13 @@ import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionSentFiles as f, slackOutbox } from "../schema.ts";
 import {
+  assistantsPerson,
   attemptChecksFiles,
   checkpointRevisionOfTurn,
   fromSessions,
   fromTurns,
   handedFilesOf,
+  keepSaidDigests,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
@@ -243,13 +245,19 @@ export function createPostgresSentFiles(
             AND t.sequence = ${turn.turn} AND t.attempt_id = ${turn.attemptId}
             AND t.status = 'completed'`),
       );
-      if (ran === undefined) return { files: [], revision: null };
+      if (ran === undefined) {
+        return { files: [], revision: null, notesAddresses: false };
+      }
       const files = await db
         .select({ id: f.id, path: f.path })
         .from(f)
         .where(unlooked(turn))
         .orderBy(asc(f.position));
-      return { files, revision: ran.revision };
+      return {
+        files,
+        revision: ran.revision,
+        notesAddresses: (await assistantsPerson(db, turn.sessionId)) !== null,
+      };
     },
 
     async located(turn, files) {
@@ -273,15 +281,21 @@ export function createPostgresSentFiles(
       });
     },
 
-    async checked(turn, found) {
+    async checked(turn, found, addresses) {
       await db.transaction(async (tx) => {
+        const { sessionId } = turn;
+        const personId = await assistantsPerson(tx, sessionId);
+        if (personId !== null && addresses !== undefined) {
+          await keepSaidDigests(tx, { personId, sessionId }, addresses);
+        }
+        const untold = personId !== null && addresses === undefined;
         for (const one of found) {
+          const kept =
+            one.found === "clear" && untold ? "unchecked" : one.found;
           await tx
             .update(f)
             .set(
-              one.found === "clear"
-                ? { state: "clear" }
-                : { state: "kept", kept: one.found },
+              kept === "clear" ? { state: "clear" } : { state: "kept", kept },
             )
             .where(
               and(

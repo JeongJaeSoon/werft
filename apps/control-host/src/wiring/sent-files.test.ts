@@ -492,7 +492,7 @@ async function checked(
   const toCheck = await gateway.toCheck(ran);
   await gateway.checked(
     ran,
-    toCheck.map(({ id, path }) => ({
+    toCheck.files.map(({ id, path }) => ({
       id,
       found: found[path] as SentFileFound,
     })),

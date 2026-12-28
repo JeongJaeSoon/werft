@@ -2,6 +2,7 @@ import type {
   AttemptId,
   SentFileFound,
   SentFileKept,
+  SentFilesRequest,
   SentFilesResponse,
   SessionId,
 } from "@werft-ai/contracts";
@@ -29,11 +30,16 @@ export interface WorkerSentFiles {
    * what the turn's own checkpoint holds. A picked file that checkpoint does
    * not hold stays in the session, and is not among them.
    */
-  toCheck(turn: SentFilesTurn): Promise<SentFilesResponse["files"]>;
-  /** What the worker made of each. A file's first answer stands. */
+  toCheck(turn: SentFilesTurn): Promise<SentFilesResponse>;
+  /**
+   * What the worker made of each. A file's first answer stands. The addresses
+   * written in them are kept with it; where they are to be noted and the
+   * worker told of none, not even that there are none, no file is clear.
+   */
   checked(
     turn: SentFilesTurn,
     found: readonly { id: string; found: SentFileFound }[],
+    addresses?: SentFilesRequest["addresses"],
   ): Promise<void>;
 }
 
@@ -45,6 +51,8 @@ export interface WorkerSentFilesStore {
   unchecked(turn: SentFilesTurn): Promise<{
     files: { id: string; path: string }[];
     revision: number | null;
+    /** Whether the addresses written in them are to be noted first. */
+    notesAddresses: boolean;
   }>;
   /** Keeps where each file is, or why it stays in the session. */
   located(
@@ -85,8 +93,9 @@ export function createWorkerSentFiles(deps: {
 
   return {
     async toCheck(turn) {
-      const { files, revision } = await deps.store.unchecked(turn);
-      if (files.length === 0) return [];
+      const { files, revision, notesAddresses } =
+        await deps.store.unchecked(turn);
+      if (files.length === 0) return { files: [] };
       const listed = await deps.outputs.readOutputs(turn.sessionId);
       // Another turn's `out/`, or none that can be read, tells nothing of
       // what this one's agent saw there.
@@ -112,11 +121,14 @@ export function createWorkerSentFiles(deps: {
         located.push({ id, path, at });
       }
       await deps.store.located(turn, located);
-      return located.flatMap(({ id, path, at }) =>
-        typeof at === "string"
-          ? []
-          : [{ id, path, key: at.key, sha256: at.sha256 }],
-      );
+      return {
+        files: located.flatMap(({ id, path, at }) =>
+          typeof at === "string"
+            ? []
+            : [{ id, path, key: at.key, sha256: at.sha256 }],
+        ),
+        ...(notesAddresses && { notes_addresses: true as const }),
+      };
     },
     checked: deps.store.checked,
   };

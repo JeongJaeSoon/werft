@@ -1,12 +1,22 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { SentFileFound, WorkerScope } from "@werft-ai/contracts";
+import {
+  SENT_FILE_ADDRESSES_PER_CALL,
+  type SentFileFound,
+  type SentFilesRequest,
+  type SentFilesResponse,
+  type WorkerScope,
+} from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { SecretScrubber } from "@werft-ai/system";
+import {
+  webAddressDigests,
+  writtenAddressesIn,
+} from "@werft-ai/system/web-addresses";
 import { type PdfText, scanFile } from "./file-scan.ts";
 
 /** What checking one turn's files may take in all; the rest are unchecked. */
@@ -93,7 +103,8 @@ export const pdfText: PdfText = async (bytes, bounds) => {
  * Checks the files a turn's agent picked to send, once the turn is finalized,
  * and tells the server what it made of each. What is checked is the object the
  * server will send, not the workspace, which a tool may still write to. The
- * server is told of no value, only that one was found.
+ * server is told of no value, only that one was found, and, where it notes
+ * them, the digests of the addresses in what was read.
  */
 export function sentFileCheck(options: {
   gateway: Pick<WorkerGatewayClient, "sentFiles">;
@@ -104,12 +115,10 @@ export function sentFileCheck(options: {
 }) {
   // A server from before the route has no such file, now or later.
   let known = options.gateway.sentFiles !== undefined;
-  const ask = async (
-    request: WorkerScope & { found?: { id: string; found: SentFileFound }[] },
-  ) => {
+  const ask = async (request: SentFilesRequest): Promise<SentFilesResponse> => {
     for (let left = TRIES - 1; ; left -= 1) {
       try {
-        return (await options.gateway.sentFiles?.(request))?.files ?? [];
+        return (await options.gateway.sentFiles?.(request)) ?? { files: [] };
       } catch (error) {
         if (error instanceof WorkerGatewayRequestError && !error.retryable) {
           if (error.status === 404) known = false;
@@ -128,7 +137,15 @@ export function sentFileCheck(options: {
     try {
       const deadline = performance.now() + (options.checkMs ?? CHECK_MS);
       const found: { id: string; found: SentFileFound }[] = [];
-      for (const { id, path, key, sha256 } of await ask(scope)) {
+      const { files, notes_addresses } = await ask(scope);
+      const written = new Set<string>();
+      const finds = (text: string, name?: string) => {
+        if (notes_addresses) {
+          for (const one of writtenAddressesIn([text])) written.add(one);
+        }
+        return scrubber.refuses(text, name);
+      };
+      for (const { id, path, key, sha256 } of files) {
         const bytes = await options.objects.get(key).catch(() => undefined);
         found.push({
           id,
@@ -139,7 +156,7 @@ export function sentFileCheck(options: {
               : await scanFile(
                   { name: basename(path), bytes },
                   {
-                    finds: (text, name) => scrubber.refuses(text, name),
+                    finds,
                     pdfText: options.pdfText ?? pdfText,
                     deadline,
                     cancelled,
@@ -147,7 +164,22 @@ export function sentFileCheck(options: {
                 ),
         });
       }
-      if (found.length > 0) await ask({ ...scope, found });
+      if (found.length === 0) return;
+      if (!notes_addresses) {
+        await ask({ ...scope, found });
+        return;
+      }
+      const addresses = [...written].map((address) => {
+        const { exact, loose } = webAddressDigests(address);
+        return { exact, loose };
+      });
+      while (addresses.length > SENT_FILE_ADDRESSES_PER_CALL) {
+        await ask({
+          ...scope,
+          addresses: addresses.splice(0, SENT_FILE_ADDRESSES_PER_CALL),
+        });
+      }
+      await ask({ ...scope, found, addresses });
     } catch (error) {
       options.warn("worker.sent_files.not_checked", {
         error_name: error instanceof Error ? error.name : "UnknownError",

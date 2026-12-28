@@ -548,10 +548,12 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export {
+  assistantsPerson,
   createPostgresAssistantWebAddresses,
   dropWebAddressesOfTopics,
   keepPersonsAddresses,
   keepSaidAddresses,
+  keepSaidDigests,
 } from "./web-addresses.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";

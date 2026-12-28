@@ -104,10 +104,11 @@ export function workerFolderCalls<Principal>(
         attemptId: fence.attemptId as AttemptId,
         turn,
       };
-      if (request.found === undefined) {
-        return { files: await deps.sentFiles.toCheck(of) };
+      const { found, addresses } = request;
+      if (found === undefined && addresses === undefined) {
+        return deps.sentFiles.toCheck(of);
       }
-      await deps.sentFiles.checked(of, request.found);
+      await deps.sentFiles.checked(of, found ?? [], addresses);
       return { files: [] };
     },
 

@@ -335,7 +335,15 @@ export async function keepSaidAddresses(
 ): Promise<void> {
   const addresses = writtenAddressesIn(texts);
   if (addresses.size === 0) return;
-  const said = [...addresses].map(webAddressDigests);
+  await keepSaidDigests(tx, place, [...addresses].map(webAddressDigests));
+}
+
+/** As `keepSaidAddresses`, of a text read elsewhere. */
+export async function keepSaidDigests(
+  tx: Database,
+  place: Place,
+  said: readonly Pick<WebAddressDigests, "exact" | "loose">[],
+): Promise<void> {
   const met = await metAmong(
     tx,
     place,
