@@ -128,10 +128,12 @@ describe("a write held, then refused, moves nothing and says why beside its butt
         const page = await open(linked, path, width);
         try {
           const pressed = await button(page);
-          await pressed.scrollIntoViewIfNeeded();
+          await pressed.waitFor();
           await page.evaluate(() => document.fonts.ready);
           // What the page reads after it shows; its event streams never end.
           await page.waitForTimeout(500);
+          // After a session has gone to its newest line by itself.
+          await pressed.scrollIntoViewIfNeeded();
           const chosen = async () =>
             (await pressed.getAttribute("aria-checked")) ??
             (await pressed.getAttribute("aria-pressed"));
