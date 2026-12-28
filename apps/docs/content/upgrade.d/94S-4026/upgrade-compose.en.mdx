@@ -1,6 +1,6 @@
 #### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
 
-**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, a workspace owner's sign-in fails on it with a 500. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
 
 This release moves the roles as follows.
 

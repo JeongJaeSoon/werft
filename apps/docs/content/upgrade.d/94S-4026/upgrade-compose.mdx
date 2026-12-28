@@ -1,6 +1,6 @@
 #### 역할의 이름과 팀 멤버의 권한이 바뀌는 릴리스
 
-**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate를 돌린다.** worker 이미지가 바뀌는 `upgrade`는 옛 서버를 멈춘 뒤에 migrate를 돌리므로, [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release를 쓰지 않고 최종 release로 한 번만 실행하면 된다. 순서를 어겨 옛 서버가 남으면 워크스페이스 오너가 하는 일을 옛 서버가 거절한다. 옛 서버가 누구에게도 올리기 전보다 많은 일을 허락하지는 않는다. Kubernetes에서는 제어 영역을 바꾸기 바로 앞에서 셋을 0으로 줄인다([제어 영역 교체](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
+**`api`, `slack`, `scheduler`를 모두 내린 뒤에 migrate를 돌린다.** worker 이미지가 바뀌는 `upgrade`는 옛 서버를 멈춘 뒤에 migrate를 돌리므로, [2단계](#2-control-host--egress-proxy--worker-순서)의 중간 release를 쓰지 않고 최종 release로 한 번만 실행하면 된다. 순서를 어겨 옛 서버가 남으면 옛 서버에서는 워크스페이스 오너의 로그인이 500으로 실패한다. 옛 서버가 누구에게도 올리기 전보다 많은 일을 허락하지는 않는다. Kubernetes에서는 제어 영역을 바꾸기 바로 앞에서 셋을 0으로 줄인다([제어 영역 교체](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
 
 이 릴리스는 역할을 이렇게 옮긴다.
 

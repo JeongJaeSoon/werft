@@ -1,6 +1,6 @@
 #### ロールの名前とチームメンバーの権限が変わるリリース [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
 
-**`api`、`slack`、`scheduler` をすべて止めてから migrate を実行します。** worker イメージが変わる `upgrade` は、古いサーバーを止めてから migrate を実行します。そのため[手順 2](#2-control-host--egress-proxy--worker-순서)の中間 release は使わず、最終の release で一度だけ実行します。古いサーバーが残っていると、ワークスペースオーナーの操作をそのサーバーが拒否します。そのサーバーが、上げる前より多くの操作を誰かに許すことはありません。Kubernetes では、制御領域を更新する直前に三つを 0 に減らします（[制御領域の更新](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)）。
+**`api`、`slack`、`scheduler` をすべて止めてから migrate を実行します。** worker イメージが変わる `upgrade` は、古いサーバーを止めてから migrate を実行します。そのため[手順 2](#2-control-host--egress-proxy--worker-순서)の中間 release は使わず、最終の release で一度だけ実行します。古いサーバーが残っていると、そのサーバーではワークスペースオーナーのログインが 500 で失敗します。そのサーバーが、上げる前より多くの操作を誰かに許すことはありません。Kubernetes では、制御領域を更新する直前に三つを 0 に減らします（[制御領域の更新](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)）。
 
 このリリースはロールを次のように移します。
 
