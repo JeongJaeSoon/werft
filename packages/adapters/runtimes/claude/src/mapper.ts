@@ -6,7 +6,13 @@ import {
   sessionEventSchema,
 } from "@werft-ai/contracts";
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
-import { countSecretShapes, redactValue } from "@werft-ai/system";
+import {
+  countSecretShapes,
+  inOneLimit,
+  maskForReader,
+  maskOrWithhold,
+  redactWhole,
+} from "@werft-ai/system";
 
 import type {
   AgentFrame,
@@ -16,6 +22,12 @@ import type {
 } from "./driver.ts";
 
 export const TOOL_DESCRIPTION_MAX_CODE_POINTS = 200;
+
+/**
+ * For the checks of one message. This process serves one run and no requests,
+ * and what it leaves out of an event is never read again.
+ */
+const CHECK_LIMIT_MS = 2_000;
 
 /**
  * `toolDescriptions` are what the MCP relays were told of their tools, by
@@ -43,7 +55,10 @@ export function frameFromNativeMessage(
     toolDescriptions,
     notRun,
   );
-  const masked = countSecretShapes(shownContent(message));
+  const masked = inOneLimit(
+    () => countSecretShapes(shownContent(message)),
+    CHECK_LIMIT_MS,
+  );
   return {
     envelope,
     events,
@@ -73,13 +88,14 @@ export function isEngineInit(message: NativeSdkMessage): boolean {
 export function sanitizeNativeMessage(
   message: NativeSdkMessage,
 ): NativeSdkMessage {
-  return redactValue(message);
+  return inOneLimit(() => maskOrWithhold(message), CHECK_LIMIT_MS);
 }
 
+/** Throws `SecretFilterError` when a text in it could not be checked. */
 export function redactToolInput(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
-  return redactValue(input);
+  return redactWhole(input);
 }
 
 export function projectPublicEvents(
@@ -164,7 +180,10 @@ export function projectPublicEvents(
       event(cursor, "system", {
         type: "system",
         subtype: "init",
-        tools: toolCatalog(message.tools, toolDescriptions),
+        tools: inOneLimit(
+          () => toolCatalog(message.tools, toolDescriptions),
+          CHECK_LIMIT_MS,
+        ),
       }),
     ];
   }
@@ -214,7 +233,8 @@ export const QUESTION_TOOL = "AskUserQuestion";
  * What people are shown of an approval request, redacted. Redaction keeps the
  * shape, so question and option ids still name the unredacted questions an
  * answer is turned back into. A question with nothing to show is asked as a
- * permission.
+ * permission. Throws `SecretFilterError` when the input could not be checked:
+ * nobody is asked about what they cannot be shown.
  */
 export function approvalView(
   tool: string,
@@ -226,11 +246,11 @@ export function approvalView(
   return questions === null
     ? {
         kind: "permission",
-        display: redactValue(input),
+        display: inOneLimit(() => maskForReader(input), CHECK_LIMIT_MS),
       }
     : {
         kind: "question",
-        questions: redactValue(questions),
+        questions: inOneLimit(() => maskForReader(questions), CHECK_LIMIT_MS),
       };
 }
 
@@ -240,7 +260,10 @@ export function approvalView(
  * run's own copy, never from this one.
  */
 export function rememberView(rules: readonly EngineRule[]): EngineRule[] {
-  return redactValue(rules.map((rule) => ({ ...rule })));
+  return inOneLimit(
+    () => maskForReader(rules.map((rule) => ({ ...rule }))),
+    CHECK_LIMIT_MS,
+  );
 }
 
 /** The SDK takes answers on the tool input, keyed by each question as asked. */
@@ -345,7 +368,7 @@ function toolCatalog(
 }
 
 function descriptionLine(text: string): string | undefined {
-  const line = redactValue(text)
+  const line = maskOrWithhold(text)
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim();
   const points = [...line];

@@ -30,6 +30,7 @@ import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
 import { authKo } from "./auth.ts";
 import { budgetZeroKo } from "./budget-zero.ts";
+import { characterKo } from "./character.ts";
 import { commonKo } from "./common.ts";
 import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
@@ -482,6 +483,7 @@ export const slackKo = {
 
 export const ko = {
   ...slackKo,
+  ...characterKo,
   ...commonKo,
   ...conversationRuntimesKo,
   ...shellKo,

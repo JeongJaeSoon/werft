@@ -41,6 +41,7 @@ export {
 export {
   CostliestSessionsCard,
   type CostliestSessionsCardProps,
+  CostliestSessionsList,
   CostReviewCard,
   type CostReviewCardProps,
   SeatTimeCard,

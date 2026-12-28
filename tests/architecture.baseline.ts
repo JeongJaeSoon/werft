@@ -465,7 +465,6 @@ export const baseline: Baseline = {
   contractsBehaviour: {},
   plainErrorClasses: {
     "apps/control-host/src/api/api-settings.ts": 1,
-    "apps/control-host/src/api/catalog-config.ts": 1,
     "apps/control-host/src/api/github-api-config.ts": 1,
     "apps/control-host/src/api/oidc/errors.ts": 3,
     "apps/control-host/src/api/provider-login.ts": 1,
@@ -658,6 +657,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",
   "packages/db/src/migrate.ts",
+  "packages/db/src/migration-journal.ts",
   "packages/db/src/package-security/index.ts",
   "packages/db/src/pool.ts",
   "packages/db/src/sessions/component-addresses.ts",
@@ -696,6 +696,7 @@ export const pathFixed: readonly string[] = [
   "packages/platform/src/testing/channel-kind-readable-contract.ts",
   "packages/platform/src/testing/checkpoints.ts",
   "packages/platform/src/testing/commentable-contract.ts",
+  "packages/platform/src/testing/fake-key-wrapper.ts",
   "packages/platform/src/testing/conversation-runtime-token-contract.ts",
   "packages/platform/src/testing/conversation-turn-queue-contract.ts",
   "packages/platform/src/testing/delivery-contract.ts",

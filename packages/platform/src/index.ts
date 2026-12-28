@@ -436,6 +436,7 @@ export * from "./scheduler/worker-images.ts";
 export * from "./scheduler/yield.ts";
 export * from "./secrets/search-pass.ts";
 export * from "./secrets/secret-cipher.ts";
+export * from "./secrets/wrapped-key-box.ts";
 export * from "./catalog/bindings.ts";
 export * from "./catalog/catalog.ts";
 export * from "./catalog/credentials.ts";
@@ -536,7 +537,6 @@ export {
 } from "./workers/provider-exchanges.ts";
 export * from "./extensions/builtin/index.ts";
 export { MASKED, maskSecrets } from "./text-checks.ts";
-export { textLanguage } from "./text-language.ts";
 export * from "./memory/index.ts";
 export * from "./workers/legacy-runtime-configs.ts";
 export * from "./github/egress/github-packages.ts";

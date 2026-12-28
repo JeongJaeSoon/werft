@@ -3,6 +3,8 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   STORE_OFF,
@@ -261,7 +263,12 @@ describe("워크스페이스 설정", () => {
           .getAllByRole("switch")
           .map((toggle) => named.findIndex((one) => one === toggle)),
       ).toEqual([0, 1, 2, 3]);
-      expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
+      // What the search leaves out; nothing here lets a guest use an agent.
+      expect(
+        screen.queryAllByText(/게스트/).map((said) => said.textContent),
+      ).toEqual([
+        "끄면 모든 에이전트가 자기가 들어간 채널만 읽습니다. 다른 회사와 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 켜도 찾지 않습니다.",
+      ]);
     },
   );
 
@@ -1076,6 +1083,23 @@ describe("워크스페이스 설정", () => {
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
+    );
+  });
+
+  test("키 서비스를 쓸 수 없어 토큰을 저장하지 못하면 그 까닭을 알린다", async () => {
+    renderAt("/settings/workspace/integrations/slack", {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`PUT ${TOKEN}`]: () => keyServiceError(),
+    });
+    const user = await setupUser();
+    await openReplace(user);
+    await user.type(
+      screen.getByLabelText("Refresh Token"),
+      "fake-config-value",
+    );
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      KEY_SERVICE_SAID,
     );
   });
 

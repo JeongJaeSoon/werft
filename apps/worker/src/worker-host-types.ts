@@ -257,7 +257,7 @@ export type WorkerHostOptions = {
    */
   sentFiles?: (
     scope: WorkerScope,
-    scrubber: Pick<SecretScrubber, "scrub">,
+    scrubber: Pick<SecretScrubber, "refuses">,
     cancelled: () => boolean,
   ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */

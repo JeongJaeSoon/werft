@@ -49,6 +49,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/components/agent-preview.tsx": 1,
   // One for a phone, one for wider screens.
   "apps/web/src/components/change-managing-team.tsx": 2,
+  "apps/web/src/components/character-picker.tsx": 1,
   "apps/web/src/components/new-conversation.tsx": 1,
   "apps/web/src/components/reason-dialog.tsx": 1,
   "apps/web/src/routes/account-profile.tsx": 1,

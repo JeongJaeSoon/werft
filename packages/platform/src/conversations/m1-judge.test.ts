@@ -1860,7 +1860,7 @@ describe("M1 told by the proxy to wait its turn in the provider's line", () => {
         issue: async () => ({
           outcome: "issued",
           callId: callId(),
-          token: ["wec", "line"].join("_"),
+          token: `wec_${crypto.randomUUID()}`,
           expiresAt: new Date(time.clock() + 120_000),
         }),
         giveUp: async (id) => {

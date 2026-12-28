@@ -141,12 +141,14 @@ export async function pickAuditExportBundle(
     settledForMs: number;
     maxRows: number;
     maxBytes: number;
+    /** Rows passed over, by their ids. */
+    except?: readonly string[];
   },
 ): Promise<AuditExportBundle | null> {
-  const { table } = input;
+  const { table, except = [] } = input;
   const source = sourceOf(table);
   const at = sql`t.${sql.identifier(source.at)}`;
-  const due = sql`m.table_name = ${table} AND m.marked_at <= statement_timestamp() - make_interval(secs => ${input.settledForMs / 1000}::double precision)`;
+  const due = sql`m.table_name = ${table} AND m.marked_at <= statement_timestamp() - make_interval(secs => ${input.settledForMs / 1000}::double precision)${except.length === 0 ? sql`` : sql` AND m.row_id <> ALL(${sql.param([...except])}::uuid[])`}`;
   const rows = rowsOf<AuditExportRow & { workspace_id: string | null }>(
     await db.execute(sql`
       WITH head AS (

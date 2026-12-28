@@ -17,12 +17,13 @@ export function createExchangeLedger(
   };
 
   // A billed call's open in the exchange ledger: "open" lets it go upstream, "held" tells one that `waits` that other calls
-  // hold its budget, a budget's refusal comes back as its body, and anything else, an older API's 404 included, is "failed".
+  // hold its budget, a budget's refusal comes back as its body, no answer or a 5xx is "unanswered", and anything else, an older API's 404
+  // included, is "failed". The same open again opens the call once.
   async function open(
     body: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
     { title, waits }: { title: boolean; waits: boolean },
-  ): Promise<"open" | "held" | "failed" | object> {
+  ): Promise<"open" | "held" | "unanswered" | "failed" | object> {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -57,12 +58,13 @@ export function createExchangeLedger(
         status: response.status,
         state: typeof state === "string" ? state : null,
       });
+      return response.status >= 500 ? "unanswered" : "failed";
     } catch (error) {
       logger.warn("Exchange ledger unreachable", {
         error: error instanceof Error ? error.name : "error",
       });
+      return "unanswered";
     }
-    return "failed";
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.

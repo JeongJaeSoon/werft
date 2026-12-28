@@ -62,7 +62,6 @@ always_with:
       - packages/db/src/claim-replay.integration.test.ts
       - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
       - packages/db/src/managing-team-overlap.integration.test.ts
-      - packages/db/src/retire-catalog-mcp-locks.integration.test.ts
       - packages/db/src/scheduler/launch-plans.integration.test.ts
       - packages/db/src/scheduler/scheduler-store.integration.test.ts
       - packages/db/src/session-write-races.integration.test.ts
@@ -126,7 +125,6 @@ domains:
       packages/db/src/conversations/judgment-batches.test.ts: 19
       packages/db/src/waits/stop-holds.test.ts: 18
       packages/db/src/surface/attached-session-stops.test.ts: 18
-      packages/db/src/channel-introduction-proposals-migration.test.ts: 18
       packages/db/src/extensions/api-connections/levels.test.ts: 18
       packages/db/src/surface/conversation-records.test.ts: 18
       packages/db/src/memory/deletion-records.test.ts: 17
@@ -278,8 +276,10 @@ domains:
       - tests/drain-park-flow.
       - tests/feature-gate-flow.
       - tests/interrupt-flow.
+      - tests/key-custody.
       - tests/lease-clock.
       - tests/park-resume-flow.
+      - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
   # Slack and the contracts, clients and web apps that consume the API.
@@ -404,6 +404,7 @@ domains:
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.
+      - scripts/image-prune.
       - scripts/lib/
       - scripts/server-commands.txt
       - scripts/test-ops.sh
@@ -784,6 +785,7 @@ domains:
       - tests/docs-sent-logs.
       - tests/docs-session-state.
       - tests/docs-site-links.
+      - tests/docs-unpublished.
       - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
@@ -806,6 +808,9 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-filter-use.
+      - tests/secret-mask-prose.
+      - tests/secret-places.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

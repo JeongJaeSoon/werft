@@ -67,7 +67,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "requester.name",
   ],
   "an agent or its settings": [
-    "active_release.label",
     "active_settings.label",
     "administered_agents.name",
     "agent.name",
@@ -83,8 +82,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listShadowDayResults.name",
     "listUsableAgents.name",
     "receiver.name",
-    "release.label",
-    "releases.label",
     "replaced_by.name",
     "settings.label",
     "settings_history.label",

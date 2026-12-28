@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * DB, schema and config readiness
-         * @description Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice.
+         * @description Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice. As it starts, the API answers 503 (`config`) until it can judge outbound requests, 20 seconds at most; one that is ready without that says in `authorization_pending` what they wait on: `installation_hosts` (the installation's own addresses) or `object_store` (where the object store is).
          *
          *     **Auth:** public; no credential.
          */
@@ -4741,7 +4741,7 @@ export interface paths {
         };
         /**
          * Network access: the allowed addresses that apply to the agent
-         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. `last_used_on` is the UTC date the agent last reached the row's address (for a wildcard, any name under it), null when no use is recorded and absent on a block. It is the address's date, not the row's: a use counts for every allow row the name and port fall under, exact or wildcard, the workspace's or the agent's, and which of them let a request through is not recorded, so it does not show that a row's methods or paths were used; for an agent's admin it leaves out uses from before the managing team came to the agent. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5581,7 +5581,7 @@ export interface paths {
         put?: never;
         /**
          * Read a skill repository's listing again now
-         * @description Admins signed in to the console as a person. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
+         * @description Admins signed in to the console as a person. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what the rules of the secret check match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5646,7 +5646,7 @@ export interface paths {
         get?: never;
         /**
          * Switch a repository's skill on or off
-         * @description Admins signed in to the console as a person. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
+         * @description Admins signed in to the console as a person. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what the rules of the secret check match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12119,6 +12119,8 @@ export interface components {
                 checkpoints_forgotten_on_boot?: number;
                 /** @constant */
                 no_disk_quota?: true;
+                /** @enum {string} */
+                authorization_pending?: "installation_hosts" | "object_store";
             };
         };
         CreateSessionResponse: {
@@ -12273,32 +12275,12 @@ export interface components {
                 id: string;
                 name: string;
                 settings_version_no: number;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_version_no`. Removed in the next release.
-                 */
-                release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_label`. Removed in the next release.
-                 */
-                release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_is_active`. Removed in the next release.
-                 */
-                release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
-                 */
-                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -12533,32 +12515,12 @@ export interface components {
                 id: string;
                 name: string;
                 settings_version_no: number;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_version_no`. Removed in the next release.
-                 */
-                release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_label`. Removed in the next release.
-                 */
-                release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_is_active`. Removed in the next release.
-                 */
-                release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
-                 */
-                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -12758,9 +12720,9 @@ export interface components {
                 estimated_close_rule: ("idle" | "quiet_after_limit") | null;
                 /** @description When its time rules set it aside: open, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server. */
                 dormant_since?: string | null;
-                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains. */
+                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does. */
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
-                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
+                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
                 /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
                 closed_at?: string | null;
@@ -14519,11 +14481,6 @@ export interface components {
                 created_by_user_id: string | null;
                 created_by_api_key_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 /** @enum {string} */
@@ -15647,11 +15604,6 @@ export interface components {
                 session_id: string;
                 agent_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -15734,11 +15686,6 @@ export interface components {
                 session_id: string;
                 agent_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -15796,11 +15743,6 @@ export interface components {
         AgentGitHubResponse: {
             enabled: boolean;
             active_settings_id: string | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings_id`. Removed in the next release.
-             */
-            active_release_id?: string | null;
             github: {
                 repositories: string[];
                 features: {
@@ -15957,7 +15899,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "skill" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -16002,8 +15944,8 @@ export interface components {
                 request_id: string | null;
             } | {
                 resource: {
-                    /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    /** @description What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is. */
+                    kind: string;
                     id: string;
                 };
                 workspace_id: string | null;
@@ -17969,6 +17911,11 @@ export interface components {
                 cause: ("database_function_refused" | "database_addresses_unreadable" | "component_unresolved" | "too_many_hosts" | "egress_proxy_silent" | "address_unreported") | null;
                 since: string;
             };
+            key_service_trouble?: {
+                /** @enum {string} */
+                reason: "no_answer" | "no_credentials" | "key_disabled" | "key_missing" | "no_permission" | "refused";
+                since: string;
+            };
         };
         GetGitHubAppResponse: {
             github_app: {
@@ -18442,20 +18389,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -18520,20 +18457,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -18637,20 +18564,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -20327,11 +20244,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -20371,17 +20283,7 @@ export interface components {
                     };
                     connection_id: string | null;
                     settings_label: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `settings_label`. Removed in the next release.
-                     */
-                    release_label?: string | null;
                     settings_model: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `settings_model`. Removed in the next release.
-                     */
-                    release_model?: string | null;
                     draft_model?: string | null;
                     admins: string[];
                     needs_input_count: number;
@@ -20907,11 +20809,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -21091,97 +20988,6 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /**
-             * @deprecated
-             * @description Same as `settings_history`. Removed in the next release.
-             */
-            releases?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            }[];
             active_settings: {
                 id: string;
                 /** Format: uuid */
@@ -21269,107 +21075,7 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             } | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings`. Removed in the next release.
-             */
-            active_release?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            } | null;
             unreadable_settings: {
-                id: string;
-                /** @enum {string} */
-                reason_code: "policy_pins_unreadable" | "row_unreadable";
-            }[];
-            /**
-             * @deprecated
-             * @description Same as `unreadable_settings`. Removed in the next release.
-             */
-            unreadable_releases?: {
                 id: string;
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
@@ -21444,11 +21150,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -21628,189 +21329,7 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /**
-             * @deprecated
-             * @description Same as `settings_history`. Removed in the next release.
-             */
-            releases?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            }[];
             active_settings: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            } | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings`. Removed in the next release.
-             */
-            active_release?: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -21902,15 +21421,6 @@ export interface components {
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
             }[];
-            /**
-             * @deprecated
-             * @description Same as `unreadable_settings`. Removed in the next release.
-             */
-            unreadable_releases?: {
-                id: string;
-                /** @enum {string} */
-                reason_code: "policy_pins_unreadable" | "row_unreadable";
-            }[];
             /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
@@ -21944,27 +21454,6 @@ export interface components {
                 status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
                 reason: string | null;
                 settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string | null;
-                version_id: string | null;
-            };
-            /**
-             * @deprecated
-             * @description Same as `settings_save`. Removed in the next release.
-             */
-            release?: {
-                /** @enum {string} */
-                status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
-                reason: string | null;
-                settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string | null;
                 version_id: string | null;
             };
             /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: the card's `agents_md` is too long for a conversation turn (120000 bytes as JSON text, about 40000 characters in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
@@ -22064,112 +21553,11 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             };
-            /**
-             * @deprecated
-             * @description Same as `settings`. Removed in the next release.
-             */
-            release?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            };
             created: boolean;
         };
         ActivateAgentResponse: {
             active_settings_id: string;
-            /**
-             * @deprecated
-             * @description Same as `active_settings_id`. Removed in the next release.
-             */
-            active_release_id?: string;
             previous_settings_id: string | null;
-            /**
-             * @deprecated
-             * @description Same as `previous_settings_id`. Removed in the next release.
-             */
-            previous_release_id?: string | null;
             activation_revision: number;
             receipt_id: string | null;
         };
@@ -22523,11 +21911,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22747,11 +22130,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22821,11 +22199,6 @@ export interface components {
                         more_admins: number;
                     } | null;
                     active_settings_id: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `active_settings_id`. Removed in the next release.
-                     */
-                    active_release_id?: string | null;
                     activation_revision: number;
                     /** @constant */
                     auto_model_migration: false;
@@ -22898,11 +22271,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22960,11 +22328,6 @@ export interface components {
                 };
                 managing_team_name: string;
                 active_settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string;
             }[];
             next_cursor?: string;
         };
@@ -23449,6 +22812,7 @@ export interface components {
             } | null;
             /** Format: date-time */
             created_at: string;
+            last_used_on?: string | null;
         };
         EgressDestinationList: {
             items: components["schemas"]["EgressDestination"][];
@@ -61629,7 +60993,8 @@ export interface operations {
                      *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "display_name": "Mina Park"
                      *           },
-                     *           "created_at": "2026-12-08T01:00:00.000Z"
+                     *           "created_at": "2026-12-08T01:00:00.000Z",
+                     *           "last_used_on": "2026-12-01"
                      *         }
                      *       ]
                      *     }

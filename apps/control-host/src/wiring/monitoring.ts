@@ -21,7 +21,7 @@ import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
   SECRET_STORE_OFF,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
@@ -89,7 +89,7 @@ export function connectMonitoring(deps: {
   db: Database;
   databaseUrl: string;
   monitoring: ReturnType<typeof startMonitoring>;
-  secretKey: SecretKey | null;
+  secretKey: SecretBox | null;
   authorization: AuthorizationPolicy;
   installationConfig: ReturnType<typeof installationConfigOf>;
   network: EndpointNetworkCheck;

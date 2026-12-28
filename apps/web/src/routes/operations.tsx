@@ -24,6 +24,7 @@ import type {
 import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  CostliestSessionsList,
   Findings,
   findTools,
   OPERATIONS_MESSAGES,
@@ -95,9 +96,9 @@ import {
   CostReview,
   OwnSessionLimits,
   SeatTime,
+  USAGE_STALE_MS,
 } from "./usage-cost-cards.tsx";
 
-const USAGE_STALE_MS = 60_000;
 /** A hue for each of the five largest names; the rest share the grey one. */
 const TOP_NAMES = 5;
 
@@ -513,7 +514,9 @@ export function OperationsUsageScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const phone = useMediaQuery(PHONE_QUERY, false);
-  const details = useOpened("details");
+  // "cost", "sessions" and "runTime", or the cost with the bar pressed in it:
+  // "cost.2026-12-08".
+  const details = useOpened("details", "open");
   const filters = useUsageFilters();
   const period = usagePeriod(filters.days);
   const { since, until } = period;
@@ -668,9 +671,10 @@ export function OperationsUsageScreen() {
     shown?.names.error || !shown?.names.data
       ? undefined
       : shown.names.data.rows.length - (shown.cost.data?.top?.length ?? 0);
-  const detail = USAGE_DETAIL_KINDS.find(
-    (kind) => details.open && kind === details.id,
-  );
+  const [opened, ...bar] = details.open ? (details.id ?? "").split(".") : [];
+  const detail = USAGE_DETAIL_KINDS.find((kind) => kind === opened);
+  const pickBar = (pick: string | undefined) =>
+    details.show(pick === undefined ? "cost" : `cost.${pick}`);
   // The cost's parts come with the split, which may have failed alone.
   const detailSeries =
     detail === "cost" ? shown?.cost.data : shown?.series.data;
@@ -701,6 +705,7 @@ export function OperationsUsageScreen() {
       restCount={restCount}
       days={shown?.days ?? filters.days}
       onDetails={shown?.cost.error ? undefined : () => details.show("cost")}
+      onPick={pickBar}
       names={
         <UsageBreakdown
           // A new split starts with an empty search box.
@@ -881,6 +886,19 @@ export function OperationsUsageScreen() {
               split={shown?.split ?? split}
               restCount={restCount}
               breakdown={shown?.names.error ? undefined : shown?.names.data}
+              // An hour's key has a dot of its own.
+              pick={bar.length > 0 ? bar.join(".") : undefined}
+              onPick={pickBar}
+              costliest={
+                <CostliestSessions
+                  key={filters.scope}
+                  as={CostliestSessionsList}
+                  scope={filters.scope}
+                  since={since}
+                  until={until}
+                  narrow={narrow}
+                />
+              }
             />
           </SheetContent>
         )}

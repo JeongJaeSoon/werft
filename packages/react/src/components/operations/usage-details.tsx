@@ -2,15 +2,26 @@ import type {
   UsageBreakdownResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { BarChart, cn, SERIES_FILL, StatValue, Text } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import {
+  BarChart,
+  Button,
+  cn,
+  SERIES_FILL,
+  StatValue,
+  Text,
+} from "@werft-ai/ui";
+import { X } from "lucide-react";
+import { type JSX, type ReactNode, useEffect, useRef } from "react";
 
 import { useWerft } from "../../provider.tsx";
+import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import {
   averageOf,
   costMeasure,
   groupRows,
   hatchNote,
+  pickIn,
+  pickOf,
   pieceSize,
   runTimeMeasure,
   sessionMeasure,
@@ -21,7 +32,10 @@ import {
   usageRows,
 } from "./usage-bars.tsx";
 import { type CostName, costNames, Swatch } from "./usage-cost-trend.tsx";
-import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
+import {
+  USAGE_COST_TREND_MESSAGES,
+  type UsageCostTrendMessages,
+} from "./usage-cost-trend-messages.ts";
 import type { UsageSplit } from "./usage-filters.tsx";
 import { unknownPriceNote } from "./usage-kpis.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
@@ -42,6 +56,12 @@ export interface UsageDetailsProps {
   readonly restCount?: number | undefined;
   /** The same split's GET /v1/usage/breakdown, for each name's sessions. */
   readonly breakdown?: UsageBreakdownResponse | undefined;
+  /** The cost's pressed bar, as `pickIn` reads it. */
+  readonly pick?: string | undefined;
+  /** Without it the bars are only looked at. */
+  readonly onPick?: ((pick: string | undefined) => void) | undefined;
+  /** The period's costliest sessions, under a heading of its own; cost only. */
+  readonly costliest?: ReactNode;
 }
 
 function Figure({
@@ -142,6 +162,111 @@ function NameBars({
   );
 }
 
+/**
+ * The pressed bar's own amount, split by name with the largest first. A bar of
+ * several days has those days' bars, of which one narrows the split to itself.
+ */
+function PickedBar({
+  picked,
+  size,
+  names,
+  unit,
+  measure,
+  words,
+  onPick,
+}: {
+  readonly picked: NonNullable<ReturnType<typeof pickIn>>;
+  readonly size: number;
+  readonly names: readonly CostName[];
+  readonly unit: NonNullable<UsageSeriesResponse["bucket"]>;
+  readonly measure: UsageMeasure;
+  readonly words: UsageCostTrendMessages["detail"];
+  readonly onPick: (pick: string | undefined) => void;
+}) {
+  const { piece, inside, bucket } = picked;
+  const row = bucket ?? piece;
+  const box = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another bar brings its box back into view.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [piece.key]);
+  const parts = names
+    .map((name, index) => ({
+      ...name,
+      amount: index < row.parts.length ? (row.parts[index] ?? 0) : row.rest,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+  return (
+    <section
+      ref={box}
+      aria-label={row.label}
+      data-slot="usage-picked"
+      className="flex min-w-0 scroll-my-4 flex-col gap-3 rounded-card bg-surface-sunken p-4"
+    >
+      <div className="flex items-center gap-3">
+        <h3 className="m-0 flex-1 font-semibold text-control">{row.label}</h3>
+        <span className="font-semibold text-control tabular-nums">
+          {measure.text(row.total)}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={words.unpick}
+          title={words.unpick}
+          onClick={() => onPick(undefined)}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+      {inside.length > 1 ? (
+        <UsageBars
+          few
+          pieces={1}
+          rows={inside}
+          unit={unit}
+          label={piece.label}
+          measure={measure}
+          names={names.map((name) => name.name)}
+          pickedBar={bucket?.key ?? null}
+          onPick={(pick) =>
+            onPick(
+              bucket && pick === pickOf(bucket, 1) ? pickOf(piece, size) : pick,
+            )
+          }
+        />
+      ) : null}
+      <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(15),1fr)_max-content_max-content] gap-x-3 gap-y-2 p-0 text-description max-sm:grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content]">
+        {parts.map((part) => (
+          <li
+            key={part.id}
+            className="col-span-full grid grid-cols-subgrid items-center"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Swatch series={part.series} />
+              <span className="min-w-0 truncate" title={part.name}>
+                {part.name}
+              </span>
+            </span>
+            <UsageMeter
+              value={part.amount}
+              max={row.total}
+              label={part.name}
+              series={part.series}
+            />
+            <span className="text-right font-semibold tabular-nums">
+              {measure.text(part.amount)}
+            </span>
+            <span className="text-right text-muted-foreground tabular-nums max-sm:hidden">
+              {`${row.total > 0 ? Math.round((part.amount / row.total) * 100) : 0}%`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Monday first, each weekday's average over the period. */
 export function weekdayAverages(rows: readonly UsageRow[]): number[] {
   const days: number[][] = Array.from({ length: 7 }, () => []);
@@ -164,6 +289,9 @@ export function UsageDetails({
   split,
   restCount,
   breakdown,
+  pick,
+  onPick,
+  costliest,
 }: UsageDetailsProps): JSX.Element {
   const { locale } = useWerft();
   const messages = USAGE_COST_TREND_MESSAGES[locale];
@@ -203,7 +331,10 @@ export function UsageDetails({
   if (total === 0)
     return <p className="m-0 text-muted-foreground">{words.none}</p>;
   const busiest = rows.reduce((a, b) => (b.total > a.total ? b : a));
-  const pieces = groupRows(rows, pieceSize(unit, rows.length));
+  const size = pieceSize(unit, rows.length);
+  const pieces = groupRows(rows, size);
+  const pressable = kind === "cost" ? onPick : undefined;
+  const picked = pressable ? pickIn(rows, size, pick) : undefined;
   const names =
     kind === "cost"
       ? costNames(series, rows, messages, table.hiddenAgent, restCount)
@@ -280,8 +411,30 @@ export function UsageDetails({
           {...(kind === "cost"
             ? { names: names.map((name) => name.name) }
             : {})}
+          {...(pressable
+            ? {
+                pickedBar: picked?.piece.key ?? null,
+                onPick: (next: string) =>
+                  pressable(
+                    picked && next === pickOf(picked.piece, size)
+                      ? undefined
+                      : next,
+                  ),
+              }
+            : {})}
         />
         {hatch ? <Text variant="meta">{hatch}</Text> : null}
+        {pressable && picked ? (
+          <PickedBar
+            picked={picked}
+            size={size}
+            names={names}
+            unit={unit}
+            measure={measure}
+            words={words}
+            onPick={pressable}
+          />
+        ) : null}
       </Part>
       {names.length > 1 ? (
         <Part
@@ -332,6 +485,11 @@ export function UsageDetails({
             formatY={measure.mean}
             formatValue={kind === "sessions" ? measure.mean : measure.short}
           />
+        </Part>
+      ) : null}
+      {kind === "cost" && costliest ? (
+        <Part title={COST_CARDS_MESSAGES[locale].topSessions.title}>
+          {costliest}
         </Part>
       ) : null}
     </div>

@@ -11,11 +11,15 @@ import {
   agentReleases,
   agents,
   agentUsage,
+  channelContexts,
+  conversations,
   deletedSources,
   memberTeams,
   providerUsage,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
   turns,
 } from "../schema.ts";
 import { managedAllAlong } from "../testing/fixture-team.ts";
@@ -116,6 +120,7 @@ async function read(
   options: {
     readonly filter?: UsageSummaryFilter;
     readonly limit?: number;
+    readonly privateChannels?: readonly string[];
   } = {},
 ) {
   const { sessions: listed } = await createPostgresUsageReader(
@@ -124,7 +129,10 @@ async function read(
     period,
     limit: options.limit ?? 10,
     ownerId: ws,
-    viewer: viewerOf(userId),
+    viewer: {
+      ...viewerOf(userId),
+      privateChannels: options.privateChannels ?? [],
+    },
   });
   return listed;
 }
@@ -258,6 +266,60 @@ test("a derived title goes with the message it came from", async () => {
   });
   expect(await title()).toBeNull();
   await unlist(id);
+});
+
+test("[보안] a session of a DM or a private channel is listed only to who sees that conversation", async () => {
+  const [dm, room] = [randomUUID(), randomUUID()];
+  const teamId = "T0COST";
+  const channelId = "C0PRIVATE";
+  const installationId = randomUUID();
+  await db
+    .insert(slackInstallations)
+    .values({ id: installationId, workspaceId: ws, appId: "A0COST", teamId });
+  await db.insert(surfaceBindings).values({
+    id: randomUUID(),
+    workspaceId: ws,
+    agentId: agent.id,
+    surface: "slack",
+    installationId,
+    externalSurfaceId: channelId,
+    surfaceKind: "private_channel",
+    mode: "on",
+    ceilingActions: [],
+    ceilingDisclosure: "summary",
+  });
+  await db
+    .insert(channelContexts)
+    .values({ id: randomUUID(), workspaceId: ws, teamId, channelId });
+  const made = { workspaceId: ws, agentId: agent.id };
+  await db.insert(conversations).values([
+    { ...made, id: dm, kind: "dm", personUserId: maker },
+    { ...made, id: room, kind: "channel", teamId, channelId },
+  ]);
+  // Shared with everyone, so that the conversation alone holds them back.
+  const ids: string[] = [];
+  for (const [title, cost, conversation] of [
+    ["in the maker's DM", 97, dm],
+    ["in the private channel", 96, room],
+  ] as const) {
+    const id = await session(title, cost, { share: "workspace" });
+    await db
+      .update(sessions)
+      .set({ parentConversationId: conversation })
+      .where(eq(sessions.id, id));
+    ids.push(id);
+  }
+  const seen = async (userId: string, privateChannels: string[] = []) =>
+    (await read(userId, { privateChannels }))
+      .map((row) => row.title)
+      .filter((title) => title?.startsWith("in the "));
+  // Both could read the cost: the admin all of them, the colleague the team's.
+  for (const reader of [admin, colleague]) {
+    expect(await seen(reader)).toEqual([]);
+    expect(await seen(reader, [room])).toEqual(["in the private channel"]);
+  }
+  expect(await seen(maker)).toEqual(["in the maker's DM"]);
+  await unlist(...ids);
 });
 
 test("a session's run time and starter come with it, and an unreported turn leaves its cost open", async () => {

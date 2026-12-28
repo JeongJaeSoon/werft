@@ -110,11 +110,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
+import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
-type ReleaseRow = typeof agentReleases.$inferSelect;
 
 const newer = alias(agentReleases, "newer");
 
@@ -212,7 +212,7 @@ async function readReleases(
 ): Promise<ReadRelease[]> {
   const rows = await db
     .select({
-      release: agentReleases,
+      release: agentReleaseColumns,
       earlier: earlierInSecond(agentReleases),
     })
     .from(agentReleases)

@@ -32,6 +32,8 @@ import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   RECEIPT_ID,
@@ -1375,6 +1377,21 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         (call) => call.method === "POST" && call.path === "/v1/sessions",
       ),
     ).toHaveLength(0);
+  });
+
+  test("키 서비스를 쓸 수 없어 만들지 못하면 대화상자에 그 까닭을 보인다", async () => {
+    const server = await published();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": () => keyServiceError(),
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      KEY_SERVICE_SAID,
+    );
   });
 
   test("응답을 받지 못한 요청은 그 뒤 활성 릴리스를 읽지 못해도 같은 key와 본문으로 다시 보낸다", async () => {

@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runsOutsideTransaction } from "./migrate.ts";
-import { readJournal } from "./migration-journal.ts";
+import {
+  type JournalEntry,
+  readBaseline,
+  readJournal,
+} from "./migration-journal.ts";
 
 // Tables that grow with use. DDL that rewrites one, or scans it under a lock
 // that blocks writes, stalls the API for as long as the table is large; a
@@ -290,6 +294,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_packages_settings",
     "github_workspace_settings",
     "grants",
+    "key_custody",
     "login_providers",
     "look_around_marks",
     "memory_workspace_settings",
@@ -321,10 +326,6 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "one per GitHub App": ["github_webhook_mismatches"],
   "one per GitHub rate limit": ["outcome_refresh_quotas"],
 };
-
-// Migrations up to this one were reviewed when the rules were written
-// and have run on every installation; only later ones are checked.
-const SAFETY_CHECKED_AFTER_IDX = 200;
 
 const VOLATILE_DEFAULT =
   /\bDEFAULT\s+[^,;]*\b(gen_random_uuid|uuid_generate_v\d\w*|random|clock_timestamp|timeofday|nextval)\s*\(/i;
@@ -464,17 +465,17 @@ function rerunProblems(statement: string, undone: Set<string>): string[] {
   return problems;
 }
 
+/** The migrations that run on tables with rows in them. */
+function afterBaseline(folder: string): JournalEntry[] {
+  const { tag } = readBaseline(folder);
+  return readJournal(folder).filter((entry) => entry.tag !== tag);
+}
+
 /** Every rule a migration after the baseline breaks; empty when all hold. */
-export function migrationSafetyProblems(
-  folder: string,
-  checkedAfterIdx = SAFETY_CHECKED_AFTER_IDX,
-): string[] {
+export function migrationSafetyProblems(folder: string): string[] {
   const growing = new Set(GROWING_TABLES);
   const problems: string[] = [];
-  for (const entry of readJournal(folder)) {
-    if (entry.idx <= checkedAfterIdx) {
-      continue;
-    }
+  for (const entry of afterBaseline(folder)) {
     const file = `${entry.tag}.sql`;
     const raw = readFileSync(join(folder, file), "utf8");
     const outside = runsOutsideTransaction(
@@ -638,18 +639,13 @@ export function migrationSafetyProblems(
       );
       if (update?.[1] && update[2] && existingGrowing(update[2])) {
         problems.push(
-          `${file}: ${update[1].toUpperCase()} on ${update[2]} inside the migration holds its row locks until the whole migration commits; backfill in batches outside it (0170, 0182)`,
+          `${file}: ${update[1].toUpperCase()} on ${update[2]} inside the migration holds its row locks until the whole migration commits; backfill in batches outside it`,
         );
       }
     }
   }
   return problems;
 }
-
-// Migrations up to this one predate the contract rule; 0270 removed the
-// execution profiles with the release that dropped their workers from the
-// support window.
-const CONTRACT_CHECKED_AFTER_IDX = 273;
 
 // The support window is the current release and the one before it, and a
 // release preparation merged before its tag still ships what follows: with
@@ -995,13 +991,9 @@ export function changelogReleases(
 export function contractProblems(
   folder: string,
   releases = changelogReleases(),
-  checkedAfterIdx = CONTRACT_CHECKED_AFTER_IDX,
 ): string[] {
   const problems: string[] = [];
-  for (const entry of readJournal(folder)) {
-    if (entry.idx <= checkedAfterIdx) {
-      continue;
-    }
+  for (const entry of afterBaseline(folder)) {
     const file = `${entry.tag}.sql`;
     const raw = readFileSync(join(folder, file), "utf8");
     const lastUse = new Map(

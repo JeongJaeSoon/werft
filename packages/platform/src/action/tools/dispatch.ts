@@ -56,7 +56,7 @@ const SWITCH_LABELS = {
   },
   merge: {
     en: "Merge its own pull requests",
-    ko: "자기 PR 머지",
+    ko: "자기 PR 병합",
     ja: "自分の PR のマージ",
   },
 } as const;

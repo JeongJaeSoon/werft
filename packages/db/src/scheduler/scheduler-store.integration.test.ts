@@ -5,6 +5,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
+  acquireKeyMoveLock,
   acquireSchedulerPassLock,
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
@@ -81,6 +82,20 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     const pass = await store.acquirePassLock();
     expect(pass).not.toBeNull();
     expect(await acquireSchedulerPassLock(() => pool.connect())).toBeNull();
+    await pass?.release();
+  });
+
+  test("one move of stored values runs at a time, beside a scheduler pass", async () => {
+    const connect = () => pool.connect();
+    const pass = await acquireSchedulerPassLock(connect);
+    const move = await acquireKeyMoveLock(connect);
+    expect(pass).not.toBeNull();
+    expect(move).not.toBeNull();
+    expect(await acquireKeyMoveLock(connect)).toBeNull();
+    await move?.release();
+    const next = await acquireKeyMoveLock(connect);
+    expect(next).not.toBeNull();
+    await next?.release();
     await pass?.release();
   });
 

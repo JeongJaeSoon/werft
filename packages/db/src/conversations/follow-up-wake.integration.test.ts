@@ -161,7 +161,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
         endpoint: "https://api.anthropic.invalid",
         auth: {
           kind: "egress_token",
-          token: ["turn", randomUUID()].join("-"),
+          token: randomUUID(),
         },
       },
       call: { max_tokens: turn.maxTokens },

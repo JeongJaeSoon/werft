@@ -165,6 +165,8 @@ const INTERNAL_ERROR_DEFINITIONS = {
   EXTENSION_INVALID: row("invalid_request", null),
   INCOMPATIBLE_CHECKPOINT: row("conflict", null),
   ISOLATION_FAILED: row("internal", null),
+  KEY_SERVICE_FAILED: row("outside", null, true),
+  MASTER_KEY_REFUSED: row("invalid_request", null),
   RELEASE_UNIDENTIFIED: row("internal", null),
   REMOTE_BASE_REFUSED: row("outside", null),
   ROUTINE_TRANSITION_REFUSED: row("conflict", null),
@@ -237,6 +239,13 @@ const RETRY_EXCEPTIONS = {
     slack_rate_limited: true,
     slack_sign_in_unset: false,
     workspace_missing: false,
+  },
+  KEY_SERVICE_FAILED: {
+    // An answer that says no, as opposed to no answer.
+    key_disabled: false,
+    key_missing: false,
+    no_permission: false,
+    refused: false,
   },
   NOT_FOUND: {
     // A worker asks for a session again until one waits.

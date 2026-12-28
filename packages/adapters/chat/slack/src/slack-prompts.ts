@@ -18,6 +18,7 @@ import {
   writesToAgent,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
+import { maskForReader } from "@werft-ai/system";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
@@ -1086,7 +1087,8 @@ export function slackSettledCard(
   card: SurfacePromptCard,
   guard?: SlackTextGuard,
 ): SlackCard | null {
-  const { display } = card;
+  // Stored as it was asked: hidden here, before a part of it is cut.
+  const display = maskForReader(card.display, card.locale);
   if (display.kind === "question") {
     return slackSettledQuestion({ ...card, display }, guard);
   }
@@ -1193,8 +1195,9 @@ export function slackQuestionView(
   locale: UserLocale,
   guard?: SlackTextGuard,
 ): Record<string, unknown> | null {
+  const shown = maskForReader(asked, locale);
   const questions =
-    guard === undefined ? asked : guardedQuestions(asked, keptBy(guard));
+    guard === undefined ? shown : guardedQuestions(shown, keptBy(guard));
   if (questions.length === 0 || questions.length > QUESTIONS_MAX) return null;
   const copy = SLACK_PROMPT_MESSAGES[locale];
   const blocks: unknown[] = [];

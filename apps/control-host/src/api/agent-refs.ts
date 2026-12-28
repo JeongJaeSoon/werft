@@ -17,11 +17,11 @@ export interface AgentRefPaths {
 export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listSessionAchievements: {
     agents: ["items.*.agent_id"],
-    releases: ["items.*.agent_settings_id", "items.*.agent_release_id"],
+    releases: ["items.*.agent_settings_id"],
   },
   reviewAchievement: {
     agents: ["achievement.agent_id"],
-    releases: ["achievement.agent_settings_id", "achievement.agent_release_id"],
+    releases: ["achievement.agent_settings_id"],
   },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },

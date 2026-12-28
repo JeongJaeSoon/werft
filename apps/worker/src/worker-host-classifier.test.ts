@@ -10,7 +10,7 @@ import type {
   ScriptedPermission,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
-import { redactValue } from "@werft-ai/system";
+import { maskOrWithhold } from "@werft-ai/system";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -625,8 +625,8 @@ describe("WorkerHost: a grant for a folder", () => {
 
   test("two folders that read the same once a part is masked are not the same", async () => {
     const secret = fakeSecrets()[0]?.value ?? "";
-    const masked = redactValue(secret);
-    expect(masked).not.toBe(secret);
+    const masked = maskOrWithhold(secret);
+    expect(masked === secret).toBe(false);
     const { gateway, host, runtime } = harness([{ ...CURL, folder: secret }]);
     gateway.grants = [
       {

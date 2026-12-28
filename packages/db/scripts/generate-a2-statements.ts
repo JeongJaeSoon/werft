@@ -24,5 +24,6 @@ const golden = Object.fromEntries(
   ]),
 );
 await Bun.write(GOLDEN, JSON.stringify(golden, null, 2));
-await Bun.$`biome format --write ${GOLDEN}`.quiet();
+// Past biome's default limit of 1 MiB, which would leave it unformatted.
+await Bun.$`biome format --write --files-max-size=4194304 ${GOLDEN}`.quiet();
 console.log(`wrote ${GOLDEN}`);

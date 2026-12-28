@@ -53,7 +53,7 @@ export function cacheKey(sources: KeySources = keySources()): string {
       hash.update(name).update(readFileSync(join(migrationsFolder, name)));
     }
   }
-  hash.update(readFileSync(join(migrationsFolder, "meta", "_journal.json")));
+  hash.update(readFileSync(join(migrationsFolder, "baseline.json")));
   for (const file of Object.values(sources)) hash.update(readFileSync(file));
   return hash.digest("hex").slice(0, 16);
 }

@@ -4,7 +4,7 @@ import type {
   ApiConnectionRequestStore,
   DeletionRecords,
   ReadBy,
-  SecretKey,
+  SecretBox,
   SessionReader,
   TurnRecord,
 } from "@werft-ai/platform";
@@ -28,7 +28,10 @@ import {
 } from "./conversations/follow-up-wake.ts";
 import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
-import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
+import {
+  firstInstallationRowNeitherOpensWith,
+  rewrapInstallationMasterKeyWith,
+} from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import { sortMemory } from "./conversations/sort-memory.ts";
 import {
@@ -147,8 +150,11 @@ import {
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
+  approvalExpiryLost,
+  enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
+  takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
@@ -261,7 +267,6 @@ export * from "./conversations/conversation-turn-list.ts";
 export {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
-  tellConversationTurnQueue,
   tellPlaceFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
@@ -378,10 +383,6 @@ export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
-export {
-  type AppliedMigration,
-  appliedMigrationsProblem,
-} from "./migration-journal.ts";
 export * from "./monitoring/index.ts";
 export * from "./queries.ts";
 export {
@@ -396,6 +397,7 @@ export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
+export * from "./secrets/key-custody.ts";
 export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
@@ -512,7 +514,13 @@ const approvalWaitDeps = (
   const members = createChannelMemberStoreWith(db);
   return {
     subjects: (input) => members.subject(input),
-    notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
+    notices: {
+      take: takeApprovalStage,
+      expiryLost: approvalExpiryLost,
+      line: enqueueApprovalWaitLine,
+      call: enqueueApprovalCall,
+      dm: enqueueApprovalWaitDm,
+    },
     members: {
       async answerMembership(question) {
         const subject = await members.subject(question);
@@ -751,20 +759,21 @@ export const releaseSharedTakeoverMarks = (db: Database) =>
   releaseSharedTakeoverMarksWith(db, departedTurnsSurface);
 
 /**
- * Every table the master key seals in, the authorities' keys opened and
+ * Every table with something sealed, the authorities' keys opened and
  * sealed in their store alone. Put together here: the sessions index does
  * not load the store, which access-control loads it through.
  */
 export const rewrapInstallationMasterKey = (
   db: Database,
-  oldKey: SecretKey,
-  newKey: SecretKey,
-) =>
-  rewrapInstallationMasterKeyWith(db, oldKey, newKey, {
-    table: "egress_cas",
-    skipsUnopenable: false,
-    ...egressCaKeyRewrap,
-  });
+  from: SecretBox,
+  to: SecretBox,
+) => rewrapInstallationMasterKeyWith(db, from, to, egressCaKeyRewrap);
+
+export const firstInstallationRowNeitherOpens = (
+  db: Database,
+  from: SecretBox,
+  to: SecretBox,
+) => firstInstallationRowNeitherOpensWith(db, from, to, egressCaKeyRewrap);
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and
@@ -913,7 +922,7 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 /** An API connection's requests. */
 export const createPostgresApiConnectionRequests = (
   db: Database,
-  secretKey: () => SecretKey,
+  secretKey: () => SecretBox,
   logger?: SignalTelling["logger"],
 ): ApiConnectionRequestStore => ({
   ...createPostgresApiConnectionRequestStore(db, { secretKey }),

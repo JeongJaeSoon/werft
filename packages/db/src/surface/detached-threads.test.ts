@@ -199,7 +199,12 @@ const shareAlone = (scope: SessionShareScope, at: Work = work) =>
     [at.session, WORKSPACE, WORKSPACE, scope],
   );
 
-async function line(kind: string, key: string, at: Work = work) {
+async function line(
+  kind: string,
+  key: string,
+  at: Work = work,
+  body: Record<string, unknown> = {},
+) {
   const direct = kind === "approval_dm";
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
@@ -215,7 +220,7 @@ async function line(kind: string, key: string, at: Work = work) {
       kind,
       direct ? key.split(":").at(-1) : at.channel,
       direct ? "" : at.thread,
-      JSON.stringify({ text: key, approver_as: "requester" }),
+      JSON.stringify({ text: key, approver_as: "requester", ...body }),
       direct ? key.split(":").slice(0, -1).join(":") : key,
       at.session,
       direct ? null : at.link,
@@ -693,9 +698,9 @@ test("an approval wait's direct message goes only to those who still see the ses
 });
 
 test("an approval wait's direct message follows the share's own people and teams as they are now", async () => {
-  const goesTo = async (user: string, shown: string) => {
+  const goesTo = async (user: string, shown: string, body = {}) => {
     const key = `approval_wait:9:expired:${user}:${shown}:${SLACK_IDS[user]}`;
-    await line("approval_dm", key);
+    await line("approval_dm", key, work, body);
     return (await sends()).includes(key);
   };
   // Another session names the admin, and is shown to a team of theirs.
@@ -736,7 +741,16 @@ test("an approval wait's direct message follows the share's own people and teams
   );
   expect(await goesTo(NAMED, "archived")).toBe(false);
   await shareAlone("private_channel");
-  expect(await goesTo(ADMIN, "channel")).toBe(true);
+  // A private channel's work goes only where the sender is told what to ask.
+  expect(await goesTo(ADMIN, "channel")).toBe(false);
+  expect(
+    await goesTo(ADMIN, "asked", {
+      member_of: {
+        user_id: ADMIN,
+        channels: [{ agent_id: AGENT, channel_id: work.channel }],
+      },
+    }),
+  ).toBe(true);
 });
 
 /** The message that asked for the work at `at`: its emoji, and a turn of it. */

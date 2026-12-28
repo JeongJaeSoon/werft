@@ -15,6 +15,8 @@ DM(`to: "dm"`)은 언제나 보통 글이다. 한 사람에게만 알리는 안�
 
 Slack의 "나에게만 표시"는 다시 열면 없어지고 알림도 확실하지 않다. 그래서 한 사람의 답을 기다리는 안내(`turnOfOne`)를 새로 더하려면 DM으로도 묻게(`surfaceDmRow`) 한다. DM이 없으면 스레드에 두고 그 사람을 부른다. "나에게만 표시"를 Slack이 거절했을 때 스레드에 대신 올리는 안내(`unseen: "thread"`)는 `authorUnconfirmed` 하나다. 누가 썼는지 확인하지 못해 DM도 닿는다고 볼 수 없기 때문이고, 이름과 작업의 내용은 적지 않는다. 지금 목록은 `slack-notice-kinds.test.ts`가 지킨다.
 
+승인이나 답을 기다리는 일에서 누구를, 어디서, 언제 부를지는 [`approval-reminders.ts`](../../packages/platform/src/sessions/approval-reminders.ts) 한 곳이 정한다. 때와 사람은 `remindersDue`와 `reminderRecipients`, 스레드에서 멘션할지는 `approvalThreadSays`, 채널에 없는 사람에게 닿는 길은 `approvalCallReach`, 비공개 채널에 묶이는 일인지는 `approvalKeptToChannels`다. 멘션할 사람이 채널에 있는지는 글을 올리기 직전에, 비공개 채널의 일로 보내는 DM(`member_of`)은 그 DM을 보내기 직전에 Slack의 채널 명단으로 본다. `member_of` 없는 비공개 채널 일의 DM은 나가지 않는다. 스레드의 글이 올라가지 못하고 끝나면 다음 확인에서 그때 부를 사람에게 DM을 보낸다(`takeApprovalStage`의 `lost`). 긴급 정지로 닫힌 글은 그대로 둔다. 부르는 글(`called`)은 요청이 답을 더 받지 않게 되면 스레드에서는 지워지고 DM에서는 `approvalCallOver`로 바뀐다. 만료나 사람의 일시 정지 뒤에도 답을 받는 동안에는 그대로 남는다(`approvalCallStands`).
+
 에이전트의 답에 딸린 사실(쓰지 못한 도구, 열지 못한 주소, 어디서부터 이어 했는지)은 따로 올리지 않고 답 아래에 작은 회색 줄로 붙인다. 행의 `facts`에 하나씩 적고(`slack-turn-facts.ts`), 채널에서는 부탁한 사람만 볼 자세한 말을 그 사람에게만 따로 보낸다. 서비스 이름처럼 회사 사람만 볼 말은 `for_members`에 적는다. 보내는 때에 회사 사람만 읽는 채널로 확인된 곳에서만 `text` 대신 나간다.
 
 기다린다는 안내는 스레드에 하나다. 진행 메시지가 있는 스레드에서는 그 메시지가 말하고, 없는 스레드에서만 새 글을 올린다. 더 늦어지면 새 글을 올리지 않고 그 글의 말을 바꾸고, 다 기다리면 지운다. 바꾸거나 지우는 행은 kind `progress`이고 `progress_key`에 처음 올린 행의 `dedupe_key`를 적는다. 지우는 행에는 `remove_post`를 더한다. Slack이 잠깐 거절하면 다른 행처럼 다시 한다(`late-starts.ts`, `muted-lines.ts`). 버튼이 있는 글(질문, 허용, 제안, 에이전트가 건 기다리기)은 저장된 상태를 다시 읽어 고치거나 지운다(`slack-card-settle.ts`).

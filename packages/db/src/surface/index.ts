@@ -1,6 +1,9 @@
 export {
+  approvalExpiryLost,
+  enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
+  takeApprovalStage,
 } from "./approval-wait-notices.ts";
 export {
   channelBindingKind,

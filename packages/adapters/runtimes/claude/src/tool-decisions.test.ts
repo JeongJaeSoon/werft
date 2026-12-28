@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ObservedToolDecision } from "@werft-ai/runtime-core";
+import type { SearchThread } from "@werft-ai/system";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
+import { checkedToolInput } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 const OPEN = "mcp__github__open_pull_request";
@@ -89,6 +92,51 @@ function rig(
 
 const summary = (list: ObservedToolDecision[]) =>
   list.map((d) => [d.toolUseId, d.tool, d.decision, d.basis]);
+
+describe("the arguments a tool decision is reported with", () => {
+  const pat = fakeSecret("github-pat");
+  const input = { command: `echo ${pat}`, api_key: "x", count: 3 };
+  const redacted = {
+    command: "echo [REDACTED]",
+    api_key: "[REDACTED]",
+    count: 3,
+  };
+
+  test("are the same where there is no time to check them at once, and the call does not wait for them", async () => {
+    expect(checkedToolInput(input)).toEqual(redacted);
+    const { observed, hook } = rig(configOf({ trustedTools: [OPEN] }));
+    await whileChecksFail(async () => {
+      await hook("PreToolUse", OPEN, input, "toolu_1");
+      await hook("PostToolUse", OPEN, input, "toolu_1");
+      expect(summary(observed)).toEqual([
+        ["toolu_1", OPEN, "allow", "trusted_tool"],
+      ]);
+      expect(observed[0]?.input).toBeInstanceOf(Promise);
+      expect(await observed[0]?.input).toEqual(redacted);
+    });
+  });
+
+  test("are left out where they could not be checked, in time or at all", async () => {
+    const answersAfter = (ms: number, failed: boolean): SearchThread => ({
+      run: async ({ queries }) => {
+        await Bun.sleep(ms);
+        return failed
+          ? { unanswered: "timeout" }
+          : { answer: { found: queries.map(() => []) } };
+      },
+    });
+    await whileChecksFail(async () => {
+      const given = [
+        checkedToolInput(input, { thread: answersAfter(0, true) }),
+        checkedToolInput(input, { thread: answersAfter(50, false), waitMs: 1 }),
+      ];
+      for (const one of given) expect(one).toBeInstanceOf(Promise);
+      expect(await Promise.all(given)).toEqual([undefined, undefined]);
+    });
+    const tooLong = "a ".repeat(17 * 1024 * 1024);
+    expect(checkedToolInput({ command: tooLong })).toBeUndefined();
+  });
+});
 
 describe("tool decisions the adapter reports", () => {
   test("a tool outside the allowlist is reported denied from either gate", async () => {
@@ -287,15 +335,14 @@ describe("tool decisions the adapter reports", () => {
   });
 
   test("the input the observer gets is redacted, never the raw secret", async () => {
-    // Assembled at run time so no secret-shaped literal sits in the source.
-    const secret = ["sk", "ant", "api03", "SYNTHETIC".repeat(5)].join("-");
+    const secret = fakeSecret("anthropic-api-key");
     const command = `curl -H "x-api-key: ${secret}" https://example.invalid`;
     const { observed, hook, ask } = rig(configOf());
     await ask("WebFetch", { command }, "toolu_1");
     await hook("PreToolUse", "Bash", { command }, "toolu_2");
     await hook("PostToolUse", "Bash", { command }, "toolu_2");
     expect(observed).toHaveLength(2);
-    expect(JSON.stringify(observed)).not.toContain(secret);
+    expect(JSON.stringify(observed).includes(secret)).toBe(false);
   });
 
   test("an observer that throws changes no answer", async () => {

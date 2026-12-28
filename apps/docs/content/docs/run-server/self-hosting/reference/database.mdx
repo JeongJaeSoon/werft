@@ -88,7 +88,7 @@ floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 
 ### 알림 연결
 
-이벤트 알림 LISTEN 연결(`werft:api-listen`)의 알림은 세션 이벤트 스트림과, 다음 입력을 기다리는 쉬는 worker의 요청을 깨운다. 알림이 오면 api는 그 요청을 바로 다시 읽고, 알림이 없는 동안에는 5초마다 다시 읽는다. 대기열 맨 앞의 입력이 대기 중인데 아직 넘길 수 없는 세션(인계가 필요한 세션 등)은 250 ms마다 읽는다. 연결이 끊기면 다시 붙을 때 기다리던 요청을 모두 깨우고, 다시 붙지 못하는 동안에는 늦어도 5초 뒤부터 250 ms마다 읽는다. transaction 모드 pooler를 거치면 이 연결도 LISTEN은 성공하지만 알림이 오지 않는다. 대화 턴 큐와 달리 api가 이를 알아채지 못해, 쉬는 worker가 새 입력을 최대 5초 뒤에 받는다.
+이벤트 알림 LISTEN 연결(`werft:api-listen`)의 알림은 세션 이벤트 스트림과, 다음 입력을 기다리는 쉬는 worker의 요청을 깨운다. 알림이 오면 api는 그 요청을 바로 다시 읽고, 알림이 없는 동안에는 5초마다 다시 읽는다. 대기열 맨 앞의 입력이 대기 중인데 아직 넘길 수 없는 세션(인계가 필요한 세션 등)은 250 ms마다 읽는다. 연결이 끊기면 다시 붙을 때 기다리던 요청을 모두 깨우고, 다시 붙지 못하는 동안에는 늦어도 5초 뒤부터 250 ms마다 읽는다. 연결을 붙일 때마다 다른 연결로 알림 하나를 보내고, 그 알림이 이 연결로 돌아오는지 본다. transaction 모드 pooler처럼 LISTEN은 성공해도 알림이 오지 않으면 경고 `Session event notices do not arrive on the listening connection`을 한 번 남기고, 쉬는 worker의 요청을 250 ms마다 읽는다. 이때 세션 이벤트 스트림은 15초마다 다시 읽는다.
 
 알림을 보내는 연결(`werft:<역할>-notify`)은 트랜잭션이 낸 알림을 그 트랜잭션이 commit된 뒤에 보낸다. 알림을 10 ms 동안 모아 문장 하나로 보내고, 같은 채널의 같은 내용은 한 번만 보낸다. 롤백된 트랜잭션의 알림은 보내지 않는다. 알림을 트랜잭션 안에서 내면 그 commit이 서버 전체에 하나뿐인 잠금을 기다리므로, 일하는 트랜잭션에서 알림을 떼어 낸 것이다. api는 시작할 때 이 연결을 연다. scheduler·reconciler·slack은 pass가 처음 알림을 낼 때 열고, pass가 끝날 때 남은 알림을 보낸 뒤 닫는다. 연결이 끊기면 1초 뒤 다시 붙이고, 그동안 쌓인 알림은 다시 붙은 뒤 보낸다. commit과 보내기 사이에 프로세스가 죽으면 그 알림은 빠진다. 빠진 알림은 읽는 쪽의 주기가 메운다. 세션 이벤트 스트림은 15초, 다음 입력을 기다리는 worker와 대화 턴 큐는 5초 안에 다시 읽는다. scheduler pass는 5초, slack pass는 10초마다 돈다. 운영자 CLI와 한 번 실행하고 끝나는 job은 이 연결을 열지 않고 트랜잭션 안에서 알린다.
 
@@ -116,7 +116,7 @@ api의 heartbeat 풀(`werft:api-heartbeat`)은 표의 api 값에 더해 연결�
 
 ## migration이 잠그는 시간
 
-오래된 main 설치에서 오는 경우 `0127_session_provider_tokens`는 사용량 INSERT trigger를 만든 뒤 기존 사용량을 backfill한다. `0129_session_provider_tokens_cap`는 합계가 JavaScript 안전 정수 상한을 넘지 않도록 trigger를 교체한다. `0169_usage_breakdown_rollup`은 사용량 INSERT를 SHARE lock으로 멈춘 상태에서 세션·모델 집계를 backfill하므로 데이터가 많으면 쓰기 중단이 길어진다. 이 세 migration이 이미 적용된 설치에는 다시 적용하지 않는다. 미적용 설치는 유지보수 창과 DB 데이터량을 확인하고 변경 기록의 버전별 작업을 따른다.
+v0.7.0의 migration은 빈 DB나 v0.6.21까지 올라온 DB에서만 시작한다. v0.6.21까지의 migration은 파일 하나로 합쳐져 빈 DB에서만 돌고, v0.6.21에서 온 DB에는 그 파일을 돌리지 않는다. 다른 DB에서는 표를 잠그거나 바꾸기 전에 멈추고 무엇을 먼저 할지 알린다.
 
 migrate job은 문장마다 최대 300초를 쓴다. migrate가 둘 겹치면(손으로 돌린 `db:migrate`와 Helm hook Job 등) 뒤의 것은 앞의 것이 끝날 때까지 기다린 뒤 남은 migration만 적용한다. Helm hook Job은 `migrate.activeDeadlineSeconds`(기본 600초)가 지나면 끝난다. 커지는 표에 인덱스를 만드는 migration은 `CREATE INDEX CONCURRENTLY`로 쓰기를 막지 않고 만든다. 표가 커서 300초를 넘길 것 같으면 그 migration의 릴리스 노트가 따로 알린다. `CONCURRENTLY` 인덱스는 시작할 때 열려 있던 트랜잭션이 모두 끝나기를 기다리므로, 오래 열린 운영자 세션(`psql`의 열린 `BEGIN`)이 있으면 그만큼 늦어진다.
 

@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
   slackMessageUrl,
   waitNoticeText,
 } from "@werft-ai/contracts";
@@ -10,6 +11,7 @@ import type {
   SurfaceToldPlace,
 } from "@werft-ai/platform";
 import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackReplyAgain } from "./outbox-delivery.ts";
 import {
@@ -25,6 +27,7 @@ import type { CodeChannelJudged } from "./slack-code-channel-gate.ts";
 import {
   SlackApiError,
   type SlackBotApi,
+  type SlackDirectMessageApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -47,6 +50,7 @@ import {
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
+import { slackMaskedBody } from "./slack-secret-mask.ts";
 import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
@@ -82,6 +86,8 @@ const CARD_GONE = new Set([
   "not_in_channel",
 ]);
 const CARD_BAD_BLOCKS = new Set(["invalid_blocks", "msg_blocks_too_long"]);
+/** A row to a person's account rather than a channel: the app's DM with them. */
+const DIRECT = /^[UW]/;
 
 type DrawnCard = {
   rendered: SurfaceCardRendered;
@@ -102,10 +108,12 @@ type DrawnCard = {
  */
 async function drawChoice(
   store: SurfaceCardSettleStore,
-  claim: SurfaceCardClaim,
+  row: SurfaceCardClaim,
   consoleOrigin: string | null,
   publicOnly: (channelIds: readonly string[]) => Promise<string[]>,
 ): Promise<DrawnCard | "keep" | null> {
+  const body = await checkedAside(() => slackMaskedBody(row.body));
+  const claim = { ...row, body };
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
     kind: "input_notice",
@@ -154,6 +162,22 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // A call to a request goes once the request waits no more: its card says how
+  // it was settled. A direct message stays, as its notification was read.
+  if (claim.body.called) {
+    if (await store.turnWaits(claim)) return "keep";
+    if (!DIRECT.test(claim.channelId)) {
+      return { rendered: "done", text: "", blocks: [], removed: true };
+    }
+    const text =
+      SLACK_NOTICE_MESSAGES[claim.body.locale ?? DEFAULT_USER_LOCALE]
+        .approvalCallOver;
+    return {
+      rendered: "done",
+      text,
+      blocks: slackWerftSaid("approvalCallOver", text) ?? [],
+    };
   }
   // A wait's line goes once the wait is over: the agent's answer follows, or
   // a line of its own says why none does.
@@ -270,7 +294,7 @@ async function drawChoice(
   if (card === null) return null;
   const result = slackSettledResult(card.display);
   if (result !== null) {
-    const settled = slackSettledCard(card, guard);
+    const settled = await checkedAside(() => slackSettledCard(card, guard));
     return settled === null ? null : { rendered: result, ...settled };
   }
   // A push card left from an earlier version: its request
@@ -298,7 +322,7 @@ async function drawReply(
   if (now === null) return null;
   return {
     rendered: now.rendered,
-    ...slackReplyAgain(claim, now.foot, claim.aiLabel),
+    ...(await slackReplyAgain(claim, now.foot, claim.aiLabel)),
     whole: true,
   };
 }
@@ -324,7 +348,8 @@ export type SlackCardSettlePass = {
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;
   slack: Required<Pick<SlackBotApi, "updateMessage">> &
-    Pick<SlackBotApi, "channelPlace" | "removeMessage">;
+    Pick<SlackBotApi, "channelPlace" | "removeMessage"> &
+    Partial<SlackDirectMessageApi>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   /**
    * The token kept of a deleted agent's app, which edits its routine drafts'
@@ -519,13 +544,22 @@ export async function settleSlackCards(deps: {
         // and a wait's went out with none.
         const label = claim.dedupeKey.startsWith("routine_proposal:")
           ? { requestedBy: claim.body.requested_by ?? null }
-          : claim.body.wait_id !== undefined
+          : claim.body.wait_id !== undefined || claim.body.called
             ? undefined
             : claim.body.from === "agent" || AGENT_CARD.test(claim.dedupeKey)
               ? claim.aiLabel
               : slackWerftCardLabel(claim.aiLabel);
-        const at = { channelId: claim.channelId, ts: claim.messageTs };
         const edit = async (blocks: unknown[]) => {
+          // Slack edits a direct message by its own channel's id.
+          const at = {
+            channelId: DIRECT.test(claim.channelId)
+              ? ((await deps.slack.openDirectMessage?.(
+                  botToken,
+                  claim.channelId,
+                )) ?? claim.channelId)
+              : claim.channelId,
+            ts: claim.messageTs,
+          };
           if (drawn.removed) {
             await deps.slack.removeMessage?.(botToken, at).catch((error) => {
               // Already gone is what was asked.

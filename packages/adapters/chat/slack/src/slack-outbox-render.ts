@@ -19,6 +19,7 @@ import {
   slackWerftCardLabel,
   withSlackAiLabel,
 } from "./slack-ai-label.ts";
+import { slackApprovalButton } from "./slack-approval-button.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
@@ -122,6 +123,7 @@ function outboxEscaper(
       ...(body.mention_user_ids === undefined
         ? {}
         : { userIds: body.mention_user_ids }),
+      ...(body.called_in === undefined ? {} : { channelIds: [body.called_in] }),
     });
 }
 
@@ -435,20 +437,25 @@ export function slackOutboxPresentation(
     guard,
   );
   if (slackNoticeLook(claim)) {
+    const button = slackApprovalButton(claim, locale ?? DEFAULT_USER_LOCALE);
+    const { link_url: _, ...unlinked } = above;
     // A notice may be its facts alone.
     const said =
       above.text === "" && lines.length > 0
         ? []
         : slackWerftSaid(
             claim.body.tells,
-            slackOutboxText(above, guard),
+            slackOutboxText(button.length === 0 ? above : unlinked, guard),
             guard,
           );
     return said === null
       ? { kind: "text" }
       : {
           kind: "blocks",
-          blocks: withDockerActions([...said, ...lines], claim.body, locale),
+          blocks: [
+            ...withDockerActions([...said, ...lines], claim.body, locale),
+            ...button,
+          ],
           fallback: true,
         };
   }
