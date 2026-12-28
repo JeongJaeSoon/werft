@@ -38,6 +38,7 @@ import {
   slackApps,
   slackInstallations,
   surfaceBindings,
+  turns,
   users,
 } from "../schema.ts";
 import {
@@ -396,7 +397,10 @@ export async function agentSummaries(
           ),
           sessionVisibleTo(db, viewer),
           sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,
-          parkedGroupWaits(sql`"sessions"."id"`, turnRowId),
+          // By the turn's own session_id, not sessions.id: the planner can then
+          // read the few parked requests first and judge only their sessions
+          // for the viewer, not every session of the workspace.
+          parkedGroupWaits(sql`${turns.sessionId}`, turnRowId),
         ) as SQL,
     ),
   )) {
