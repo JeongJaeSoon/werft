@@ -19,18 +19,21 @@ const COPY = {
   ko: {
     limit: "세션 규칙",
     replaced: "서버를 교체하느라",
+    stopped: "서버가 내려가면서",
     startsOver: "새로 시작",
     lastWork: "마지막에 한 일은",
   },
   ja: {
     limit: "セッションルール",
     replaced: "サーバーを入れ替える",
+    stopped: "サーバーの停止にともない",
     startsOver: "新しく始めます",
     lastWork: "最後に行った作業は",
   },
   en: {
     limit: "Session rules",
     replaced: "server was being replaced",
+    stopped: "server shut down",
     startsOver: "new start",
     lastWork: "the last of it could not be saved",
   },
@@ -129,6 +132,7 @@ test.each(["ko", "ja", "en"] as const)(
         expect(text.includes(words.replaced)).toBe(
           leftFor === "worker_replaced",
         );
+        expect(text.includes(words.stopped)).toBe(leftFor === "server_stopped");
         expect(text.includes(slackDateTime(SAVED_AT))).toBe(savedAt !== null);
         expect(text.includes(words.startsOver)).toBe(savedAt === null);
         // With nothing saved, it would read as if what came before was.

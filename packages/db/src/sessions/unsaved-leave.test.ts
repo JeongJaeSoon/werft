@@ -944,6 +944,7 @@ describe("the release of a worker that went without its last save", () => {
   describe.each([
     ["session_limit", "whose session reached its limit"],
     ["worker_replaced", "asked to go for another"],
+    ["server_stopped", "whose server shuts down"],
   ] as const)("%s: a worker %s", (leftFor, _whose) => {
     /** Sent away with its last turn just ended, and no one warned ahead. */
     async function sentAway(saved: boolean): Promise<Worker> {
@@ -953,7 +954,7 @@ describe("the release of a worker that went without its last save", () => {
       if (!saved) await turnEnds(worker, "1");
       if (leftFor === "worker_replaced") {
         await store().requestDrain(worker.ref, null);
-      } else {
+      } else if (leftFor === "session_limit") {
         await db
           .update(sessions)
           .set({ costUsd: 5 })
@@ -971,6 +972,7 @@ describe("the release of a worker that went without its last save", () => {
       }).release(worker.principal, {
         ...worker.scope,
         reason: "gone",
+        ...(leftFor === "server_stopped" ? { stop_kind: "drain" } : {}),
         unsaved: { turn_id: turnId, reason: "publish_failed" },
       });
 

@@ -172,6 +172,8 @@ const DROPPED_COPY: Record<
       `이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
     worker_replaced: (savedAt) =>
       `서버를 교체하느라 이 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+    server_stopped: (savedAt) =>
+      `서버가 내려가면서 이 작업이 멈췄어요. 마지막에 한 일은 저장하지 못했어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
   },
   ja: {
     saves_failing: (savedAt) =>
@@ -180,6 +182,8 @@ const DROPPED_COPY: Record<
       `このセッションが費用またはトークンの上限に達したため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
     worker_replaced: (savedAt) =>
       `サーバーを入れ替えるため、この作業を止めました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+    server_stopped: (savedAt) =>
+      `サーバーの停止にともない、この作業は止まりました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
   },
   en: {
     saves_failing: (savedAt) =>
@@ -188,6 +192,8 @@ const DROPPED_COPY: Record<
       `This work was stopped because the session reached its cost or token limit, and the last of it could not be saved. Once a workspace admin raises the limit it reached under Session rules, send a message and it goes on from the last save (${savedAt}).`,
     worker_replaced: (savedAt) =>
       `This work was stopped because its server was being replaced, and the last of it could not be saved. Send a message and it goes on from the last save (${savedAt}).`,
+    server_stopped: (savedAt) =>
+      `This work stopped because its server shut down, and the last of it could not be saved. Send a message and it goes on from the last save (${savedAt}).`,
   },
 };
 
@@ -205,6 +211,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 새로 시작해요.",
     worker_replaced:
       "서버를 교체하느라 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
+    server_stopped:
+      "서버가 내려가면서 이 작업이 멈췄어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
   },
   ja: {
     saves_failing:
@@ -213,6 +221,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "このセッションが費用またはトークンの上限に達したため、作業を止めました。保存されたものがないため、ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、新しく始めます。",
     worker_replaced:
       "サーバーを入れ替えるため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
+    server_stopped:
+      "サーバーの停止にともない、この作業は止まりました。保存されたものがないため、もう一度話しかけると新しく始めます。",
   },
   en: {
     saves_failing:
@@ -221,6 +231,8 @@ const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
       "This work was stopped because the session reached its cost or token limit. Nothing was saved, so once a workspace admin raises the limit it reached under Session rules, your next message makes a new start.",
     worker_replaced:
       "This work was stopped because its server was being replaced. Nothing was saved, so your next message makes a new start.",
+    server_stopped:
+      "This work stopped because its server shut down. Nothing was saved, so your next message makes a new start.",
   },
 };
 

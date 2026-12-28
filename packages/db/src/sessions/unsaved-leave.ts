@@ -235,16 +235,16 @@ async function inInbox(tx: Database, session: SessionRow) {
 }
 
 /**
- * Why the worker of an attempt went without its last save, by what is known
- * here and not by its word: its session is at its cost or token limit, its
- * launch was asked to drain, or the thread was told that saves fail
- * `UNSAVED_RULES.toldMs` ago. Null for none of these. The first two warn
- * nobody ahead, so they count only where a turn is left uncovered.
+ * Why the worker of an attempt went without its last save: its session is at
+ * its cost or token limit, its launch was asked to drain, it was signalled to
+ * stop (`drained`, which only the worker sees), or the thread was told that
+ * saves fail `UNSAVED_RULES.toldMs` ago. Null for none of these. The first
+ * three warn nobody ahead, so they count only where a turn is left uncovered.
  */
 async function sentAwayFor(
   tx: Database,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
-  budget: SessionBudget | null,
+  { budget, drained }: { budget: SessionBudget | null; drained: boolean },
   coverage: ContextCoverage,
 ): Promise<UnsavedLeftFor | null> {
   if (contextGap(session, coverage)) {
@@ -252,6 +252,7 @@ async function sentAwayFor(
       return "session_limit";
     }
     if ((await launchAsks(tx, attempt)).drain) return "worker_replaced";
+    if (drained) return "server_stopped";
   }
   if (session.unsavedToldAt === null) return null;
   const [told] = await tx
@@ -274,7 +275,7 @@ export async function leaveUnsaved(
   tx: Database,
   notices: Pick<SessionThreadNotices, "enqueueUnsavedWorkNotice">,
   fenced: Fenced,
-  { fence, unsaved, pauseControlId, now }: ReleaseInput,
+  { fence, unsaved, pauseControlId, drained = false, now }: ReleaseInput,
 ): Promise<Partial<typeof sessions.$inferInsert> | null> {
   if (unsaved === undefined || pauseControlId !== undefined) return null;
   if (fenced.outcome !== "ok") return null;
@@ -297,7 +298,12 @@ export async function leaveUnsaved(
     )
     .limit(1);
   if (open !== undefined) return null;
-  const leftFor = await sentAwayFor(tx, fenced, unsaved.budget, coverage);
+  const leftFor = await sentAwayFor(
+    tx,
+    fenced,
+    { budget: unsaved.budget, drained },
+    coverage,
+  );
   if (leftFor === null) return null;
   const savedAt = await savedAtOf(tx, session);
   await recordEvent(tx, {

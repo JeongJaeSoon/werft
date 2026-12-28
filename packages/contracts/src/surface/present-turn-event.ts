@@ -120,6 +120,8 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.sessionLimit.neverSaved"
   | "session.event.unsavedWorkDropped.workerReplaced"
   | "session.event.unsavedWorkDropped.workerReplaced.neverSaved"
+  | "session.event.unsavedWorkDropped.serverStopped"
+  | "session.event.unsavedWorkDropped.serverStopped.neverSaved"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -261,6 +263,10 @@ const UNSAVED_WORK_KEYS = {
   worker_replaced: {
     saved: "session.event.unsavedWorkDropped.workerReplaced",
     neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+  },
+  server_stopped: {
+    saved: "session.event.unsavedWorkDropped.serverStopped",
+    neverSaved: "session.event.unsavedWorkDropped.serverStopped.neverSaved",
   },
 } as const satisfies Record<
   UnsavedLeftFor,

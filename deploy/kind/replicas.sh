@@ -35,6 +35,10 @@
 #                  its three tries, the killed one not among them
 #   9. one runtime the same kill with one runtime: its replacement answers that
 #                  DM and one sent while no runtime was up
+#  10. node drain  `kubectl drain` evicts a worker whose last turn could not be
+#                  saved, with an earlier save and with none: the next message
+#                  goes on from that save or starts over, no one is asked, and
+#                  the agent is told what it lost
 #
 #   deploy/kind/replicas.sh        run all of it; delete the cluster and
 #                                  registry at the end if this run created them
@@ -474,16 +478,16 @@ runs_on() {
   done
   printf '%s\n' "$pod"
 }
-# carried <spec id>...: every model request of those DMs held the answer
-# before it.
+# carried <spec id>...: every model request of those held the text it was
+# probed for: of a DM, the answer before it.
 carried() {
   local id asked
   k exec deploy/fake-messages -- bun -e 'console.log(await (await fetch("http://127.0.0.1:4011/requests")).text())' >"$work/requests.json"
   for id in "$@"; do
     asked="$(jq -c --arg id "$id" '[.[] | select(.spec_id == $id) | {at, step, probed}]' "$work/requests.json")"
-    echo "model requests of ${id}, probed for the answer before it: ${asked}"
+    echo "model requests of ${id}, and whether each held it: ${asked}"
     jq -e 'length > 0 and all(.probed == true)' <<<"$asked" >/dev/null ||
-      fail "a model request of ${id} went without the answer before it"
+      fail "a model request of ${id} went without the text it was probed for"
   done
 }
 
@@ -576,6 +580,58 @@ echo "a DM sent with no runtime up:"
 tries_of "$meanwhile"
 runtimes_counted 1
 carried killed-alone
+pass
+
+step "a node drain gives up what could not be saved, and asks no one"
+# left_off <session>: its admission, the last turn its worker went without, why
+# that worker went and whether there is a save to go on from.
+left_off() {
+  sql "SELECT s.admission_state, coalesce(s.unsaved_turn_sequence, 0), e.payload->>'left_for', e.payload->>'saved_at' IS NOT NULL
+    FROM sessions s JOIN events e ON e.session_id = s.id AND e.payload->>'subtype' = 'unsaved_work_dropped'
+    WHERE s.id = '$1' AND s.execution_id IS NULL"
+}
+# drained <t or f: whether it has a save> <what the next turn's agent is told>
+drained() {
+  local saved="$1" told="$2" turn=1 sid node cause="" left="" _
+  # A repository made inside the workspace is what no checkpoint takes.
+  local nested='{"id":"drain-nested","final":"nested","steps":[{"tool":"Bash","input":{"description":"make a repository","command":"git init -q nested && git -C nested -c user.name=kind -c user.email=kind@example.invalid commit -q --allow-empty -m nested"}}]}'
+  if [ "$saved" = t ]; then
+    sid="$(post "$PORT_A" /v1/sessions "$(jq -nc --arg r "$KIND_AGENT_ID" \
+      '{agent_id: $r, repository_id: "sample-app", message: "GATE-SPEC {\"id\":\"drain-saved\",\"steps\":[],\"final\":\"saved\"}"}')" | jq -r .session_id)"
+    wait_turn "$PORT_A" "$sid" 1
+    turn=2
+    post "$PORT_A" "/v1/sessions/${sid}/messages" "$(jq -nc --arg m "GATE-SPEC ${nested}" '{message: $m}')" >/dev/null
+  else
+    sid="$(post "$PORT_A" /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${nested}" --arg r "$KIND_AGENT_ID" \
+      '{agent_id: $r, repository_id: "sample-app", message: $m}')" | jq -r .session_id)"
+  fi
+  wait_turn "$PORT_A" "$sid" "$turn"
+  for _ in $(seq 1 60); do
+    cause="$(sql "SELECT checkpoint_pending_cause->>'kind' FROM sessions WHERE id = '${sid}'")"
+    [ "$cause" != nested_repository ] || break
+    sleep 1
+  done
+  [ "$cause" = nested_repository ] || fail "turn ${turn} of ${sid} was not kept from being saved: '${cause}'"
+  node="$(kw get pods -l "werft.session-id=${sid}" -o jsonpath='{.items[0].spec.nodeName}')"
+  # The one node runs the platform too: only the session's Pod is evicted.
+  kubectl drain "$node" --force --ignore-daemonsets --delete-emptydir-data \
+    --pod-selector="werft.session-id=${sid}" --timeout=300s
+  kubectl uncordon "$node" >/dev/null
+  for _ in $(seq 1 60); do
+    left="$(left_off "$sid")"
+    [ -z "$left" ] || break
+    sleep 1
+  done
+  echo "${sid}, drained after turn ${turn}: ${left}"
+  [ "$left" = "active ${turn} server_stopped ${saved}" ] || fail "the drained session does not go on by itself"
+  post "$PORT_A" "/v1/sessions/${sid}/messages" "$(jq -nc --arg id "drain-after-${saved}" --arg told "$told" \
+    '{message: ("GATE-SPEC " + ({id: $id, steps: [], final: "went on", probe: ($told | @base64)} | tojson))}')" >/dev/null
+  wait_turn "$PORT_A" "$sid" $((turn + 1))
+  carried "drain-after-${saved}"
+  terminate "$PORT_A" "$sid"
+}
+drained t "are back as they were at that save"
+drained f "could not be saved: the conversation starts over"
 pass
 
 echo

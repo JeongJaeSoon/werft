@@ -1127,6 +1127,7 @@ describe("presentTurnEvent", () => {
       ["saves_failing", key],
       ["session_limit", `${key}.sessionLimit`],
       ["worker_replaced", `${key}.workerReplaced`],
+      ["server_stopped", `${key}.serverStopped`],
     ]) {
       const said = (saved_at: string | null) =>
         presentTurnEvent({
