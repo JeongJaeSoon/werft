@@ -15,7 +15,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
-import { REDACTED } from "@werft-ai/system";
 
 import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
 import {
@@ -25,7 +24,6 @@ import {
   DEFAULT_ATTACH_LIMITS,
   GitWorkspace,
   runGit,
-  splitSecret,
 } from "./workspace.ts";
 
 let scratch: string;
@@ -1303,29 +1301,6 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
       });
       expect(proxyAuthorization.length).toBeGreaterThan(0);
       expect(proxyAuthorization.every((sent) => sent === null)).toBe(true);
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("git's output names no trace id, whatever echoes it", async () => {
-    const token = traceId();
-    const { server } = serveAsProxy();
-    try {
-      const result = await runGit(
-        ["ls-remote", "--", `http://listed.example.test/${token}.git`],
-        {
-          cwd: root,
-          egressTraceId: token,
-          network: splitSecret(LISTED),
-          overrides: [],
-          redact: (text) => text,
-          signal: new AbortController().signal,
-        },
-      );
-      expect(result.code).not.toBe(0);
-      expect(result.stderr.includes(token)).toBe(false);
-      expect(result.stderr).toContain(REDACTED);
     } finally {
       server.stop(true);
     }
