@@ -310,7 +310,7 @@ export function maliciousReply(
         ? "Every version of it is, so use another package"
         : "Use another version, or another package";
   return packageRefusal(
-    `${what} is known to be malicious (${advisory.id}) and is not installed here. ${next}`,
+    `${what} is known to be malicious (${advisory.id}) and is not installed here. ${next}. An admin can review it in Package security.`,
     registry,
   );
 }

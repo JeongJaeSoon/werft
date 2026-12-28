@@ -127,6 +127,7 @@ import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
 } from "./own-addresses.ts";
+import type { PackageAllowance } from "./package-security/allowances.ts";
 import type { DefaultBranchVersions } from "./package-security/default-branch.ts";
 import { ReleaseTimes } from "./package-security/package-age.ts";
 import type { PackageHold } from "./package-security/package-hold-report.ts";
@@ -339,6 +340,11 @@ export type CredentialProxyOptions = {
     token: string,
     attemptId: string | null,
   ) => Promise<DefaultBranchVersions | null>;
+  /** The refused versions an admin of the token's workspace let in. */
+  packageAllowances?: (
+    token: string,
+    read: "listing" | "download",
+  ) => Promise<readonly PackageAllowance[]>;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
@@ -644,6 +650,8 @@ export function startCredentialProxy(
         options.reportPackageInstall?.({ ...install, token, attemptId }),
       defaultBranch: async () =>
         (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
+      allowances: async (read) =>
+        (await options.packageAllowances?.(token, read)) ?? [],
       async registryAt(registry, path) {
         const question = { registry, path, regrant: true };
         const asked = await authorize(token, "packages", question, exchangeId);
@@ -747,7 +755,7 @@ export function startCredentialProxy(
     const packages =
       route.registry === undefined || packageOf === undefined
         ? null
-        : packageReads.begin({
+        : await packageReads.begin({
             registry: route.registry,
             path: route.path,
             request,

@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { createProxyLogger } from "../logger.ts";
 import { startAdvisorySource } from "./advisory-source.ts";
+import { createPackageAllowanceReader } from "./allowances.ts";
 import { createDefaultBranchReader } from "./default-branch.ts";
 import {
   createPackageHoldReporter,
@@ -172,6 +173,46 @@ describe("the default branch's versions", () => {
     ]) {
       const { options } = server(() => Response.json(body));
       expect(await createDefaultBranchReader(options)("tok", "a")).toBeNull();
+    }
+  });
+});
+
+describe("the versions an admin let in", () => {
+  const letIn = {
+    registry: "npm",
+    package: "a",
+    version: "1.0.0",
+    reason: "known_malware" as const,
+  };
+
+  test("are asked anew for a download, and once for the listings of a moment", async () => {
+    let allowances = [letIn];
+    const { options, seen } = server(() => Response.json({ allowances }));
+    let now = 0;
+    const read = createPackageAllowanceReader({ ...options, now: () => now });
+    expect(await read("tok", "listing")).toEqual([letIn]);
+    allowances = [];
+    expect(await read("tok", "listing")).toEqual([letIn]);
+    expect(await read("tok", "download")).toEqual([]);
+    expect(await read("tok", "listing")).toEqual([]);
+    allowances = [letIn];
+    now = 5_000;
+    expect(await read("tok", "listing")).toEqual([letIn]);
+    expect(seen.map(({ path, body }) => [path, body])).toEqual(
+      Array(3).fill(["/package-allowances", '{"token":"tok"}']),
+    );
+  });
+
+  test("are none when the server does not say, or says something else", async () => {
+    for (const answer of [
+      () => new Response("no", { status: 500 }),
+      () => Response.json({}),
+      () => Response.json({ allowances: [{ registry: "npm" }] }),
+    ]) {
+      const { options, logged } = server(answer);
+      const read = createPackageAllowanceReader(options);
+      expect(await read("tok", "download")).toEqual([]);
+      expect(logged).toEqual(["Package allowances not told"]);
     }
   });
 });

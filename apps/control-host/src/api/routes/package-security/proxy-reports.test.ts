@@ -45,6 +45,7 @@ function routes(deps: Partial<PackageSecurityDeps> = {}) {
       recordInstalls: keep,
       advisories: async () => null,
       defaultBranchVersions: async () => [],
+      allowances: async () => [],
       blocked: () => {
         blocked += 1;
       },
@@ -104,6 +105,7 @@ describe("refusals", () => {
     [503, "BACKEND_UNAVAILABLE", PATHS.holds, YOUNG, {}],
     [503, "BACKEND_UNAVAILABLE", PATHS.installs, INSTALLS, {}],
     [503, "BACKEND_UNAVAILABLE", PATHS.advisories, undefined, {}],
+    [503, "BACKEND_UNAVAILABLE", PATHS.allowances, { token: YOUNG.token }, {}],
     [503, "BACKEND_UNAVAILABLE", PATHS.defaultBranch, { token: SESSION }, {}],
   ] as const)("%i %s at %s", async (status, code, path, body, init) => {
     const { ask, records } = routes({
@@ -111,6 +113,7 @@ describe("refusals", () => {
       recordInstalls: down,
       advisories: down,
       defaultBranchVersions: down,
+      allowances: down,
     });
     await expectRefusal(await ask(path, body, init), records, status, code);
   });
@@ -219,6 +222,20 @@ describe("what the proxy asks for", () => {
     });
     expect(again.status).toBe(304);
     expect((await routes().ask(PATHS.advisories)).status).toBe(204);
+  });
+
+  test("the versions an admin let in, by the token's hash", async () => {
+    const asked: Uint8Array[] = [];
+    const letIn = { ...LEFT_PAD, reason: "known_malware" as const };
+    const { ask } = routes({
+      allowances: async (hash) => {
+        asked.push(hash);
+        return [letIn];
+      },
+    });
+    const answer = await ask(PATHS.allowances, { token: YOUNG.token });
+    expect(await answer.json()).toEqual({ allowances: [letIn] });
+    expect(asked).toEqual([hashToken(YOUNG.token)]);
   });
 
   test("the default branches' versions by the token's hash, and to ask again when they could not be read", async () => {

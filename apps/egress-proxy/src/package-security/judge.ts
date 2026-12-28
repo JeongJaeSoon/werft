@@ -1,7 +1,9 @@
-import type {
-  AdvisoryList,
-  PackageEcosystem,
+import {
+  type AdvisoryList,
+  JUDGED_ECOSYSTEMS,
+  type JudgedRegistry,
 } from "@werft-ai/system/package-advisories";
+import { lettingIn, type PackageAllowance } from "./allowances.ts";
 import type { DefaultBranchVersions } from "./default-branch.ts";
 
 export type Release = {
@@ -29,32 +31,22 @@ export type Verdict =
 /** The wait on new releases; null when the installation has it off. */
 export type Wait = { days: number; cutoff: number } | null;
 
-/** The registries judged, by the ecosystem the advisory list files them in. */
-export const JUDGED_ECOSYSTEMS = {
-  npm: "npm",
-  rubygems: "RubyGems",
-  go: "Go",
-  pypi: "PyPI",
-  crates: "crates.io",
-  maven: "Maven",
-} as const satisfies Record<string, PackageEcosystem>;
-export type JudgedRegistry = keyof typeof JUDGED_ECOSYSTEMS;
-
 const algorithmOf = (hash: string) => hash.split(":", 1)[0];
 
 export type PackageJudge = ReturnType<typeof createPackageJudge>;
 
 /**
  * Whether one package's versions may be installed. A version known to be
- * malicious never is, whatever else holds; a young one waits, but for one
- * that fixes a serious vulnerability or is, by its hash, the one a lockfile on
- * the team's default branch holds.
+ * malicious is not, unless an admin let it in; a young one waits, but for one
+ * let in, one that fixes a serious vulnerability, or one that is, by its hash,
+ * the one a lockfile on the team's default branch holds.
  */
 export function createPackageJudge({
   advisories,
   registry,
   name,
   wait,
+  allowances,
   defaultBranch,
   hashesOf,
 }: {
@@ -62,6 +54,8 @@ export function createPackageJudge({
   registry: JudgedRegistry;
   name: string;
   wait: Wait;
+  /** Asked only once a version is about to be refused. */
+  allowances: () => Promise<readonly PackageAllowance[]>;
   /** Asked only once a young version is met. */
   defaultBranch: () => Promise<DefaultBranchVersions | null>;
   /** Asked for a release that came without hashes, once they are needed. */
@@ -71,14 +65,33 @@ export function createPackageJudge({
 }) {
   const ecosystem = JUDGED_ECOSYSTEMS[registry];
 
-  /** The advisory on `version`, or without one, on every version. */
-  const malicious = (version?: string) => {
-    const found = advisories?.malicious(ecosystem, name, version) ?? null;
-    return found === null ? null : { kind: "malicious" as const, ...found };
+  const named = advisories?.names(ecosystem, name) === true;
+
+  let told: Promise<ReturnType<typeof lettingIn>> | undefined;
+  const letIn = () => {
+    told ??= allowances().then((of) => lettingIn(of, registry, name));
+    return told;
   };
 
+  /**
+   * The advisory a version is refused for, or without one, that every version
+   * is; none for what is let in now.
+   */
+  async function malicious(): Promise<
+    (version?: string) => Extract<Verdict, { kind: "malicious" }> | null
+  > {
+    if (!named) return () => null;
+    const lets = await letIn();
+    return (version) => {
+      const found = advisories?.malicious(ecosystem, name, version) ?? null;
+      return found === null || lets("known_malware", version)
+        ? null
+        : { kind: "malicious", ...found };
+    };
+  }
+
   async function verdict(version: string, release: Release): Promise<Verdict> {
-    const bad = malicious(version);
+    const bad = (await malicious())(version);
     if (bad !== null) return bad;
     const { at } = release;
     if (wait === null || (at !== undefined && at <= wait.cutoff)) {
@@ -87,6 +100,7 @@ export function createPackageJudge({
     if (advisories?.fix(ecosystem, name, version)) {
       return { kind: "take", early: "fix" };
     }
+    if ((await letIn())("release_too_new", version)) return { kind: "take" };
     const locked = (await defaultBranch())?.hashesOf(ecosystem, name, version);
     if (!locked) return { kind: "young", at };
     if (locked.size === 0) return { kind: "young", at, lockfile: "no_hash" };
@@ -112,7 +126,7 @@ export function createPackageJudge({
     wait,
     malicious,
     /** Whether the list names any version of the package. */
-    named: advisories?.names(ecosystem, name) === true,
+    named,
     verdict,
     /** The versions of a listing that are not to be offered, and why. */
     async withheld(

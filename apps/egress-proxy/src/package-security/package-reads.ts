@@ -8,6 +8,7 @@ import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
 import type { Reply } from "../credential-replies.ts";
 import type { ProxyLogger } from "../logger.ts";
+import type { PackageAllowance } from "./allowances.ts";
 import type { DefaultBranchVersions } from "./default-branch.ts";
 import {
   createPackageJudge,
@@ -77,6 +78,9 @@ export type PackageSession = {
   onRefused(hold: Unowned<PackageHold>): void;
   onInstalled(install: Unowned<PackageInstall>): void;
   defaultBranch(): Promise<DefaultBranchVersions | null>;
+  allowances(
+    read: "listing" | "download",
+  ): Promise<readonly PackageAllowance[]>;
   /** Another registry of the route, asked for as the request's own was. */
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
@@ -165,7 +169,7 @@ export function createPackageReads(
   }
 
   /** The exchange of one request; its answer already when it has one. */
-  function begin({
+  async function begin({
     registry,
     path,
     request,
@@ -179,7 +183,7 @@ export function createPackageReads(
     days: number | undefined;
     fields: Readonly<Record<string, unknown>>;
     session: PackageSession;
-  }): PackageExchange | Response | null {
+  }): Promise<PackageExchange | Response | null> {
     if (!AGED_REGISTRIES.has(registry)) return null;
     const wait: Wait =
       days === undefined || days === 0
@@ -225,7 +229,7 @@ export function createPackageReads(
                 "the registry's index could not tell which gem this file is",
                 "packages",
               )
-            : judging(gem, about);
+            : await judging(gem, about);
         if (!(exchange instanceof Response)) {
           return exchange.answer(response, headers, own, signal);
         }
@@ -270,7 +274,7 @@ export function createPackageReads(
       signal,
     );
 
-  function judging(
+  async function judging(
     read: AgedRead,
     {
       registry,
@@ -287,13 +291,15 @@ export function createPackageReads(
       fields: Readonly<Record<string, unknown>>;
       session: PackageSession;
     },
-  ): PackageExchange | Response {
+  ): Promise<PackageExchange | Response> {
     const { origin } = new URL(request.url);
     const judge = createPackageJudge({
       advisories: options.advisories?.() ?? null,
       registry: read.registry,
       name: read.name,
       wait,
+      allowances: () =>
+        session.allowances(read.kind === "listing" ? "listing" : "download"),
       defaultBranch: session.defaultBranch,
       hashesOf:
         read.registry === "go"
@@ -315,7 +321,7 @@ export function createPackageReads(
           : undefined,
     });
     const asked = "version" in read ? (read.version ?? undefined) : undefined;
-    const bad = judge.malicious(asked);
+    const bad = (await judge.malicious())(asked);
     if (bad !== null) return refuse(judge, asked, bad, fields, session);
 
     const get = request.method === "GET";
@@ -694,8 +700,9 @@ export function createPackageReads(
     }
     releaseTimes.remember("go", read.name, releases);
     const held = await judge.withheld(releases);
+    const malicious = await judge.malicious();
     for (const version of versions) {
-      const bad = judge.malicious(version);
+      const bad = malicious(version);
       if (bad !== null) held.set(version, bad);
     }
     logWithheld(context, held);
@@ -804,8 +811,9 @@ export function createPackageReads(
     const contentType = response.headers.get("content-type");
     if (!isPypiJson(contentType)) {
       if (judge.wait === null) {
+        const malicious = await judge.malicious();
         return pypiAnswer(response, headers, request, fields, (html) =>
-          judges ? withoutMaliciousLinks(html, judge.malicious) : html,
+          judges ? withoutMaliciousLinks(html, malicious) : html,
         );
       }
       await response.body?.cancel();
