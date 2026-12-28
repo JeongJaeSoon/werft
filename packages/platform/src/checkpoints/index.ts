@@ -6,6 +6,7 @@ export {
   HANDED_FILES_OBJECT_DIRECTORY,
   MESSAGE_FILES_OBJECT_DIRECTORY,
   UPLOADS_OBJECT_PREFIX,
+  type UploadsPurge,
 } from "./checkpoint-collector.ts";
 export type { RestorePlanResult } from "./checkpoint-restore.ts";
 export type {

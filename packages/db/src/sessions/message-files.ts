@@ -259,17 +259,21 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
         .where(and(eq(f.id, fileId), isNotNull(f.sessionId)));
     },
 
-    async dropUnheld({ dryRun }) {
+    async dropUnheld({ dryRun, deletedOnly = false }) {
       let dropped = 0;
       // A statement each: one that waited for a message being sent reads its
       // file again with the message's id, but not the message, not there yet
       // as the statement began.
       for (const unheld of [
-        and(
-          isNull(f.sessionId),
-          isNull(f.inputId),
-          sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
-        ),
+        ...(deletedOnly
+          ? []
+          : [
+              and(
+                isNull(f.sessionId),
+                isNull(f.inputId),
+                sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
+              ),
+            ]),
         and(
           isNull(f.sessionId),
           isNotNull(f.inputId),
@@ -287,12 +291,17 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
       return dropped;
     },
 
-    async waiting(ids) {
+    async waiting(ids, { deletedOnly = false } = {}) {
       if (ids.length === 0) return new Set();
       const rows = await db
         .select({ id: f.id })
         .from(f)
-        .where(and(inArray(f.id, [...ids]), isNull(f.storedAt)));
+        .where(
+          and(
+            inArray(f.id, [...ids]),
+            deletedOnly ? undefined : isNull(f.storedAt),
+          ),
+        );
       return new Set(rows.map(({ id }) => id));
     },
   };

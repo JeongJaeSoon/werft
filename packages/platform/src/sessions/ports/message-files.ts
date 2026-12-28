@@ -1,3 +1,5 @@
+import type { UploadsPurge } from "../../checkpoints/index.ts";
+
 /** The person whose upload it is, in the workspace they made it in. */
 export type MessageFileOwner = { workspaceId: string; userId: string };
 
@@ -36,11 +38,18 @@ export interface MessageFileStore {
   markStored(fileId: string): Promise<void>;
   /**
    * Forgets those no message took in `UPLOAD_KEPT_HOURS`, and those whose DM
-   * message or session was deleted; how many.
+   * message or session was deleted, or with `deletedOnly` these alone; how
+   * many.
    */
-  dropUnheld(options: { dryRun: boolean }): Promise<number>;
-  /** Of these, the ones whose upload is the only copy there is. */
-  waiting(ids: readonly string[]): Promise<ReadonlySet<string>>;
+  dropUnheld(options: UploadsPurge): Promise<number>;
+  /**
+   * Of these, the ones whose upload is the only copy there is; with
+   * `deletedOnly`, every one still kept a row of.
+   */
+  waiting(
+    ids: readonly string[],
+    options?: Pick<UploadsPurge, "deletedOnly">,
+  ): Promise<ReadonlySet<string>>;
 }
 
 /** A file an agent handed over with its answer, as its session keeps it. */
