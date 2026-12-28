@@ -144,7 +144,14 @@ function Line({
         {children}
       </span>
       {end === undefined ? null : (
-        <Text as="span" variant="meta" className="shrink-0">
+        <Text
+          as="span"
+          variant="meta"
+          className={cn(
+            "shrink-0",
+            on && "text-(color:--werft-tone-success-fg)",
+          )}
+        >
           {end}
         </Text>
       )}
