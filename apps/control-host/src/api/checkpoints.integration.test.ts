@@ -295,6 +295,7 @@ integration("API checkpoint composition on LocalStack and PostgreSQL", () => {
         manifest_ref: mintedRef(claimed.session_id, 0, claimed.attempt_id),
         checkpoint_workspace_limit_bytes: 10_737_418_240,
         leave_out_remote: true,
+        takes_cause: true,
       });
     },
     60_000,
@@ -359,6 +360,7 @@ integration("API checkpoint composition on LocalStack and PostgreSQL", () => {
       manifest_ref: mintedRef(sessionId, 0, claimed.attempt_id),
       checkpoint_workspace_limit_bytes: 10_737_418_240,
       leave_out_remote: true,
+      takes_cause: true,
     });
     if (asked.status !== "ready") return;
 

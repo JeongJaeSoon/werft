@@ -286,7 +286,12 @@ async function worker(
     gateway: new HttpWorkerGatewayClient({
       baseUrl: "http://gateway.test",
       credential: nonce,
-      fetch: async (input, init) => app.request(input, init),
+      // A network lets timers and the test's own reads in between two calls;
+      // on a slow machine, polls with none would run on and starve both.
+      fetch: async (input, init) => {
+        await Bun.sleep(5);
+        return app.request(input, init);
+      },
       requestTimeoutMs: 5_000,
     }),
     logger: silent,

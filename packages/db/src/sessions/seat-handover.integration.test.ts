@@ -609,7 +609,8 @@ function seatHandover(open: () => Promise<Opened>) {
     await s.append(queued, "input that came since");
     const running = await s.background();
     await s.append(running, "second input");
-    expect((await s.poll(running)).input?.message).toBe("second input");
+    // The worker is told first of what it left running: why it is not saved.
+    expect((await s.poll(running)).input?.message).toEndWith("second input");
     const asking = await s.background();
     await s.append(asking, "second input");
     expect((await s.poll(asking)).input).not.toBeNull();
@@ -702,7 +703,7 @@ function seatHandover(open: () => Promise<Opened>) {
 
     const answer = await s.poll(worker);
 
-    expect(answer.input?.message).toBe("the person is back");
+    expect(answer.input?.message).toEndWith("the person is back");
     expect(answer.stop_background).toBeUndefined();
     expect(await s.stateOf(worker)).toMatchObject({
       asked: false,
@@ -740,7 +741,7 @@ function seatHandover(open: () => Promise<Opened>) {
     expect((await s.poll(worker)).stop_background).toBeUndefined();
     // Its next input is this worker's, not a new launch's.
     await s.append(worker, "after the build stopped");
-    expect((await s.poll(worker)).input?.message).toBe(
+    expect((await s.poll(worker)).input?.message).toEndWith(
       "after the build stopped",
     );
     expect((await s.stateOf(worker)).admission).toBe("active");
@@ -1372,7 +1373,7 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(s.backend.launched).toEqual([persons]);
     // And the session whose capture failed goes on where it was.
     await s.append(older, "carry on");
-    expect((await s.poll(older)).input?.message).toBe("carry on");
+    expect((await s.poll(older)).input?.message).toEndWith("carry on");
   }, 60_000);
 
   test("the person who got another slot before the worker polled has the ask taken back by the next pass", async () => {
@@ -1557,7 +1558,7 @@ integration("a seat handover on PostgreSQL", () => {
         // A queued turn makes it busy: the ask is refused either way.
         expect(outcome).toBe("not_waiting");
         expect(answer.stop_background).toBeUndefined();
-        expect(answer.input?.message).toBe(`input ${round}`);
+        expect(answer.input?.message).toEndWith(`input ${round}`);
         expect(await s.stateOf(worker)).toMatchObject({
           asked: false,
           told: false,
@@ -1598,7 +1599,7 @@ integration("a seat handover on PostgreSQL", () => {
           // next poll, which takes the ask back and hands it out.
           expect(state).toMatchObject({ asked: true, told: true });
           const next = await s.poll(worker);
-          expect(next.input?.message).toBe(`input ${round}`);
+          expect(next.input?.message).toEndWith(`input ${round}`);
           expect((await s.stateOf(worker)).asked).toBe(false);
         }
       }
