@@ -305,7 +305,10 @@ export function ThreadsHead({
   });
   return (
     // A phone has the name and the way back on the shell's own line.
-    <header className="flex flex-none items-start gap-1 border-b py-2.5 max-md:border-0 max-md:pt-0 max-md:pb-2">
+    <header
+      data-lined={thread?.line ? "" : undefined}
+      className="flex flex-none items-start gap-1 border-b py-2.5 max-md:not-data-lined:sr-only max-md:border-0 max-md:pt-0 max-md:pb-2"
+    >
       {thread || !beside ? (
         <Button
           asChild
