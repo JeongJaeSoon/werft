@@ -55,9 +55,9 @@ const SCOPES: SessionScope[] = [
   "sessions:approve",
 ];
 
-// A private agent is used only by its teams, workspace owners and
-// owners, its owners and its managers; the write judges that again over
-// locked rows, in the order a usage edit and a team archive take theirs.
+// A private agent is used only by its teams, workspace owners and its
+// managers; the write judges that again over locked rows, in the order a
+// usage edit and a team archive take theirs.
 // A start also needs someone inside the agent, so a usage team alone no
 // longer starts it.
 integration("private agents on PostgreSQL", () => {

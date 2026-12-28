@@ -283,7 +283,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         ),
       );
 
-  test("setup: an owner, a member who makes an agent, an owner", async () => {
+  test("setup: the primary owner, a member who makes an agent, another owner", async () => {
     const boot = await send(
       "POST",
       "/v1/auth/bootstrap",

@@ -245,8 +245,8 @@ const workspaceSettingsFields = (
   shared_channel_tools: z.boolean().default(false),
   shared_channel_files: z.boolean().default(false),
   /**
-   * Whether an admin left the GitHub step out of the workspace's first steps,
-   * for every admin. It connects and disconnects nothing.
+   * Whether an owner left the GitHub step out of the workspace's first steps,
+   * for every owner. It connects and disconnects nothing.
    */
   github_setup_skipped: z.boolean().default(false),
   achievement_judge: judge.prefault({}),

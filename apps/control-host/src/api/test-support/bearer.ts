@@ -116,7 +116,7 @@ export function withTestPeople(identity?: IdentityStore): IdentityStore {
 
 /**
  * A route no key may call is a signed-in person's. A request that names the
- * key of `bearerFor` for one is sent as that owner's owner instead, so route
+ * key of `bearerFor` for one is sent as an owner of its workspace instead, so route
  * tests keep driving a handler with its services faked while the key
  * allowlist is tested on its own (key-routes.test.ts).
  */

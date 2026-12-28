@@ -236,7 +236,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   // An agent's monthly budget limit and this month's account: read by the
-  // workspace's managers and the agent's managers, set by the managers alone.
+  // workspace's owners and the agent's team, set by the owners alone.
   "agent.budget_read",
   "agent.budget.manage",
   "api_connection.manage",
@@ -256,7 +256,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.control",
   "session.recover",
   // Changing who sees a session: its creator, or for a key's session the
-  // workspace's managers and the agent's managers.
+  // workspace's owners and the agent's managers.
   "session.share",
   // Renaming a session: whoever answers its requests and nobody
   // who only sees it through its share.
@@ -295,7 +295,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Figures summed over every owner: GET /v1/limits and the installation
   // usage summary (the workspace's owners).
   "usage.installation_read",
-  // One agent's summed usage: its workspace's managers and its managers,
+  // One agent's summed usage: its workspace's owners and its teams' people,
   // recorded under its own name rather than agent.manage.
   "usage.agent_read",
   // What each person's own conversation calls cost, no text: the workspace's
@@ -303,7 +303,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Apart from installation_read so its readers can move alone.
   "usage.people_read",
   // One agent's M1 judgment records in its Slack channels: its workspace's
-  // managers and its managers, private channels' included.
+  // owners and its team, private channels' included.
   "judgment.read",
   // One agent's conversation turns, no text: the same readers as judgment.read,
   // every place's turns alike.
@@ -334,7 +334,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "primary_owner.transfer",
   // Achievement categories, types, rules and the judge settings.
   "achievement_rule.manage",
-  // Confirming or rejecting an achievement: managers and its agent's managers.
+  // Confirming or rejecting an achievement: owners and its agent's team.
   "achievement.review",
 ] as const;
 export const authorizationActionSchema = z.enum(AUTHORIZATION_ACTION_VALUES);

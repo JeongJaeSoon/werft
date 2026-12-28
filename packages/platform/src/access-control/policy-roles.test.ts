@@ -199,7 +199,7 @@ const TABLE: [
     onWorkspace,
     "oxxxx",
   ],
-  // Each person's conversation cost: the workspace's managers alone, one
+  // Each person's conversation cost: the workspace's owners alone, one
   // agent's share included.
   ["사람별 사용량 읽기(전체)", "usage.people_read", onWorkspace, "oxxxx"],
   ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxxxx"],
@@ -226,7 +226,7 @@ const TABLE: [
     { kind: "agent", id: AGENT_B },
     "oxxxx",
   ],
-  // Set by the workspace's managers alone, never by the agent's managers.
+  // Set by the workspace's owners alone, never by the agent's managers.
   ["에이전트 월 예산 정하기", "agent.budget.manage", onAgentA, "oxxxx"],
   // Every agent at once: an agent's manager reads theirs one by one.
   ["모든 에이전트의 월 예산 읽기", "agent.budget_read", onWorkspace, "oxxxx"],
@@ -243,7 +243,7 @@ const TABLE: [
   ["그 에이전트의 사용량 읽기", "usage.agent_read", onAgentA, "oxoxx"],
   ["그 에이전트의 M1 판단 기록 읽기", "judgment.read", onAgentA, "oxoxx"],
   // Every agent's conversation turns at once, as the home timeline reads
-  // them: the workspace's managers only, never an agent's manager.
+  // them: the workspace's owners only, never an agent's manager.
   [
     "모든 에이전트의 대화 턴 읽기",
     "conversation_turn.read",

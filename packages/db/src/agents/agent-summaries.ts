@@ -396,7 +396,7 @@ export async function agentSummaries(
   // one, its members being Slack's to say.
   const parked = new Map<string, Set<string>>();
   // The role adds nothing: an agent manager may answer wherever a workspace
-  // manager may.
+  // owner may.
   const viewerAsAdmin = {
     userId,
     role: "member" as const,

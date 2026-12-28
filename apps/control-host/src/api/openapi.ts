@@ -7073,7 +7073,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Lift a session's execution revocation, with a reason",
     description:
-      "Owners, signed in, as `POST /v1/workspace/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for its owner to resume or an owner to decide its recovery. Records an `execution_restored` event with the `reason`. A session that is not revoked answers `not_revoked` and changes nothing. A revocation made on the server, which an earlier release's grants command could, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only `grants.ts restore` on the server lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.",
+      "Owners, signed in, as `POST /v1/workspace/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for the session's owner to resume or a workspace owner to decide its recovery. Records an `execution_restored` event with the `reason`. A session that is not revoked answers `not_revoked` and changes nothing. A revocation made on the server, which an earlier release's grants command could, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only `grants.ts restore` on the server lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.",
     auth: "session",
     body: "AdminSessionExecutionRequest",
     requestExample: { reason: "The key was rotated" },
@@ -9115,7 +9115,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Revoke a member's personal key",
     description:
-      "Signed-in workspace owners (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the owner, to that owner and to those who manage members only. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.",
+      "Signed-in workspace owners (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the workspace owner who did, to the key's owner and to those who manage members only. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.",
     auth: "session",
     body: "RevokeMemberApiKeyRequest",
     success: { status: 200, schema: "RevokeMemberApiKeyResponse" },

@@ -124,7 +124,7 @@ async function someone(
   return { caller, id, slackUserId };
 }
 
-/** `by` revokes `owner`'s personal key: as an owner of theirs, or their own. */
+/** `by` revokes `owner`'s personal key: as a workspace owner, or their own. */
 async function revokeKey(
   by: Person,
   owner: Person,

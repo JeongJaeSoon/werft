@@ -159,7 +159,7 @@ describe("the banner for keys an owner revoked", () => {
     });
   };
 
-  test("the owner sees which key, that an owner did it, and the way to their keys", async () => {
+  test("whose key it was sees which one, that a workspace owner did it, and the way to their keys", async () => {
     open([{ name: "laptop", revoked_at: LATEST }]);
     expect(
       await screen.findByText(/^오너가 내 API 키를 폐기했습니다: laptop/),

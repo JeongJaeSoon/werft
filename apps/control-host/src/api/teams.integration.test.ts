@@ -177,7 +177,7 @@ integration("teams as agent managers over HTTP on PostgreSQL", () => {
       card: { ...card, instructions },
     });
 
-  test("setup: an owner with an agent, an owner and a member", async () => {
+  test("setup: the primary owner with an agent, another owner and a member", async () => {
     const boot = await app.request("/v1/auth/bootstrap", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

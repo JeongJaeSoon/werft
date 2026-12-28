@@ -367,7 +367,7 @@ describe("an owner and a member's personal keys", () => {
     });
   });
 
-  test("the owner's own list says an owner revoked the key, and why", async () => {
+  test("the list of whose key it is says a workspace owner revoked it, and why", async () => {
     const response = await list(memberKeys(), owner, "/v1/api-keys");
     expect(await response.json()).toMatchObject({
       items: [{ revoked_by_other: { reason: "leaked" } }],

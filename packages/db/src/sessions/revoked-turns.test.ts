@@ -81,7 +81,7 @@ beforeEach(async () => {
     .where(eq(schema.agentReleases.id, releaseId));
   if (!release) throw new Error("no release");
   agentId = release.agentId;
-  // Published: before that only its managers and the managers may use it.
+  // Published: before that only its managers and the owners may use it.
   await db
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })

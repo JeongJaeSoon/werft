@@ -13357,7 +13357,7 @@ describe.each(ENGINES)(
     test("rollout on: a DM turn's permit and its model call are charged to the person who wrote it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       // Another person than the agent's owner, so an owner's root would not
-      // pass; an owner, as a plain member has no right to ask.
+      // pass; a workspace owner, as a plain member has no right to ask.
       const memberId = randomUUID();
       await db.insert(users).values({
         id: memberId,

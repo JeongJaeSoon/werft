@@ -880,7 +880,7 @@ describe("who sees the owner home's parked count", () => {
         })
       ).get(w.agentId)?.parked_wait_count;
     // w.admin is a member and the agent's manager; w.owner a workspace owner
-    // who administers no agent until made its owner below.
+    // who manages no agent until made this one's manager below.
     expect(await seen(w.admin)).toBe(1);
     expect(await seen(w.owner)).toBe(0);
     await db.insert(agentAdmins).values({

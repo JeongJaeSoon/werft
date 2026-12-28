@@ -266,7 +266,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // Whether a workspace's new agents start with the public package registries
   // on, changed; the result holds the value before and after.
   "set_new_agent_packages",
-  // The GitHub step of the workspace's first steps left out for every admin,
+  // The GitHub step of the workspace's first steps left out for every owner,
   // or put back; the result holds the value before and after.
   "set_github_setup_skipped",
   // How a workspace's agents read Slack channels, changed; the result holds
@@ -437,7 +437,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // The bots an agent answers in Slack changed; the receipt names the agent,
   // the bot ids added and removed, and the list's size before and after.
   "set_slack_allowed_bots",
-  // A workspace owner's or owner's approval of the Slack notice for one
+  // A workspace owner's approval of the Slack notice for one
   // agent's app, and its revoke: the Slack team, the notice version and the
   // approval rows, never the notice's text.
   "approve_slack_notice",

@@ -658,7 +658,7 @@ integration("usage breakdown on PostgreSQL", () => {
     expect(bobs.rows.map(talk)).toEqual([
       ["Checkout fixer", 0, 0, 1, 10_000, true, 10_000, 0, 0],
     ]);
-    // An owner reads the whole installation as the owner does.
+    // Another owner reads the whole installation alike.
     expect(
       await breakdown(user("admin", "owner"), {
         scope: "installation",
@@ -668,7 +668,7 @@ integration("usage breakdown on PostgreSQL", () => {
     ).toEqual(whole);
   });
 
-  test("scope=installation is the signed-in owner's and owners' alone", async () => {
+  test("scope=installation is the signed-in owners' alone", async () => {
     const query = usageBreakdownQuerySchema.parse({
       scope: "installation",
       since: "2005-01-01",

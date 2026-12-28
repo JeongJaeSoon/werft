@@ -605,7 +605,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     };
     expect(got).toEqual([
       { who: "owner", status: 200, title: "named by owner" },
-      { who: "admin", status: 200, title: "named by owner" },
+      { who: "admin", status: 200, title: "named by admin" },
       { who: "creator", status: 200, title: "named by creator" },
       { who: "teammate", ...refused },
       { who: "outsider", ...refused },

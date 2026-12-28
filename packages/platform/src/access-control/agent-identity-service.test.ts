@@ -118,7 +118,7 @@ const asServiceKey = () =>
   );
 
 describe("linking an agent to its Slack app", () => {
-  test("owner, owner and the agent's manager link; another member and a key cannot", async () => {
+  test("the workspace's owners and the agent's manager link; another member and a key cannot", async () => {
     const stranger = "019a0000-0000-7000-8000-0000000000a2";
     for (const caller of [
       asPerson("owner", stranger),

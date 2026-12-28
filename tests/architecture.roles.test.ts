@@ -141,7 +141,7 @@ const EQUALS = new Set([
   ts.SyntaxKind.ExclamationEqualsToken,
 ]);
 const SQL_ROLE =
-  /\brole\b"?\s*(?:=|<>|!=|IN|NOT IN)\s*\(?\s*'(?:owner|member|manager|owner|lead)'/gi;
+  /\brole\b"?\s*(?:=|<>|!=|IN|NOT IN)\s*\(?\s*'(?:owner|member|manager|admin|lead)'/gi;
 
 /** How often a source compares a role with one of its names. */
 export function roleComparisons(source: string, path = "one.ts"): number {

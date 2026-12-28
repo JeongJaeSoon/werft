@@ -197,7 +197,7 @@ describe("bootstrap checklist", () => {
 
   describe("GitHub 단계 건너뛰기", () => {
     const SKIP = `POST /v1/workspaces/${WORKSPACE_ID}/github-setup-skip`;
-    /** One workspace every admin of it reads and writes. */
+    /** One workspace every owner of it reads and writes. */
     const workspaceKeeping = (skipped = false) => {
       const kept = { skipped };
       return {
@@ -231,7 +231,7 @@ describe("bootstrap checklist", () => {
       ...noSessions,
     });
 
-    test("한 어드민이 건너뛰면 워크스페이스에 남아 다른 어드민에게도 단계가 없다", async () => {
+    test("한 오너가 건너뛰면 워크스페이스에 남아 다른 오너에게도 단계가 없다", async () => {
       const user = await setupUser();
       const workspace = workspaceKeeping();
       const routes = { ...skipRoutes(), ...workspace.routes };
@@ -261,7 +261,7 @@ describe("bootstrap checklist", () => {
       ).toMatchObject([{ body: { github_setup_skipped: true } }]);
       harness.cleanup();
 
-      // Another admin, on another browser.
+      // Another owner, on another browser.
       renderAt("/", {
         ...routes,
         "GET /v1/auth/me": async () => {

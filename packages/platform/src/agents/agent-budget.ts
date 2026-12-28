@@ -66,9 +66,9 @@ const budgetView = (
 });
 
 /**
- * An agent's monthly budget: read by the workspace's managers and the
- * agent's managers, set by the managers. A saved budget holds from the next
- * reserve; it is no part of a release.
+ * An agent's monthly budget: read by the workspace's owners and the agent's
+ * team, set by the owners. A saved budget holds from the next reserve; it is
+ * no part of a release.
  */
 export function createAgentBudgetService(deps: {
   authorization: AuthorizationPolicy;
@@ -97,7 +97,7 @@ export function createAgentBudgetService(deps: {
       query: ListAgentBudgetsQuery,
     ): Promise<ListAgentBudgetsResponse> {
       // On the workspace no agent's manager holds it, so only the workspace's
-      // managers read every agent.
+      // owners read every agent.
       await requirePermitted(authorization, caller, READ, {
         kind: "workspace",
         id: caller.ownerId,

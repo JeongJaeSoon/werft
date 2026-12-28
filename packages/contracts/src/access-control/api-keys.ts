@@ -86,7 +86,7 @@ export const apiKeyViewSchema = z
       .optional()
       .meta({
         description:
-          "Only on a key a workspace owner revoked for its owner, with the reason the owner gave. `revoked_at` is when.",
+          "Only on a key a workspace owner revoked for its owner, with the reason the workspace owner gave. `revoked_at` is when.",
       }),
   })
   .strict();

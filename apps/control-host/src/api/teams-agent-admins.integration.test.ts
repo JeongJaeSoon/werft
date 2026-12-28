@@ -559,7 +559,7 @@ integration("teams and agent managers refuse every API key over HTTP", () => {
     expect(await adminTeamsOf()).toEqual([loanId]);
 
     // The agent's own manager, a plain member, by their cookie: the agent's
-    // routes only. The owner the owner removed above is put back first.
+    // routes only. The manager an owner removed above is put back first.
     expect(
       (
         await send("POST", `/v1/agents/${agentId}/managers`, asCookie(owner), {

@@ -900,7 +900,7 @@ export function createUsageService(deps: {
     },
 
     // Each person's own conversation calls, the workspace's or one agent's:
-    // for the workspace's managers alone, never an agent's managers. Another
+    // for the workspace's owners alone, never an agent's managers. Another
     // workspace's agent is not found, whoever asks.
     async getUsagePeople(
       actor: Caller,

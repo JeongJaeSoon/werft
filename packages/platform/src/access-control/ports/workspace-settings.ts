@@ -122,7 +122,7 @@ export interface GitHubSetupSkipSettingStore {
    * Saves whether the workspace's first steps leave GitHub out, with its
    * `set_github_setup_skipped` receipt, and returns the receipt's id. Null
    * when the workspace does not exist or `actorUserId` is no longer an active
-   * admin of it when the write commits.
+   * owner of it when the write commits.
    */
   setGitHubSetupSkipped(input: {
     workspaceId: string;

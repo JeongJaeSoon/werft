@@ -132,7 +132,7 @@ integration("the managing team on PostgreSQL", () => {
 
   // An owner, the managing team's manager, a plain member of it, and a member
   // outside it, over one agent the team manages. Unpublished unless asked:
-  // only its managers and the workspace's managers reach it until then.
+  // only its managers and the workspace's owners reach it until then.
   async function cast(options: { published?: true } = {}) {
     const workspaceId = randomUUID();
     await db.insert(schema.workspaces).values({

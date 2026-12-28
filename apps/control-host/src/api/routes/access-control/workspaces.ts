@@ -438,7 +438,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change the workspace's first steps",
+        "Only an owner can change the workspace's first steps",
         undefined,
         { reason_code: decision.reason_code },
       );

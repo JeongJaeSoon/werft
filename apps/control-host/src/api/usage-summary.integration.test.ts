@@ -345,7 +345,7 @@ integration("usage summary on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
   });
 
-  test("scope=installation and GET /v1/limits are the signed-in owner's and owners' alone", async () => {
+  test("scope=installation and GET /v1/limits are the signed-in owners' alone", async () => {
     const period = { since: "2002-01-01", until: "2003-01-01" };
     await session(user("alice", "member"), "2002-05-01T00:00:00Z", 1, 10);
     await session(testCaller(LEGACY_OWNER), "2002-06-01T00:00:00Z", 2, 20);

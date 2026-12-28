@@ -1409,7 +1409,7 @@ describe("authorize, for any caller, action and store failure", () => {
     const need = NEEDS[action];
     if (need !== undefined) {
       if (!held.includes(need)) return { allow: false, held };
-      // A card in the console: its requester, a manager or the agent's manager,
+      // A card in the console: its requester, an owner or the agent's team,
       // and only a signed-in person.
       if (action === "session.approve") {
         return {
