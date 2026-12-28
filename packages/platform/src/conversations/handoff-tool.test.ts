@@ -17,7 +17,7 @@ function call(turn: object, readTooMuch = false) {
         name: "get_status",
         description: "Reads how you stand.",
         input: z.object({}),
-        call: async (_args, { turn: asked }) => {
+        call: async (_args, { turn: asked }: { turn: object }) => {
           ran.push(asked);
           return { content: [{ type: "text", text: "all is well" }] };
         },
