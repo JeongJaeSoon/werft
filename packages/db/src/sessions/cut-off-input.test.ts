@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  type ErrorCode,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import {
   guestUse,
   type SessionCatalog,
