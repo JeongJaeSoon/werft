@@ -187,8 +187,9 @@ function ReasonForm({
           type="submit"
           variant={danger ? "destructive" : "default"}
           disabled={write.isPending}
+          busy={write.isPending ? pendingLabel : undefined}
         >
-          {write.isPending ? pendingLabel : submitLabel}
+          {submitLabel}
         </Button>
       </DialogFooter>
     </form>

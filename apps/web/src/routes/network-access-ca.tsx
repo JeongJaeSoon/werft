@@ -154,10 +154,9 @@ export function InspectedHttps() {
                 done: "networkAccess.ca.created",
               });
             }}
+            busy={rotate.isPending && t("networkAccess.ca.createPending")}
           >
-            {rotate.isPending
-              ? t("networkAccess.ca.createPending")
-              : t("networkAccess.ca.create")}
+            {t("networkAccess.ca.create")}
           </Button>
         </div>
       </SettingsSection>

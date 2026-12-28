@@ -407,10 +407,12 @@ export function NewConversation({
                 {t("agent.newSession.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={create.isPending}>
-              {create.isPending
-                ? t("shell.start.sending")
-                : t("shell.start.send")}
+            <Button
+              type="submit"
+              disabled={create.isPending}
+              busy={create.isPending && t("shell.start.sending")}
+            >
+              {t("shell.start.send")}
             </Button>
           </DialogFooter>
         </form>

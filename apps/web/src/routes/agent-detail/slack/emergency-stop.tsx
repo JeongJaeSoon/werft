@@ -221,15 +221,19 @@ function ReasonForm({
           type="submit"
           variant={stop ? "destructive" : "default"}
           disabled={write.isPending}
+          busy={
+            write.isPending &&
+            t(
+              stop
+                ? "slack.emergencyStop.submitting"
+                : "slack.emergencyStop.resumeSubmitting",
+            )
+          }
         >
           {t(
-            write.isPending
-              ? stop
-                ? "slack.emergencyStop.submitting"
-                : "slack.emergencyStop.resumeSubmitting"
-              : stop
-                ? "slack.emergencyStop.submit"
-                : "slack.emergencyStop.resumeSubmit",
+            stop
+              ? "slack.emergencyStop.submit"
+              : "slack.emergencyStop.resumeSubmit",
           )}
         </Button>
       </DialogFooter>

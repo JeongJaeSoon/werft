@@ -85,11 +85,12 @@ export function RecheckButton({
   return (
     <RowAction
       disabled={slack.busy || slack.pending}
+      busy={
+        recheck.isPending && recheck.variables === site && t("slack.working")
+      }
       onClick={() => recheck.mutate(site)}
     >
-      {recheck.isPending && recheck.variables === site
-        ? t("slack.working")
-        : t("slack.eventsUrl.recheck")}
+      {t("slack.eventsUrl.recheck")}
     </RowAction>
   );
 }
@@ -241,11 +242,10 @@ export function SlackAppSection({
               disabled={!active || busy || tokenBlock !== null}
               aria-describedby={tokenBlock ? tokenBlockId : undefined}
               once={true}
+              busy={connect.isPending && t("slack.working")}
               onClick={() => connect.mutate()}
             >
-              {connect.isPending
-                ? t("slack.working")
-                : t("slack.createInstall")}
+              {t("slack.createInstall")}
             </Button>
           ) : null}
           <Button
@@ -338,10 +338,9 @@ export function SlackAppSection({
                   ? slack.approve()
                   : connect.mutate()
               }
+              busy={connect.isPending && t("slack.working")}
             >
-              {connect.isPending
-                ? t("slack.working")
-                : t(identity ? "slack.reinstall" : "slack.install")}
+              {t(identity ? "slack.reinstall" : "slack.install")}
             </RowAction>
             <RowMenu label={t("slack.appMenu")}>
               {(close) => (

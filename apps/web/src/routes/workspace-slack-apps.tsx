@@ -183,13 +183,14 @@ function LeftInSlack({
               <Button
                 type="button"
                 disabled={recheck.isPending}
+                busy={
+                  recheck.isPending &&
+                  recheck.variables === item &&
+                  t("slack.working")
+                }
                 onClick={() => recheck.mutate(item)}
               >
-                {t(
-                  recheck.isPending && recheck.variables === item
-                    ? "slack.working"
-                    : "slack.appCheck.recheck",
-                )}
+                {t("slack.appCheck.recheck")}
               </Button>
             }
           >

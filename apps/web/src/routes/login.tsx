@@ -167,8 +167,12 @@ export function LoginScreen() {
         {login.error ? (
           <FormError>{t(passwordRefusal(login.error.code))}</FormError>
         ) : null}
-        <Button type="submit" disabled={login.isPending}>
-          {login.isPending ? t("login.submitting") : t("login.submit")}
+        <Button
+          type="submit"
+          disabled={login.isPending}
+          busy={login.isPending && t("login.submitting")}
+        >
+          {t("login.submit")}
         </Button>
       </form>
       {closed ? null : <ProviderChoices redirect={redirect} />}
@@ -240,11 +244,14 @@ function ProviderChoices({
           className="h-auto min-h-[var(--werft-control-height)] min-w-0 shrink whitespace-normal py-1.5 text-center [overflow-wrap:anywhere]"
           disabled={held}
           once={true}
+          busy={
+            held &&
+            start.variables === provider.id &&
+            t("login.provider.starting")
+          }
           onClick={() => start.mutate(provider.id)}
         >
-          {held && start.variables === provider.id
-            ? t("login.provider.starting")
-            : t("login.provider.submit", { name: provider.display_name })}
+          {t("login.provider.submit", { name: provider.display_name })}
         </Button>
       ))}
     </section>

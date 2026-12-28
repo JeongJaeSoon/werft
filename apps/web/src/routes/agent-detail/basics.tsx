@@ -570,8 +570,12 @@ function ChangeText({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-disabled={save.isPending || undefined}>
-              {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
+            <Button
+              type="submit"
+              aria-disabled={save.isPending || undefined}
+              busy={save.isPending && t("agent.card.saving")}
+            >
+              {t("agent.card.save")}
             </Button>
           </DialogFooter>
         </form>

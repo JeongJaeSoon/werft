@@ -19,7 +19,6 @@ import {
   useState,
 } from "react";
 import type { PermissionRequest } from "../components/session/approval-card.tsx";
-import { Busy } from "../components/session/busy.tsx";
 import { CallView } from "../components/session/call-view.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "../components/session/expiry.ts";
@@ -230,13 +229,13 @@ function Waits({
  */
 export function AllowAnswer({
   rules,
-  busy,
+  held,
   onAllow,
   ...props
 }: Omit<ButtonProps, "onClick"> & {
   readonly rules: PermissionRequest["session_allow"];
   /** An answer is on its way, or none may be given. */
-  readonly busy: boolean;
+  readonly held: boolean;
   readonly onAllow: (forSession: boolean) => void;
 }) {
   const { t } = useBlockText();
@@ -256,7 +255,7 @@ export function AllowAnswer({
   return (
     <RequestSplitAnswer
       {...once}
-      busy={busy}
+      held={held}
       menuLabel={t("request.allowMore")}
       menu={(close) => (
         <>
@@ -334,22 +333,22 @@ export function PermissionRow({
                 setDenying(true);
                 onDeny();
               }}
+              busy={pending && denying && t("session.answer.deny")}
             >
-              <Busy shown={pending && denying} />
               {t("session.answer.deny")}
             </RequestAnswer>
             <AllowAnswer
               {...sending}
               aria-label={t("request.allow", { request: title.text })}
               rules={request.session_allow}
-              busy={blocked || pending}
+              held={blocked || pending}
+              busy={pending && !denying && t("session.answer.allow")}
               onAllow={(forSession) => {
                 if (blocked || pending) return;
                 setDenying(false);
                 onAllow(forSession);
               }}
             >
-              <Busy shown={pending && !denying} />
               {t("session.answer.allow")}
             </AllowAnswer>
           </RequestAnswers>
@@ -505,8 +504,8 @@ export function QuestionRow({
                     },
                   ]);
                 }}
+                busy={pending && picked === option.option_id && option.label}
               >
-                <Busy shown={pending && picked === option.option_id} />
                 {option.label}
               </RequestAnswer>
             ))}

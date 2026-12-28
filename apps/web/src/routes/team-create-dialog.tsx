@@ -205,8 +205,12 @@ function TeamCreateForm({
           </Button>
         </DialogClose>
         {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-        <Button type="submit" aria-disabled={pending || undefined}>
-          {pending ? t("teams.creating") : t("teams.create")}
+        <Button
+          type="submit"
+          aria-disabled={pending || undefined}
+          busy={pending && t("teams.creating")}
+        >
+          {t("teams.create")}
         </Button>
       </DialogFooter>
     </form>

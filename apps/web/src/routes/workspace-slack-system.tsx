@@ -291,13 +291,10 @@ function CutShortRow({
           <Button
             type="button"
             disabled={start.isPending || !ready}
+            busy={start.isPending && t("slackSystem.install.starting")}
             onClick={() => start.mutate(true)}
           >
-            {t(
-              start.isPending
-                ? "slackSystem.install.starting"
-                : "slack.appCheck.recreate",
-            )}
+            {t("slack.appCheck.recreate")}
           </Button>
         }
       >
@@ -342,14 +339,11 @@ function InstallRow({
           type="button"
           size="sm"
           disabled={start.isPending || app.config_token !== "active"}
+          busy={start.isPending && t("slackSystem.install.starting")}
           onClick={() => start.mutate(false)}
         >
           {t(
-            start.isPending
-              ? "slackSystem.install.starting"
-              : broken
-                ? "slackSystem.broken.action"
-                : "slackSystem.install.action",
+            broken ? "slackSystem.broken.action" : "slackSystem.install.action",
           )}
         </Button>
       }

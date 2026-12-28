@@ -415,11 +415,10 @@ function Editor({
                   type="button"
                   disabled={!preview.changes.length}
                   once={true}
+                  busy={save.isPending && t("permissions.saving")}
                   onClick={() => save.mutate(preview)}
                 >
-                  {t(
-                    save.isPending ? "permissions.saving" : "permissions.save",
-                  )}
+                  {t("permissions.save")}
                 </Button>
               </>
             ) : (
@@ -432,12 +431,13 @@ function Editor({
                 >
                   {t("permissions.reset")}
                 </Button>
-                <Button type="button" once={true} onClick={startReview}>
-                  {t(
-                    review.isPending
-                      ? "permissions.reviewing"
-                      : "permissions.review",
-                  )}
+                <Button
+                  type="button"
+                  once={true}
+                  busy={review.isPending && t("permissions.reviewing")}
+                  onClick={startReview}
+                >
+                  {t("permissions.review")}
                 </Button>
               </>
             )}

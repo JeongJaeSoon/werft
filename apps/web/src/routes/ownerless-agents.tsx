@@ -341,10 +341,9 @@ function AssignDialog({
             <Button
               type="submit"
               aria-disabled={picked === null || assign.isPending || undefined}
+              busy={assign.isPending && t("ownerlessAgents.assigning")}
             >
-              {assign.isPending
-                ? t("ownerlessAgents.assigning")
-                : t("ownerlessAgents.assign")}
+              {t("ownerlessAgents.assign")}
             </Button>
           </DialogFooter>
         </form>

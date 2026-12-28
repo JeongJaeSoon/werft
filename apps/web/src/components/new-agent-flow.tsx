@@ -1056,8 +1056,9 @@ function JobStep({
           disabled={
             isSubmitting || !catalog.isSuccess || (draft.model !== "" && !runs)
           }
+          busy={isSubmitting && t("agents.flow.saving")}
         >
-          {isSubmitting ? t("agents.flow.saving") : t("agents.flow.saveNext")}
+          {t("agents.flow.saveNext")}
         </Button>
       </StepFooter>
     </form>

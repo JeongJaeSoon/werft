@@ -361,15 +361,12 @@ function ExportSection() {
           type="button"
           className="max-md:w-full"
           aria-disabled={download.isPending || undefined}
+          busy={download.isPending && t("settingsTransfer.downloading")}
           onClick={() => {
             if (!download.isPending) download.mutate();
           }}
         >
-          {t(
-            download.isPending
-              ? "settingsTransfer.downloading"
-              : "settingsTransfer.download",
-          )}
+          {t("settingsTransfer.download")}
         </Button>
         <Text as="span" role="status">
           {download.isSuccess ? (
@@ -843,18 +840,17 @@ function Preview({
           type="button"
           disabled={add.length === 0}
           aria-disabled={pending || undefined}
+          busy={pending && t("settingsTransfer.applying")}
           onClick={() => {
             if (!pending) onApply();
           }}
         >
-          {pending
-            ? t("settingsTransfer.applying")
-            : t(
-                leave.length > 0
-                  ? "settingsTransfer.applyOnly"
-                  : "settingsTransfer.apply",
-                numbers,
-              )}
+          {t(
+            leave.length > 0
+              ? "settingsTransfer.applyOnly"
+              : "settingsTransfer.apply",
+            numbers,
+          )}
         </Button>
       </FormActions>
     </>

@@ -330,12 +330,14 @@ function ShareChange({
                 {t("session.shareChange.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending
-                ? t("session.shareChange.submitting")
-                : choice === "private"
-                  ? t("session.shareChange.narrow")
-                  : t("session.shareChange.submit")}
+            <Button
+              type="submit"
+              disabled={save.isPending}
+              busy={save.isPending && t("session.shareChange.submitting")}
+            >
+              {choice === "private"
+                ? t("session.shareChange.narrow")
+                : t("session.shareChange.submit")}
             </Button>
           </DialogFooter>
         </form>

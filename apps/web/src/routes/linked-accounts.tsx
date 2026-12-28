@@ -273,9 +273,10 @@ export function LinkedAccounts() {
                 // Not held after success: back from Slack (bfcache) must be
                 // able to start again.
                 disabled={start.isPending}
+                busy={start.isPending && t("linked.starting")}
                 onClick={() => start.mutate()}
               >
-                {start.isPending ? t("linked.starting") : t("linked.link")}
+                {t("linked.link")}
               </RowAction>
             ) : null}
           </div>
@@ -442,9 +443,10 @@ function GitHubService({
               start.isPending || unset ? undefined : t("linked.github.connect")
             }
             disabled={start.isPending || unset}
+            busy={start.isPending && t("linked.github.starting")}
             onClick={() => start.mutate()}
           >
-            {start.isPending ? t("linked.github.starting") : t("linked.link")}
+            {t("linked.link")}
           </RowAction>
         ) : null}
       </div>

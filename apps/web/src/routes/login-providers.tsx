@@ -846,11 +846,8 @@ function ProviderSettings({
               }
               actions={
                 <Action
-                  label={t(
-                    refresh.isPending
-                      ? "loginProviders.refreshing"
-                      : "loginProviders.refresh",
-                  )}
+                  label={t("loginProviders.refresh")}
+                  working={refresh.isPending && t("loginProviders.refreshing")}
                   reason={withheld ?? locked}
                   busy={busy}
                   onClick={() => {
@@ -1048,11 +1045,8 @@ function ProviderSettings({
               description={t("loginProviders.testHint")}
               actions={
                 <Action
-                  label={t(
-                    test.isPending
-                      ? "loginProviders.testStarting"
-                      : "loginProviders.test",
-                  )}
+                  label={t("loginProviders.test")}
+                  working={test.isPending && t("loginProviders.testStarting")}
                   reason={
                     withheld ??
                     (provider.state === "draft"
@@ -1072,11 +1066,8 @@ function ProviderSettings({
                 title={t("loginProviders.enable")}
                 actions={
                   <Action
-                    label={t(
-                      enable.isPending
-                        ? "loginProviders.enabling"
-                        : "loginProviders.enable",
-                    )}
+                    label={t("loginProviders.enable")}
+                    working={enable.isPending && t("loginProviders.enabling")}
                     reason={
                       withheld ??
                       (provider.state === "ready"

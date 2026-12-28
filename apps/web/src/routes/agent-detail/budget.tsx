@@ -418,8 +418,9 @@ export function AgentBudget({
             type="submit"
             size="sm"
             aria-disabled={save.isPending || !changed || undefined}
+            busy={save.isPending && t("settings.saving")}
           >
-            {save.isPending ? t("settings.saving") : t("settings.save")}
+            {t("settings.save")}
           </Button>
         ) : undefined
       }

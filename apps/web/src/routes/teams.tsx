@@ -539,8 +539,12 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
               </Button>
             </DialogClose>
             {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-            <Button type="submit" aria-disabled={rename.isPending || undefined}>
-              {rename.isPending ? t("settings.saving") : t("settings.save")}
+            <Button
+              type="submit"
+              aria-disabled={rename.isPending || undefined}
+              busy={rename.isPending && t("settings.saving")}
+            >
+              {t("settings.save")}
             </Button>
           </DialogFooter>
         </form>

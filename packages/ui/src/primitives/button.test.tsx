@@ -25,6 +25,20 @@ const repeats = (button: HTMLElement): boolean =>
   fireEvent.keyDown(button, { key: "Enter", repeat: true });
 
 describe("Button", () => {
+  test("a busy one keeps its label's room and is read by what it does", () => {
+    const draw = (busy: string | false) => (
+      <Button type="button" busy={busy}>
+        Save
+      </Button>
+    );
+    const view = render(draw(false));
+    const button = view.getByRole("button", { name: "Save" });
+    view.rerender(draw("Saving…"));
+    expect(view.getByRole("button", { name: "Saving…" }) === button).toBe(true);
+    expect(button.querySelector(".invisible")?.textContent).toBe("Save");
+    expect(button.querySelector('[data-slot="busy"]')).not.toBeNull();
+  });
+
   test("once는 두 번 누름의 둘째 클릭과 누르고 있는 Enter를 버린다", () => {
     const view = render(
       <Button type="button" once={true}>

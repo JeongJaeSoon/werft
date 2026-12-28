@@ -99,11 +99,8 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
             <span>{t("session.adminStop.who")}</span>
           </span>
         }
-        confirmLabel={t(
-          stop.isPending
-            ? "session.adminStop.submitting"
-            : "sessionList.adminStop",
-        )}
+        confirmLabel={t("sessionList.adminStop")}
+        busyLabel={t("session.adminStop.submitting")}
         cancelLabel={t("session.adminStop.cancel")}
         tone="danger"
         role="alertdialog"

@@ -455,11 +455,14 @@ function ProviderSignUp({
           variant="outline"
           disabled={held}
           once={true}
+          busy={
+            held &&
+            start.variables === provider.id &&
+            t("login.provider.starting")
+          }
           onClick={() => start.mutate(provider.id)}
         >
-          {held && start.variables === provider.id
-            ? t("login.provider.starting")
-            : t("invite.provider.submit", { name: provider.display_name })}
+          {t("invite.provider.submit", { name: provider.display_name })}
         </Button>
       ))}
     </section>
@@ -544,8 +547,12 @@ function PasswordStep({
         <Button type="button" variant="outline" onClick={onBack}>
           {t("invite.back")}
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? t("invite.submitting") : t("invite.submit")}
+        <Button
+          type="submit"
+          disabled={pending}
+          busy={pending && t("invite.submitting")}
+        >
+          {t("invite.submit")}
         </Button>
       </div>
     </form>

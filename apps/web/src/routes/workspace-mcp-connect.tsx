@@ -152,9 +152,10 @@ export function ConnectImported({
         <RowAction
           disabled={busy}
           aria-label={t("workspaceMcp.connectFor", { name })}
+          busy={busy && t("workspaceMcp.connecting")}
           onClick={unfinished(server) ? ask("address") : () => run({})}
         >
-          {t(busy ? "workspaceMcp.connecting" : "workspaceMcp.connect")}
+          {t("workspaceMcp.connect")}
         </RowAction>
       )}
       {takesToken ? (

@@ -12,7 +12,6 @@ import {
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
   type ClassifierNoteMessages,
@@ -161,8 +160,8 @@ export function ApprovalCard({
               setDenying(false);
               onAllow();
             }}
+            busy={pending && !denying && messages.allow}
           >
-            <Busy shown={pending && !denying} />
             {messages.allow}
           </Button>
           <Button
@@ -178,8 +177,8 @@ export function ApprovalCard({
               setDenying(true);
               onDeny();
             }}
+            busy={pending && denying && messages.deny}
           >
-            <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
           <InputToggle

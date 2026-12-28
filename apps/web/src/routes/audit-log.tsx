@@ -612,11 +612,12 @@ function ExportButton({
       variant="outline"
       title={t("auditLog.exportHint")}
       aria-disabled={busy || undefined}
+      busy={busy && t("auditLog.exporting")}
       onClick={() => {
         if (!busy) void run();
       }}
     >
-      {busy ? t("auditLog.exporting") : t("auditLog.export")}
+      {t("auditLog.export")}
     </Button>
   );
 }

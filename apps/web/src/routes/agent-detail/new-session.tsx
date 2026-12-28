@@ -522,10 +522,12 @@ export function NewSessionButton({
                 {t("agent.newSession.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={create.isPending}>
-              {create.isPending
-                ? t("agent.newSession.submitting")
-                : t("agent.newSession.submit")}
+            <Button
+              type="submit"
+              disabled={create.isPending}
+              busy={create.isPending && t("agent.newSession.submitting")}
+            >
+              {t("agent.newSession.submit")}
             </Button>
           </DialogFooter>
         </form>

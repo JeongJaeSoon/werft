@@ -38,6 +38,8 @@ export interface ConfirmDialogProps {
    * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다.
    */
   readonly busy?: boolean | undefined;
+  /** What the confirm button is doing meanwhile, read out in its place. */
+  readonly busyLabel?: string | undefined;
   readonly confirmDisabled?: boolean | undefined;
   /** The id of what says why the confirm button is disabled. */
   readonly confirmDescribedBy?: string | undefined;
@@ -68,6 +70,7 @@ export function ConfirmDialog({
   cancelLabel = "취소",
   cancelVariant = "ghost",
   busy = false,
+  busyLabel,
   confirmDisabled = false,
   confirmDescribedBy,
   tone = "default",
@@ -179,10 +182,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
             aria-describedby={confirmDescribedBy}
+            busy={busy ? (busyLabel ?? confirmLabel) : undefined}
           >
-            {busy ? (
-              <span className="werft-button__spinner" aria-hidden="true" />
-            ) : null}
             {confirmLabel}
           </Button>
         </DialogFooter>

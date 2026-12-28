@@ -586,11 +586,14 @@ function ReviewActions({
               type="button"
               disabled={review.isPending}
               once={true}
+              busy={
+                review.isPending &&
+                review.variables === "approved" &&
+                t("skills.reviewPage.approving")
+              }
               onClick={() => review.mutate("approved")}
             >
-              {review.isPending && review.variables === "approved"
-                ? t("skills.reviewPage.approving")
-                : t("skills.reviewPage.approve")}
+              {t("skills.reviewPage.approve")}
             </Button>
           )}
           {state === "rejected" ? null : (
@@ -610,11 +613,8 @@ function ReviewActions({
         onOpenChange={setConfirming}
         title={t("skills.reviewPage.rejectTitle", { version: label })}
         consequence={t("skills.reviewPage.rejectDescription")}
-        confirmLabel={
-          review.isPending
-            ? t("skills.reviewPage.rejecting")
-            : t("skills.reviewPage.reject")
-        }
+        confirmLabel={t("skills.reviewPage.reject")}
+        busyLabel={t("skills.reviewPage.rejecting")}
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={review.isPending}

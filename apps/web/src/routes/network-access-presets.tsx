@@ -373,13 +373,10 @@ export function PendingRows({
           type="button"
           disabled={saving || toSave.length === 0}
           once={true}
+          busy={saving && t("networkAccess.pending.saving")}
           onClick={() => void save()}
         >
-          {saving
-            ? t("networkAccess.pending.saving")
-            : t("networkAccess.pending.save", {
-                count: String(toSave.length),
-              })}
+          {t("networkAccess.pending.save", { count: String(toSave.length) })}
         </Button>
         <Button
           type="button"

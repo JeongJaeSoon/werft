@@ -25,7 +25,6 @@ import {
   useState,
 } from "react";
 
-import { Busy } from "./busy.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { RequestNotice } from "./request-notice.tsx";
 
@@ -204,8 +203,8 @@ export function QuestionCard({
                 size="sm"
                 className={cn("self-end", variant === "card" && "mt-1")}
                 disabled={pending || disabled}
+                busy={pending && messages.submit}
               >
-                <Busy shown={pending} />
                 {messages.submit}
               </Button>
             </div>
@@ -290,8 +289,8 @@ function ChoiceRow({
                   setPicked(option.option_id);
                   answer([option.option_id]);
                 }}
+                busy={pending && picked === option.option_id && option.label}
               >
-                <Busy shown={pending && picked === option.option_id} />
                 {option.label}
               </Button>
             ))}
@@ -335,8 +334,8 @@ function ChoiceRow({
                 className="self-start border border-primary px-2.5"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
+                busy={pending && picked === null && messages.submit}
               >
-                <Busy shown={pending && picked === null} />
                 {messages.submit}
               </Button>
             </form>

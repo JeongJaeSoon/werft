@@ -836,13 +836,13 @@ function ConnectionForm({
         >
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={busy || undefined}>
+        <Button
+          type="submit"
+          aria-disabled={busy || undefined}
+          busy={busy && t("monitoring.testing")}
+        >
           {t(
-            busy
-              ? "monitoring.testing"
-              : connection
-                ? "monitoring.testAndSave"
-                : "monitoring.testAndConnect",
+            connection ? "monitoring.testAndSave" : "monitoring.testAndConnect",
           )}
         </Button>
       </FormActions>

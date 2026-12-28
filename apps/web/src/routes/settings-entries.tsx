@@ -413,12 +413,13 @@ function DialogForm({
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
+      {children}
+      {/* Beside the button that was pressed, however long the form is. */}
       {error === null ? null : (
         <Alert variant="red" role="alert">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {children}
       <DialogFooter>
         {lead ? <div className="grid sm:me-auto">{lead}</div> : null}
         <DialogClose asChild>
@@ -436,8 +437,9 @@ function DialogForm({
           type="submit"
           variant={destructive ? "destructive" : "default"}
           aria-disabled={off || undefined}
+          busy={pending ? pendingLabel : undefined}
         >
-          {pending ? pendingLabel : submitLabel}
+          {submitLabel}
         </Button>
       </DialogFooter>
     </form>

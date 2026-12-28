@@ -461,13 +461,12 @@ function RestoreButton({
         variant="outline"
         aria-busy={restore.isPending || undefined}
         once={true}
+        busy={restore.isPending && t("sessionCleanups.restoring")}
         onClick={() => {
           if (!restore.isPending) restore.mutate();
         }}
       >
-        {restore.isPending
-          ? t("sessionCleanups.restoring")
-          : t("sessionCleanups.restore")}
+        {t("sessionCleanups.restore")}
       </Button>
     </DisabledReason>
   );

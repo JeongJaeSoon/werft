@@ -326,8 +326,13 @@ export function PreviewChat({
           <FormError>{agentRefusal(t, failure, role)}</FormError>
         ) : null}
         <div>
-          <Button type="submit" variant="outline" disabled={pending}>
-            {pending ? t("agents.preview.sending") : t("agents.preview.send")}
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={pending}
+            busy={pending && t("agents.preview.sending")}
+          >
+            {t("agents.preview.send")}
           </Button>
         </div>
       </form>
@@ -482,11 +487,8 @@ export function PublishDialog({
       onOpenChange={onOpenChange}
       title={t("agents.publish.title")}
       consequence={t("agents.publish.consequence", { team })}
-      confirmLabel={
-        busy || set.isPending
-          ? t("agents.publish.publishing")
-          : t("agents.publish.confirm")
-      }
+      confirmLabel={t("agents.publish.confirm")}
+      busyLabel={t("agents.publish.publishing")}
       cancelLabel={t("common.cancel")}
       busy={busy || set.isPending}
       confirmDisabled={reading || (asks && channel === null)}

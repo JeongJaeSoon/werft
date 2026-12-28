@@ -1247,13 +1247,12 @@ function RepositoryInfo({
                   // keyboard press gave it, and nothing hands it back.
                   aria-disabled={busy || undefined}
                   once={true}
+                  busy={checking && t("skills.repos.info.checking")}
                   onClick={() => {
                     if (!busy) check.mutate(current());
                   }}
                 >
-                  {checking
-                    ? t("skills.repos.info.checking")
-                    : t("skills.repos.info.checkNow")}
+                  {t("skills.repos.info.checkNow")}
                 </Button>
               )
             }
@@ -1281,13 +1280,12 @@ function RepositoryInfo({
                   size="sm"
                   aria-disabled={busy || undefined}
                   once={true}
+                  busy={changingAccess && t("skills.repos.access.pending")}
                   onClick={() => {
                     if (!busy) setAccess.mutate(current());
                   }}
                 >
-                  {changingAccess
-                    ? t("skills.repos.access.pending")
-                    : t("skills.repos.access.read")}
+                  {t("skills.repos.access.read")}
                 </Button>
               </div>
             ) : null}
@@ -2399,11 +2397,8 @@ function RepositoryApprovals({
             : ""
         }
         consequence={t("skills.repos.approval.dialogConsequence")}
-        confirmLabel={
-          approve.isPending
-            ? t("skills.repos.approval.approving")
-            : t("skills.repos.approval.confirm")
-        }
+        confirmLabel={t("skills.repos.approval.confirm")}
+        busyLabel={t("skills.repos.approval.approving")}
         cancelLabel={t("common.cancel")}
         busy={approve.isPending}
         // Approved, the row and its button go; the section takes the focus.

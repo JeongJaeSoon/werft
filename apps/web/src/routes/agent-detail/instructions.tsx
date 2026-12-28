@@ -304,8 +304,12 @@ export function AgentInstructions({
             </Field>
             <Text variant="sub">{t("agent.instructions.reflect")}</Text>
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={over > 0 || save.isPending}>
-                {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
+              <Button
+                type="submit"
+                disabled={over > 0 || save.isPending}
+                busy={save.isPending && t("agent.card.saving")}
+              >
+                {t("agent.card.save")}
               </Button>
               <Button
                 type="button"

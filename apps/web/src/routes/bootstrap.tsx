@@ -258,8 +258,12 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
             ) : null}
           </FormError>
         ) : null}
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? t("bootstrap.submitting") : t("bootstrap.submit")}
+        <Button
+          type="submit"
+          disabled={create.isPending}
+          busy={create.isPending && t("bootstrap.submitting")}
+        >
+          {t("bootstrap.submit")}
         </Button>
       </form>
       <Text variant="sub">

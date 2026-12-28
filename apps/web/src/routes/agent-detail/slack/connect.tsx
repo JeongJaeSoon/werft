@@ -137,11 +137,10 @@ export function SlackConnect({
                     disabled={
                       busy || pending || Boolean(app.error || identities.error)
                     }
+                    busy={connect.isPending && t("slack.working")}
                     onClick={() => connect.mutate()}
                   >
-                    {connect.isPending
-                      ? t("slack.working")
-                      : t(identity ? "slack.reinstall" : "slack.install")}
+                    {t(identity ? "slack.reinstall" : "slack.install")}
                   </RowAction>
                   <RowAction
                     disabled={busy || app.isFetching || identities.isFetching}
@@ -172,11 +171,10 @@ export function SlackConnect({
                 actions={
                   <RowAction
                     disabled={busy || pending}
+                    busy={recheck.isPending && t("slack.working")}
                     onClick={() => recheck.mutate("app")}
                   >
-                    {recheck.isPending
-                      ? t("slack.working")
-                      : t("slack.eventsUrl.recheck")}
+                    {t("slack.eventsUrl.recheck")}
                   </RowAction>
                 }
               />
@@ -222,11 +220,10 @@ export function SlackConnect({
                 disabled={!active || busy || tokenBlock !== null}
                 aria-describedby={tokenBlock ? tokenBlockId : undefined}
                 once={true}
+                busy={connect.isPending && t("slack.working")}
                 onClick={() => connect.mutate()}
               >
-                {connect.isPending
-                  ? t("slack.working")
-                  : t("slack.createInstall")}
+                {t("slack.createInstall")}
               </Button>
             ) : null}
             <Button

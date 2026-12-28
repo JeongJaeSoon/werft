@@ -215,13 +215,13 @@ export function RequestAnswer({
 export function RequestSplitAnswer({
   menuLabel,
   menu,
-  busy,
+  held,
   ...props
 }: ButtonProps & {
   readonly menuLabel: string;
   readonly menu: (close: () => void) => ReactNode;
   /** An answer is on its way: the arrow opens nothing. */
-  readonly busy: boolean;
+  readonly held: boolean;
 }): JSX.Element {
   return (
     <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] @max-[35rem]:grid-cols-[minmax(0,1fr)_3rem]">
@@ -232,7 +232,7 @@ export function RequestSplitAnswer({
       />
       <RowMenu
         label={menuLabel}
-        disabled={busy}
+        disabled={held}
         trigger={{
           variant: "default",
           className:

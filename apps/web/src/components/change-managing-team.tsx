@@ -302,12 +302,9 @@ function ChangeForm({
           type="submit"
           className="max-md:order-last"
           disabled={!preview.data || change.isPending}
+          busy={change.isPending && t("managingTeam.saving")}
         >
-          {change.isPending
-            ? t("managingTeam.saving")
-            : team
-              ? t("teamChange.submit")
-              : t("teamChange.submitEmpty")}
+          {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}
         </Button>
         <Button
           type="button"

@@ -11,7 +11,6 @@ import {
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
 import { type JSX, type ReactNode, useRef, useState } from "react";
-import { Busy } from "../components/session/busy.tsx";
 import { useExpired } from "../components/session/expiry.ts";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
@@ -295,14 +294,15 @@ function PermissionBody({
                     action: "deny",
                   });
                 }}
+                busy={pending && denying && t("session.answer.deny")}
               >
-                <Busy shown={pending && denying} />
                 {t("session.answer.deny")}
               </RequestAnswer>
               <AllowAnswer
                 {...sending}
                 rules={request.session_allow}
-                busy={blocked}
+                held={blocked}
+                busy={pending && !denying && t("session.answer.allow")}
                 onAllow={(forSession) => {
                   if (blocked) return;
                   setDenying(false);
@@ -314,7 +314,6 @@ function PermissionBody({
                   });
                 }}
               >
-                <Busy shown={pending && !denying} />
                 {t("session.answer.allow")}
               </AllowAnswer>
             </RequestAnswers>

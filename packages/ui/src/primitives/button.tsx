@@ -1,6 +1,12 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, JSX, KeyboardEvent, MouseEvent } from "react";
+import type {
+  ComponentProps,
+  JSX,
+  KeyboardEvent,
+  MouseEvent,
+  ReactNode,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { TOUCH_CLASS } from "../foundations/touch.ts";
@@ -58,6 +64,13 @@ export type ButtonProps = ComponentProps<"button"> &
      * or `FormActions`: those are held already.
      */
     readonly once?: boolean;
+    /**
+     * What a press is doing, such as "Saving…", until it is answered. Its
+     * words are read out; a spinner stands where the label was, so the button
+     * stays as wide. Swapping the label instead moves what is beside it.
+     * Disabling is still the caller's. Not with `asChild`.
+     */
+    readonly busy?: ReactNode;
   };
 
 /*
@@ -91,8 +104,11 @@ export function Button({
   size,
   asChild = false,
   once = false,
+  busy,
+  children,
   ...props
 }: ButtonProps): JSX.Element {
+  const working = busy !== undefined && busy !== null && busy !== false;
   const Comp = asChild ? Slot : "button";
   return (
     <Comp
@@ -110,6 +126,23 @@ export function Button({
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).
       data-werft-button=""
-    />
+    >
+      {working ? (
+        <>
+          {/* Laid out, unseen: `contents` keeps the button's own gaps. */}
+          <span aria-hidden="true" className="invisible contents">
+            {children}
+          </span>
+          <span
+            aria-hidden="true"
+            data-slot="busy"
+            className="werft-button__spinner absolute inset-0 m-auto"
+          />
+          <span className="sr-only">{busy}</span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
 }

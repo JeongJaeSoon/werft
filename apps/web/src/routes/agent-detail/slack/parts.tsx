@@ -91,9 +91,10 @@ export function SlackAppCutShort({
             type="button"
             disabled={busy}
             once={true}
+            busy={connect.isPending && t("slack.working")}
             onClick={() => connect.mutate()}
           >
-            {t(connect.isPending ? "slack.working" : "slack.appCheck.recreate")}
+            {t("slack.appCheck.recreate")}
           </Button>
         ) : null
       }

@@ -438,10 +438,9 @@ function DetailsStep({
         <Button
           type="submit"
           disabled={pending || !grantable.includes(form.watch("role"))}
+          busy={pending && t("members.invite.submitting")}
         >
-          {pending
-            ? t("members.invite.submitting")
-            : t("members.invite.submit")}
+          {t("members.invite.submit")}
         </Button>
       </DialogFooter>
     </form>
