@@ -175,7 +175,9 @@ export {
   answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
+  awaitingOfSession,
   sessionNeedsInput,
+  sessionStanding,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -295,6 +297,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,

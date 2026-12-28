@@ -15,7 +15,6 @@ import {
   type DmTalkMessage,
   type DmTalkReadStore,
   IN_FLIGHT_STATUSES,
-  publicStatus,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -28,10 +27,13 @@ import {
 import type { Database } from "../queries.ts";
 import {
   actionableOfSession,
+  awaitingOfSession,
   fromSessions,
+  LAST_TURN_CUT_OFF,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
+  sessionStanding,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -94,6 +96,8 @@ const NOT_RUN_AGAIN = sql`(t.status = 'completed' OR NOT EXISTS (
   SELECT 1 FROM turns later WHERE later.session_id = t.session_id
     AND later.sequence > t.sequence
     AND later.asked_sequence = coalesce(t.asked_sequence, t.sequence)))`;
+
+type SessionWork = NonNullable<DmThread["session"]>;
 
 /** What a thread's work told the DM, as the page's query gives it. */
 type Work = { session_id: string; sequence: number; at: string } & (
@@ -392,7 +396,11 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         session_id: string | null;
         title: string | null;
         status: SessionStatus | null;
-        needs_input: boolean | null;
+        admission_state: SessionWork["admission_state"];
+        pause_reason: SessionWork["pause_reason"];
+        closed_unfinished: boolean | null;
+        cut_off: boolean;
+        awaiting: SessionWork["awaiting"];
         from_talk: DmThread["from_talk"];
       }>(
         await db.execute(sql`
@@ -437,7 +445,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           )
           SELECT tp.id, tp.rank, tp.us::text AS us, tp.created_at, tp.last_at,
             tp.slack_channel_id, tp.slack_thread_ts, tp.open, tp.session_id,
-            tp.title, tp.status, tp.needs_input,
+            tp.title, tp.status, stands.*,
             first_web.id AS first_web_id, first_web.received_at AS first_web_at,
             COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
@@ -459,6 +467,12 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
                 WHERE mt.topic_id = tp.id))
             ORDER BY i.received_at, i.seq LIMIT 1
           ) first_web ON true
+          LEFT JOIN LATERAL (
+            SELECT ${s}.admission_state, ${s}.pause_reason,
+              ${s}.closed_unfinished, ${LAST_TURN_CUT_OFF} AS cut_off,
+              ${awaitingOfSession(db)} AS awaiting
+            ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
+          ) stands ON true
           ORDER BY tp.rank, tp.us DESC, tp.id DESC`),
       );
       const page = rows.slice(0, input.limit);
@@ -488,7 +502,15 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
                 : {
                     id: row.session_id,
                     title: row.title,
-                    status: publicStatus(row.status, row.needs_input === true),
+                    admission_state: row.admission_state,
+                    ...sessionStanding(
+                      { status: row.status, pauseReason: row.pause_reason },
+                      row.awaiting,
+                    ),
+                    last_turn_cut_off: row.cut_off,
+                    closed_unfinished:
+                      row.admission_state === "closed" &&
+                      row.closed_unfinished === true,
                   },
             from_talk: row.from_talk,
           }),

@@ -274,6 +274,22 @@ describe("a DM's threads", () => {
       [later.topicId, "resting", "idle", "rested later"],
       [rested.topicId, "resting", "idle", "rested"],
     ]);
+    // As the session's own list has it, which kind of answer it waits for.
+    expect(items.map(({ session }) => session?.awaiting)).toEqual([
+      ["question"],
+      [],
+      [],
+      [],
+    ]);
+    await client.query(
+      "UPDATE turns SET status = 'failed', terminal_reason = 'worker_gone' WHERE session_id = $1",
+      [rested.sessionId],
+    );
+    expect(
+      (await threadsOf(dm)).items.map(
+        ({ session }) => session?.last_turn_cut_off,
+      ),
+    ).toEqual([false, false, false, true]);
     expect(items[0]?.from_talk).toEqual([
       {
         turn_id: "1",
