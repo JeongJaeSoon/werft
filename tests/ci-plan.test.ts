@@ -184,6 +184,7 @@ function plan(
     observed,
     compose_scenes: composeScenes,
     web_e2e: webE2e,
+    test_ops: testOps,
     otel,
     k8s_levels: k8sLevels,
     planned_as: plannedAs,
@@ -212,6 +213,8 @@ function plan(
     composeScenes,
     /** Whether web-e2e runs: tested on its own, below. */
     webE2e,
+    /** Whether test-ops runs: tested on its own, below. */
+    testOps,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
     /** Whether k8s-smoke-levels runs: tested on its own, below. */
@@ -926,6 +929,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: result.k8sLevels,
     composeScenes: result.composeScenes,
     webE2e: result.webE2e,
+    testOps: result.testOps,
     otel: result.otel,
   });
   const every = {
@@ -933,6 +937,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: "true",
     composeScenes: "true",
     webE2e: "true",
+    testOps: "true",
     otel: "true",
   };
   const none = {
@@ -940,6 +945,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: "false",
     composeScenes: "false",
     webE2e: "false",
+    testOps: "false",
     otel: "false",
   };
 
@@ -1024,6 +1030,27 @@ describe("web-e2e", () => {
       "4210": "false",
       "4212": "false",
     });
+  });
+});
+
+describe("test-ops", () => {
+  test.each([
+    ["scripts/test-ops.sh", "true"],
+    ["scripts/verify-restore.sh", "true"],
+    ["scripts/lib/checkpoint-pins-cli.ts", "true"],
+    ["scripts/lib/upgrade-migrations.ts", "true"],
+    ["infra/compose.test-ops.s3.yml", "true"],
+    ["infra/test-ops.env.example", "true"],
+    ["tests/test-ops.test.ts", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/storage/src/checkpoint-objects.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["tests/test-ops-bundle.test.ts", "false"],
+    [".github/workflows/ci.yml", "false"],
+    ["bun.lock", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).testOps).toBe(planned);
   });
 });
 
@@ -1484,6 +1511,74 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
   ]);
 });
 
+// Named in the scripts, and not what they run from the checkout.
+const NOT_RUN_BY_TEST_OPS = [
+  // Run inside the release's image, which has its own copy.
+  "apps/control-host/src/main.ts",
+  "apps/worker/src/image-runtime.ts",
+  // Only in what verify-restore.sh prints.
+  "tests/e2e/restore-resume.sh",
+];
+
+/**
+ * The files scripts/test-ops.sh names, and those the scripts and compose files
+ * among them name in turn: a script from the repository root or its own
+ * directory, a compose file from its own (what it names from the root runs in
+ * an image). A name put together from a variable other than the store's is not
+ * read.
+ */
+function namedByTestOps() {
+  const named = new Set(["scripts/test-ops.sh"]);
+  // A Set hands out what is added to it while it is walked.
+  for (const path of named) {
+    if (!/\.(sh|ya?ml)$/.test(path)) continue;
+    const here = dirname(path);
+    const text = readFileSync(
+      join(import.meta.dir, "..", path),
+      "utf8",
+    ).replace(/^\s*#.*$/gm, "");
+    const names = path.endsWith(".sh")
+      ? ["localstack", "s3"].map((store) =>
+          text
+            .replaceAll('$(dirname "${BASH_SOURCE[0]}")/', ` ${here}/`)
+            .replaceAll("${STORE}", store)
+            .replace(/\$\{?\w+\}?\//g, " "),
+        )
+      : [...text.matchAll(/(?<![\w./-])[\w./-]+\.\w+/g)].map(([spec]) =>
+          join(here, spec),
+        );
+    for (const found of repoPaths(names.join("\n")))
+      if (!found.endsWith("/") && !NOT_RUN_BY_TEST_OPS.includes(found))
+        named.add(found);
+  }
+  return [...named].filter((path) => !path.startsWith("packages/"));
+}
+
+// What the installation scripts start to run or read, and what those and the
+// suite start to import, has to be put into is_test_ops_path; only the
+// packages are the daily run's.
+test("is_test_ops_path leaves out only the packages of what its suite and scripts name and load", () => {
+  const shell = namedByTestOps();
+  // One each way a path is written: from the root, beside the script, through
+  // another script, by the store's name, and in a compose file.
+  expect(shell).toEqual(
+    expect.arrayContaining([
+      "scripts/lib/upgrade-migrations.ts",
+      "scripts/lib/backup-lib.sh",
+      "scripts/lib/decode-manifest.ts",
+      "infra/compose.test-ops.s3.yml",
+      "infra/localstack/init/10-create-resources.sh",
+    ]),
+  );
+  const loaded = reach(
+    ["tests/test-ops.test.ts", ...shell.filter((path) => path.endsWith(".ts"))],
+    { precision: "file" },
+  ).filter((path) => !path.startsWith("packages/") && !path.endsWith("/"));
+  const all = [...new Set([...shell, ...loaded])];
+  const own = accepted("is_test_ops_path", all);
+  expect(all.filter((path) => !own.has(path))).toEqual([]);
+});
+
 describe("another workflow's file", () => {
   test("a pull request of one runs no conditional job and every domain; a main push runs them", () => {
     const paths = [".github/workflows/k8s-upgrade.yml"];
@@ -1551,7 +1646,7 @@ describe("another workflow's file", () => {
     ) as { jobs: Record<string, { if?: string }> };
     // The jobs a pull request plans by path (docs, helm-chart, k8s-smoke, …).
     const planned = Object.keys(jobs).filter((id) =>
-      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e) == 'true'/.test(
+      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e|test_ops) == 'true'/.test(
         jobs[id]?.if ?? "",
       ),
     );
@@ -1561,6 +1656,7 @@ describe("another workflow's file", () => {
       "helm-chart",
       "k8s-smoke",
       "otel-ingest",
+      "test-ops",
       "ui-pack",
       "web-e2e",
       "web-snapshots",
