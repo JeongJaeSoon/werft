@@ -79,6 +79,9 @@ start:
 - プログラムにリポジトリのコードや設定を読ませる名前（`XDG_`、`NPM_CONFIG_`、`PERL5`、`SSH_`、`BASH_` で始まる名前、`PYTHONHOME`、`RUBYOPT`、`JAVA_TOOL_OPTIONS`、`RUSTC_WRAPPER`、`GOFLAGS`、`MAKEFLAGS`、`OPENSSL_CONF`、`PAGER`、`EDITOR` など）
 - エンジンの費用、圧縮、時間制限、ツールの動きを変える名前（`DISABLE_PROMPT_CACHING`、`MAX_THINKING_TOKENS`、`DISABLE_COMPACT`、`ENABLE_TOOL_SEARCH`、`API_TIMEOUT_MS`、`MCP_TIMEOUT` など）
 - シェルが特別に扱う名前（`IFS`、`UID`、`EUID`、`PPID`、`RANDOM`、`SRANDOM`、`OPTIND`、`HISTCMD`）
+- PostgreSQL クライアントの接続先を変える名前（`PGHOST`、`PGHOSTADDR`、`PGSERVICE`、`PGSERVICEFILE`、`PGSYSCONFDIR`）
+
+値がシークレットのように見える行も除外して知らせる。セッション内のデータベースのように、ホストが `localhost`、`127.0.0.1`、`[::1]` の URL で始まる値は、その URL のログイン情報を理由には除外しない。ただし、ログイン情報そのものがシークレットの形をしている場合、URL の `host`、`hostaddr`、`service` で接続先を変える場合、値に空白がある場合は例外にならない。
 
 [見回りの実行](/integrations/slack-use#routine)にはコマンドと値を渡しません。見回りの提案で**開始**して開いたセッションは、通常のセッションと同じです。
 

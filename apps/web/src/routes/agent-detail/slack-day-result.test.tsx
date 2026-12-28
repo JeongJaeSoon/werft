@@ -2,16 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ShadowDayResult } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
-import { appHarness } from "../test-support/render-app.tsx";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { apiError, json, me } from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 const SHOWN = "/v1/agents/shadow-day-results";
+const TAB = `/agents/${AGENT_ID}?tab=slack`;
 
 function result(over: Partial<ShadowDayResult> = {}): ShadowDayResult {
   return {
-    agent_id: randomUUID(),
+    agent_id: AGENT_ID,
     name: "도우미",
     started_at: "2026-12-20T00:30:00.000Z",
     ended_at: "2026-12-21T00:35:00.000Z",
@@ -39,22 +41,25 @@ function routes(
   over: Record<string, (request: Request) => Response | Promise<Response>> = {},
 ) {
   return {
+    ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
+    [`GET /v1/agents/${AGENT_ID}/slack/app`]: () => json(200, { app: null }),
+    [`GET /v1/agents/${AGENT_ID}/identities`]: () => json(200, { items: [] }),
     [`GET ${SHOWN}`]: read,
     ...over,
   };
 }
 
-const cards = () => document.querySelectorAll("[data-slot=home-day-result]");
+const cards = () => document.querySelectorAll("[data-slot=slack-day-result]");
 const count = (card: HTMLElement, label: string) =>
   within(card).getByText(label).closest("div")?.querySelector("dd")
     ?.textContent;
 
-describe("home day result", () => {
+describe("first day result", () => {
   test("says what the first day heard in three counts, with the channels it would have spoken in and the ways on", async () => {
     const one = result();
     const { api } = renderAt(
-      "/",
+      TAB,
       routes(() => json(200, { items: [one] }), {
         [`GET /v1/agents/${one.agent_id}/slack-channels`]: () =>
           json(200, {
@@ -95,7 +100,7 @@ describe("home day result", () => {
 
   test("a day with nothing to speak on says so and lists no example", async () => {
     renderAt(
-      "/",
+      TAB,
       routes(() =>
         json(200, {
           items: [result({ would_speak: 0, quiet: 128, examples: [] })],
@@ -112,26 +117,29 @@ describe("home day result", () => {
     );
   });
 
-  test("two agents get a card each", async () => {
+  test("another agent's result stays on its own tab", async () => {
     renderAt(
-      "/",
+      TAB,
       routes(() =>
         json(200, {
-          items: [result(), result({ name: "리뷰어", examples: [] })],
+          items: [
+            result({ agent_id: randomUUID(), name: "리뷰어", examples: [] }),
+            result(),
+          ],
         }),
       ),
     );
     await screen.findByRole("region", {
-      name: "리뷰어 에이전트가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
-    expect(cards()).toHaveLength(2);
+    expect(cards()).toHaveLength(1);
   });
 
   test("keeping it off sends enabled=false at once, drops the card and says where to turn it back on", async () => {
     const one = result();
     let shown = [one];
     const { api } = renderAt(
-      "/",
+      TAB,
       routes(() => json(200, { items: shown }), {
         [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: () => {
           shown = [];
@@ -164,15 +172,14 @@ describe("home day result", () => {
 
   test("a read after a turn-off that is refused leaves no card it read before", async () => {
     const one = result();
-    const two = result({ name: "비서" });
     let refused = false;
     renderAt(
-      "/",
+      TAB,
       routes(
         () =>
           refused
             ? apiError(403, "FORBIDDEN", "no")
-            : json(200, { items: [one, two] }),
+            : json(200, { items: [one] }),
         {
           [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: () => {
             refused = true;
@@ -191,7 +198,6 @@ describe("home day result", () => {
     const card = await screen.findByRole("region", {
       name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
-    expect(cards()).toHaveLength(2);
     await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
     await waitFor(() => expect(cards()).toHaveLength(0));
   });
@@ -203,7 +209,7 @@ describe("home day result", () => {
       done = resolve;
     });
     const { api } = renderAt(
-      "/",
+      TAB,
       routes(() => json(200, { items: [one] }), {
         [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: async () => {
           await open;
@@ -229,7 +235,7 @@ describe("home day result", () => {
   test("a refused turn-off keeps the card and shows the reason", async () => {
     const one = result();
     renderAt(
-      "/",
+      TAB,
       routes(() => json(200, { items: [one] }), {
         [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: () =>
           apiError(403, "FORBIDDEN", "no"),
@@ -258,7 +264,7 @@ describe("home day result", () => {
     };
     for (const [name, read] of Object.entries(reads)) {
       test(name, async () => {
-        const { api } = renderAt("/", routes(read));
+        const { api } = renderAt(TAB, routes(read));
         await waitFor(() =>
           expect(api.calls.some((call) => call.path === SHOWN)).toBe(true),
         );

@@ -192,7 +192,12 @@ export interface SessionsSearch {
    * agent's page links to them.
    */
   readonly left?: 1;
+  /** What a figure of the overview counts, in place of a status. */
+  readonly pick?: SessionsPick;
 }
+
+const SESSIONS_PICKS = ["finished", "failed", "waiting", "replies"] as const;
+export type SessionsPick = (typeof SESSIONS_PICKS)[number];
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -233,10 +238,12 @@ export function withSessionsFilter(
 export function sessionsSearch(
   search: Record<string, unknown>,
 ): SessionsSearch {
-  const status = filterNamed(search.status);
+  const pick = SESSIONS_PICKS.find((name) => name === search.pick);
+  const status = pick ? undefined : filterNamed(search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
   const agentId = search.agent_id;
   return {
+    ...(pick ? { pick } : {}),
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
     ...(typeof agentId === "string" && UUID.test(agentId)
@@ -590,6 +597,9 @@ interface SessionsFilter extends Pick<SessionsSearch, "relation" | "agent_id"> {
   readonly status?: string;
   readonly admission_state?: string;
   readonly requester_departed?: "true";
+  readonly finished_since?: string;
+  readonly failed_since?: string;
+  readonly long_wait?: "true";
   readonly q?: string;
 }
 
@@ -674,19 +684,19 @@ export function useSessionTabCounts(
 }
 
 /** The caller's sessions for the filters picked, a page at a time. */
-function SessionsView({
+export function SessionsView({
   filter,
-  count,
+  count = {},
   from,
   goTo,
   onClear,
   note,
 }: {
   /** Under the rows, or under the words that say there are none. */
-  readonly note: ReactNode;
+  readonly note?: ReactNode;
   readonly filter: SessionsFilter;
   /** The tab's count, for the same relation and search. */
-  readonly count: { readonly total?: number; readonly over?: number };
+  readonly count?: { readonly total?: number; readonly over?: number };
   readonly from: number;
   readonly goTo: GoTo;
   readonly onClear: () => void;
