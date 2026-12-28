@@ -279,6 +279,7 @@ function TeamPage({ id }: { readonly id: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const team = useQuery(teamQuery(client, id));
+  const everyTeam = useHasPermission("team.manage");
   if (team.isPending) return <StatusScreen kind="loading" />;
   // The page offers what the server says the viewer may do, and no more.
   const may = (action: AuthorizationAction) =>
@@ -327,7 +328,7 @@ function TeamPage({ id }: { readonly id: string }) {
           {/* The owners and the team's own people set its channel; no one else
               is told which agents it has. */}
           {may("team.channel.manage") ? <TeamAgents teamId={id} /> : null}
-          {may("team.manage") && <TeamDangerZone team={team.data} />}
+          {everyTeam ? <TeamDangerZone team={team.data} /> : null}
         </div>
       )}
     </div>

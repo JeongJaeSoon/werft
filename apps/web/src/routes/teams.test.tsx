@@ -179,20 +179,17 @@ async function openRename(user: Awaited<ReturnType<typeof setupUser>>) {
   return { dialog, name };
 }
 
+/** On the team itself an owner is answered no more: `team.manage` is the workspace's. */
 const TEAM_MANAGER_ACTIONS = [
   "team.members.manage",
   "team.channel.manage",
-] as const satisfies TeamDetail["actions"];
-const OWNER_ACTIONS = [
-  "team.manage",
-  ...TEAM_MANAGER_ACTIONS,
 ] as const satisfies TeamDetail["actions"];
 
 /** The teams API as one stateful server, as the real routes answer. */
 function teamServer({
   refuse = {},
   members = [],
-  actions = OWNER_ACTIONS,
+  actions = TEAM_MANAGER_ACTIONS,
   hasAssignment = false,
   deleteRefusal,
   publicChannels = null,

@@ -41,7 +41,7 @@ import {
 import { Plus } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
-import { refusalText, useRole } from "../auth/guard.tsx";
+import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import { type PickablePerson, usePeople } from "../components/people-picker.ts";
@@ -98,10 +98,8 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
   const changes = team.actions?.includes("team.members.manage") ?? false;
   // Whoever is in a team with a role or an exception of its own holds what
   // that gives, so only an owner says who that is.
-  const heldByOwners =
-    changes &&
-    team.has_assignment === true &&
-    !team.actions?.includes("team.manage");
+  const everyTeam = useHasPermission("team.manage");
+  const heldByOwners = changes && team.has_assignment === true && !everyTeam;
   const movesPeople = changes && !heldByOwners;
   // The server sends an email only to those who read the member list.
   const emails = team.members.some((member) => member.email !== undefined);

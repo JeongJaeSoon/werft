@@ -181,7 +181,11 @@ When a person has several of these relations, what they can do adds up. Say the 
 - Someone who is only a team member of the docs team uses "Release keeper", answers its requests and stops it. They cannot change its settings.
 - On another agent that only the docs team has, that same first person is a team member. Roles are set per team and per agent.
 
-An agent's manager who is a workspace member can change, save and go back to settings, publish the agent, name managers, and issue agent keys. Only workspace owners add a team; an agent's managers can remove one that was added. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. [Team roles](/members#manage-teams-and-team-roles) are changed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
+An agent's manager who is a workspace member can change, save and go back to settings, publish the agent, name managers, and issue agent keys. Only workspace owners add a team; an agent's managers can remove one that was added.
+
+The managers on the **Access** tab are listed in three groups: the responsible team, additional teams, and people named on the agent. Someone who manages it through a team has that team's name beside theirs. To name a manager, search by name. Only active members of this workspace appear. Only workspace owners see emails here and can search by email.
+
+Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. [Team roles](/members#manage-teams-and-team-roles) are changed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
 
 | Role | Read agent info | Read settings and receipts | Change settings |
 | --- | --- | --- | --- |

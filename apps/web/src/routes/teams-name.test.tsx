@@ -40,7 +40,7 @@ function server() {
     created_by: USER_ID,
     created_at: AT,
     revision: 1,
-    actions: ["team.manage", "team.members.manage", "team.channel.manage"],
+    actions: ["team.members.manage", "team.channel.manage"],
     members: [
       {
         user_id: MATE_ID,

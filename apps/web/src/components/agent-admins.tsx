@@ -363,7 +363,9 @@ function AdminList({
         .map((team) => (
           <Alert key={team.team_id} variant="amber">
             <AlertDescription>
-              {t("agentAdmins.noActive", { team: team.name })}
+              {t(manages ? "agentAdmins.noActive" : "agentAdmins.noActiveAsk", {
+                team: team.name,
+              })}
             </AlertDescription>
           </Alert>
         ))}

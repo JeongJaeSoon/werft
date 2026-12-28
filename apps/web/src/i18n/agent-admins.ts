@@ -16,6 +16,8 @@ export const agentAdminsKo = {
   "agentAdmins.inactive": "{name} (비활성)",
   "agentAdmins.noActive":
     "{team} 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
+  "agentAdmins.noActiveAsk":
+    "{team} 팀에 활성 팀 관리자가 없습니다. 에이전트 관리자나 오너에게 정해 달라고 부탁하세요.",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
   "agentAdmins.removeFor": "관리자에서 빼기: {name}",
@@ -104,6 +106,8 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.inactive": "{name} (inactive)",
   "agentAdmins.noActive":
     "The team {team} has no active team manager. Add another manager.",
+  "agentAdmins.noActiveAsk":
+    "The team {team} has no active team manager. Ask the agent's managers or a workspace owner to name one.",
   "agentAdmins.team": "Team",
   "agentAdmins.remove": "Remove",
   "agentAdmins.removeFor": "Remove {name} as an admin",
@@ -192,6 +196,8 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.inactive": "{name}（無効）",
   "agentAdmins.noActive":
     "{team}には有効なチーム管理者がいません。ほかの管理者を追加してください。",
+  "agentAdmins.noActiveAsk":
+    "{team}には有効なチーム管理者がいません。エージェント管理者かオーナーに指定を依頼してください。",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",
   "agentAdmins.removeFor": "{name}を管理者から外す",

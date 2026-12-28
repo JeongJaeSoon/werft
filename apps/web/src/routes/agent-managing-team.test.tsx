@@ -300,25 +300,38 @@ describe("관리자 탭의 담당 팀", () => {
     ]);
   });
 
-  test("담당 팀에 활성 팀 관리자가 없으면 그렇다고 알린다", async () => {
-    const server = await managedServer();
-    renderAt(ADMINS_TAB, {
-      ...meAs(me()),
-      ...server.routes,
-      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
-        adminsOf({
-          managing_team: {
-            team_id: TEAM_ID,
-            name: TEAM.name,
-            manager_names: [],
-          },
-        }),
-      ),
+  for (const [who, reads, ask] of [
+    [
+      "관리할 수 있는 사람에게는 추가하라고",
+      false,
+      "다른 관리자를 추가하세요.",
+    ],
+    [
+      "보기만 하는 사람에게는 누구에게 부탁할지",
+      true,
+      "에이전트 관리자나 오너에게 정해 달라고 부탁하세요.",
+    ],
+  ] as const)
+    test(`담당 팀에 활성 팀 관리자가 없으면 그렇다고 알리고 ${who} 말한다`, async () => {
+      const server = await managedServer();
+      renderAt(ADMINS_TAB, {
+        ...meAs(reads ? memberMe() : me()),
+        ...server.routes,
+        ...(reads && asReader(server)),
+        ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+          adminsOf({
+            managing_team: {
+              team_id: TEAM_ID,
+              name: TEAM.name,
+              manager_names: [],
+            },
+          }),
+        ),
+      });
+      expect(
+        await screen.findByText(`재무 팀에 활성 팀 관리자가 없습니다. ${ask}`),
+      ).toBeDefined();
     });
-    expect(
-      await screen.findByText(/^재무 팀에 활성 팀 관리자가 없습니다/),
-    ).toBeDefined();
-  });
 });
 
 describe("담당 팀 구성원과 바깥 구성원", () => {
@@ -379,7 +392,9 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
           return;
         }
         expect(
-          await screen.findByText(/^보기만 할 수 있습니다\./),
+          await screen.findByText(
+            /^보기만 할 수 있습니다\. 설정은 에이전트 관리자와 오너만/,
+          ),
         ).toBeDefined();
         expect(screen.queryAllByRole("button", rename)).toHaveLength(0);
         expect(screen.queryAllByRole("alert")).toHaveLength(0);

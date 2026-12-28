@@ -709,7 +709,7 @@
     "agents.ownerless.show": "모아 보기",
     "agents.ownerless.assign": "관리자 지정하기",
     "agents.tabs.ownerless": "관리자 없음",
-    "agent.readOnly": "보기만 할 수 있습니다.",
+    "agent.readOnly": "보기만 할 수 있습니다. 설정은 에이전트 관리자와 오너만 바꿀 수 있습니다.",
     "agents.flow.team": "담당 팀",
     "agents.flow.teamHint": "이 팀의 팀 관리자가 에이전트를 관리합니다. 활성 팀 관리자가 없는 팀은 고를 수 없습니다.",
     "agents.flow.teamRequired": "담당 팀을 고르세요.",
@@ -817,7 +817,8 @@
     "agentAdmins.group.additional": "추가한 팀",
     "agentAdmins.group.named": "따로 지정한 에이전트 관리자",
     "agentAdmins.pickPeopleOnly": "워크스페이스의 사람을 이름으로 찾습니다. 팀은 오너만 추가할 수 있습니다.",
-    "agent.newSession.share.teamsHint": "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다."
+    "agent.newSession.share.teamsHint": "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
+    "agentAdmins.noActiveAsk": "{team} 팀에 활성 팀 관리자가 없습니다. 에이전트 관리자나 오너에게 정해 달라고 부탁하세요."
   },
   "en": {
     "skills.nav": "Skill library",
@@ -1529,7 +1530,7 @@
     "agents.ownerless.show": "Show them",
     "agents.ownerless.assign": "Name admins",
     "agents.tabs.ownerless": "No admin",
-    "agent.readOnly": "You can only view this.",
+    "agent.readOnly": "You can only view this. Only its managers and workspace owners can change the settings.",
     "agents.flow.team": "Responsible team",
     "agents.flow.teamHint": "This team's managers manage the agent. A team with no active team manager can't be picked.",
     "agents.flow.teamRequired": "Pick a responsible team.",
@@ -1637,7 +1638,8 @@
     "agentAdmins.group.additional": "Additional teams",
     "agentAdmins.group.named": "Agent managers named directly",
     "agentAdmins.pickPeopleOnly": "Search the workspace's people by name. Only an owner can add a team.",
-    "agent.newSession.share.teamsHint": "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them."
+    "agent.newSession.share.teamsHint": "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
+    "agentAdmins.noActiveAsk": "The team {team} has no active team manager. Ask the agent's managers or a workspace owner to name one."
   },
   "ja": {
     "skills.nav": "スキルライブラリ",
@@ -2349,7 +2351,7 @@
     "agents.ownerless.show": "まとめて見る",
     "agents.ownerless.assign": "管理者を指定する",
     "agents.tabs.ownerless": "管理者なし",
-    "agent.readOnly": "閲覧のみできます。",
+    "agent.readOnly": "閲覧のみできます。設定を変更できるのはエージェント管理者とオーナーだけです。",
     "agents.flow.team": "担当チーム",
     "agents.flow.teamHint": "このチームのチーム管理者がエージェントを管理します。有効なチーム管理者がいないチームは選べません。",
     "agents.flow.teamRequired": "担当チームを選んでください。",
@@ -2457,6 +2459,7 @@
     "agentAdmins.group.additional": "追加したチーム",
     "agentAdmins.group.named": "個別に指定したエージェント管理者",
     "agentAdmins.pickPeopleOnly": "ワークスペースの人を名前で探します。チームを追加できるのはオーナーだけです。",
-    "agent.newSession.share.teamsHint": "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。"
+    "agent.newSession.share.teamsHint": "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
+    "agentAdmins.noActiveAsk": "{team}には有効なチーム管理者がいません。エージェント管理者かオーナーに指定を依頼してください。"
   }
 }
