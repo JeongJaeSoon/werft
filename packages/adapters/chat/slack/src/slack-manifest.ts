@@ -296,16 +296,30 @@ export const SLACK_LINK_USER_SCOPES = ["openid", "profile"] as const;
 
 /** The link app's words in Slack by language, kept together for copy review. */
 export const LINK_APP_COPY = {
-  ko: { name: "Werft 알림", description: "계정 소식만 보냅니다." },
+  ko: {
+    name: "Werft 알림",
+    description: "계정 소식만 보냅니다.",
+    toAssistant: " 부탁은 Werft 비서에게 하세요.",
+  },
   en: {
     name: "Werft Notifications",
     description: "Sends only news about your account.",
+    toAssistant: " Ask the Werft Assistant for anything else.",
   },
   ja: {
     name: "Werft 通知",
     description: "アカウントに関するお知らせだけを送ります。",
+    toAssistant: "頼みごとは Werft アシスタントへどうぞ。",
   },
-} as const satisfies Record<UserLocale, { name: string; description: string }>;
+} as const satisfies Record<
+  UserLocale,
+  {
+    name: string;
+    description: string;
+    /** Said after it while the workspace's assistant is on. */
+    toAssistant: string;
+  }
+>;
 
 /** What the assistant's app says of itself in Slack. */
 export const ASSISTANT_APP_DESCRIPTION = {
@@ -326,13 +340,35 @@ function outdatedLinkAppName(name: string, language: UserLocale): boolean {
   return given !== undefined && given.name !== LINK_APP_COPY[language].name;
 }
 
+/** The same of its description. One an admin wrote is neither. */
+function outdatedLinkAppDescription(
+  shown: string | undefined,
+  wanted: string,
+): boolean {
+  return (
+    shown !== wanted &&
+    Object.values(LINK_APP_COPY).some(
+      ({ description, toAssistant }) =>
+        shown === description || shown === description + toAssistant,
+    )
+  );
+}
+
 /**
  * What the link app is called in Slack, with the workspace's name after it
  * where one Slack has several. That name is cut to fit Slack's limit; the bot
  * has the workspace's address instead.
  */
-export const linkAppNames = (input: SurfaceLinkAppNaming) =>
-  appNames(LINK_APP_COPY[input.language], input);
+export function linkAppNames(input: SurfaceLinkAppNaming) {
+  const { name, description, toAssistant } = LINK_APP_COPY[input.language];
+  return appNames(
+    {
+      name,
+      description: input.assistantOn ? description + toAssistant : description,
+    },
+    input,
+  );
+}
 
 /** The same for the assistant's app. */
 export const assistantAppNames = (input: SurfaceLinkAppNaming) =>
@@ -364,7 +400,10 @@ function appNames(
 const UNUSED_LINK_APP_SCOPE = "chat:write.customize";
 
 const exportedLinkAppSchema = z.looseObject({
-  display_information: z.looseObject({ name: z.string() }),
+  display_information: z.looseObject({
+    name: z.string(),
+    description: z.string().optional(),
+  }),
   features: z
     .looseObject({ bot_user: z.looseObject({}).optional() })
     .optional(),
@@ -376,9 +415,9 @@ const exportedLinkAppSchema = z.looseObject({
 });
 
 /**
- * The link app's manifest as Slack has it, with an outdated name replaced and
- * the scope no release uses left out; everything else goes back as it is.
- * Null when neither is there, so a name an admin gave stays. An app made
+ * The link app's manifest as Slack has it, with an outdated name or
+ * description replaced and the scope no release uses left out; everything else
+ * goes back as it is. Null when none is there, so words an admin gave stay. An app made
  * before it could send has no bot, and is given none.
  */
 export function renamedLinkAppManifest(
@@ -391,13 +430,18 @@ export function renamedLinkAppManifest(
     features,
     oauth_config: oauth,
   } = manifest;
+  const { name, description, botName } = linkAppNames(naming);
   const outdated = outdatedLinkAppName(shown.name, naming.language);
+  const redescribed = outdatedLinkAppDescription(
+    shown.description,
+    description,
+  );
   const bot = oauth?.scopes?.bot;
   const unused = bot?.includes(UNUSED_LINK_APP_SCOPE) === true;
-  if (!outdated && !unused) return null;
-  const { name, description, botName } = linkAppNames(naming);
+  if (!outdated && !redescribed && !unused) return null;
   return {
     ...manifest,
+    ...(redescribed && { display_information: { ...shown, description } }),
     ...(outdated && {
       display_information: { ...shown, name, description },
       ...(features?.bot_user && {

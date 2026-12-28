@@ -94,6 +94,17 @@ test("an app of the assistant's that holds them waits for no approval of what ag
   expect(own && missingSlackFeatures(own)).toEqual([]);
 });
 
+test("the workspace's notice app tells of the assistant while it is on, and of no other workspace's", async () => {
+  const told = async ({ workspaceId }: typeof world) =>
+    (await store().linkAppNaming(workspaceId))?.assistantOn;
+  expect([await told(world), await told(agent)]).toEqual([true, false]);
+  const set = (status: "active" | "paused") =>
+    db.update(agents).set({ status }).where(eq(agents.id, world.agentId));
+  await set("paused");
+  expect(await told(world)).toBe(false);
+  await set("active");
+});
+
 test("the assistant is named in the primary owner's language, as it changes and as the owner does", async () => {
   const named = async () => {
     const changed = await nameAssistants(db);

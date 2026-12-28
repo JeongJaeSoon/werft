@@ -60,6 +60,7 @@ export function linkAppNamingReads(
         workspaceSlug: string;
         language: UserLocale | null;
         shared: boolean;
+        assistantOn: boolean;
       }>(
         await db.execute(sql`
           SELECT w.name AS "workspaceName", w.slug AS "workspaceSlug", (
@@ -87,7 +88,11 @@ export function linkAppNamingReads(
                     AND i.team_id = mine.issuer_team_id
                 )
               )
-          ) AS shared
+          ) AS shared, EXISTS (
+            SELECT 1 FROM agents a
+            WHERE a.workspace_id = w.id AND a.kind = 'assistant'
+              AND a.status = 'active' AND a.deleted_at IS NULL
+          ) AS "assistantOn"
           FROM workspaces w WHERE w.id = ${workspaceId}::uuid`),
       );
       return row

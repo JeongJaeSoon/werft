@@ -114,6 +114,8 @@ export type SurfaceLinkAppNaming = {
    * that this workspace's config token is of.
    */
   shared: boolean;
+  /** The workspace has an assistant, and it is not paused. */
+  assistantOn?: boolean;
 };
 
 /** As for an agent's app. */

@@ -348,7 +348,10 @@ describe("link app manifest", () => {
     expect(
       buildLinkAppManifest({ ...NAMING, redirectUrl: LINK_REDIRECT }),
     ).toEqual({
-      display_information: LINK_APP_COPY.ko,
+      display_information: {
+        name: LINK_APP_COPY.ko.name,
+        description: LINK_APP_COPY.ko.description,
+      },
       features: {
         app_home: {
           home_tab_enabled: false,
@@ -375,16 +378,43 @@ describe("link app manifest", () => {
 
   test("the words are these, under review as one constant", () => {
     expect(LINK_APP_COPY).toEqual({
-      ko: { name: "Werft 알림", description: "계정 소식만 보냅니다." },
+      ko: {
+        name: "Werft 알림",
+        description: "계정 소식만 보냅니다.",
+        toAssistant: " 부탁은 Werft 비서에게 하세요.",
+      },
       en: {
         name: "Werft Notifications",
         description: "Sends only news about your account.",
+        toAssistant: " Ask the Werft Assistant for anything else.",
       },
       ja: {
         name: "Werft 通知",
         description: "アカウントに関するお知らせだけを送ります。",
+        toAssistant: "頼みごとは Werft アシスタントへどうぞ。",
       },
     });
+  });
+
+  test("it tells of the assistant while there is one, and an app made before or after follows", () => {
+    const made = (assistantOn: boolean) =>
+      buildLinkAppManifest({
+        ...NAMING,
+        assistantOn,
+        redirectUrl: LINK_REDIRECT,
+      });
+    const alone = "계정 소식만 보냅니다.";
+    const both = "계정 소식만 보냅니다. 부탁은 Werft 비서에게 하세요.";
+    expect(made(false).display_information.description).toBe(alone);
+    expect(made(true).display_information.description).toBe(both);
+    for (const [before, now] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      const naming = { ...NAMING, assistantOn: now };
+      expect(renamedLinkAppManifest(made(before), naming)).toEqual(made(now));
+      expect(renamedLinkAppManifest(made(now), naming)).toBeNull();
+    }
   });
 
   test("where one Slack has several, the workspace's name follows, cut to Slack's 35 with the cut shown", () => {
