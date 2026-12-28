@@ -217,10 +217,11 @@ export function hasOwner(
 
 /**
  * Whether no one live administers the selected agent now (`hasOwner`). An
- * archived agent runs nothing, so it is never ownerless.
+ * archived agent runs nothing, so it is never ownerless; nor is the
+ * assistant, which the workspace's managers look after.
  */
 export function ownerlessNow(db: Database) {
-  return sql<boolean>`(${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
+  return sql<boolean>`(${agents.kind} <> 'assistant' and ${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
 }
 
 const managerRow = alias(memberships, "manager_membership");

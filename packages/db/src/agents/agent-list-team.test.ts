@@ -30,7 +30,7 @@ describe("agent list by managing team", () => {
       .select({ id: agents.id, team: agents.managingTeamId })
       .from(agents)
       .where(eq(agents.activeReleaseId, releaseId));
-    if (!row) throw new Error("fixture agent missing");
+    if (!row?.team) throw new Error("fixture agent missing");
     teamOf.set(row.id, row.team);
     return row.id;
   }

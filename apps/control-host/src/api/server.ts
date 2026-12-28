@@ -1,6 +1,6 @@
 import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
-  agentDeleted,
+  agentDoorOf,
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
@@ -2069,9 +2069,7 @@ const app = createApiApp({
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
-    refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
-      agentDeleted(db, workspaceId, agentId),
-    );
+    refuseUnseenAgents(router, authorization, agentDoorOf(db));
     registerAuthRoutes(router, auth);
     registerInviteRoutes(router, invites, consoleOrigin);
     registerWorkspaceRoutesOn(db, router, {

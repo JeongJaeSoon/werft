@@ -71,6 +71,9 @@ export * from "./release-instructions.ts";
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
 
+/** `assistant` is the workspace's one assistant; every other agent is `agent`. */
+export const AGENT_KIND_VALUES = ["agent", "assistant"] as const;
+
 export const agentSlugSchema = z
   .string()
   .min(1)

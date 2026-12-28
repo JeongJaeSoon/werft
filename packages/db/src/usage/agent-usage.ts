@@ -145,8 +145,9 @@ export async function usageOf(
         ),
       )
   ).map((row) => row.teamId);
+  const managing = agent.managingTeamId;
   const teamIds = [
-    ...new Set([...targets, ...lent, agent.managingTeamId]),
+    ...new Set([...targets, ...lent, ...(managing === null ? [] : [managing])]),
   ].sort();
   const liveRows = await run(
     tx
@@ -205,8 +206,7 @@ export async function usageOf(
     ids.filter((id) => live.has(id) && roleIn.has(id));
   facts.usageTeams = published ? inLive(targets) : [];
   facts.adminTeams = inLive(lent);
-  const managing = agent.managingTeamId;
-  if (live.has(managing) && roleIn.has(managing)) {
+  if (managing !== null && live.has(managing) && roleIn.has(managing)) {
     if (published) facts.managingMember = managing;
     if (adminByManagingRole(roleIn.get(managing) ?? "", holding)) {
       facts.managingAdmin = managing;

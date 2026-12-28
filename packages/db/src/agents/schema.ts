@@ -2,6 +2,7 @@ import {
   AGENT_CHARACTER_COLOR_VALUES,
   AGENT_CHARACTER_KIND_VALUES,
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_KIND_VALUES,
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
   DEFAULT_SECURITY_LEVEL,
@@ -175,8 +176,13 @@ export const agents = pgTable(
      * harvested. On the row like `name`, so a change mints no version.
      */
     memoryAccess: text("memory_access").notNull().default("off"),
-    /** Its leads administer the agent. An agent is never without one. */
-    managingTeamId: uuid("managing_team_id").notNull(),
+    /**
+     * `assistant` is the workspace's one assistant, which every person has to
+     * themselves. Set at creation and never changed.
+     */
+    kind: text("kind").notNull().default("agent"),
+    /** Its leads administer the agent. Only the assistant is without one. */
+    managingTeamId: uuid("managing_team_id"),
     /**
      * When a pass first saw the agent with no one live to administer it;
      * cleared once someone is.
@@ -234,6 +240,17 @@ export const agents = pgTable(
     check(
       "agents_draft_check",
       sql`(${table.draftVersionId} IS NULL) = (${table.draftConnectionId} IS NULL) AND (${table.draftFailure} IS NULL OR ${table.draftVersionId} IS NOT NULL)`,
+    ),
+    uniqueIndex("agents_one_assistant_idx")
+      .on(table.workspaceId)
+      .where(sql`${table.kind} = 'assistant' AND ${table.deletedAt} IS NULL`),
+    check(
+      "agents_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(AGENT_KIND_VALUES))})`,
+    ),
+    check(
+      "agents_managing_team_check",
+      sql`(${table.kind} = 'assistant') = (${table.managingTeamId} IS NULL)`,
     ),
     foreignKey({
       name: "agents_managing_team_fk",

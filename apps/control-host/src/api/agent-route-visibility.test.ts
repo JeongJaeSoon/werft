@@ -20,7 +20,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp } from "./app.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
-import { JUDGED_BY_ITSELF, refuseUnseenAgents } from "./unseen-agents.ts";
+import {
+  ASSISTANT_OPERATIONS,
+  JUDGED_BY_ITSELF,
+  refuseUnseenAgents,
+} from "./unseen-agents.ts";
 
 // What each `/v1/agents/{id}` route answers someone the agent is not shown to:
 // `404` is the gate's, before the route; `itself` is the route's own answer,
@@ -170,6 +174,8 @@ const workspaceId = randomUUID();
 const agentId = randomUUID();
 const manager = randomUUID();
 const outsider = randomUUID();
+const assistantId = randomUUID();
+const owner = randomUUID();
 let client: PGlite;
 let policy: AuthorizationPolicy;
 let app: ReturnType<typeof createApiApp>;
@@ -177,6 +183,7 @@ const web = fakeWebSessions(workspaceId);
 const cookies = {
   manager: web.cookieFor("member", { userId: manager }),
   outsider: web.cookieFor("member", { userId: outsider }),
+  owner: web.cookieFor("admin", { userId: owner }),
 };
 
 const ask = async (
@@ -208,10 +215,11 @@ beforeAll(async () => {
   await db
     .insert(schema.workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  for (const id of [manager, outsider]) {
+  for (const id of [manager, outsider, owner]) {
     await db
       .insert(schema.users)
       .values({ id, email: `${id}@example.com`, displayName: "u" });
+    if (id === owner) continue;
     await db
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
@@ -228,6 +236,16 @@ beforeAll(async () => {
     },
     { userId: manager },
   );
+  await fixtureAgent(db, {
+    id: assistantId,
+    workspaceId,
+    kind: "assistant",
+    slug: "assistant",
+    name: "Assistant",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId: owner, role: "admin" });
   policy = createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db),
     agents: schema.createDatabaseAgentAuthority(db),
@@ -238,7 +256,7 @@ beforeAll(async () => {
     authorization: policy,
     logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
     registerRoutes: (router) => {
-      refuseUnseenAgents(router, policy, async () => false);
+      refuseUnseenAgents(router, policy, schema.agentDoorOf(db));
       // Stands for every route behind the gate, refusing whoever reaches it.
       router.all("/agents/:id/*", (context) =>
         context.json(
@@ -287,6 +305,15 @@ describe("an agent the caller may not see", () => {
       expect(seen.status, route).toBe(403);
     }
     // Three requests a route: past the default 5 s on a loaded machine.
+  }, 60_000);
+
+  test("the assistant is no agent on any route but its own few, not even to a workspace admin", async () => {
+    for (const { route, operationId } of documented()) {
+      const answer = await ask("owner", route, assistantId);
+      expect(answer.status, route).toBe(
+        ASSISTANT_OPERATIONS.has(operationId as never) ? 403 : 404,
+      );
+    }
   }, 60_000);
 
   test("a stopped channel of it is turned on by no one who sees neither, as if it were not there", async () => {

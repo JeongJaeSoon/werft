@@ -114,13 +114,14 @@ async function lockedAdminBasis(
     const via = held[0];
     if (via) return { teamId: via.teamId };
   }
-  return (await lockedTeamRow(
-    tx,
-    workspaceId,
-    agent.managingTeamId,
-    userId,
-    "admin",
-  ))
+  return agent.managingTeamId !== null &&
+    (await lockedTeamRow(
+      tx,
+      workspaceId,
+      agent.managingTeamId,
+      userId,
+      "admin",
+    ))
     ? { teamId: agent.managingTeamId }
     : null;
 }

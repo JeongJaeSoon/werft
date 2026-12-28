@@ -133,6 +133,8 @@ export async function makeFixtureRelease(
     workspaceId?: string;
     /** An agent the workspace has already, in place of a new one. */
     agentId?: string;
+    /** The workspace's assistant, in place of an agent. */
+    assistant?: true;
     model?: string;
     status?: "active" | "paused" | "archived";
     /** Spec fields other than the model, e.g. a permission mode. */
@@ -160,7 +162,9 @@ export async function makeFixtureRelease(
       slug: `fixture-${agentId.slice(0, 8)}`,
       name: "fixture agent",
       status: options.status ?? "active",
-      managingTeamId: await fixtureTeam(db, workspaceId),
+      ...(options.assistant
+        ? { kind: "assistant" }
+        : { managingTeamId: await fixtureTeam(db, workspaceId) }),
     });
   }
   const versionId = randomUUID();

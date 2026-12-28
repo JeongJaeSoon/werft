@@ -736,8 +736,14 @@ export function createAgentService(deps: {
     const activeCard = active ? cardOf(active.version_id) : undefined;
     const { draft } = record;
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
+    const { managing_team_id, managing_team_name, ...agent } = record.agent;
+    // The assistant is read on its own route, never as an agent.
+    if (managing_team_id === null || managing_team_name === null) {
+      throw NOT_FOUND();
+    }
     return {
       ...record,
+      agent: { ...agent, managing_team_id, managing_team_name },
       unavailable_security_levels: unavailableLevels(
         deps.installedIsolation?.(),
       ),

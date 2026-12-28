@@ -37,6 +37,7 @@ export async function fixtureAgent(
     );
     if (!inserted) throw new Error("fixture agent not inserted");
     const row = { id: inserted.id, workspaceId: inserted.workspace_id };
+    if (values.kind === "assistant") return row.id;
     // Its trigger writes this row, save where the test turned triggers off.
     const [off] = rowsOf<{ off: boolean }>(
       await tx.execute(

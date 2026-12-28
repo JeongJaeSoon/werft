@@ -25,7 +25,6 @@ import {
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
-  type AgentRecord,
   type AgentService,
   type AgentStore,
   type AuthorizationPolicy,
@@ -62,7 +61,7 @@ const card = {
   rules: [],
 };
 
-const detail: AgentRecord = {
+const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
   agent: {

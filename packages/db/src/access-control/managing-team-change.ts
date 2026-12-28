@@ -185,6 +185,8 @@ async function judgeMove(
     .from(agents)
     .where(eq(agents.id, agentId));
   if (!before) throw new Error(`agent ${agentId} vanished under its lock`);
+  // The assistant is given no team.
+  if (before.teamId === null) return { outcome: "not_found" as const };
   const teamId = wanted.toLowerCase();
   // The destination is locked as the rule's trigger locks it, before
   // managingTeamAllowed share-locks it: taking the stronger lock second

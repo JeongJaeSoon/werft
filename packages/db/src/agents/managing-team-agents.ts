@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
@@ -23,7 +23,10 @@ export async function agentsManagedBy(
 ): Promise<{ id: string; managingTeamId: string }[]> {
   if (teamIds.length === 0) return [];
   return db
-    .select({ id: agents.id, managingTeamId: agents.managingTeamId })
+    .select({
+      id: agents.id,
+      managingTeamId: sql<string>`${agents.managingTeamId}`,
+    })
     .from(agents)
     .where(
       and(

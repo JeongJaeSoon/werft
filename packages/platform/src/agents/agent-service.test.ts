@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentCard,
+  type AgentDetail,
   type AgentGitHub,
   type AgentRelease,
   RETIRED_CATALOG_MCP_MESSAGE,
@@ -90,7 +91,7 @@ function cardWith(tools: string[]) {
   });
 }
 
-const detail: AgentRecord = {
+const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
   agent: {

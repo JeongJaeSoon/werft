@@ -1,5 +1,6 @@
 import {
   type AuthorizationPolicy,
+  NOT_FOUND,
   requireAllowedUnrecorded,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -24,6 +25,30 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
   "reenableSlackBinding",
 ]);
 
+/**
+ * The only routes under `/v1/agents/{id}` that know the assistant: a person's
+ * own talk with it, and what a workspace manager sets for everyone. On every
+ * other route its id is no agent's.
+ */
+export const ASSISTANT_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
+  "listDmTopics",
+  "readDmTopic",
+  "listDmMessages",
+  "readDmTalk",
+  "listDmThreads",
+  "postDmMessage",
+  "resendDmMirror",
+  "moveDmMessage",
+  "getAgentUsage",
+  "putAgentUsage",
+  "getAgentBudgetLimit",
+  "putAgentBudgetLimit",
+  "previewAgentEmergencyStop",
+  "emergencyStopAgent",
+  "reenableAgent",
+  "deleteAgent",
+]);
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
@@ -36,13 +61,22 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function refuseUnseenAgents(
   router: ApiRouter,
   authorization: AuthorizationPolicy,
-  deleted: Parameters<typeof refuseDeletedAgents>[1],
+  is: Record<
+    "deleted" | "assistant",
+    (workspaceId: string, agentId: string) => Promise<boolean>
+  >,
 ) {
-  refuseDeletedAgents(router, deleted);
+  refuseDeletedAgents(router, is.deleted);
   router.use("/agents/:id/*", async (context, next) => {
     // `/agents/counts` and its like are no agent.
     const id = context.req.param("id") ?? "";
     const operation = keyRouteOf(context.req.method, context.req.path);
+    if (
+      (operation === null || !ASSISTANT_OPERATIONS.has(operation)) &&
+      (await is.assistant(context.get("ownerId"), id))
+    ) {
+      throw NOT_FOUND();
+    }
     if (
       UUID.test(id) &&
       (operation === null || !JUDGED_BY_ITSELF.has(operation))

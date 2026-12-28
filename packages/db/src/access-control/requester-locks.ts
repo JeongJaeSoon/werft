@@ -499,7 +499,7 @@ async function lockAdministers(
     .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
     .limit(1)
     .for("share", { of: agents });
-  if (!agent) return false;
+  if (!agent || agent.managingTeamId === null) return false;
   const { direct, liveTeams, lending } = await lockAdminReach(
     tx,
     workspaceId,
