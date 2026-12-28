@@ -478,6 +478,7 @@ export {
   fromFirstSourcedTurn,
   fromTurns,
   joinTurn,
+  lastTextOfTurn,
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,

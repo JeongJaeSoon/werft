@@ -114,14 +114,28 @@ describe("work found by an agent of very many sessions", () => {
           lastTurnAt: at(from + n),
         })) as never,
       );
-      await db.insert(schema.turns).values(
-        page.map((sessionId, n) => ({
+      const attemptOf = (sessionId: string) => `att_${sessionId}`;
+      const turns = await db
+        .insert(schema.turns)
+        .values(
+          page.map((sessionId, n) => ({
+            sessionId,
+            sequence: 1,
+            message: "do it",
+            status: "completed",
+            attemptId: attemptOf(sessionId),
+            endedAt: at(from + n),
+          })) as never,
+        )
+        .returning({ id: schema.turns.id, sessionId: schema.turns.sessionId });
+      await db.insert(schema.events).values(
+        turns.map(({ id, sessionId }) => ({
           sessionId,
-          sequence: 1,
-          message: "do it",
-          status: "completed",
-          resultJson: { result: "done" },
-          endedAt: at(from + n),
+          turnId: id,
+          attemptId: attemptOf(sessionId),
+          type: "assistant",
+          payload: {},
+          neutral: { text: "done" },
         })) as never,
       );
     }
@@ -138,7 +152,7 @@ describe("work found by an agent of very many sessions", () => {
 
   afterAll(() => client.close());
 
-  /** What the statement of `query` read of the two tables that grow. */
+  /** What the statement of `query` read of the tables that grow. */
   async function readBy(query: Partial<WorkQuery>) {
     seen.length = 0;
     const { works } = await createPostgresWorkStore(db).search(place, {
@@ -152,18 +166,24 @@ describe("work found by an agent of very many sessions", () => {
       sent?.params,
     );
     const plan = rows[0]?.["QUERY PLAN"][0].Plan as Plan;
-    return { sessions: readOf("sessions", plan), turns: readOf("turns", plan) };
+    return {
+      sessions: readOf("sessions", plan),
+      turns: readOf("turns", plan),
+      events: readOf("events", plan),
+    };
   }
 
   test("the latest reads little past its page", async () => {
     const read = await readBy({});
     expect(read.sessions).toBeLessThan(200);
     expect(read.turns).toBeLessThan(400);
+    expect(read.events).toBeLessThan(200);
   });
 
-  test("words read each session's turns, and no other's", async () => {
+  test("words read each session's turns and events, and no other's", async () => {
     const read = await readBy({ words: ["report"] });
     expect(read.sessions).toBeLessThan(SESSIONS * 3);
     expect(read.turns).toBeLessThan(SESSIONS * 4);
+    expect(read.events).toBeLessThan(SESSIONS * 2);
   });
 });

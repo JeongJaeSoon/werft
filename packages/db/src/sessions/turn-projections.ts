@@ -868,6 +868,24 @@ const JS_WHITESPACE = String.fromCharCode(
 // the payload's own when it has one, else the one stored beside it.
 const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
+/**
+ * The last text the agent wrote in `turn`, an alias of `turns`: the engine's
+ * end of a turn holds none. Null for one whose events are archived.
+ */
+export const lastTextOfTurn = (turn: SQL) => {
+  const w = sql.raw("w");
+  const text = sql`${readField(w, "text")} #>> '{}'`;
+  return sql<string | null>`(
+    SELECT ${text} FROM events w
+    WHERE w.session_id = ${turn}.session_id
+      AND w.turn_id = ${turn}.id AND w.attempt_id = ${turn}.attempt_id
+      AND w.type = 'assistant'
+      -- Not a subagent's, nor what the engine said after the turn ended.
+      AND w.payload ->> 'parent_tool_use_id' IS NULL
+      AND (w.neutral ->> 'after_turn') IS NULL
+      AND ${text} <> ''
+    ORDER BY w.id DESC LIMIT 1)`;
+};
 // Event `x` is a tool call as eventToolCall reads one.
 const isToolCall = (x: SQL) => {
   const call = readField(x, "tool_call");

@@ -19,6 +19,7 @@ import type { Database } from "../queries.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import {
   fromSessions,
+  lastTextOfTurn,
   newestEventsCursor,
   type SessionAlias,
   sessionAlias,
@@ -160,7 +161,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
       SELECT 1 FROM slack_outbox o
       WHERE o.session_id = ${s}.id AND o.kind = 'reply'
         AND o.sources_turn = done.sequence AND ${POST_DELETED})
-    THEN ${shownText(sql`done.result_json ->> 'result'`, sql`done.sources`, sql`${s}.workspace_id`)} END`;
+    THEN ${shownText(lastTextOfTurn(sql`done`), sql`done.sources`, sql`${s}.workspace_id`)} END`;
   const failed = sql`(${s}.admission_state = 'recovery_required'
     OR ${s}.status = 'failed' OR ended.status IN ('failed', 'outcome_unknown'))`;
   const state = sql`CASE
@@ -205,7 +206,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
     from: sql`${fromSessions("sessions")}
       LEFT JOIN LATERAL (SELECT ft.message, ft.sources FROM turns ft
         WHERE ft.session_id = ${s}.id AND ft.sequence = 1 LIMIT 1) first ON true
-      LEFT JOIN LATERAL (SELECT dt.sequence, dt.result_json, dt.sources
+      LEFT JOIN LATERAL (SELECT dt.id, dt.session_id, dt.attempt_id,
+          dt.sequence, dt.sources
         FROM turns dt
         WHERE dt.session_id = ${s}.id AND dt.status = 'completed'
         ORDER BY dt.sequence DESC LIMIT 1) done ON true

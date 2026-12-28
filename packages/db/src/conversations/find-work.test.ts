@@ -85,16 +85,41 @@ describe("an agent finds its own work", () => {
       lastTurnAt: at,
       ...session,
     } as never);
-    await db.insert(schema.turns).values({
-      sessionId: id,
-      sequence: 1,
-      message: request,
-      status: ended,
-      errorCode: errorCode ?? null,
-      resultJson: answer === undefined ? null : { result: answer },
-      sources,
-      endedAt: at,
-    } as never);
+    const attemptId = `att_${randomUUID()}`;
+    const [turn] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId: id,
+        sequence: 1,
+        message: request,
+        status: ended,
+        errorCode: errorCode ?? null,
+        attemptId,
+        // As the engine ends a turn: with no text of its own.
+        resultJson: { result: { subtype: "success" } },
+        sources,
+        endedAt: at,
+      } as never)
+      .returning({ id: schema.turns.id });
+    if (answer !== undefined) {
+      const said = (text: string, over = {}) => ({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId,
+        type: "assistant",
+        payload: {},
+        neutral: { text },
+        ...over,
+      });
+      await db.insert(schema.events).values([
+        said("first a look around"),
+        said(answer),
+        said("from a subagent", { payload: { parent_tool_use_id: "t1" } }),
+        said("after the turn", {
+          neutral: { text: "after the turn", after_turn: 1 },
+        }),
+      ] as never);
+    }
     return id;
   }
 
@@ -195,6 +220,11 @@ describe("an agent finds its own work", () => {
     ]);
     expect(titles(await search({ words: ["자산 실사"] }))).toHaveLength(2);
     expect(titles(await search({ words: ["장비를"] }))).toEqual(["다른 일"]);
+    // Its own last words, and not a subagent's or what came after the turn.
+    expect(await search({ words: ["표를"] })).toMatchObject([
+      { answer: `표를 만들었다 ${mark}` },
+    ]);
+    expect(await search({ words: ["subagent"] })).toEqual([]);
     expect(await search({ words: ["없는말없는말"] })).toEqual([]);
   });
 
