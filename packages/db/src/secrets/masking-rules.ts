@@ -129,6 +129,9 @@ async function savedRule(
 /** The screen's rules as the settings file moves them; the company file moves itself. */
 export const maskingRulesSection: SettingListSection<Database> = {
   list: "masking_rules",
+  async hold(tx, workspaceId) {
+    await lockedSet(tx, workspaceId);
+  },
   read: async (tx, workspaceId) =>
     (await rulesOf(tx, workspaceId)).map(({ name, regex, blocksPush }) => ({
       id: name,

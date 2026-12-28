@@ -696,6 +696,76 @@ describe("an import", () => {
     });
   });
 
+  test("a masking rule another person adds meanwhile stops the import, which is previewed again beside it", async () => {
+    const file = {
+      version: 2,
+      egress: [
+        {
+          kind: "allow",
+          host: "fine.example.com",
+          port: 443,
+          methods: ["GET"],
+          path_patterns: [],
+        },
+      ],
+      masking_rules: { half: { regex: "HALF-A", blocks_push: false } },
+    };
+    const { digest } = await planOf(target, target.owner, file);
+    const before = await target.written();
+    let added = false;
+    target.meanwhile(async () => {
+      if (added) return;
+      added = true;
+      await target.db.execute(
+        sql`INSERT INTO masking_rules (id, workspace_id, name, regex, blocks_push, updated_by)
+            VALUES (${crypto.randomUUID()}, ${target.workspaceId}, 'other', 'HALF-B', false, ${idOf(target.admin)})`,
+      );
+    });
+    const late = await refused(
+      target.settings.import(target.owner, file, {
+        dryRun: false,
+        skipConflicts: true,
+        digest,
+      }),
+    );
+    expect(late).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: {
+        reason_code: "settings_changed",
+        plan: { leave: [{ id: "half", reason: "bad_rule" }] },
+      },
+    });
+    expect(await target.written()).toEqual({
+      ...before,
+      masking: before.masking + 1,
+    });
+  });
+
+  test("the masking rules are held before they are read to be written beside", async () => {
+    const file = {
+      version: 2,
+      masking_rules: { one: { regex: "ONE", blocks_push: false } },
+    };
+    const { digest } = await planOf(target, target.owner, file);
+    target.statements.length = 0;
+    await target.settings.import(target.owner, file, {
+      dryRun: false,
+      skipConflicts: true,
+      digest,
+    });
+    const held = target.statements.findIndex(
+      (query) =>
+        query.includes('from "masking_rule_sets"') &&
+        query.includes("for update"),
+    );
+    const reads = target.statements.flatMap((query, at) =>
+      query.includes('from "masking_rules"') ? [at] : [],
+    );
+    // The first read is the preview's; the second is what is written beside.
+    expect(held).toBeGreaterThan(reads[0] as number);
+    expect(held).toBeLessThan(reads[1] as number);
+  });
+
   test("a setting only the primary owner changes is left out for an admin", async () => {
     const file = {
       version: 2,

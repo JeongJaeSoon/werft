@@ -30,6 +30,11 @@ export type SettingEntryAdd = {
 export interface SettingListSection<Tx> {
   /** The definition's id. */
   list: string;
+  /**
+   * Holds the list to the end of an import, before it is read there. For one
+   * whose new entries were judged beside those here.
+   */
+  hold?(tx: Tx, workspaceId: string): Promise<void>;
   read(tx: Tx, workspaceId: string): Promise<StoredSettingEntry[]>;
   /** The receipts it left. Throws when one cannot be added. */
   write(

@@ -422,3 +422,16 @@ export function maskingRulesToJudge(file: SettingsFile, now: SettingsNow) {
     ),
   };
 }
+
+/** Whether the file's new masking rules now stand beside others than those they were judged beside. */
+export function maskingRulesMoved(
+  file: SettingsFile,
+  judgedBeside: SettingsNow,
+  now: SettingsNow,
+): boolean {
+  const { here, added } = maskingRulesToJudge(file, now);
+  return (
+    added.length > 0 &&
+    !same(maskingRulesToJudge(file, judgedBeside).here, here)
+  );
+}

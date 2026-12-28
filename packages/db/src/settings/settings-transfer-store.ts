@@ -94,6 +94,7 @@ export function createPostgresSettingsTransferStore(
           userId,
         );
         const holds = holding({ role, primaryOwner });
+        for (const section of lists) await section.hold?.(tx, workspaceId);
         const writes = decide(await readIn(tx, actor, candidates, holds));
         const receiptIds: string[] = [];
         for (const section of lists) {

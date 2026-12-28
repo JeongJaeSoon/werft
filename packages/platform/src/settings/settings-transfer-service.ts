@@ -35,6 +35,7 @@ import {
   apiAddressesToJudge,
   type JudgedAddress,
   type JudgedAddresses,
+  maskingRulesMoved,
   maskingRulesToJudge,
   planSettingsTransfer,
   readSettingsFile,
@@ -360,10 +361,11 @@ export function createSettingsTransferService(deps: {
         const judged = await judge(file, now);
         return {
           judged,
+          judgedBeside: now,
           ...planSettingsTransfer(file, now, judged, definitions, allows),
         };
       };
-      const { judged, plan, writes } = await preview();
+      const { judged, judgedBeside, plan, writes } = await preview();
       const refuseLeftOut = (left: SettingsPlan["leave"]) => {
         if (options.skipConflicts || left.length === 0) return;
         throw new SessionServiceError(
@@ -392,7 +394,10 @@ export function createSettingsTransferService(deps: {
             definitions,
             allows,
           );
-          if (again.plan.digest !== confirmed) {
+          if (
+            again.plan.digest !== confirmed ||
+            maskingRulesMoved(file, judgedBeside, now)
+          ) {
             planChanged = true;
             // Leaves the store's transaction with nothing written.
             throw settingsStale();
