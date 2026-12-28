@@ -862,7 +862,7 @@ describe("a turn given an earlier turn's input before its own", () => {
     });
   }
 
-  test("is given the turn's own input, not the one that turn was given", async () => {
+  test("is given what that turn was given first too", async () => {
     await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
     await turn(2, {
       attemptId: earlier,
@@ -871,7 +871,7 @@ describe("a turn given an earlier turn's input before its own", () => {
       ...given(1),
     });
     await turn(3, { status: "running", ...person("member"), ...given(2) });
-    expect((await read()).attemptRequesters).toBe("inside");
+    expect((await read()).attemptRequesters).toBe("outside");
   });
 
   test("counts whoever the agent's own turn it was given carries on", async () => {

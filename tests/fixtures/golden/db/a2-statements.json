@@ -36894,10 +36894,7 @@
       "WHERE i.id = ANY($1::uuid[])"
     ],
     [
-      "SELECT b.sequence,",
-      "b.skipped,",
-      "b.traced",
-      "FROM ( WITH RECURSIVE behind (sequence,",
+      "WITH RECURSIVE behind (sequence,",
       "skipped,",
       "traced) AS (",
       "SELECT $1::integer,",
@@ -36920,8 +36917,7 @@
       "behind.skipped,",
       "behind.traced",
       "FROM behind",
-      "WHERE behind.sequence IS NOT NULL) b",
-      "ORDER BY b.sequence DESC"
+      "ORDER BY behind.sequence DESC"
     ],
     [
       "SELECT EXISTS (",

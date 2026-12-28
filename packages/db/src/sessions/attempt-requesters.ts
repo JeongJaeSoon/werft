@@ -4,6 +4,7 @@ import {
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AttemptRequesters,
@@ -29,7 +30,6 @@ import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { nextTurnOf } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
-import { cutOffBehind } from "./put-first.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -604,43 +604,46 @@ const CARRIED_FROM = sql`CASE
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
  * delivered with, and one delivered with cut-off turns' inputs first
- * (`cutOffBehind`) counts each of those turns, for its own input alone. So does one that took along what a rest had set aside
- * (`taken_along_by`). With `again`, one that takes a cut-off turn up again, by
- * a person's word or by itself, counts that turn too with all it was
- * delivered with.
+ * (put-first.ts) counts each of those turns, for its own input alone. So does
+ * one that took along what a rest had set aside (`taken_along_by`). With
+ * `again`, one that takes a cut-off turn up again, by a person's word or by
+ * itself, counts that turn too with all it was delivered with.
  */
 function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
-  // own input alone. Each step goes to a lower sequence, or to a turn that was
-  // set aside and took nothing along itself, so it ends.
+  // own input alone. `first`: it was cut off and handed over with the turn
+  // that counts, so what it had been handed first was too; one only passed on
+  // the way to those does not count itself. Each step goes to a lower
+  // sequence, or to a turn that was set aside and took nothing along itself,
+  // so it ends.
   return sql`${turns.sequence} IN (
-    WITH RECURSIVE counted (sequence, delivered) AS (
-      SELECT own.sequence, true FROM turns own
+    WITH RECURSIVE counted (sequence, delivered, first, counts) AS (
+      SELECT own.sequence, true, false, true FROM turns own
       WHERE own.session_id = ${sessionId} AND ${named}
       UNION
-      SELECT before.sequence, before.delivered
+      SELECT before.sequence, before.delivered, before.first, before.counts
       FROM counted
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
-        SELECT t.prepended_turn AS sequence, true AS delivered
-        WHERE counted.delivered AND ${again}
+        SELECT t.prepended_turn AS sequence,
+          counted.delivered AND ${again}
+            AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
+            AS delivered,
+          true AS first,
+          t.prepend_skip_reason IS NULL OR (counted.delivered AND ${again}
+            AND t.prepend_skip_reason IN ('continuation', 'retry')) AS counts
+        WHERE (counted.delivered OR counted.first)
           AND t.prepended_turn < t.sequence
-          AND t.prepend_skip_reason IN ('continuation', 'retry')
+          AND coalesce(t.prepend_skip_reason, '')
+            NOT IN ('left_trace', ${TURN_EMERGENCY_STOPPED_REASON})
         UNION ALL
-        SELECT first.sequence, false
-        FROM ${cutOffBehind(sql`t.session_id`, {
-          turn: sql`t.prepended_turn`,
-          skipped: sql`t.prepend_skip_reason`,
-        })} first
-        WHERE counted.delivered AND first.skipped IS NULL AND NOT first.traced
-        UNION ALL
-        SELECT along.sequence, false FROM turns along
+        SELECT along.sequence, false, false, true FROM turns along
         WHERE counted.delivered AND along.session_id = t.session_id
           AND along.taken_along_by = t.sequence
         UNION ALL
-        SELECT source.sequence, true FROM turns source
-        WHERE source.session_id = t.session_id
+        SELECT source.sequence, true, false, true FROM turns source
+        WHERE counted.counts AND source.session_id = t.session_id
           AND source.sequence < t.sequence
           AND source.sequence = ${CARRIED_FROM}
           AND lower(COALESCE(
@@ -652,12 +655,12 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
           WHERE asked.session_id = t.session_id
             AND asked.sequence < t.sequence
             AND asked.requester_kind IS DISTINCT FROM 'agent'
-          ORDER BY asked.sequence DESC LIMIT 1), true
-        WHERE t.requester_kind = 'agent'
+          ORDER BY asked.sequence DESC LIMIT 1), true, false, true
+        WHERE counted.counts AND t.requester_kind = 'agent'
           AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})
       ) before
     )
-    SELECT counted.sequence FROM counted)`;
+    SELECT counted.sequence FROM counted WHERE counted.counts)`;
 }
 
 /**
