@@ -280,6 +280,41 @@ describe("just before a write is sent", () => {
     },
   );
 
+  const badGateway = () => new Response(null, { status: 502 });
+  const rateLimit = () =>
+    Response.json(
+      { message: "You have exceeded a secondary rate limit" },
+      { status: 429, headers: { "retry-after": "1" } },
+    );
+  const invalid = () =>
+    Response.json({ message: "Validation Failed" }, { status: 422 });
+
+  test.each([
+    ["refused at its next retry", [badGateway, rateLimit], 2],
+    ["given no more tries", [badGateway, rateLimit, rateLimit, rateLimit], 9],
+    ["then found invalid", [badGateway, invalid], 9],
+  ] as const)(
+    "one GitHub left without an answer may have been done, %s",
+    async (_, answers, allowed) => {
+      let asked = 0;
+      let next = 0;
+      const { api, sent } = world(
+        async () => {
+          asked += 1;
+          if (asked > allowed) throw refused;
+        },
+        false,
+        () => (answers[next++] ?? badGateway)(),
+      );
+      const failed = await api
+        .updatePullRequest(7, { title: "new" })
+        .catch((error: unknown) => error);
+      expect(sent).toHaveLength(answers.length);
+      expect(failed).toMatchObject({ unanswered: true });
+    },
+    20_000,
+  );
+
   test("a write that waited behind another is asked about once its turn comes", async () => {
     let stopped = false;
     // Paced as in production: one write a second.

@@ -7,6 +7,7 @@ import {
   unansweredStatus,
 } from "@werft-ai/platform";
 import { githubReason } from "./github-reason.ts";
+import { mayBeDone } from "./guarded-writes.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 
 export const statusOf = (error: unknown): number | undefined =>
@@ -80,7 +81,7 @@ export function failure(
     null,
     mayMend(what, cause),
     false,
-    writes && unansweredStatus(status),
+    writes && (unansweredStatus(status) || mayBeDone(cause)),
   );
 }
 

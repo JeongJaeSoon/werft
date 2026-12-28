@@ -43,7 +43,7 @@ import {
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { githubReason } from "./github-reason.ts";
-import { guardedWrites } from "./guarded-writes.ts";
+import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
@@ -436,7 +436,12 @@ export function createGitHubConnection(
           // 422: an open pull request for this head already exists, as when
           // two callers race; answer that one.
           if (statusOf(error) === 422) {
-            const open = await findPullRequestForBranch(input.head);
+            const open = await findPullRequestForBranch(input.head).catch(
+              (unread) => {
+                if (mayBeDone(error)) return null;
+                throw unread;
+              },
+            );
             if (open?.state === "open") return { ...open, created: false };
           }
           throw failure(logger, "pull request create", error, true);

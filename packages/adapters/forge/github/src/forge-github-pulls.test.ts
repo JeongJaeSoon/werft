@@ -807,6 +807,38 @@ describe("GitHub pull requests", () => {
     30_000,
   );
 
+  test.each([
+    ["left one request without an answer", [502, 422], true],
+    ["answered every request", [422], false],
+  ])(
+    "a pull request that may be open already and cannot be looked up may have been opened only where the forge %s",
+    async (_, statuses, unanswered) => {
+      const answers = [...statuses];
+      const stub = Bun.serve({
+        port: 0,
+        fetch: (request) =>
+          Response.json(
+            { message: "no" },
+            {
+              status: request.method === "GET" ? 404 : (answers.shift() ?? 500),
+            },
+          ),
+      });
+      try {
+        const forge = await appForgeAt(stub.port);
+        const failed = await forge
+          .createPullRequest({ head: "h", base: "main", title: "t", body: "b" })
+          .catch((error: unknown) => error);
+        expect(answers).toEqual([]);
+        expect(failed).toBeInstanceOf(ForgeCredentialError);
+        expect((failed as ForgeCredentialError).unanswered).toBe(unanswered);
+      } finally {
+        await stub.stop(true);
+      }
+    },
+    30_000,
+  );
+
   test("waits out a secondary rate limit by retry-after and a primary one by x-ratelimit-reset", async () => {
     const { forge, warnings } = await appForge();
     await forge.findPullRequestForBranch(head);

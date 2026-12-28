@@ -5,12 +5,18 @@ type Parameters = Record<string, unknown> & {
   request?: { fetch?: Send } & Record<string, unknown>;
 };
 
+/** Whether a failed write may have been done, from the error it threw. */
+export const mayBeDone = (error: unknown): boolean =>
+  (error as { unanswered?: unknown } | undefined)?.unanswered === true;
+
 /**
  * `request` for the writes of one grant. A write waits its turn in the
  * client's queue before `fetch` is called, so `beforeWrite` is asked there,
  * with the request next, and again for a retry. What it throws is thrown as
- * it is, and nothing was sent. Refused at the retry of one GitHub did not
- * answer, the write fails as unanswered instead: it may have been done.
+ * it is, and nothing was sent. Once GitHub left one of a write's requests
+ * without an answer, the write may have been done, whatever a later one got:
+ * refused then, it fails as unanswered instead, and any other failure carries
+ * `unanswered` beside its own status.
  */
 export function guardedWrites<Request>(
   request: Request,
@@ -32,11 +38,12 @@ export function guardedWrites<Request>(
         // An answer the client's plugins do not send again.
         return new Response(null, { status: 403 });
       }
+      const before = unanswered;
       unanswered = new Error("GitHub did not answer");
       const answer = await (parameters.request?.fetch ?? send)(url, init);
       unanswered = unansweredStatus(answer.status)
         ? Object.assign(unanswered, { status: answer.status })
-        : undefined;
+        : before;
       return answer;
     };
     try {
@@ -45,7 +52,10 @@ export function guardedWrites<Request>(
         request: { ...parameters.request, fetch: guarded },
       });
     } catch (error) {
-      throw refused === undefined ? error : refused.by;
+      if (refused !== undefined) throw refused.by;
+      throw unanswered === undefined
+        ? error
+        : Object.assign(error as Error, { unanswered: true });
     }
   }) as Request;
 }
