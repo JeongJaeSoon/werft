@@ -439,8 +439,7 @@ const handed = (
     db,
     fenceOf(worker),
     { sequence },
-    { message: "hello" },
-    key,
+    { message: "hello", secretKey: key },
   );
 
 test("a worker's first turn says what each stand-in is for, and no later one does", async () => {

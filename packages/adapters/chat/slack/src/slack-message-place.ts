@@ -76,6 +76,13 @@ export const editOf = (
 export const heldSlackBody = (message: SlackWords): string =>
   heldSlackText(textWithFileNames(message.text, message.files ?? []));
 
+/** What the buffer holds of a message: its words, its writer and its edit. */
+export const heldSlackPost = (message: z.infer<typeof slackMessageSchema>) => ({
+  body: heldSlackBody(message),
+  slackUserId: message.user,
+  ...editOf(message),
+});
+
 /**
  * The place fields of a channel message that are in no form Slack gives;
  * empty for one in those forms and for what is not a channel message.

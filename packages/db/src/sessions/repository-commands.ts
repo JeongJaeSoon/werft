@@ -117,8 +117,10 @@ export async function withRepositoryInstructions(
   tx: Database,
   fence: WorkerFence,
   turn: { sequence: number },
-  { message }: { message: string },
-  secretKey: SecretBox | null,
+  {
+    message,
+    secretKey = null,
+  }: { message: string; secretKey?: SecretBox | null | undefined },
 ) {
   const scope = fenceScope(fence);
   const told = await turnToTell(tx, scope, turn.sequence);
