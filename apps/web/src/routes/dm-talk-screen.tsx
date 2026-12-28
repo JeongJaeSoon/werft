@@ -18,7 +18,10 @@ import {
 import { Lock } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MissingTopic } from "../components/own-conversation-hiding.tsx";
+import {
+  MissingTopic,
+  TopicHideRequest,
+} from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
@@ -247,6 +250,11 @@ function Talk({
             {t("dm.messages.earlier")}
           </Button>
         ) : null}
+        {newest.topic_id === null ? null : (
+          <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
+            <TopicHideRequest topicId={newest.topic_id} />
+          </div>
+        )}
         {items.length === 0 && hiddenTopics.length === 0 ? (
           <EmptyState size="sm" title={t("dm.messages.none")} />
         ) : (
