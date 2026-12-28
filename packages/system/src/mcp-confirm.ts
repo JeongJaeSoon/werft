@@ -57,9 +57,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Whether every name in the record is one of `names`, letter for letter. The
- * server gets what was judged and nothing beside it: how it reads a name that
- * is not known here cannot be told.
+ * Whether every name in the record is one of `names`, letter for letter. A
+ * request that holds a name not known here is not sent.
  */
 export const namesOnly = (
   record: Record<string, unknown>,

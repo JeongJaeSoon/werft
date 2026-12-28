@@ -245,7 +245,7 @@ describe("mcpCallOf", () => {
     });
   });
 
-  test("refuses a batch, a lookalike key and anything that is not one message", () => {
+  test("refuses a batch, a request with an unknown name and anything that is not one message", () => {
     for (const body of [
       '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}]',
       '{"method":"tools/list","Method":"tools/call"}',

@@ -122,15 +122,15 @@ describe("mcpConfirmReplyOf", () => {
       "an answer with a name it does not know",
       { inputResponses: { a: { action: "decline", other: 1 } } },
     ],
-    ["a lookalike of the answers", { input_responses: {} }],
-    ["a lookalike of the state", { RequestState: "state-2" }],
-    ["a lookalike of the arguments", { Arguments: { fileId: "f2" } }],
+    ["a call with the unknown name input_responses", { input_responses: {} }],
+    ["a call with the unknown name RequestState", { RequestState: "state-2" }],
+    ["a call with the unknown name Arguments", { Arguments: { fileId: "f2" } }],
     [
-      "a lookalike of the action",
+      "an answer with the unknown name Action",
       { inputResponses: { a: { action: "decline", Action: "accept" } } },
     ],
     [
-      "a lookalike of the content",
+      "an answer with the unknown name Content",
       { inputResponses: { a: { ...accept({ b: "c" }), Content: { b: "d" } } } },
     ],
   ])("cannot read %s", (_name, over) => {
