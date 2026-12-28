@@ -325,6 +325,10 @@ export function createPostgresConversationTurnListStore(
             AND sl.thread_id = tp.slack_thread_ts
           WHERE ct.id IN (${ids}) AND sl.session_id IS NOT NULL
           UNION
+          SELECT opened.turn_id, opened.session_id
+          FROM conversation_turn_sessions opened
+          WHERE opened.turn_id IN (${ids})
+          UNION
           SELECT ct.id, ct.routed_session_id FROM conversation_turns ct
           WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
             AND ct.routed_session_id IS NOT NULL

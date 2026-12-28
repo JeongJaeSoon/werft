@@ -23,6 +23,17 @@ const names = (tools: string[]) => sql`${`{${tools.join(",")}}`}::text[]`;
 
 type Read = { kind: "topic" | "session" | "person"; id: string };
 
+/**
+ * The work of a DM's thread that is in no Slack thread, or that a message of
+ * the DM's talk went to: the talk is told what came of it, unasked.
+ */
+const workOfTopic = sql`
+  SELECT tp.session_id WHERE tp.session_id IS NOT NULL
+  UNION
+  SELECT th.session_id FROM conversation_message_threads mt
+  JOIN conversation_topics th ON th.id = mt.topic_id
+  WHERE mt.floor_topic_id = tp.id AND th.session_id IS NOT NULL`;
+
 /** The links of a DM topic's thread, open and closed, each by its own index. */
 const linksOfThread = (closed: SQL) => sql`
   SELECT l.session_id FROM slack_installations i
@@ -61,6 +72,12 @@ async function readBy(
       CROSS JOIN LATERAL (${linksOfThread(sql`IS NULL`)}
         UNION ${linksOfThread(sql`IS NOT NULL`)}) l
       WHERE ran.unnamed OR ran.read_tools && ${names(THREAD_READS)}
+      UNION
+      SELECT 'session', w.session_id::text
+      FROM ran JOIN conversation_topics tp ON tp.id = ran.topic_id
+      CROSS JOIN LATERAL (${workOfTopic}) w
+      WHERE tp.floor OR ran.unnamed
+        OR ran.read_tools && ${names(THREAD_READS)}
       UNION
       -- A task's post read in a DM, whichever of its threads holds it.
       SELECT 'session', o.session_id::text
@@ -107,7 +124,10 @@ async function openedFrom(
       JOIN conversation_topics tp ON tp.agent_id = l.agent_id
         AND tp.slack_channel_id = l.channel_id
         AND tp.slack_thread_ts = l.thread_id
-        AND tp.conversation_kind = 'dm'`),
+        AND tp.conversation_kind = 'dm'
+      UNION
+      SELECT tp.id::text
+      FROM held JOIN conversation_topics tp ON tp.session_id = held.id`),
   );
   return rows.map((row) => row.topic_id);
 }

@@ -447,7 +447,7 @@ export function createPostgresConversationReadToolStore(
     async askedAtTop(turnId) {
       const [row] = rowsOf<{ at_top: boolean | null }>(
         await db.execute(sql`
-          SELECT ${turnAskedTs(sql`t`)} = tp.slack_thread_ts AS at_top
+          SELECT tp.floor OR ${turnAskedTs(sql`t`)} = tp.slack_thread_ts AS at_top
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           WHERE t.id = ${turnId}::uuid`),
