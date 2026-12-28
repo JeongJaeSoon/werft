@@ -168,6 +168,8 @@
 | `isolation_checks` | `scheduler` | Kiel. 격리 확인의 결과. scheduler가 docker 문 확인과 chart의 격리 확인 Job의 결과를 한 줄씩 더하고, API가 종류마다 마지막 줄을 읽는다. 고치거나 지우지 않는다. 노드의 이름은 있지만 주소는 없다 |
 | `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `key_custody` | `secrets` | Kiel. 저장한 값을 무엇으로 봉해 두었는지 적는 한 줄. master key로만 봉해 온 설치에는 줄이 없다. 키를 옮긴 뒤에는 앞의 키도 함께 남겨, 늦게 들어온 값을 마저 옮길 수 있다. `secrets/key-custody.ts`만 읽고 쓴다 |
+| `masking_rule_sets` | `secrets` | Kiel. 워크스페이스마다 한 줄. 가림 규칙이 바뀔 때마다 오르는 판 번호와, 회사 저장소의 규칙 파일을 마지막으로 읽은 결과. 마지막으로 쓸 수 있던 파일을 통째로 두고, 읽지 못했거나 틀린 파일을 만나도 그것을 계속 쓴다(`secrets/masking-rules.ts`) |
+| `masking_rules` | `secrets` | Kiel. 설정 화면에서 추가한 가림 규칙. 미리 보기에 적은 예시 값과 대본 결과는 두지 않는다(`secrets/masking-rules.ts`) |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |

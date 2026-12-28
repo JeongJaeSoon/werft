@@ -290,6 +290,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   login_methods: "issuer subject email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
+  // An admin wrote the rules; what they matched is kept nowhere.
+  masking_rule_sets: "repository_name branch issues file file_commit",
+  masking_rules: "name regex",
   member_teams: "name managing_slack_channel_id",
   password_resets: "token_hash",
   provider_connections:

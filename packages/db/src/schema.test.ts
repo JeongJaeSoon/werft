@@ -257,6 +257,8 @@ describe("database schema", () => {
       "look_around_channels",
       "look_around_marks",
       "lost_checkpoint_notices",
+      "masking_rule_sets",
+      "masking_rules",
       "mcp_account_asks",
       "member_team_members",
       "member_teams",

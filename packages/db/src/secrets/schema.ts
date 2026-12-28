@@ -1,9 +1,16 @@
+import {
+  MASKING_FILE_STATE_VALUES,
+  type MaskingFileState,
+  type MaskingRuleFileIssue,
+} from "@werft-ai/contracts";
 import type { SecretOwnerRef } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -12,6 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { workspaces } from "../schema.ts";
 import { bytea } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 
 // Runtime secrets (Slack config token, app secrets), AES-256-GCM under the
 // API's master key.
@@ -55,6 +63,85 @@ export const secretValues = pgTable(
     check(
       "secret_values_wrapped_key_check",
       sql`(${table.wrappedKey} IS NULL) = (${table.keyRef} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The masking rules a workspace added on the settings screen. Those of its
+ * company repository are in `masking_rule_sets`, as the file itself.
+ */
+export const maskingRules = pgTable(
+  "masking_rules",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    regex: text().notNull(),
+    /** A key's rule: what it finds is held back from pushes and files too. */
+    blocksPush: boolean("blocks_push").notNull(),
+    revision: integer().notNull().default(1),
+    /** No foreign key: the row outlives the account. */
+    updatedBy: uuid("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("masking_rules_name_uniq").on(table.workspaceId, table.name),
+    check("masking_rules_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
+/**
+ * One row per workspace: which state its masking rules are in, and the rule
+ * file of its company repository as it was last good. A read that failed, or
+ * found a file that cannot be used, leaves `file`, which stays in use.
+ */
+export const maskingRuleSets = pgTable(
+  "masking_rule_sets",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Moves with every change of either source: what a reader's copy is held to. */
+    revision: integer().notNull().default(1),
+    /** The company repository; all null until one was found. */
+    repositoryId: bigint("repository_id", { mode: "number" }),
+    repositoryOwnerId: bigint("repository_owner_id", { mode: "number" }),
+    repositoryName: text("repository_name"),
+    branch: text(),
+    state: text().$type<MaskingFileState>(),
+    issues: jsonb()
+      .$type<MaskingRuleFileIssue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    file: text(),
+    fileCommit: text("file_commit"),
+    fileAppliedAt: timestamp("file_applied_at", { withTimezone: true }),
+    /** When the last read that wrote here started. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** The daily pass's hold, so one replica reads it. */
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+  },
+  (table) => [
+    check("masking_rule_sets_revision_check", sql`${table.revision} > 0`),
+    check(
+      "masking_rule_sets_state_check",
+      sql`${table.state} IN (${sqlLiterals(MASKING_FILE_STATE_VALUES)})`,
+    ),
+    check(
+      "masking_rule_sets_repository_check",
+      sql`num_nonnulls(${table.repositoryId}, ${table.repositoryOwnerId}, ${table.repositoryName}, ${table.branch}, ${table.state}) IN (0, 5)`,
+    ),
+    check(
+      "masking_rule_sets_file_check",
+      sql`num_nonnulls(${table.file}, ${table.fileCommit}, ${table.fileAppliedAt}) IN (0, 3) AND (${table.file} IS NULL OR ${table.state} IS NOT NULL)`,
     ),
   ],
 );

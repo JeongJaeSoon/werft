@@ -299,6 +299,8 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "key_custody",
     "login_providers",
     "look_around_marks",
+    "masking_rule_sets",
+    "masking_rules",
     "memory_workspace_settings",
     "provider_connections",
     "provider_refusals",
