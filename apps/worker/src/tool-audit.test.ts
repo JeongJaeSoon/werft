@@ -7,13 +7,13 @@ import {
   toolDecisionReportSchema,
 } from "@werft-ai/contracts";
 import type { ObservedToolDecision } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 
 import type { BoundRequest } from "./pending-requests.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
-import { ToolAuditCollector } from "./tool-audit.ts";
+import { type InputDigest, ToolAuditCollector } from "./tool-audit.ts";
 
-// Built at run time so no secret-shaped literal sits in the source.
-const SECRET = ["synthetic", "worker", "token", "0123456789"].join("-");
+const SECRET = crypto.randomUUID();
 
 function rig(
   options: {
@@ -22,13 +22,18 @@ function rig(
     config?: { classifier_blocked?: true };
   } = {},
 ) {
-  const sent: Array<{ report: ToolDecisionReport; turnId: string }> = [];
+  const sent: Array<{
+    report: ToolDecisionReport;
+    turnId: string;
+    digest?: Promise<InputDigest>;
+  }> = [];
   const state = { turnId: options.turnId === undefined ? "7" : options.turnId };
   const collector = new ToolAuditCollector(options.config ?? {}, {
     scrubber: () => new SecretScrubber([SECRET]),
     turnId: () => state.turnId,
     requestOf: (localId) => options.requests?.[localId],
-    enqueue: (report, turnId) => sent.push({ report, turnId }),
+    enqueue: (report, turnId, digest) =>
+      sent.push({ report, turnId, ...(digest && { digest }) }),
   });
   return { collector, sent, state };
 }
@@ -96,14 +101,14 @@ describe("ToolAuditCollector", () => {
 
   test("an id or a name shaped like a credential is not kept even when the claim never named it", () => {
     // Fits the id alphabet and is in no claim; only the text masking sees it.
-    const token = ["ghp", "A".repeat(36)].join("_");
+    const token = fakeSecret("github-pat");
     const { collector, sent } = rig();
     collector.observe(decision({ toolUseId: token, tool: token }));
+    expect(JSON.stringify(sent).includes(token)).toBe(false);
     const [entry] = sent;
     expect(entry?.report.call_key).toBe("n:1");
     expect(entry?.report.tool_use_id).toBeUndefined();
     expect(entry?.report.tool_name).toBe(INVALID_TOOL_NAME);
-    expect(JSON.stringify(sent)).not.toContain(token);
   });
 
   test("the ordinal restarts with the turn", () => {
@@ -167,6 +172,33 @@ describe("ToolAuditCollector", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.report.input_sha256).toBeUndefined();
     expect(sent[0]?.report.input_bytes).toBeUndefined();
+  });
+
+  test("a call whose input could not be checked for secrets is recorded, with no hash of it", () => {
+    const { collector, sent } = rig();
+    const command = "a ".repeat(17 * 1024 * 1024);
+    collector.observe(decision({ input: { command } }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.report.input_sha256).toBeUndefined();
+  });
+
+  test("a call whose input is checked later is recorded at once, and its digest follows, the same as any other's", async () => {
+    const input = { command: `echo ${SECRET}` };
+    const { collector, sent } = rig();
+    collector.observe(decision({ input }));
+    collector.observe(decision({ input: Promise.resolve(input) }));
+    collector.observe(decision({ input: Promise.resolve(undefined) }));
+    collector.observe(decision({ input: undefined }));
+    expect(sent).toHaveLength(4);
+    const [direct, later, unchecked, none] = sent;
+    expect(later?.report).not.toHaveProperty("input_sha256");
+    expect({ ...later?.report, ...(await later?.digest) }).toEqual({
+      ...direct?.report,
+    });
+    expect(direct?.report.input_bytes).toBeGreaterThan(0);
+    expect(await unchecked?.digest).toEqual({});
+    expect(none?.digest).toBeUndefined();
+    expect(none?.report).not.toHaveProperty("input_sha256");
   });
 
   test("nothing is recorded outside a turn, and a failing queue changes nothing", () => {

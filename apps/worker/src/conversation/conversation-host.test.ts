@@ -30,7 +30,7 @@ import type { ConversationTurnSource } from "./turn-source.ts";
 
 const INPUT = "the input text that stays out of the log";
 const ANSWER = "the answer text that stays out of the log";
-const TOKEN = ["wec", "one-call-token"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 
 let root: string;
 beforeEach(async () => {

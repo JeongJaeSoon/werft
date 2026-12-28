@@ -16,6 +16,7 @@ import type {
   LinkedAccountStore,
   ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -310,17 +311,16 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
         await show(slackAlreadySaid(locale, state));
         return "already";
       }
-      const view = slackQuestionView(
-        questions,
-        {
-          s: value.s,
-          r: value.r,
-          c: pressed.channelId,
-          m: payload.container.message_ts,
-          t: pressed.threadTs,
-        },
-        pressed.locale,
-        h.cardGuard(pressed),
+      const metadata = {
+        s: value.s,
+        r: value.r,
+        c: pressed.channelId,
+        m: payload.container.message_ts,
+        t: pressed.threadTs,
+      };
+      const guard = h.cardGuard(pressed);
+      const view = await checkedAside(() =>
+        slackQuestionView(questions, metadata, pressed.locale, guard),
       );
       if (view === null) {
         await show(slackUnavailableSaid(locale));

@@ -29,18 +29,27 @@ function toolResultFrame(text: string) {
   );
 }
 
-describe("session events mask by the log's rules", () => {
+describe("session events and approvals hide secrets", () => {
   test("each credential shape goes from a tool request and a tool result, and the words around it and its near misses stay", () => {
     for (const fake of fakeSecrets()) {
       const near = fake.nearMisses.join(" ");
       const command = `echo ${fake.value} done`;
       const view = approvalView("Bash", { command, note: near });
       const after = fake.shape === "private_key" ? "" : " done";
+      expect([
+        fake.shape,
+        JSON.stringify(view).includes(JSON.stringify(fake.value).slice(1, -1)),
+      ]).toEqual([fake.shape, false]);
       expect([fake.shape, view]).toEqual([
         fake.shape,
         {
           kind: "permission",
-          display: { command: `echo ${REDACTED}${after}`, note: near },
+          display: {
+            command: expect.stringMatching(
+              new RegExp(`^echo \\[Hidden (?:value|key: [^\\]]+)\\]${after}$`),
+            ),
+            note: near,
+          },
         },
       ]);
 
@@ -50,7 +59,7 @@ describe("session events mask by the log's rules", () => {
         fake.shape,
         false,
       ]);
-      expect([fake.shape, stored.includes(`printed ${REDACTED}`)]).toEqual([
+      expect([fake.shape, stored.includes("printed [Hidden ")]).toEqual([
         fake.shape,
         true,
       ]);
@@ -61,6 +70,17 @@ describe("session events mask by the log's rules", () => {
         ]).toEqual([fake.shape, true]);
       }
     }
+  });
+
+  test("a text that could not be checked is left out of the event, which is still made, and a sentence says so", () => {
+    const frame = toolResultFrame(
+      `The report is long. ${"a ".repeat(17 * 1024 * 1024)}`,
+    );
+    const stored = JSON.stringify(frame);
+    expect(stored).toContain("tool-1");
+    expect(stored).toContain("could not be checked for secrets");
+    expect(stored).not.toContain("a a a");
+    expect(frame.maskedSecrets).toBe(1);
   });
 
   test("a frame says how many credential shapes its content held, and nothing of near misses, of names alone or of content no event shows", () => {

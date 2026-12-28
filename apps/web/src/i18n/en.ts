@@ -30,6 +30,7 @@ import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
+import { characterEn } from "./character.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
@@ -481,6 +482,7 @@ export const slackEn = {
 
 export const en: Record<MessageKey, string> = {
   ...slackEn,
+  ...characterEn,
   ...commonEn,
   ...conversationRuntimesEn,
   ...shellEn,
