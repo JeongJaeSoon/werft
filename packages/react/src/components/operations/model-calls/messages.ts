@@ -69,11 +69,12 @@ export interface ModelCallsMessages {
   readonly before: string;
   readonly loading: string;
   readonly successRate: string;
-  readonly seeInGraph: string;
   readonly seeFailed: (count: string) => string;
-  /** Opens and folds what the three figures are made of. */
-  readonly more: string;
-  readonly less: string;
+  /** Under the median: most calls answered within this. */
+  readonly mostWithin: (time: string) => string;
+  readonly tokensName: string;
+  readonly tokensNote: string;
+  readonly cacheNote: string;
   readonly tokens: (count: string) => string;
   readonly connections: string;
   readonly connectionsHelp: string;
@@ -301,10 +302,11 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     before: "기록하기 전입니다",
     loading: "불러오는 중입니다",
     successRate: "성공한 호출",
-    seeInGraph: "그래프에서 보기",
     seeFailed: (count) => `실패 ${count}개 보기`,
-    more: "자세히",
-    less: "간단히",
+    mostWithin: (time) => `95%가 ${time} 안에`,
+    tokensName: "토큰",
+    tokensNote: "입력과 출력, 캐시",
+    cacheNote: "캐시에서 읽은 입력",
     tokens: (count) => `토큰 ${count}`,
     connections: "연결 상태",
     connectionsHelp: "연결 상태 설명",
@@ -369,8 +371,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `${at}부터 기록했습니다. 그 전의 호출은 숫자와 목록에 없습니다.`,
     toFirst: "첫 응답까지",
     answerBar: (seconds) => `답 생성 (막대 0–${seconds}초)`,
-    columnTime: "시각 · 번호",
-    columnModel: "모델 · 연결",
+    columnTime: "시각",
+    columnModel: "모델",
     columnPlace: "세션 또는 채널",
     columnTokens: "토큰 · 캐시",
     firstResponse: "첫 응답",
@@ -442,7 +444,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     },
     turnNumber: "턴 번호",
     traceId: "관측용 추적 ID",
-    foot: "볼 수 있는 호출만 세어 비용 탭의 합계와 다를 수 있습니다.",
+    foot: "볼 수 있는 호출만 셉니다.",
   },
   en: {
     title: "Model calls",
@@ -542,11 +544,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nonePeriod: "No calls in this period",
     before: "Before records began",
     loading: "Loading",
-    successRate: "Successful calls",
-    seeInGraph: "See it in the graph",
-    seeFailed: (count) => `${count} failed`,
-    more: "Details",
-    less: "Less",
+    successRate: "Succeeded",
+    seeFailed: (count) => `See ${count} failed`,
+    mostWithin: (time) => `95% within ${time}`,
+    tokensName: "Tokens",
+    tokensNote: "Input, output, cache",
+    cacheNote: "Input read from cache",
     tokens: (count) => `${count} tokens`,
     connections: "Connections",
     connectionsHelp: "What the connection states mean",
@@ -614,8 +617,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `Recorded since ${at}. Earlier calls are in neither the figures nor the list.`,
     toFirst: "To first response",
     answerBar: (seconds) => `Answer (bar 0–${seconds} s)`,
-    columnTime: "Time · number",
-    columnModel: "Model · connection",
+    columnTime: "Time",
+    columnModel: "Model",
     columnPlace: "Session / channel",
     columnTokens: "Tokens",
     firstResponse: "1st response",
@@ -689,13 +692,13 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     },
     turnNumber: "Turn number",
     traceId: "Trace ID for monitoring",
-    foot: "Only calls you can see are counted, so totals may differ from the Cost tab.",
+    foot: "Only calls you can see are counted.",
   },
   ja: {
     title: "モデル呼び出し",
     filter: "フィルター",
     whose: "誰の呼び出し",
-    mine: "自分の利用",
+    mine: "自分の使用量",
     everyone: "ワークスペース全体",
     managed: "管理するエージェント",
     period: "期間",
@@ -789,11 +792,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     nonePeriod: "この期間に呼び出しはありません",
     before: "記録を始める前です",
     loading: "読み込み中です",
-    successRate: "成功した呼び出し",
-    seeInGraph: "グラフで見る",
-    seeFailed: (count) => `失敗 ${count}件`,
-    more: "詳しく",
-    less: "簡単に",
+    successRate: "成功",
+    seeFailed: (count) => `失敗 ${count}件を見る`,
+    mostWithin: (time) => `95%が${time}以内`,
+    tokensName: "トークン",
+    tokensNote: "入出力とキャッシュ",
+    cacheNote: "キャッシュ済み入力",
     tokens: (count) => `トークン ${count}`,
     connections: "接続の状態",
     connectionsHelp: "接続の状態の説明",
@@ -861,8 +865,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `${at}から記録しています。それより前の呼び出しは数字にも一覧にもありません。`,
     toFirst: "初回応答まで",
     answerBar: (seconds) => `応答の生成 (バー 0–${seconds}秒)`,
-    columnTime: "時刻・番号",
-    columnModel: "モデル・接続",
+    columnTime: "時刻",
+    columnModel: "モデル",
     columnPlace: "セッション・チャンネル",
     columnTokens: "トークン",
     firstResponse: "初回応答",
@@ -937,6 +941,6 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     },
     turnNumber: "ターン番号",
     traceId: "監視用トレースID",
-    foot: "見られる呼び出しだけを数えるため、コストタブの合計と異なることがあります。",
+    foot: "見られる呼び出しだけを数えます。",
   },
 };

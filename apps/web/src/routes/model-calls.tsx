@@ -22,13 +22,15 @@ import { useWerft } from "@werft-ai/react";
 import {
   barsOf,
   CALL_CARD,
+  CallChips,
+  CallConnections,
   CallDetail,
   CallFacets,
+  CallFiguresRow,
   CallGraph,
   CallList,
   type CallPicks,
   type CallRange,
-  CallSummary,
   CallTools,
   chipsOf,
   clock,
@@ -36,11 +38,13 @@ import {
   figuresOf,
   intervalWords,
   NO_PICKS,
+  PHONE_PERIOD,
   pastedAs,
   QUICK_RESULTS,
   quickOf,
   spellsOf,
   toggled,
+  UsageFilterRow,
   useCallsMessages,
   whenWords,
   wholeNumber,
@@ -64,9 +68,9 @@ import {
 import { Download, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
-import { useFiguresDetailed } from "../components/figures-detailed.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { UsageClock } from "../components/usage-clock.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
@@ -119,7 +123,7 @@ function fileAddress(query: Record<string, string | readonly string[]>) {
 }
 
 /** The pages under one figure each: what is shown, asked for on its own. */
-function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
+function useCalls(search: ModelCallsSearch, all: boolean) {
   const { client } = useWerft();
   const { period = DEFAULT_PERIOD, view = "calls", sort = "recent" } = search;
   const picks = picksOf(search);
@@ -196,7 +200,7 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
           params: { query: picked },
         }),
       ) as Promise<ModelCallDurationResponse>,
-    enabled: view === "speed" || detailed,
+    enabled: view === "speed",
   });
   const stateQuery = { period, ...rangeQuery(range) };
   const connections = useQuery({
@@ -288,8 +292,7 @@ export function OperationsModelCallsScreen() {
   // The router keeps the raw value of a key the validator left out.
   const search = modelCallsSearch(useSearch({ strict: false }));
   const scope = search.scope ?? (admin ? "installation" : "me");
-  const [detailed, setDetailed] = useFiguresDetailed();
-  const reads = useCalls(search, scope === "installation", detailed);
+  const reads = useCalls(search, scope === "installation");
   const { period, picks, pasted, whole, before, shown, connections, busy } =
     reads;
   const { range } = picks;
@@ -469,33 +472,39 @@ export function OperationsModelCallsScreen() {
     );
   const stale = "opacity-60 transition-opacity";
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {admin || manages || scope === "installation" ? (
+    <div className="flex min-w-0 flex-col gap-4 *:data-[slot=usage-filters]:mb-0">
+      <UsageFilterRow
+        scope={
+          admin || manages || scope === "installation" ? (
+            <SegmentedControl
+              aria-label={m.whose}
+              value={scope}
+              onValueChange={(value) =>
+                go({ scope: value as UsageSummaryScope })
+              }
+            >
+              <SegmentedControlItem value="me">{m.mine}</SegmentedControlItem>
+              <SegmentedControlItem value="installation">
+                {admin ? m.everyone : m.managed}
+              </SegmentedControlItem>
+            </SegmentedControl>
+          ) : null
+        }
+        period={
           <SegmentedControl
-            size="sm"
-            aria-label={m.whose}
-            value={scope}
-            onValueChange={(value) => go({ scope: value as UsageSummaryScope })}
+            aria-label={m.period}
+            value={before ? "" : period}
+            onValueChange={(value) => setPeriod(value as ModelCallPeriodName)}
+            className={PHONE_PERIOD}
           >
-            <SegmentedControlItem value="me">{m.mine}</SegmentedControlItem>
-            <SegmentedControlItem value="installation">
-              {admin ? m.everyone : m.managed}
-            </SegmentedControlItem>
+            {PERIOD_NAMES.map((name) => (
+              <SegmentedControlItem key={name} value={name}>
+                {m.periods[name]}
+              </SegmentedControlItem>
+            ))}
           </SegmentedControl>
-        ) : null}
-        <SegmentedControl
-          size="sm"
-          aria-label={m.period}
-          value={before ? "" : period}
-          onValueChange={(value) => setPeriod(value as ModelCallPeriodName)}
-        >
-          {PERIOD_NAMES.map((name) => (
-            <SegmentedControlItem key={name} value={name}>
-              {m.periods[name]}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        }
+      >
         <DayField
           label={m.oneDay}
           day={dayOfRange(before ?? range) ?? ""}
@@ -507,12 +516,35 @@ export function OperationsModelCallsScreen() {
             go({ period: "30d", ...NO_RANGE, ...rangeQuery(dayRange(day)) })
           }
         />
-        {answer ? (
-          <span className="ml-auto whitespace-nowrap text-caption text-subtle-foreground max-md:ml-0 max-md:w-full">
-            {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
-          </span>
-        ) : null}
-      </div>
+      </UsageFilterRow>
+      <CallChips
+        chips={chipsOf(
+          picks,
+          filters,
+          placeCall?.place_label ?? null,
+          (part) => intervalWords(part.from, part.to, now, locale),
+          m,
+        )}
+        onPicksChange={setPicks}
+      />
+      {answer ? (
+        <UsageClock>
+          {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
+        </UsageClock>
+      ) : null}
+      {/* Where the graph is the same read, it tells of the failure. */}
+      {overADay || (shown.error && whole.error) ? null : (
+        <CallFiguresRow
+          shown={figures}
+          results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
+          onFailed={
+            quickOf(picks.result) === "failed"
+              ? undefined
+              : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
+          }
+          error={shown.error && failure(shown.error, shown.refetch)}
+        />
+      )}
       {answer?.channels_unconfirmed && !emptyGap ? (
         <p className="m-0 text-caption text-muted-foreground">
           {m.channelsUnconfirmed}
@@ -547,57 +579,16 @@ export function OperationsModelCallsScreen() {
           periodCalls={answer?.period_call_count ?? 0}
           now={now}
           error={whole.error ? failure(whole.error, whole.refetch) : undefined}
-          actions={
-            total ? (
-              <Button asChild variant="outline" size="sm">
-                <FileLink
-                  href={fileAddress({ ...reads.query, language: locale })}
-                  download
-                  title={m.csvOf(wholeNumber(total))}
-                  className="text-foreground hover:no-underline"
-                >
-                  <Download aria-hidden="true" />
-                  {m.csv}
-                </FileLink>
-              </Button>
-            ) : null
-          }
         />
       </div>
       {overADay ? (
         // Told of in the graph too, where that is the same read.
         !whole.error && failure(overADay, shown.refetch)
       ) : (
-        <CallSummary
-          shown={figures}
-          tookP50Ms={
-            // One that cannot be read leaves its place empty, as "—".
-            reads.duration.error ? null : reads.duration.data?.p50_ms
-          }
-          detailed={detailed}
-          onDetailedChange={setDetailed}
-          results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
-          onView={(view) => go({ view })}
-          onFailed={
-            quickOf(picks.result) === "failed"
-              ? undefined
-              : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
-          }
-          error={
-            shown.error ? (
-              whole.error ? (
-                // Told of in the graph, which is the same read.
-                <></>
-              ) : (
-                failure(shown.error, shown.refetch)
-              )
-            ) : undefined
-          }
+        <CallConnections
           connections={connections.data?.connections}
-          connectionsError={
-            connections.error
-              ? failure(connections.error, connections.refetch)
-              : undefined
+          error={
+            connections.error && failure(connections.error, connections.refetch)
           }
           picked={picks.connection}
           onPick={(connection) =>
@@ -607,19 +598,25 @@ export function OperationsModelCallsScreen() {
         />
       )}
       <section aria-label={m.list} className={CALL_CARD}>
-        <h2 className="m-0 mb-3 font-semibold text-control leading-5">
-          {m.list}
-        </h2>
+        <div className="mb-3 flex min-h-7 items-center justify-between gap-3">
+          <h2 className="m-0 font-semibold text-control leading-5">{m.list}</h2>
+          {total ? (
+            <Button asChild variant="outline" size="sm">
+              <FileLink
+                href={fileAddress({ ...reads.query, language: locale })}
+                download
+                title={m.csvOf(wholeNumber(total))}
+                className="text-foreground hover:no-underline"
+              >
+                <Download aria-hidden="true" />
+                {m.csv}
+              </FileLink>
+            </Button>
+          ) : null}
+        </div>
         <CallTools
           picks={picks}
           onPicksChange={setPicks}
-          chips={chipsOf(
-            picks,
-            filters,
-            placeCall?.place_label ?? null,
-            (part) => intervalWords(part.from, part.to, now, locale),
-            m,
-          )}
           filters={filters}
           sort={reads.sort}
           onSortChange={(sort) => go({ sort })}
@@ -762,7 +759,7 @@ function DayField({
       value={typed}
       min={first}
       max={last}
-      className="h-7 w-auto px-2 text-caption"
+      className="h-8 w-auto px-2 text-description max-md:h-9 max-md:flex-1"
       onChange={({ currentTarget: { value } }) => {
         setTyped(value);
         // A year is typed a figure at a time: 0002 comes before 2026.
