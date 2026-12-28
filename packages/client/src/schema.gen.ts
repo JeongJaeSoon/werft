@@ -4498,6 +4498,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the workspace's assistant
+         * @description `assistant` is null while the workspace has not turned it on. `usable` says whether the caller may use it, and `ready` is false while its first settings were refused. `settings` is the connection and model last saved, with the reason they were refused if they were; it is null for anyone but a workspace admin. Any member; API keys are refused. The assistant is in no list of agents, and `GET /v1/agents/{id}` answers 404 for it.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["getAssistant"];
+        put?: never;
+        /**
+         * Turn on the workspace's one assistant (admin)
+         * @description Everyone `usage` names uses the same assistant, and each has their own conversation, memory and accounts with it. A workspace has one: while it is there a second request is 409 ALREADY_EXISTS, whoever sends it. Its name follows the primary owner's language, and nobody gives it another name, face or instructions. `model` must be one the connection offers (`GET /v1/connections`); when the settings are refused, `settings_save.status` is `failed` with the reason, the assistant is kept, and `PATCH /v1/assistant` saves again. Who uses it, its monthly budget, its emergency stop and its deletion are then the `/v1/agents/{id}` routes. A team in `usage` that is not in the workspace or is deleted is 404. Admins of the workspace; API keys are refused. Writes a `create_agent` receipt.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["turnOnAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the assistant's model (admin)
+         * @description Saves the connection and model and puts them in use at once, as `PATCH /v1/agents/{id}` does. While the workspace has no assistant it is 404. Admins of the workspace; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        patch: operations["updateAssistant"];
+        trace?: never;
+    };
     "/v1/agents/{id}": {
         parameters: {
             query?: never;
@@ -11851,6 +11885,17 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
+        };
+        TurnOnAssistantRequest: {
+            connection_id: string;
+            model: string;
+            usage: components["schemas"]["PutAgentUsageRequest"];
+            /** @description USD a month, to six decimals, for everyone who uses it together. At 0 it does nothing. */
+            monthly_budget_usd: number;
+        };
+        UpdateAssistantRequest: {
+            connection_id: string;
+            model: string;
         };
         SaveAgentSettingsRequest: {
             /** Format: uuid */
@@ -21968,6 +22013,85 @@ export interface components {
             warnings?: ("agents_md_long" | "agents_md_past_conversation_turn" | "agents_md_secret_lines")[];
             /** @description The line numbers (counting from 1) of the card's `agents_md` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first 20 are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when `warnings` holds `agents_md_secret_lines`. */
             agents_md_secret_lines?: number[];
+        };
+        GetAssistantResponse: {
+            assistant: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
+                /** @enum {string} */
+                status: "active" | "paused" | "archived";
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                emergency_stop?: {
+                    /** Format: date-time */
+                    stopped_at: string;
+                    stopped_by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
+                    } | null;
+                    reason: string;
+                } | null;
+                usable: boolean;
+                ready: boolean;
+                settings: {
+                    connection_id: string;
+                    model: string;
+                    failure: string | null;
+                } | null;
+            } | null;
+        };
+        SaveAssistantResponse: {
+            assistant: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+                character?: {
+                    /** @enum {string} */
+                    kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                    /** @enum {string} */
+                    color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+                };
+                /** @enum {string} */
+                status: "active" | "paused" | "archived";
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                emergency_stop?: {
+                    /** Format: date-time */
+                    stopped_at: string;
+                    stopped_by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        name: string;
+                        /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                        photo_url?: string;
+                    } | null;
+                    reason: string;
+                } | null;
+                usable: boolean;
+                ready: boolean;
+                settings: {
+                    connection_id: string;
+                    model: string;
+                    failure: string | null;
+                } | null;
+            };
+            settings_save: {
+                /** @enum {string} */
+                status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
+                reason: string | null;
+                settings_id: string | null;
+                version_id: string | null;
+            };
         };
         DeleteAgentResponse: {
             /** Format: uuid */
@@ -59671,6 +59795,435 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assistant, or null. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "assistant": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GetAssistantResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    turnOnAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "connection_id": "main",
+                 *       "model": "claude-sonnet-5-6",
+                 *       "usage": {
+                 *         "scope": "workspace",
+                 *         "teams": []
+                 *       },
+                 *       "monthly_budget_usd": 100
+                 *     }
+                 */
+                "application/json": components["schemas"]["TurnOnAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description The assistant, and what became of its settings. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "assistant": {
+                     *         "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *         "name": "Werft Assistant",
+                     *         "character": {
+                     *           "kind": "lighthouse",
+                     *           "color": "slate"
+                     *         },
+                     *         "status": "active",
+                     *         "emergency_stop": null,
+                     *         "usable": true,
+                     *         "ready": true,
+                     *         "settings": {
+                     *           "connection_id": "main",
+                     *           "model": "claude-sonnet-5-6",
+                     *           "failure": null
+                     *         }
+                     *       },
+                     *       "settings_save": {
+                     *         "status": "unchanged",
+                     *         "reason": null,
+                     *         "settings_id": null,
+                     *         "version_id": "5b1d7e3a-9c4f-4d28-8a60-1f3e5c7b9d02"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SaveAssistantResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "ALREADY_EXISTS";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    updateAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "connection_id": "main",
+                 *       "model": "claude-sonnet-5-6"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UpdateAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description The assistant, and what became of the save. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "assistant": {
+                     *         "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *         "name": "Werft Assistant",
+                     *         "character": {
+                     *           "kind": "lighthouse",
+                     *           "color": "slate"
+                     *         },
+                     *         "status": "active",
+                     *         "emergency_stop": null,
+                     *         "usable": true,
+                     *         "ready": true,
+                     *         "settings": {
+                     *           "connection_id": "main",
+                     *           "model": "claude-sonnet-5-6",
+                     *           "failure": null
+                     *         }
+                     *       },
+                     *       "settings_save": {
+                     *         "status": "unchanged",
+                     *         "reason": null,
+                     *         "settings_id": null,
+                     *         "version_id": "5b1d7e3a-9c4f-4d28-8a60-1f3e5c7b9d02"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SaveAssistantResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

@@ -231,6 +231,7 @@ type Routed = Omit<
   | "migrateAgent"
   | "unlockTools"
   | "revertMigration"
+  | "saveSettings"
 >;
 
 function app(

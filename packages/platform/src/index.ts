@@ -22,6 +22,8 @@ export * from "./agents/dm-settings.ts";
 export * from "./agents/agent-public-web-read.ts";
 export * from "./agents/agent-web-search.ts";
 export * from "./agents/agent-channel-search.ts";
+export * from "./agents/assistant-service.ts";
+export * from "./agents/ports/assistant-store.ts";
 export * from "./agents/ports/agent-channel-search-store.ts";
 export * from "./agents/ports/agent-budget-alert-store.ts";
 export * from "./agents/ports/agent-budget-store.ts";

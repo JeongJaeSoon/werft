@@ -8,6 +8,7 @@ import {
   createPostgresAgentPublicWebReadStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresAssistantStore,
   createPostgresDirectMessageReadStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
@@ -22,6 +23,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AgentService,
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
@@ -36,6 +38,7 @@ import {
   createAgentProactiveService,
   createAgentPublicWebReadService,
   createAgentWebSearchService,
+  createAssistantService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryFileService,
@@ -56,6 +59,7 @@ import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/wo
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
+import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -74,6 +78,7 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
  * conversations, its web search, its search of public channels, its public web
  * read, its routines, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
+ * the workspace's one assistant;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -81,6 +86,7 @@ export function agentSettingRoutes(deps: {
   db: Parameters<typeof createPostgresMemoryAccessStore>[0];
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
+  saveAgentSettings: AgentService["saveSettings"];
   threads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
@@ -187,7 +193,14 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresShadowDayResultStore(db),
   });
+  const assistant = createAssistantService({
+    authorization,
+    store: createPostgresAssistantStore(db),
+    agents,
+    saveSettings: deps.saveAgentSettings,
+  });
   return (router) => {
+    registerAssistantRoutes(router, assistant);
     registerAgentProactiveRoutes(router, proactive);
     registerShadowDayResultRoutes(router, shadowDayResults);
     registerWorkspaceEmergencyStopRoutes(router, {

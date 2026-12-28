@@ -250,6 +250,7 @@ export * from "./action/retired-pushes.ts";
 export * from "./action/session-pushes.ts";
 export * from "./agents/agents.ts";
 export { agentDoorOf } from "./agents/assistant.ts";
+export { createPostgresAssistantStore } from "./agents/assistant-store.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";

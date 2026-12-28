@@ -61,6 +61,7 @@ export function registerAgentRoutes(
     | "migrateAgent"
     | "unlockTools"
     | "revertMigration"
+    | "saveSettings"
   >,
 ) {
   apiRoute(router, "listAgents", async (context) => {

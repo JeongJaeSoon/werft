@@ -654,6 +654,7 @@ describe("OpenAPI document", () => {
         "/v1/task-proposals",
         "/v1/task-proposals/{proposal_id}/skip",
         "/v1/agents",
+        "/v1/assistant",
         "/v1/agents/counts",
         "/v1/agents/shadow-day-results",
         "/v1/agents/{id}",

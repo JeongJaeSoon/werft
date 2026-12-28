@@ -817,6 +817,7 @@ const agentSettings = agentSettingRoutes({
   ...slackReads,
   authorization,
   agents: agentStore,
+  saveAgentSettings: agents.saveSettings,
   ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
