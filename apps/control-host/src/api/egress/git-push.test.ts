@@ -109,7 +109,7 @@ type Session = {
   /** Fails the record of the branches agents pushed to. */
   unrecorded: boolean;
   /** Fails the session's own record of its pushes, at one of its ends. */
-  unwritten: "begin" | "end" | null;
+  unwritten: "begin" | "sending" | "end" | null;
   /** What the secret scan finds, or answers instead. */
   scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
   /** What the disk has room for; all of it when null. */
@@ -153,6 +153,7 @@ function sharedHost() {
       records: {
         begin: (record) => at(record.sessionId).records.begin(record),
         end: (record) => at(record.sessionId).records.end(record),
+        sending: async () => {},
         list: async () => [],
       },
       sender: {
@@ -345,6 +346,8 @@ async function session(
   });
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
+  /** The pushes said to be still on their way, each time it was said. */
+  const heard: string[] = [];
   /** What was on record ahead of each send, and GitHub's refs at the time. */
   const begun: Array<
     PushCommand & { id: string; remote: Record<string, string> }
@@ -426,8 +429,13 @@ async function session(
         if (settings.unwritten === "end") throw new Error("down");
         records.push(record);
       },
+      sending: async (id) => {
+        heard.push(id);
+        if (settings.unwritten === "sending") throw new Error("down");
+      },
       list: async () => [],
     },
+    sendingEveryMs: 5,
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
     logger,
@@ -458,6 +466,7 @@ async function session(
     argv,
     begun,
     records,
+    heard,
     calls,
     url,
     push,
@@ -758,6 +767,23 @@ describe("a session's own git push", () => {
       expect(own.begun).toHaveLength(3);
       expect(own.records.at(-1)?.id).toBeNull();
     });
+
+    for (const unwritten of [null, "sending"] as const) {
+      test(`and is said to be on its way until it has ended${unwritten ? ", though that is not written" : ""}`, async () => {
+        const held = heldAt("push");
+        const own = await session({ git: held.git, unwritten });
+        await own.commit({ "a.txt": "a\n" });
+        const pushed = own.gitPush(`HEAD:${TOPIC}`);
+        await until(() => own.heard.length >= 3, "a word of the sender's");
+        expect(own.records).toEqual([]);
+        held.release();
+        expect((await pushed).code).toBe(0);
+        expect(new Set(own.heard)).toEqual(new Set([own.begun[0]?.id ?? ""]));
+        const said = own.heard.length;
+        await Bun.sleep(50);
+        expect(own.heard).toHaveLength(said);
+      });
+    }
 
     test("and is not sent when it cannot be written", async () => {
       const own = await session({ unwritten: "begin" });

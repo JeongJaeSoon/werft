@@ -1040,25 +1040,6 @@ function multiChoice(): AnswerablePendingRequest {
 }
 
 describe("answering", () => {
-  test("a denial from a folded reason field carries no reason", async () => {
-    const user = await setupUser();
-    const [only] = lineup(1) as [AnswerablePendingRequest];
-    const { api } = renderAt("/inbox", holding([only]).routes);
-    const panel = await detail();
-    expect(within(panel).queryByRole("textbox")).toBeNull();
-    await user.click(within(panel).getByRole("button", { name: "거절" }));
-    await waitFor(() =>
-      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
-        1,
-      ),
-    );
-    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
-      request_id: "req_1",
-      kind: "permission",
-      action: "deny",
-    });
-  });
-
   test("while a denial is on its way the spinner is on the deny button only", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];

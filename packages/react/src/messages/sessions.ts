@@ -37,6 +37,7 @@ import {
   sessionSettingsKo,
 } from "./session-settings.ts";
 import { turnOutputEn, turnOutputJa, turnOutputKo } from "./turn-output.ts";
+import { unsavedWorkEn, unsavedWorkJa, unsavedWorkKo } from "./unsaved-work.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -446,10 +447,7 @@ export const sessionsKo = {
     "마지막 작업 폴더가 남아 있지 않고 저장 지점은 손상되어 되살리지 못했습니다. 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
   "session.event.workspaceStashNotRestored":
     "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
-  "session.event.unsavedWorkDropped":
-    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 다시 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
-  "session.event.unsavedWorkDropped.neverSaved":
-    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 저장된 것이 없어서, 다시 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
+  ...unsavedWorkKo,
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -910,10 +908,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The last workspace is gone and its checkpoint is damaged and could not be brought back, so the session started on a new one. Make earlier files again if they are needed.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
-  "session.event.unsavedWorkDropped":
-    "This work was stopped because it kept failing to save. Send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
-  "session.event.unsavedWorkDropped.neverSaved":
-    "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
+  ...unsavedWorkEn,
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1363,10 +1358,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "最後の作業スペースが残っておらず、保存ポイントは破損していて戻せなかったため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
   "session.event.workspaceStashNotRestored":
     "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
-  "session.event.unsavedWorkDropped":
-    "保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
-  "session.event.unsavedWorkDropped.neverSaved":
-    "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
+  ...unsavedWorkJa,
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

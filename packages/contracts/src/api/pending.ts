@@ -258,6 +258,9 @@ export const endingNoticeItemSchema = z.object({
   ended_at: timestampSchema,
   // For an admin who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // Of `saves_failing` in a session the caller sees: whether a push to GitHub
+  // can keep the work. Absent from an older server.
+  pushable: z.boolean().optional(),
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });

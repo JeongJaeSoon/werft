@@ -49,6 +49,7 @@ import {
 } from "@werft-ai/testkit/git-http";
 
 import { fetchBranchInstructions } from "./branch-instructions.ts";
+import { RemoteWaits } from "./capture-submodule-remotes.ts";
 import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
 import { captureOntoChain, storedChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -110,14 +111,24 @@ let limitedOnAsk = 0;
 let claimed: WorkspaceDescriptor | undefined;
 /** The most a chain of bundles may come to, when not the default. */
 let bundleLimit: number | undefined;
+/** What a checkpoint may keep of the workspace, as the server answers it. */
+let workspaceLimit: number | undefined;
 /** Set while no light bundle fits, though a whole one does. */
 let lightOverLimit = false;
+/** How long remotes of submodules are waited for, when not the default. */
+let remoteWaits: RemoteWaits | undefined;
+/** Set while the remote takes requests and answers none. */
+let silent = false;
+/** How long the remote takes to answer each request. */
+let slowedMs = 0;
 
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
 const served = () =>
   startGitHttpServer({
-    intercept(request) {
+    async intercept(request) {
       request.headers.delete("git-protocol");
+      if (silent) return new Promise<Response>(() => {});
+      if (slowedMs > 0) await Bun.sleep(slowedMs);
       if (request.url.includes("/info/refs")) {
         if (--failingAsk === 0) return new Response("no", { status: 503 });
         if (--granted < 0) return new Response("no", { status: 403 });
@@ -165,7 +176,11 @@ beforeEach(async () => {
   limitedOnAsk = 0;
   claimed = undefined;
   bundleLimit = undefined;
+  workspaceLimit = undefined;
   lightOverLimit = false;
+  remoteWaits = undefined;
+  silent = false;
+  slowedMs = 0;
   await git(
     scratch,
     "init",
@@ -217,9 +232,14 @@ class Gateway extends FakeWorkerGateway {
     request: CheckpointRequest,
   ): Promise<CheckpointRequestResponse> {
     const response = await super.requestCheckpoint(request);
-    return response.status === "ready" && this.light
-      ? { ...response, light_checkpoint: true }
-      : response;
+    if (response.status !== "ready") return response;
+    return {
+      ...response,
+      ...(this.light && { leave_out_remote: true }),
+      ...(workspaceLimit !== undefined && {
+        checkpoint_workspace_limit_bytes: workspaceLimit,
+      }),
+    };
   }
 
   override async restorePlan(
@@ -264,7 +284,9 @@ function worker(
         maxBundleBytes: bundleLimit,
       },
     }),
+    ...(remoteWaits && { remoteWaits }),
     instructionsCommit: () => preparer.instructionsCommit(),
+    clonedCommit: () => preparer.clonedCommit(),
     // As the worker has it: a restore reads the branch as it is now.
     refreshInstructions: (input) =>
       fetchBranchInstructions({
@@ -440,6 +462,28 @@ const state = async () => ({
   diff: await git(workspace, "diff", "HEAD"),
 });
 
+const update = () =>
+  git(workspace, "submodule", "--quiet", "update", "--init").then(() => {});
+
+/** A submodule of the remote's, at a commit no branch of its own remote has. */
+async function submoduleOffBranch() {
+  const lib = join(server.root, "lib");
+  await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
+  await git(lib, "config", "uploadpack.allowAnySHA1InWant", "true");
+  const given = await commit(lib, { "lib.txt": "given\n" });
+  await git(lib, "commit", "--quiet", "--amend", "-m", "instead");
+  await mkdir(join(other, "vendor/lib"), { recursive: true });
+  await git(
+    other,
+    ...["update-index", "--add", "--cacheinfo", `160000,${given},vendor/lib`],
+  );
+  await commit(other, {
+    ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
+  });
+  await git(other, "push", "--quiet", origin, "main");
+  return lib;
+}
+
 /** The remote starts over, so the commit the session was based on is gone. */
 async function rewriteRemote(
   files: Record<string, string>,
@@ -603,16 +647,20 @@ describe("a light checkpoint", () => {
     }
   }, 30_000);
 
-  test("leaves the workspace alone when the remote refuses access", async () => {
-    const from = await session(everyKindOfChange);
-    const next = await replacement(from);
-    status = 403;
+  // 409 is the egress proxy's, for a repository no App or setting opens now.
+  test.each([403, 409])(
+    "leaves the workspace alone when the remote refuses access with a %d",
+    async (refusal) => {
+      const from = await session(everyKindOfChange);
+      const next = await replacement(from);
+      status = refusal;
 
-    const failed = await next.restore().catch((error) => error);
+      const failed = await next.restore().catch((error) => error);
 
-    expect(releaseReason(failed)).toBe("remote_base_refused");
-    expect(await read("left-behind.txt")).toBe("stale\n");
-  });
+      expect(releaseReason(failed)).toBe("remote_base_refused");
+      expect(await read("left-behind.txt")).toBe("stale\n");
+    },
+  );
 
   test("waits out a 403 that says it is a rate limit", async () => {
     const from = await session(everyKindOfChange);
@@ -862,6 +910,74 @@ describe("a sealed volume of a repository session", () => {
     expect(next.manifest.workspace.remoteBase?.commits ?? []).not.toContain(
       planted,
     );
+  });
+
+  test("is taken with what the repository named for a submodule, checked out only since", async () => {
+    await submoduleOffBranch();
+    const volume = await sealed();
+
+    const { gateway, port, plan } = await reopen(volume);
+
+    expect(plan).toMatchObject({ mode: "resume", reusedVolume: true });
+    await update();
+    await publish(port, gateway, volume.from.objects, 2);
+  });
+
+  test("names a submodule left with commits at every restore, without the conversation and on a volume taken too", async () => {
+    await submoduleOffBranch();
+    const from = await session(async () => {
+      await update();
+      const lib = join(workspace, "vendor/lib");
+      await commit(lib, { "lib.txt": "only here\n" });
+      await git(workspace, "switch", "--quiet", "--create", "plain");
+      await git(
+        workspace,
+        ...["rm", "--quiet", "--force", "-r", "vendor/lib", ".gitmodules"],
+      );
+      await git(workspace, "commit", "--quiet", "-m", "without it");
+    });
+    const lostSubmodules = { count: 1, paths: ["vendor/lib"] };
+
+    // Restored over a stale volume, then the same one kept as it is.
+    const alone = await replacement(from);
+    const { port } = worker(alone.gateway, from.objects);
+    const anew = async (at: SessionCheckpoints, generation: number) => {
+      const claim = await claimOf(alone.gateway, generation);
+      const plan = await at.restorePlan(
+        {
+          ...claim,
+          restore: null,
+          workspace_restore: from.ref,
+          ...(generation === 2 && { workspace_stale: true as const }),
+        },
+        signal(),
+      );
+      expect(plan).toMatchObject({ mode: "new", lostSubmodules });
+      return plan;
+    };
+    await anew(alone.port, 2);
+    const plan = await anew(port, 3);
+    await (plan.sessionStore as TranscriptMirror).append(
+      { projectKey: "-workspace", sessionId: resume },
+      [{ type: "user", uuid: "u2", message: "hi again" }],
+    );
+    const resumed = async (saved: Published, generation: number) => {
+      const last = { ...saved, objects: from.objects };
+      const next = await replacement(last, { generation });
+      const told = { mode: "resume", lostSubmodules };
+      expect(await next.restore()).toMatchObject(told);
+      return next;
+    };
+    const { objects } = from;
+    // Nor is the commit the repository named, which its remote has no more.
+    await git(workspace, "switch", "--quiet", "main");
+    await update();
+    await resumed(await publish(port, alone.gateway, objects, 3), 4);
+    const next = await resumed(from, 5);
+    const volume = await savedAndSealed(next, objects, 5);
+    const taken = await reopen(volume, { generation: 6 });
+    expect(taken.plan).toMatchObject({ reusedVolume: true, lostSubmodules });
+    await resumed(await publish(taken.port, taken.gateway, objects, 6), 7);
   });
 
   /** Something staged, something stashed, and someone else's branch merged. */
@@ -1678,6 +1794,40 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
   });
 
+  test.each(["history", "workspace"])(
+    "goes on without what it merged and left to the remote for the %s limit, once that is gone",
+    async (over) => {
+      const limit = 20_000;
+      const from = await session(() =>
+        commit(workspace, { "local.txt": "the session's own\n" }),
+      );
+      const next = await replacement(from);
+      await next.restore();
+      await mergeSomeoneElses({
+        "theirs.txt": crypto
+          .getRandomValues(Buffer.alloc(30_000))
+          .toString("hex"),
+      });
+      const held = await publish(next.port, next.gateway, from.objects, 2);
+      if (over === "history") bundleLimit = limit;
+      else workspaceLimit = limit;
+      const after = await replacement({ ...held, objects: from.objects });
+      await after.restore();
+      const second = await publish(after.port, after.gateway, from.objects, 3);
+      expect(held.manifest.workspace.bundle.bytes).toBeGreaterThan(limit);
+      expect(second.manifest.workspace.bundle.bytes).toBeLessThan(limit);
+      await rewriteRemote(rewritten, ["theirs.txt"]);
+
+      const plan = await (
+        await replacement({ ...second, objects: from.objects })
+      ).restore();
+
+      expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+      expect(await read("local.txt")).toBe("the session's own\n");
+      expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
+    },
+  );
+
   // A whole checkpoint does not say which of the branch's commits the session
   // pushed, so nothing is left to the remote after one.
   describe("where the checkpoint before is whole", () => {
@@ -2155,6 +2305,131 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(plan.replacedBase?.head).toBe("feature");
     expect(plan.replacedBase?.branches).toEqual([]);
+  });
+
+  test("keeps the commit the session moved a submodule on to", async () => {
+    const lib = join(server.root, "lib");
+    await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
+    const given = await commit(lib, { "lib.txt": "given\n" });
+    const newer = await commit(lib, { "lib.txt": "newer\n" });
+    const link = `160000,${given},vendor/lib`;
+    // With its folder there, `git add --all` leaves the submodule be.
+    await mkdir(join(other, "vendor/lib"), { recursive: true });
+    await git(other, "update-index", "--add", "--cacheinfo", link);
+    await commit(other, {
+      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
+    });
+    await git(other, "push", "--quiet", origin, "main");
+    const from = await session(async () => {
+      await git(workspace, "submodule", "--quiet", "update", "--init");
+      const at = join(workspace, "vendor/lib");
+      await git(at, "checkout", "--quiet", newer);
+      await git(workspace, "add", "vendor/lib");
+    });
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toBeDefined();
+    expect(await git(workspace, "ls-files", "--stage", "vendor/lib")).toContain(
+      newer,
+    );
+  });
+
+  test("saves a submodule at the commit the repository named, though no branch of its remote has it, and one the session made only while one has", async () => {
+    const lib = await submoduleOffBranch();
+    const first = await session(update);
+    expect(first.manifest.workspace.remoteBase).toBeDefined();
+    const resumed = async (
+      from: Awaited<ReturnType<typeof session>>,
+      generation: number,
+    ) => {
+      const next = await replacement(from, { generation });
+      await next.restore();
+      await update();
+      return async () => ({
+        objects: from.objects,
+        ...(await publish(next.port, next.gateway, from.objects, generation)),
+      });
+    };
+    const second = await (await resumed(first, 2))();
+    const save = await resumed(second, 3);
+    await save();
+    const at = join(workspace, "vendor/lib");
+    await commit(at, { "lib.txt": "the session's\n" });
+    await git(at, "push", "--quiet", lib, "HEAD:refs/heads/own");
+    await git(workspace, "add", "vendor/lib");
+    await git(workspace, "commit", "--quiet", "-m", "bump");
+    const again = await resumed(await save(), 4);
+    await again();
+    await git(lib, "branch", "--quiet", "-D", "own");
+    await expect(again()).rejects.toThrow("nothing published");
+  });
+
+  test("waits for the silent remote of a submodule only so long over all it judges and saves", async () => {
+    await submoduleOffBranch();
+    const from = await session(update);
+    remoteWaits = new RemoteWaits({
+      saveMs: 3000,
+      allMs: 3000,
+      withinMs: 60_000,
+    });
+    const next = await replacement(from);
+    await next.restore();
+    await update();
+    silent = true;
+    server.requests.length = 0;
+    // As a drain has it: the tool before the stop, then the save, then its
+    // second try, which there is no time left for.
+    expect(await next.port.workspaceRefused()).toContain("did not answer");
+    expect(server.requests).toHaveLength(1);
+    for (let tried = 0; tried < 2; tried += 1) {
+      const saved = publish(next.port, next.gateway, from.objects, 2);
+      await expect(saved).rejects.toThrow("nothing published");
+      expect(server.requests).toHaveLength(2);
+    }
+  });
+
+  test("lets a turn be stopped only where both tries to save it may hear a slow remote out", async () => {
+    const lib = await submoduleOffBranch();
+    const from = await session(update);
+    const limits = { saveMs: 1e6, allMs: 1e6, withinMs: 1e6 };
+    const waits = new RemoteWaits(limits);
+    const left = () => waits.leftMs(performance.now());
+    remoteWaits = waits;
+    const next = await replacement(from);
+    await next.restore();
+    await update();
+    // At a commit the remote's branch has since moved on from, so its history
+    // is asked for too.
+    const at = join(workspace, "vendor/lib");
+    await git(at, "checkout", "--quiet", "origin/main");
+    await git(workspace, "commit", "--quiet", "--all", "-m", "bump");
+    await commit(lib, { "lib.txt": "newer\n" });
+    slowedMs = 200;
+    const asked = async (work: () => Promise<unknown>) => {
+      server.requests.length = 0;
+      await work();
+      return server.requests.filter(({ path }) => path.startsWith("/lib/"))
+        .length;
+    };
+    const judge = () => next.port.workspaceRefused();
+    const save = () => publish(next.port, next.gateway, from.objects, 2);
+    const before = left();
+    const asks = await asked(async () => expect(await judge()).toBeUndefined());
+    const took = before - left();
+
+    // Time for the judgement and one save, or in a save for one alone, and
+    // not for as much again.
+    limits.allMs += took * 1.5 - left();
+    expect(await judge()).toContain("did not answer");
+    limits.allMs = 1e6;
+    limits.saveMs = took * 1.5;
+    expect(await judge()).toContain("did not answer");
+    limits.saveMs = 1e6;
+    limits.allMs += took * 4.5 - left();
+    expect(await judge()).toBeUndefined();
+    expect([await asked(save), await asked(save)]).toEqual([asks, asks]);
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {
