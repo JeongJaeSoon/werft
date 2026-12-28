@@ -217,6 +217,7 @@ import {
   slackFinishTellsStep,
   slackRequestMarksStep,
 } from "./request-marks.ts";
+import { slackRoutineDigestPass } from "./routine-digests.ts";
 import { slackSessionServices } from "./session-services.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
@@ -817,6 +818,7 @@ export function slackRoutineRuns(deps: {
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     budgetShort: createPostgresRoutineBudgetLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
+    postDigests: slackRoutineDigestPass({ ...deps, channelMembers }),
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),

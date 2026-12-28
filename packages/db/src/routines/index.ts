@@ -23,7 +23,9 @@ export {
 } from "./routine-store.ts";
 export {
   lockRoutinesOfChannel,
+  pausedReasonOf,
   pauseRoutinesOfChannel,
+  type StoredPause,
 } from "./shared-channel-routines.ts";
 
 export async function readStartingRoutines(

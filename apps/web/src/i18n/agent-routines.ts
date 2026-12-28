@@ -6,6 +6,15 @@ export const agentRoutinesKo = {
   "agent.routines.openProposals": "열린 제안 {count}",
   "agent.routines.hint":
     "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
+  "agent.routines.digest.title": "밤사이 루틴 모음",
+  "agent.routines.digest.hint":
+    "밤사이 실행한 루틴의 결과와 비용을 채널마다 한 번 더 모아 올립니다. 그 채널에 있는 사람은 비용도 봅니다.",
+  "agent.routines.digest.hours": "모으는 시간",
+  "agent.routines.digest.hoursHint":
+    "끝나는 시각에 올립니다. 시간대는 {zone}입니다.",
+  "agent.routines.digest.starts_at": "모으기 시작하는 시각",
+  "agent.routines.digest.ends_at": "끝나고 올리는 시각",
+  "agent.routines.digest.saved": "모음 설정을 저장했습니다.",
   "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
   "agent.routines.loading": "루틴을 불러오는 중",
@@ -314,6 +323,15 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "Open proposals {count}",
   "agent.routines.hint":
     "The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
+  "agent.routines.digest.title": "Overnight digest",
+  "agent.routines.digest.hint":
+    "Posts the results and costs of the routines that ran overnight once more, together, in each channel. People in the channel see the costs too.",
+  "agent.routines.digest.hours": "Hours covered",
+  "agent.routines.digest.hoursHint":
+    "Posted when they end. The time zone is {zone}.",
+  "agent.routines.digest.starts_at": "Covers runs from",
+  "agent.routines.digest.ends_at": "Ends and is posted at",
+  "agent.routines.digest.saved": "Digest setting saved.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -633,6 +651,15 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "未対応の提案 {count}",
   "agent.routines.hint":
     "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
+  "agent.routines.digest.title": "夜間ルーティンのまとめ",
+  "agent.routines.digest.hint":
+    "夜間に実行したルーティンの結果と費用を、チャンネルごとにもう一度まとめて投稿します。そのチャンネルにいる人には費用も見えます。",
+  "agent.routines.digest.hours": "まとめる時間",
+  "agent.routines.digest.hoursHint":
+    "終わる時刻に投稿します。タイムゾーンは{zone}です。",
+  "agent.routines.digest.starts_at": "まとめ始める時刻",
+  "agent.routines.digest.ends_at": "終わって投稿する時刻",
+  "agent.routines.digest.saved": "まとめの設定を保存しました。",
   "agent.routines.counts":
     "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",

@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
+import { callerFor } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  agentRoutineDigests,
+  memberships,
+  receipts,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { createPostgresAgentRoutineDigestStore } from "./routine-digest-settings.ts";
+
+const OFF = {
+  enabled: false,
+  starts_at: "20:00",
+  ends_at: "09:00",
+  time_zone: null,
+};
+const ON = {
+  enabled: true,
+  starts_at: "21:00",
+  ends_at: "08:30",
+  time_zone: "Asia/Seoul",
+};
+
+describe("an agent's overnight digest setting", () => {
+  let pool: PGlite;
+  let db: Database;
+  let workspaceId: string;
+  let otherWorkspaceId: string;
+  let adminId: string;
+  let agentId: string;
+
+  beforeEach(async () => {
+    pool = await migratedPGlite();
+    db = drizzle(pool, { schema }) as unknown as Database;
+    workspaceId = crypto.randomUUID();
+    otherWorkspaceId = crypto.randomUUID();
+    adminId = crypto.randomUUID();
+    agentId = crypto.randomUUID();
+    await db.insert(workspaces).values(
+      [workspaceId, otherWorkspaceId].map((id) => ({
+        id,
+        slug: id,
+        name: "workspace",
+        settings: {},
+      })),
+    );
+    // A second admin, so the first can be demoted: a workspace keeps one.
+    const keeperId = crypto.randomUUID();
+    for (const id of [adminId, keeperId]) {
+      await db
+        .insert(users)
+        .values({ id, email: `${id}@example.com`, displayName: "admin" });
+      await db
+        .insert(memberships)
+        .values({ workspaceId, userId: id, role: "admin" });
+    }
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "agent",
+      name: "agent",
+    });
+  });
+
+  afterEach(async () => {
+    await pool.close();
+  });
+
+  const store = () => createPostgresAgentRoutineDigestStore(db);
+  const change = (digest: typeof ON) => ({
+    workspaceId,
+    agentId,
+    digest,
+    principal: callerFor(
+      {
+        kind: "user",
+        id: adminId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    ),
+  });
+  const receiptResults = async () =>
+    (
+      await db
+        .select({ result: receipts.result })
+        .from(receipts)
+        .where(eq(receipts.operation, "set_agent_routine_digest"))
+        .orderBy(receipts.createdAt)
+    ).map(({ result }) => result);
+
+  test("off until saved; a change leaves a receipt with both, saving the same again none", async () => {
+    expect(await store().read(workspaceId, agentId)).toEqual(OFF);
+    for (let i = 0; i < 2; i += 1) {
+      expect(await store().set(change(ON))).toEqual({ outcome: "saved" });
+    }
+    expect(await store().read(workspaceId, agentId)).toEqual(ON);
+    const later = { ...ON, ends_at: "09:30" };
+    await store().set(change(later));
+    expect(await receiptResults()).toEqual([
+      { digest_before: OFF, digest_after: ON },
+      { digest_before: ON, digest_after: later },
+    ]);
+  });
+
+  test("hours that ended before a change are dealt with", async () => {
+    await store().set(change(ON));
+    const handled = async () =>
+      (
+        await db
+          .select({
+            now: sql<boolean>`${agentRoutineDigests.handledAt} > now() - interval '1 minute'`,
+          })
+          .from(agentRoutineDigests)
+      )[0]?.now;
+    expect(await handled()).toBe(true);
+    await db
+      .update(agentRoutineDigests)
+      .set({ handledAt: sql`now() - interval '1 day'` });
+    await store().set(change(ON));
+    expect(await handled()).toBe(false);
+    await store().set(change({ ...ON, ends_at: "09:30" }));
+    expect(await handled()).toBe(true);
+  });
+
+  test("[보안] another workspace neither reads nor changes it", async () => {
+    expect(await store().read(otherWorkspaceId, agentId)).toBeNull();
+    await db.insert(memberships).values({
+      workspaceId: otherWorkspaceId,
+      userId: adminId,
+      role: "admin",
+    });
+    expect(
+      await store().set({ ...change(ON), workspaceId: otherWorkspaceId }),
+    ).toEqual({ outcome: "not_found" });
+    expect(await store().read(workspaceId, agentId)).toEqual(OFF);
+  });
+
+  test("[보안] an admin who is one no more changes nothing", async () => {
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(
+        and(
+          eq(memberships.workspaceId, workspaceId),
+          eq(memberships.userId, adminId),
+        ),
+      );
+    expect(await store().set(change(ON))).toEqual({ outcome: "outranked" });
+    expect(await store().read(workspaceId, agentId)).toEqual(OFF);
+    expect(await receiptResults()).toEqual([]);
+  });
+});

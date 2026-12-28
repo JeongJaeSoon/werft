@@ -254,6 +254,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // An agent's overnight digest of its routines turned on or off, or its
+  // hours changed; the result holds the setting before and after.
+  "set_agent_routine_digest",
   // Whether a workspace's new agents start with the public package registries
   // on, changed; the result holds the value before and after.
   "set_new_agent_packages",

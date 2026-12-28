@@ -1,5 +1,6 @@
 import {
   type LookBackStopResult,
+  ROUTINE_DIGEST_MESSAGES,
   type RoutinePauseResult,
   type RoutineResumeResult,
   SLACK_INTERACTION_ACTIONS,
@@ -81,23 +82,27 @@ export const ROUTINE_PRESS_NOTICES = {
 };
 
 /**
- * A routine run's first line, the line of a routine that is paused, or that of
- * a look back (`stop`): the blocks that say it (Werft's grey line, or sections
- * when it is too long for one) and the [Pause], [Turn back on] or [Stop]
- * whoever presses asks for.
+ * A routine run's first line, the line of a routine that is paused, the one
+ * about work a run left undone (`continue`), or that of a look back (`stop`):
+ * the blocks that say it (Werft's grey line, or sections when it is too long
+ * for one) and the button whoever presses asks for.
  */
 export function slackRoutineRunBlocks(input: {
   locale: UserLocale;
-  /** The routine's or the look back's. */
+  /** The routine's, the run's to continue, or the look back's. */
   id: string;
   said: unknown[];
-  action: "pause" | "resume" | "stop";
+  action: "pause" | "resume" | "continue" | "stop";
 }): unknown[] {
   const value: SlackRoutineValue = { t: input.id };
   const messages = SLACK_NOTICE_MESSAGES[input.locale];
   const [label, action] = {
     pause: [messages.routinePause, SLACK_INTERACTION_ACTIONS.routinePause],
     resume: [messages.routineResume, SLACK_INTERACTION_ACTIONS.routineResume],
+    continue: [
+      ROUTINE_DIGEST_MESSAGES[input.locale].continue,
+      SLACK_INTERACTION_ACTIONS.routineContinue,
+    ],
     stop: [
       SLACK_SCHEDULED_LINE[input.locale].stopLookBack,
       SLACK_INTERACTION_ACTIONS.followUpStop,

@@ -755,6 +755,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/budget-limit",
         "/v1/agent-budgets",
         "/v1/agents/{id}/routines",
+        "/v1/agents/{id}/routine-digest",
         "/v1/agents/{id}/routines/preview",
         "/v1/routines/{id}",
         "/v1/routines/{id}/pause",

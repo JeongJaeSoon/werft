@@ -69,6 +69,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   followUpStop: "follow_up.stop",
   /**
+   * [Ask to continue] under a routine run that left work undone: the presser
+   * asks the run's session for it. Its value is a
+   * {@link slackRoutineValueSchema} naming the run.
+   */
+  routineContinue: "routine.continue",
+  /**
    * [Turn off] on the line telling a thread what its agent waits for. Its
    * value is a {@link slackWaitValueSchema}.
    */

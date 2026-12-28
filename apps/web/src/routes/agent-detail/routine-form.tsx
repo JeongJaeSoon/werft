@@ -91,7 +91,7 @@ interface Values {
   readonly tokenMax: string;
 }
 
-function browserZone(): string {
+export function browserZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 

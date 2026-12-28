@@ -399,6 +399,7 @@ export {
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
+export { createPostgresAgentRoutineDigestStore } from "./routines/routine-digest-settings.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -1265,6 +1266,11 @@ export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export {
+  routineContinueKey,
+  routineDigestKey,
+} from "./surface/routine-digest-rows.ts";
+export * from "./surface/routine-digests.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/scheduled-work.ts";

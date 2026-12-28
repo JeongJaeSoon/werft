@@ -109,7 +109,8 @@ export type SurfacePromptCard = {
  * line.
  * `routine_notice`: Werft's own line about a routine, with no AI line. A
  * run's first line names the routine (`body.routine_id`) and carries its
- * [Pause]; the others are grey lines with no button. A routine made in a
+ * [Pause]; an agent's digest is blocks (`body.blocks`) at a channel's top; the
+ * others are grey lines, with no button but `continue_run_id`'s. One made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top. Where a person asked in words
  * to stop or turn back on a routine or a look back, its line and button go in
@@ -562,6 +563,8 @@ export type SurfaceOutboxBody = {
   resume_routine_id?: string;
   /** On the `routine_notice` line of a look back: the one its [Stop] names. */
   stop_follow_up_id?: string;
+  /** On the line under a run that left work undone: the run its button names. */
+  continue_run_id?: string;
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.

@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  ROUTINE_DIGEST_MESSAGES,
   type RoutineRunOutcome,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -56,6 +57,21 @@ export const slackRoutineRunOver = (
     SLACK_NOTICE_MESSAGES[input.body.locale ?? DEFAULT_USER_LOCALE][
       ROUTINE_RUN_LINES[input.outcome]
     ],
+  );
+
+/**
+ * The line about work a run left undone, once someone asked to go on with it:
+ * who, where the button was.
+ */
+export const slackRoutineContinued = (
+  input: RoutineLine & { slackUserId: string },
+): DrawnLine =>
+  lineOver(
+    input,
+    "routine.continued",
+    ROUTINE_DIGEST_MESSAGES[input.body.locale ?? DEFAULT_USER_LOCALE].continued(
+      `<@${input.slackUserId}>`,
+    ),
   );
 
 /**

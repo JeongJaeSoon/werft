@@ -367,7 +367,9 @@ export function slackOutboxPresentation(
       ? (["pause", claim.body.routine_id] as const)
       : claim.body.resume_routine_id !== undefined
         ? (["resume", claim.body.resume_routine_id] as const)
-        : (["stop", claim.body.stop_follow_up_id] as const);
+        : claim.body.continue_run_id !== undefined
+          ? (["continue", claim.body.continue_run_id] as const)
+          : (["stop", claim.body.stop_follow_up_id] as const);
   if (claim.kind === "routine_notice" && id !== undefined) {
     const said = slackWerftSaid(
       claim.body.tells,
@@ -427,7 +429,8 @@ export function slackOutboxPresentation(
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(card, locale, label, foot),
-      fallback: claim.kind === "handoff_line",
+      fallback:
+        claim.kind === "handoff_line" || claim.kind === "routine_notice",
     };
   }
   const escaped = outboxEscaper(claim.body, guard);

@@ -582,6 +582,7 @@ function stage(
     pausedCauses: [] as (string | undefined)[],
     // How many proposals each pass asked to post; a pass where posting fails.
     postsAsked: [] as number[],
+    digestsAsked: [] as number[],
     postFails: false,
     /** The limit each pass judged runs with, in order. */
     judgesAsked: [] as number[],
@@ -842,6 +843,10 @@ function stage(
     },
     postLookAroundProposals: async (limit) => {
       world.postsAsked.push(limit);
+      if (world.postFails) throw new Error("the outbox is down");
+    },
+    postDigests: async (limit) => {
+      world.digestsAsked.push(limit);
       if (world.postFails) throw new Error("the outbox is down");
     },
     pausedMissed: async (paused, run, cause) => {
@@ -3039,7 +3044,7 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
 });
 
 describe("runRoutinePass, a look-around routine", () => {
-  test("each pass first asks for what look-around runs proposed to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
+  test("each pass first asks for what look-around runs proposed and the overnight digests to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
     const { world, pass } = lookAround();
     world.watched = marked(null);
     world.postFails = true;
@@ -3050,6 +3055,7 @@ describe("runRoutinePass, a look-around routine", () => {
     world.postFails = false;
     await pass(3);
     expect(world.postsAsked).toEqual([7, 3]);
+    expect(world.digestsAsked).toEqual([7, 3]);
   });
 
   test("in a private channel its run's session is the channel's members'", async () => {

@@ -37,6 +37,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { proposalsKey } from "./conversation-turn-detail.tsx";
+import { RoutineDigestSetting } from "./routine-digest.tsx";
 import { RoutineFormDialog } from "./routine-form.tsx";
 import { useSlackChannelNames } from "./slack/queries.ts";
 
@@ -263,6 +264,12 @@ export function RoutinesTab({
         <RoutineTable rows={rows} channelOf={channelOf} openOf={openOf} />
       )}
       <Text variant="sub">{t("agent.routines.hint")}</Text>
+      {manages && list.data ? (
+        <RoutineDigestSetting
+          agentId={agentId}
+          zones={rows.map((row) => row.time_zone)}
+        />
+      ) : null}
       {creating ? (
         <RoutineFormDialog
           agentId={agentId}

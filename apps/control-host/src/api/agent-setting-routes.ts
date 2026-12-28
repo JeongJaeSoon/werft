@@ -6,6 +6,7 @@ import {
   createPostgresAgentGitHubStore,
   createPostgresAgentProactiveStore,
   createPostgresAgentPublicWebReadStore,
+  createPostgresAgentRoutineDigestStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
@@ -33,6 +34,7 @@ import {
   createAgentEmergencyStopService,
   createAgentProactiveService,
   createAgentPublicWebReadService,
+  createAgentRoutineDigestService,
   createAgentWebSearchService,
   createDmSettingsService,
   createMemoryAccessService,
@@ -63,13 +65,14 @@ import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
  * conversations, its web search, its search of public channels, its public web
- * read, its routines, its emergency stop, its monthly budget, whether it
+ * read, its routines and their overnight digest, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
@@ -120,6 +123,10 @@ export function agentSettingRoutes(deps: {
   const publicWebRead = createAgentPublicWebReadService({
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
+  });
+  const routineDigest = createAgentRoutineDigestService({
+    authorization,
+    store: createPostgresAgentRoutineDigestStore(db),
   });
   const sharingOf = channelSharingNow({
     sharing: deps.channelSharing,
@@ -187,6 +194,7 @@ export function agentSettingRoutes(deps: {
     registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);
     registerRoutineRoutes(router, routines);
+    registerAgentRoutineDigestRoutes(router, routineDigest);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,
       logger,

@@ -258,8 +258,12 @@ describe("[보안] what a look-around says of other channels, as it is about to 
     });
   const fine: ChannelReadGate["recheck"] = async () => null;
 
-  test("a card and the post cards go under are posted where nobody is an outsider now, and not once one came in", async () => {
-    for (const kind of ["look_around_proposal", "look_around_post"] as const) {
+  test("a card, the post cards go under and an overnight digest are posted where nobody is an outsider now, and not once one came in", async () => {
+    for (const kind of [
+      "look_around_proposal",
+      "look_around_post",
+      "routine_notice",
+    ] as const) {
       const claimed = proposal({ kind });
       const asked: unknown[] = [];
       const sent = await drain(claimed, fine, async (place) => {

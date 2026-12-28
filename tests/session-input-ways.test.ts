@@ -18,6 +18,8 @@ const PLACES: Record<string, string[]> = {
   "packages/platform/src/conversations/task-proposal-start.ts": [JUDGED],
   // A routine's run into its thread's work.
   "packages/platform/src/routines/routine-pass.ts": [JUDGED],
+  // What a routine's run left undone, asked for by whoever pressed its button.
+  "apps/control-host/src/wiring/slack-run-continue.ts": [JUDGED],
   "packages/adapters/chat/slack/src/slack-session-handler.ts": [
     "createSlackCodeChannelInput is before it",
   ],

@@ -29,6 +29,9 @@ test("each outbox row that names no session is one of these", () => {
     [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
     [`${slack}/slack-publish-notice.ts`]: 2,
+    // Of runs everyone in the channel may read, judged as it is read, and
+    // dropped if an admin hides one before it goes.
+    [`${slack}/slack-routine-digest.ts`]: 1,
     [`${slack}/slack-shared-work.ts`]: 1,
     [`${slack}/slack-thread-claim.ts`]: 1,
     [`${slack}/slack-thread-commands.ts`]: 1,

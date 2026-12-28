@@ -359,6 +359,11 @@ export const SLACK_NOTICE_KINDS = {
   routineSkippedMakerUnseen: log("not_done"),
   routineRunInterrupted: turn("stopped"),
   routineRunTokenMax: turn("stopped"),
+  // The overnight digest is a card; its notice is only the row's name.
+  "routine.digest": log("note"),
+  "routine.not_done": turn("your_turn"),
+  "routine.continued": log("note"),
+  "routine.not_continued": own("not_done"),
   routineServerDown: log("not_done"),
   routineBudgetShort: log("not_done"),
   routineBudgetShortOnce: log("not_done"),

@@ -253,7 +253,7 @@ export function wireCodeChannelGate(
 }
 
 /** The same of an outbox row's channel, in its install's own team. */
-function wireOutboxOutsiders(
+export function wireOutboxOutsiders(
   deps: Parameters<typeof wireChannelReadAudience>[0],
 ): NonNullable<Parameters<typeof drainSlackOutbox>[0]["outsidersIn"]> {
   const audience = wireChannelReadAudience(deps);

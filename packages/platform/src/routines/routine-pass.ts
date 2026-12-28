@@ -404,6 +404,11 @@ export type RoutinePassDeps = {
    * once however often it is asked for.
    */
   postLookAroundProposals(limit: number): Promise<void>;
+  /**
+   * The overnight digests whose hours are over, and up to `limit` lines about
+   * work a run left undone: each written once however often it is asked for.
+   */
+  postDigests(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
@@ -1160,6 +1165,7 @@ export async function runRoutinePass(
   for (const [step, failure] of [
     [deps.judgeLookAroundRuns, "Look-around runs not judged"],
     [deps.postLookAroundProposals, "Look-around proposals not posted"],
+    [deps.postDigests, "Routine digests not posted"],
   ] as const) {
     try {
       await step(options.limit);
