@@ -203,9 +203,9 @@ test("[보안] a file is given to those who may read its session, and by that se
   readers = [PERSON];
   const { id } = await uploaded("mine");
   await taken(id);
-  expect((await download(id)).status).toBe(200);
   expect((await download(id, OTHER_SESSION)).status).toBe(404);
   expect((await download(HANDED, OTHER_SESSION)).status).toBe(404);
+  expect((await download(id)).status).toBe(200);
 
   const stranger = { Authorization: bearerFor(randomUUID()) };
   expect((await download(id, SESSION, stranger)).status).toBe(404);
