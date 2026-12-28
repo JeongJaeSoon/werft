@@ -3,6 +3,7 @@ import {
   GITHUB_REFUSAL_VALUES,
   PULL_REQUEST_REFUSAL_VALUES,
 } from "@werft-ai/contracts";
+import { wrongInputError } from "@werft-ai/contracts/agent-error";
 import {
   AuthorizationUndecidedError,
   SessionServiceError,
@@ -12,7 +13,7 @@ import {
   GitHubUnavailableError,
 } from "../../github/ports/github-gate.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
-import { toolErrorOf, wrongInputError } from "./tool-error.ts";
+import { toolErrorOf } from "./tool-error.ts";
 
 const PLACE = {
   consoleOrigin: "https://werft.example",

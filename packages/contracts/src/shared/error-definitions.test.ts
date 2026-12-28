@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_ONLY_ERROR_DEFINITIONS } from "./agent-error-rows.ts";
+import { AGENT_TOOL_ERROR_DEFINITIONS } from "./agent-tool-rows.ts";
 import { API_ERROR_CODE_VALUES, type ApiErrorCode } from "./error.ts";
 import {
   API_ERROR_DEFINITIONS,
@@ -64,7 +65,8 @@ describe("the codes no API answer has", () => {
   const internal = Object.entries(ERROR_DEFINITIONS).filter(
     ([code]) =>
       !(code in API_ERROR_DEFINITIONS) &&
-      !(code in AGENT_ONLY_ERROR_DEFINITIONS),
+      !(code in AGENT_ONLY_ERROR_DEFINITIONS) &&
+      !(code in AGENT_TOOL_ERROR_DEFINITIONS),
   );
 
   test("are these, with no status, and none of them is an API code", () => {

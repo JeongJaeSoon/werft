@@ -11,6 +11,7 @@ import {
   AGENT_NEXT_VALUES,
   AGENT_ONLY_ERROR_DEFINITIONS,
 } from "./agent-error-rows.ts";
+import { AGENT_TOOL_ERROR_DEFINITIONS } from "./agent-tool-rows.ts";
 import {
   API_ERROR_DEFINITIONS,
   ERROR_DEFINITIONS,
@@ -46,12 +47,13 @@ describe("what the table tells an agent", () => {
     ).toEqual([]);
   });
 
-  test("a code only an agent reads is no API code", () => {
-    expect(
-      Object.keys(AGENT_ONLY_ERROR_DEFINITIONS).filter(
-        (code) => code in API_ERROR_DEFINITIONS,
-      ),
-    ).toEqual([]);
+  test("a code only an agent reads is no API code, and is in the table once", () => {
+    const own = [
+      ...Object.keys(AGENT_ONLY_ERROR_DEFINITIONS),
+      ...Object.keys(AGENT_TOOL_ERROR_DEFINITIONS),
+    ];
+    expect(own.filter((code) => code in API_ERROR_DEFINITIONS)).toEqual([]);
+    expect(new Set(own).size).toBe(own.length);
   });
 
   test("every reason of the GitHub gate has a row", () => {

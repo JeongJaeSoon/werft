@@ -2030,6 +2030,7 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   open: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
+  consoleOrigin,
   listener,
 });
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });

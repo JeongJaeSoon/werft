@@ -30,19 +30,6 @@ const said = (error: AgentError, text: string | null | undefined) =>
 const text = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" ? String(value) : "";
 
-/** A call whose arguments are wrong: the first that is, and how. */
-export function wrongInputError(
-  issues: readonly { path: readonly PropertyKey[]; message: string }[],
-): AgentError {
-  const [issue] = issues;
-  const field = issue?.path.map(String).join(".") ?? "";
-  return agentError("BAD_REQUEST", {
-    fill: {
-      problem: `${field === "" ? "" : `\`${field}\`: `}${issue?.message ?? "It could not be read"}.`,
-    },
-  });
-}
-
 /** A switch of the agent's GitHub settings that also has a workspace side. */
 export type GitHubSwitch = "actions" | "workflows" | "review" | "merge";
 export type OffIn = "agent" | "ceiling" | "both";

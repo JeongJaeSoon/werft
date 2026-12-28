@@ -1,7 +1,5 @@
-import type {
-  ConversationScheduledWorkToolResponse,
-  ScheduledWorkRefusal,
-} from "@werft-ai/contracts";
+import type { ConversationScheduledWorkToolResponse } from "@werft-ai/contracts";
+import { refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 
 /** What the scheduled work tool tells the model it is for. */
 export const SCHEDULED_WORK_TOOL_DESCRIPTION = [
@@ -29,34 +27,10 @@ export const SCHEDULED_WORK_TOOL_INPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-// Said to the person in the reply: the reason, and what works instead.
-const REFUSED: Record<ScheduledWorkRefusal, string> = {
-  tool_not_allowed: "only a person's message in Slack may use it.",
-  not_channel_member:
-    "whether the person who asked is in this private channel could not be confirmed. Say so.",
-  person_unconfirmed:
-    "whether the person who asked is a member of this workspace could not be confirmed. Say so, and that they can ask again in a moment.",
-  shared_channel:
-    "this channel is shared with another organization. Say only that they can see it in a direct message with you: no name, time or person, nor whether there is any.",
-  not_found:
-    "nothing with that id may be told of here. List again; if it is not there, say that you cannot tell of everything here, not that there is none.",
-  account_not_linked:
-    "it was not stopped: the person who asked has not linked their Slack account to Werft. Say so, and that they can ask again once it is linked.",
-  no_right:
-    "it was not stopped: the person who asked may not stop it. Say so, and that whoever made it, the agent's managing team or an admin can.",
-  out_of_sight:
-    "it was not stopped: the person who asked for this reminder can no longer see you, or the channel it is in. Say so, and that nothing more is needed: if that is still so at its time, it is closed and you do not come back.",
-  already_stopped: "it is stopped already. Say so.",
-  already_on: "it is on already. Say so.",
-  unavailable:
-    "it could not be stopped just now. Say so, and that they can ask again in a moment.",
-  tool_call_limit: "this turn has no tool calls left. Go on without it.",
-};
-
 /** What the model is told of the control host's answer. */
 export function scheduledWorkToolAnswer(
   answer: ConversationScheduledWorkToolResponse | { outcome: "turn_not_held" },
-): { text: string; isError: boolean } {
+): ToolAnswer {
   switch (answer.outcome) {
     case "listed":
       return { text: answer.text, isError: false };
@@ -71,16 +45,7 @@ export function scheduledWorkToolAnswer(
         isError: false,
       };
     case "turn_not_held":
-      return {
-        text: "Refused (turn_not_held): this turn is over.",
-        isError: true,
-      };
-    case "refused": {
-      const why = (REFUSED as Partial<Record<string, string>>)[answer.reason];
-      return {
-        text: `Refused (${answer.reason})${why === undefined ? "; go on with what else this turn has." : `: ${why}`}`,
-        isError: true,
-      };
-    }
+    case "refused":
+      return refusedAnswer("scheduled_work", answer);
   }
 }

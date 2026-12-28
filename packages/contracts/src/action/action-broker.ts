@@ -7,13 +7,13 @@ export const agentErrorSchema = z
   .object({
     code: z.string(),
     message: z.string(),
-    who: z.string().optional(),
-    where: z.string().optional(),
-    reason: z.enum(["unknown", "withheld"]).optional(),
+    who: z.string().exactOptional(),
+    where: z.string().exactOptional(),
+    reason: z.enum(["unknown", "withheld"]).exactOptional(),
     next: z.enum(AGENT_NEXT_VALUES),
-    retry_after: z.union([z.number(), z.string()]).optional(),
-    outside_text: z.string().optional(),
-    id: z.string().optional(),
+    retry_after: z.union([z.number(), z.string()]).exactOptional(),
+    outside_text: z.string().exactOptional(),
+    id: z.string().exactOptional(),
   })
   .strict();
 

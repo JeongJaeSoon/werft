@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentErrorSchema } from "../action/action-broker.ts";
 import type { BindingListen } from "../agents/surfaces.ts";
 import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
 import { CHANNEL_READ_TOOL_VALUES } from "../domain/channel-reads.ts";
@@ -932,6 +933,8 @@ export type ConversationReadToolRequest = z.infer<
  * Why a read is refused: a read tool's reasons, and those a repository read
  * and a read of another channel add, as the conversations contract names
  * them. The last group is told only to a runtime that takes the channel tools.
+ * `error`, on this refusal and every other tool's, is what the model is told
+ * of it (conversationRefusalError); one from before it sends the reason alone.
  */
 const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
   ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
@@ -973,6 +976,7 @@ export const conversationReadToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.enum(READ_TOOL_RESPONSE_REFUSAL_VALUES),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1040,6 +1044,7 @@ export const conversationDecisionToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.enum(CONVERSATION_DECISION_TOOL_REFUSAL_VALUES),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1160,6 +1165,7 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
         /** With `too_far`: the latest time one may be set for now. */
         latest_at: timestampSchema.optional(),
         /** With `too_soon`: the earliest time one may be set for now. */
@@ -1204,6 +1210,7 @@ export const conversationWaitToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1278,6 +1285,7 @@ export const conversationScheduledWorkToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1315,6 +1323,7 @@ export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        error: agentErrorSchema.optional(),
       })
       .strict(),
   ],
@@ -1331,6 +1340,7 @@ export type ConversationHandoffToolResponse = z.infer<
 export const conversationToolRefusalReadSchema = z.object({
   outcome: z.literal("refused"),
   reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  error: agentErrorSchema.optional().catch(undefined),
 });
 export type ConversationToolRefusalRead = z.infer<
   typeof conversationToolRefusalReadSchema

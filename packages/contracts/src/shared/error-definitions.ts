@@ -2,6 +2,7 @@ import {
   AGENT_ONLY_ERROR_DEFINITIONS,
   type AgentTelling,
 } from "./agent-error-rows.ts";
+import { AGENT_TOOL_ERROR_DEFINITIONS } from "./agent-tool-rows.ts";
 import type { ApiErrorCode } from "./error.ts";
 
 /**
@@ -361,7 +362,9 @@ const PROVIDER_ERROR_DEFINITIONS = {
 
 export type InternalErrorCode = keyof typeof INTERNAL_ERROR_DEFINITIONS;
 export type ProviderErrorCode = keyof typeof PROVIDER_ERROR_DEFINITIONS;
-type AgentOnlyErrorCode = keyof typeof AGENT_ONLY_ERROR_DEFINITIONS;
+type AgentOnlyErrorCode =
+  | keyof typeof AGENT_ONLY_ERROR_DEFINITIONS
+  | keyof typeof AGENT_TOOL_ERROR_DEFINITIONS;
 export type ErrorCode =
   | ApiErrorCode
   | InternalErrorCode
@@ -373,6 +376,7 @@ const ROWS = {
   ...INTERNAL_ERROR_DEFINITIONS,
   ...PROVIDER_ERROR_DEFINITIONS,
   ...AGENT_ONLY_ERROR_DEFINITIONS,
+  ...AGENT_TOOL_ERROR_DEFINITIONS,
 };
 type Rows = typeof ROWS;
 

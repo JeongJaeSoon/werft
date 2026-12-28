@@ -9,6 +9,7 @@ import {
   CONVERSATION_WAIT_TOOL,
   conversationWaitToolArgsSchema,
 } from "@werft-ai/contracts/conversation-waits";
+import { errorOf, expectWrong } from "../testing/agent-errors.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 import { WAIT_TOOL_INPUT_SCHEMA, waitToolAnswer } from "./wait-tool.ts";
@@ -120,10 +121,7 @@ describe("the tool a conversation turn waits with", () => {
       ...ASKED,
       repository: "../elsewhere",
     });
-    expect(bad).toEqual({
-      text: "Not a valid wait_for call (repository); call it again with what it takes.",
-      isError: true,
-    });
+    expectWrong(bad, "repository");
     expect(calls).toEqual([]);
   });
 
@@ -148,32 +146,24 @@ describe("the tool a conversation turn waits with", () => {
     });
     t.hold("key-1", turn);
     const lost = await call(CONVERSATION_WAIT_TOOL, ASKED);
-    expect(lost.isError).toBe(true);
-    expect(lost.text).toContain("may not be waiting");
+    expect(errorOf(lost).code).toBe("call_unanswered");
   });
 
-  test("every refusal says why and what to tell the person; one of a later control host still reads as a refusal", () => {
+  test("every refusal says why; one of a later control host says that it cannot be told", () => {
+    const told = (reason: string) =>
+      errorOf(waitToolAnswer({ outcome: "refused", reason }));
     for (const reason of CONVERSATION_WAIT_REFUSAL_VALUES) {
-      const { text, isError } = waitToolAnswer({ outcome: "refused", reason });
-      expect([reason, isError]).toEqual([reason, true]);
-      expect(text).toStartWith(`Not waiting (${reason}): `);
+      expect([reason, told(reason).code]).not.toEqual([reason, "forbidden"]);
     }
-    expect(
-      waitToolAnswer({ outcome: "refused", reason: "dm_not_supported" }).text,
-    ).toContain("run it as a task");
-    expect(
-      waitToolAnswer({ outcome: "refused", reason: "other_thread" }).text,
-    ).toContain("they can ask you in that thread");
-    // Never told apart: the model must not say whether it exists.
-    expect(
-      waitToolAnswer({ outcome: "refused", reason: "not_readable" }).text,
-    ).toContain("not whether it exists");
-    expect(
-      waitToolAnswer({ outcome: "refused", reason: "a_later_reason" }),
-    ).toEqual({
-      text: "Not waiting (a_later_reason); go on with what else this turn has.",
-      isError: true,
+    expect(told("dm_not_supported").message).toContain("A task can wait");
+    // Never told apart: whether there is one is not said.
+    expect(told("not_readable").message).toContain("can be used from here");
+    expect(told("a_later_reason")).toMatchObject({
+      code: "forbidden",
+      reason: "withheld",
     });
-    expect(waitToolAnswer({ outcome: "turn_not_held" }).isError).toBe(true);
+    expect(errorOf(waitToolAnswer({ outcome: "turn_not_held" })).code).toBe(
+      "turn_over",
+    );
   });
 });

@@ -2,7 +2,7 @@ import {
   type ConversationWaitToolResponse,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
-import type { ConversationWaitRefusal } from "@werft-ai/contracts/conversation-waits";
+import { refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 
 /** What the wait tool tells the model it is for. */
 export const WAIT_TOOL_DESCRIPTION = [
@@ -46,45 +46,10 @@ export const WAIT_TOOL_INPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-const OUTSIDER =
-  "the person who asked is a guest or of another organization, so nothing is watched for them. Say so, and that a member of the workspace can ask for it.";
-
-// Said to the person in the reply: the reason, and what works instead.
-const REFUSED: Record<ConversationWaitRefusal, string> = {
-  tool_not_allowed:
-    "only a person's call, or a turn such a wait woke, may wait. Go on without it.",
-  dm_not_supported:
-    "a direct message cannot wait. Say so, and that they can ask you to run it as a task: the task waits and goes on by itself.",
-  account_not_linked:
-    "the person who asked has not linked their Werft account. Say so, and that they can ask again once it is linked.",
-  external_shared_channel:
-    "another organization shares this channel or is invited to it, so nothing is watched from it. Say so, and that they can ask in a channel of their own organization alone.",
-  guest_author: OUTSIDER,
-  external_author: OUTSIDER,
-  audience_unconfirmed:
-    "who can see this channel could not be checked just now. Say so, and that they can ask again in a moment.",
-  budget_refused:
-    "what you do by yourself is paid from your own monthly budget, and there is none left or none set. Say so, and that an admin can set it in the Werft console.",
-  repository_unclear:
-    "`repository` was left out, and you do not work in exactly one. Give its owner/name, or reply to ask which one.",
-  not_readable:
-    "there is no such pull request that you may read for this person here. Say only that you cannot see it, not whether it exists, and that an admin decides which repositories you work in.",
-  other_thread:
-    "only a reply in the thread you are in is waited for, not one in another thread or behind a link. Say so, and that they can ask you in that thread. To wait here, leave out `thread`.",
-  ci_read_disabled:
-    "reading CI results is turned off for you. Say so, and that an admin can turn it on in your GitHub settings.",
-  unavailable:
-    "GitHub could not be read just now. Say so, and that they can ask again in a moment.",
-  cancelled_by_person:
-    "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
-  past_end:
-    "the time to stop waiting has passed. Say how far it got, and that they can ask again.",
-};
-
 /** What the model is told of the control host's answer. */
 export function waitToolAnswer(
   answer: ConversationWaitToolResponse | { outcome: "turn_not_held" },
-): { text: string; isError: boolean } {
+): ToolAnswer {
   switch (answer.outcome) {
     case "waiting":
       return {
@@ -101,16 +66,7 @@ export function waitToolAnswer(
     case "none_set":
       return { text: "This thread was not waiting for that.", isError: false };
     case "turn_not_held":
-      return {
-        text: "Refused (turn_not_held): this turn is over.",
-        isError: true,
-      };
-    case "refused": {
-      const why = (REFUSED as Partial<Record<string, string>>)[answer.reason];
-      return {
-        text: `Not waiting (${answer.reason})${why === undefined ? "; go on with what else this turn has." : `: ${why}`}`,
-        isError: true,
-      };
-    }
+    case "refused":
+      return refusedAnswer("wait", answer);
   }
 }

@@ -2,7 +2,7 @@ import {
   type ConversationFollowUpToolResponse,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
-import type { FollowUpSetRefusal } from "@werft-ai/contracts/follow-ups";
+import { refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 
 /** What the follow-up tool tells the model it is for. */
 export const FOLLOW_UP_TOOL_DESCRIPTION = [
@@ -34,42 +34,10 @@ export const FOLLOW_UP_TOOL_INPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-const OUTSIDER =
-  "the person who asked is a guest or of another organization, so nothing is set for them. Say so, and that a member of the workspace can ask for it.";
-
-// Said to the person in the reply: the reason, and what works instead.
-const REFUSED: Record<FollowUpSetRefusal | "tool_call_limit", string> = {
-  tool_not_allowed:
-    "this turn may not set one. Do not say that you will come back.",
-  dm_not_supported:
-    "it works in a channel's thread only, not in a direct message. Say so, and that they can ask you in a channel.",
-  external_shared_channel:
-    "another organization shares this channel or is invited to it, so you do not come back to it by yourself. Say so, and that they can ask in a channel of their own organization alone.",
-  guest_author: OUTSIDER,
-  external_author: OUTSIDER,
-  audience_unconfirmed:
-    "who can see this channel could not be checked just now. Say so, and that they can ask again in a moment.",
-  budget_refused:
-    "what you do by yourself stops at 80% of your monthly budget, and that point is reached or no budget is set. Say so, and that an admin can raise it in the Werft console.",
-  waits_for_person:
-    "you came back here several times with no answer from a person, so the next one waits until a person turns it on. Do not say that you will come back.",
-  thread_quiet:
-    "no person has written in this thread for a week, so the next one waits until a person turns it on. Do not say that you will come back.",
-  cancelled_by_person:
-    "a person turned off the one that started this turn. Finish what you can now, and set no other unless a person asks.",
-  set_by_another:
-    "someone else asked for the reminder set in this thread, so it was neither changed nor taken back. Say that one is set here already, that they can ask you in a new thread for one of their own, and that the people who manage you or an admin can turn this one off. Only if they want this one stopped, use scheduled_work: it judges whether they may.",
-  too_far: "it is too far ahead.",
-  too_soon:
-    "a turn that a reminder started sets the next one an hour from now or later. If one more look is still needed, set it again with `after_minutes` 60 or more. When they asked for something again and again, such as every ten minutes, set no next one: draft a routine with propose_routine if you have it, else say in your reply that they can mention you to have you draft one.",
-  tool_call_limit:
-    "this turn has no tool calls left. Do not say that you will come back.",
-};
-
 /** What the model is told of the control host's answer. */
 export function followUpToolAnswer(
   answer: ConversationFollowUpToolResponse | { outcome: "turn_not_held" },
-): { text: string; isError: boolean } {
+): ToolAnswer {
   switch (answer.outcome) {
     case "set":
       return {
@@ -92,26 +60,7 @@ export function followUpToolAnswer(
     case "none_set":
       return { text: "None was set in this thread.", isError: false };
     case "turn_not_held":
-      return {
-        text: "Refused (turn_not_held): this turn is over.",
-        isError: true,
-      };
-    case "refused": {
-      const why = (REFUSED as Partial<Record<string, string>>)[answer.reason];
-      const bound =
-        answer.latest_at !== undefined
-          ? ` The latest it can be set for now is ${answer.latest_at}. Say so, and set none unless they want an earlier time.`
-          : answer.earliest_local !== undefined
-            ? ` The earliest it can be set for now is ${answer.earliest_local}.`
-            : "";
-      return {
-        text: `Not set (${answer.reason})${
-          why === undefined
-            ? "; do not say that you will come back."
-            : `: ${why}${bound}`
-        }`,
-        isError: true,
-      };
-    }
+    case "refused":
+      return refusedAnswer("follow_up", answer);
   }
 }

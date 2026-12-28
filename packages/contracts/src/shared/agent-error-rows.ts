@@ -108,7 +108,7 @@ type Row = {
   readonly agent: AgentTelling;
 };
 
-const told = <const Agent extends AgentTelling>(
+export const told = <const Agent extends AgentTelling>(
   category: Row["category"],
   agent: Agent,
 ) => ({ category, status: null, retryable: false, agent }) as const;
@@ -134,11 +134,11 @@ const inWorkspaceGitHub = <const Message extends string>(message: Message) =>
   });
 
 /** A call the agent can put right itself. */
-const fixable = <const Message extends string>(message: Message) =>
+export const fixable = <const Message extends string>(message: Message) =>
   told("invalid_request", { message, next: ["fix_call"], actor: "werft" });
 
 /** Not here, not now, and no other call changes it. */
-const final = <const Message extends string>(message: Message) =>
+export const final = <const Message extends string>(message: Message) =>
   told("forbidden", { message, next: ["stop"], actor: "werft" });
 
 /** Codes only an agent reads. None is ever the code of an API answer. */

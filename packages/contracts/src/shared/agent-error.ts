@@ -133,6 +133,19 @@ export function agentError<Code extends AgentErrorCode>(
   };
 }
 
+/** A call whose arguments are wrong: the first that is, and how. */
+export function wrongInputError(
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): AgentError {
+  const [issue] = issues;
+  const field = issue?.path.map(String).join(".") ?? "";
+  return agentError("BAD_REQUEST", {
+    fill: {
+      problem: `${field === "" ? "" : `\`${field}\`: `}${issue?.message ?? "It could not be read"}.`,
+    },
+  });
+}
+
 export const OUTSIDE_TEXT_MAX = 300;
 
 /**

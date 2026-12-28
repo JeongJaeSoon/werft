@@ -15,13 +15,13 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   COPIED_TEXT_RUN,
   type ConversationDecision,
-  type ConversationDecisionToolRefusal,
   type ConversationHandoffTool,
   type ConversationReadTool,
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
   conversationChannelReadSchema,
   conversationDecisionSchema,
+  conversationReadKind,
   copiesMessage,
   PROPOSAL_BODY_MAX,
   proposalSaysTooMuch,
@@ -33,6 +33,7 @@ import {
   scheduledWorkToolArgsSchema,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
+import { agentError, wrongInputError } from "@werft-ai/contracts/agent-error";
 import {
   CONVERSATION_WAIT_TOOL,
   conversationWaitToolArgsSchema,
@@ -56,6 +57,7 @@ import {
   SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
   scheduledWorkToolAnswer,
 } from "./scheduled-work-tool.ts";
+import { failed, refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 import type {
   ConversationActingTool,
   ConversationReadCall,
@@ -73,7 +75,7 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_thread:
     "Reads the Slack thread of this conversation's current topic, from its first message. Only this thread.",
   read_channel_summary:
-    "Reads the summary of this conversation's channel, as the agents in it keep it. Refused in a channel another organization shares or is invited to.",
+    "Reads the summary of this conversation's channel, as the agents in it keep it.",
   read_turns:
     "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given. Only this thread's in a channel another organization shares or is invited to.",
 };
@@ -110,32 +112,6 @@ export const CHANNEL_READ_TOOL_DESCRIPTIONS: Record<ChannelReadTool, string> = {
     "Searches the posts of this workspace's public channels, those you are not in too, the nearest first: for a question whose channel no one named, or one you are not in. `query` is what to look for, in the words a post would use. `channel` keeps to one channel, by its name, its id or its link. Read a channel you are in with read_channel first when you know which one it is, and search again only with a query that says something new. In all you write, your answer and a task's text alike, tell what you found in your own words: copy no part of a post, and give no link to one and no time of day of one. Where it was found is added under your answer for you: write no such line yourself.",
 };
 
-/** What the model does about a channel read refused. */
-const CHANNEL_READ_REFUSALS: Partial<Record<string, string>> = {
-  not_found:
-    "Refused (not_found). Tell the person that the channel cannot be found, and nothing more of it: not that it may be private, nor why.",
-  private_elsewhere:
-    "Refused (private_elsewhere). No public channel of that name can be read here. Tell the person that what is in other private channels is not dealt with in this place, and nothing more of it: not whether there is such a channel.",
-  not_in_channel:
-    "Refused (not_in_channel). You are not in that channel, so it was not read. Say so, and ask the person to invite you to it.",
-  outsiders_here:
-    "Refused (outsiders_here). A guest or someone of another organization is in this channel, or whether one is could not be told, so other channels are not read here. Say so.",
-  channel_off:
-    "Refused (channel_off). You are turned off in that channel, so it was not read. Say so.",
-  external_shared_channel:
-    "Refused (external_shared_channel). Another organization shares that channel, so it is not read. Say so.",
-  sharing_unconfirmed:
-    "Refused (sharing_unconfirmed). Whether another organization shares that channel could not be checked just now, so it was not read. Say so, and that they can ask again in a moment.",
-  unavailable:
-    "Refused (unavailable). The channel could not be read now. Say so if the answer needed it; do not try it again in this turn.",
-  search_off:
-    "Refused (search_off). Searching public channels is not open to this turn. Answer from the channels you are in; of one you are not in, ask the person to invite you to it.",
-  search_call_again:
-    "Refused (search_call_again). Slack lets you search only just after a person calls you, and not in this turn. Answer from the channels you are in, and say that you may not have found everything, and that they can call you again to have it searched. Do not search again in this turn.",
-  search_rate_limited:
-    "Refused (search_rate_limited). Slack's limit on searches was reached. Answer from what you found and from the channels you are in, and say that the limit kept you from finding everything. Do not search again in this turn.",
-};
-
 const ENDS_TURN =
   "Write `reason` in the language the thread is in: people read it in this conversation's record. It is this turn's one decision: call one decision tool once, then end the turn.";
 const WITHIN_REACH =
@@ -153,26 +129,6 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and your own work with find_work. \`body\` is what the thread is told: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, said politely and formally to a person who may start it, in the language the thread is in, as plain text with no **, ## or code fence. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. ${WITHIN_REACH} \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take: both go to the task after its \`goal\`, and only when this turn read something; none of it is posted, so repeat none of it in \`body\`. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
   introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Write \`title\` and \`goal\` as the name of a piece of work, not as a sentence, with no period at the end: in Korean end \`goal\` in "-기" ("링크가 열리는지 확인하고 결과 정리하기"), in Japanese in a plain verb ("リンクが開くか確認し、結果をまとめる"), in English start it with a verb ("Check that the links open and sum up the results"). Do not call the people here "the user". \`body\` stays in polite full sentences. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
   report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. Says why in \`reason\`. ${ENDS_TURN}`,
-};
-
-/** What the model does about a refusal it can mend. */
-const REFUSAL_FIXES: Partial<
-  Record<ConversationDecisionToolRefusal | "turn_not_held", string>
-> = {
-  unknown_repository:
-    " `repository` names no repository this agent may use, or more than one. Call list_repositories for its id, or without that tool give its owner/name, or leave `repository` out, and call again. For one of a routine's `sources`, reply to ask which repository.",
-  bad_schedule:
-    " The time zone is not known, or was left out and the person's profile gives none, or the schedule never runs from now. Reply to ask the person for what is missing.",
-  unknown_server:
-    " `server` names no workspace MCP server this agent has on. Reply to say so and ask which one, or call again without that place.",
-  look_around_not_here:
-    " A routine with `sources` is not started from this channel: another organization shares it or is invited to it, or you are no longer in it. Reply to say so.",
-  sharing_unconfirmed:
-    " Slack could not say whether another organization shares this channel, so a routine with `sources` is not started from it now. Reply to say that this could not be checked, and to ask again in a moment.",
-  results_in_thread:
-    " The person did not say where the results go, so they go to this thread. Call again with `results_in` `thread`; if `body` says where they go, it says this thread.",
-  results_in_channel:
-    " The person did not say where the results go, so each run's go to a new thread in this channel, not to this thread. Call again with `results_in` `channel`; if `body` says where they go, it says a new thread in this channel each run.",
 };
 
 /**
@@ -193,21 +149,22 @@ export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
 function foldProposal(
   input: Record<string, unknown>,
   read: boolean,
-):
-  | { decision: Record<string, unknown> }
-  | { notText: string }
-  | { notSent: string } {
+): { decision: Record<string, unknown> } | { wrong: ToolAnswer } {
   const { grounds, plan, ...decision } = input;
   const said = [grounds, plan];
   for (const [index, part] of said.entries()) {
     if (part !== undefined && typeof part !== "string") {
-      return { notText: PROPOSAL_FOLDED_FIELDS[index] ?? "input" };
+      const field = PROPOSAL_FOLDED_FIELDS[index] ?? "input";
+      return { wrong: wrongField(field, "it is not text") };
     }
   }
   const { body, goal } = decision;
   if (typeof body === "string" && proposalSaysTooMuch(body.trim())) {
     return {
-      notSent: `Not sent: \`body\` is all the thread is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`grounds\`, \`plan\` or \`goal\` and call propose_task again.`,
+      wrong: wrongField(
+        "body",
+        `it is all the thread is shown, one or two sentences on one line of at most ${PROPOSAL_BODY_MAX} characters. The rest goes in \`grounds\`, \`plan\` or \`goal\``,
+      ),
     };
   }
   if (!read || typeof goal !== "string" || goal.trim() === "") {
@@ -220,7 +177,10 @@ function foldProposal(
     .join("\n\n");
   return handed.length > TASK_INTERPRETATION_TEXT_MAX
     ? {
-        notSent: `Not sent: goal, grounds and plan come to ${handed.length} characters together, past the ${TASK_INTERPRETATION_TEXT_MAX} a task is given. Shorten grounds and plan and call propose_task again.`,
+        wrong: wrongField(
+          "goal",
+          `with \`grounds\` and \`plan\` it comes to ${handed.length} characters, past the ${TASK_INTERPRETATION_TEXT_MAX} a task is given`,
+        ),
       }
     : { decision: { ...decision, goal: handed } };
 }
@@ -457,19 +417,31 @@ export const CHANNEL_READ_INPUT_SCHEMAS: Record<
 };
 
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
-type Answer = { text: string; isError: boolean };
 
-/** A call the contract does not take: the fields at fault, never what was in them. */
-const invalidCall = (
-  tool: string,
-  paths: readonly (readonly PropertyKey[])[],
-): Answer => {
-  const fields = paths.map((path) => path.join(".")).filter((at) => at !== "");
-  return {
-    text: `Not a valid ${tool} call (${[...new Set(fields)].join(", ") || "input"}); call it again with what it takes.`,
-    isError: true,
-  };
-};
+const wrongField = (field: string, message: string): ToolAnswer =>
+  failed(wrongInputError([{ path: [field], message }]));
+
+/** Words sent back for the model to write itself: never the post it copied. */
+const copied = (field: string, post: string): ToolAnswer =>
+  wrongField(
+    field,
+    `it copies ${COPIED_TEXT_RUN} characters or more in a row of a post ${post}. It is taken in your own words, with no part of a post as it was written`,
+  );
+const FOUND = "search_channels found";
+
+const noTurn = (): ToolAnswer => failed(agentError("NO_TURN_YET"));
+
+/** A call whose answer did not come, and what the same call again does. */
+const unanswered = (
+  again: string,
+  next?: "retry_later" | "check_first",
+): ToolAnswer =>
+  failed(
+    agentError("CALL_UNANSWERED", {
+      ...(next === undefined ? {} : { next }),
+      fill: { again },
+    }),
+  );
 
 // How often a turn is asked to say in its own words what a search found.
 const COPY_REWRITES = 2;
@@ -674,11 +646,9 @@ export class ConversationTools {
     key: string,
     call: ConversationReadCall,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     return this.ask(turn, call, signal);
   }
 
@@ -694,13 +664,17 @@ export class ConversationTools {
     tool: ConversationRepositoryReadToolName | ChannelReadTool,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const parsed = schema.safeParse({ tool, args: input });
     if (!parsed.success) {
       return Promise.resolve(
-        invalidCall(
-          tool,
-          parsed.error.issues.map((issue) => issue.path.slice(1)),
+        failed(
+          wrongInputError(
+            parsed.error.issues.map(({ path, message }) => ({
+              path: path.slice(1),
+              message,
+            })),
+          ),
         ),
       );
     }
@@ -711,18 +685,11 @@ export class ConversationTools {
     key: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     const parsed = followUpToolArgsSchema.safeParse(input);
-    if (!parsed.success) {
-      return invalidCall(
-        FOLLOW_UP_TOOL,
-        parsed.error.issues.map((issue) => issue.path),
-      );
-    }
+    if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     const args = parsed.data;
     const told = this.told.get(key);
     // As a wait's note: it outlives the turn, and people see it.
@@ -731,20 +698,14 @@ export class ConversationTools {
       told !== undefined &&
       copiesMessage(args.note, told.found, told.said)
     ) {
-      return {
-        text: `Not set: \`note\` copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Write it in your own words and call ${FOLLOW_UP_TOOL} again.`,
-        isError: true,
-      };
+      return copied("note", FOUND);
     }
     try {
       return followUpToolAnswer(
         await this.source.followUpTool(turn, args, signal),
       );
     } catch {
-      return {
-        text: `The call did not arrive, so it may not be done; call ${FOLLOW_UP_TOOL} again.`,
-        isError: true,
-      };
+      return unanswered("The same call again leaves one reminder set.");
     }
   }
 
@@ -752,18 +713,11 @@ export class ConversationTools {
     key: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     const parsed = conversationWaitToolArgsSchema.safeParse(input);
-    if (!parsed.success) {
-      return invalidCall(
-        CONVERSATION_WAIT_TOOL,
-        parsed.error.issues.map((issue) => issue.path),
-      );
-    }
+    if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     const args = parsed.data;
     const told = this.told.get(key);
     // The note outlives the turn that was let search, and people see it.
@@ -772,18 +726,12 @@ export class ConversationTools {
       told !== undefined &&
       copiesMessage(args.note, told.found, told.said)
     ) {
-      return {
-        text: `Not waiting: \`note\` copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Write it in your own words and call ${CONVERSATION_WAIT_TOOL} again.`,
-        isError: true,
-      };
+      return copied("note", FOUND);
     }
     try {
       return waitToolAnswer(await this.source.waitTool(turn, args, signal));
     } catch {
-      return {
-        text: `The call did not arrive, so it may not be waiting; call ${CONVERSATION_WAIT_TOOL} again.`,
-        isError: true,
-      };
+      return unanswered("The same call again leaves one wait.");
     }
   }
 
@@ -791,18 +739,11 @@ export class ConversationTools {
     key: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     const parsed = scheduledWorkToolArgsSchema.safeParse(input);
-    if (!parsed.success) {
-      return invalidCall(
-        SCHEDULED_WORK_TOOL,
-        parsed.error.issues.map((issue) => issue.path),
-      );
-    }
+    if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     try {
       const answer = await this.source.scheduledWorkTool(
         turn,
@@ -815,10 +756,10 @@ export class ConversationTools {
       }
       return scheduledWorkToolAnswer(answer);
     } catch {
-      return {
-        text: `The call did not arrive, so what it asked may or may not be done; call ${SCHEDULED_WORK_TOOL} with list to see.`,
-        isError: true,
-      };
+      return unanswered(
+        "`action` `list` shows how it stands now.",
+        "check_first",
+      );
     }
   }
 
@@ -828,21 +769,16 @@ export class ConversationTools {
     tool: string,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     const told = this.told.get(key);
     // Another agent reads it, which was let search nothing.
     if (
       told !== undefined &&
       copiesMessage(wordsOf(JSON.stringify(args)), told.found, told.said)
     ) {
-      return {
-        text: `Not sent: it copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Say it in your own words and call ${tool} again.`,
-        isError: true,
-      };
+      return copied("message", FOUND);
     }
     try {
       const answer = await this.source.handoffTool(
@@ -854,17 +790,11 @@ export class ConversationTools {
         told?.said.push(answer.text);
         return { text: answer.text, isError: answer.is_error };
       }
-      const reason =
-        answer.outcome === "refused" ? answer.reason : "turn_not_held";
-      return {
-        text: `Refused (${reason}); go on with what else this turn has.`,
-        isError: true,
-      };
+      return refusedAnswer("handoff", answer);
     } catch {
-      return {
-        text: `The answer did not arrive, so it may not be done. Call ${tool} again with the same words: what was done already is not done twice.`,
-        isError: true,
-      };
+      return unanswered(
+        "What was done already is not done twice when the same words are sent again.",
+      );
     }
   }
 
@@ -872,15 +802,12 @@ export class ConversationTools {
     turn: HeldTurn,
     call: ConversationReadCall,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     let answer: Awaited<ReturnType<ConversationTurnSource["readTool"]>>;
     try {
       answer = await this.source.readTool(turn, call, signal);
     } catch {
-      return {
-        text: "The read did not arrive; go on without it.",
-        isError: true,
-      };
+      return unanswered("A read changes nothing.");
     }
     if (answer.outcome === "read") {
       // Kept only while the turn is held: a read that lands after it ended
@@ -901,15 +828,7 @@ export class ConversationTools {
       }
       return { text: answer.text, isError: false };
     }
-    const reason =
-      answer.outcome === "refused" ? answer.reason : "turn_not_held";
-    return {
-      text:
-        (call.tool === "read_channel" || call.tool === "search_channels"
-          ? CHANNEL_READ_REFUSALS[reason]
-          : null) ?? `Refused (${reason}); go on with what else this turn has.`,
-      isError: true,
-    };
+    return refusedAnswer(conversationReadKind(call.tool), answer);
   }
 
   private async decideFor(
@@ -917,33 +836,22 @@ export class ConversationTools {
     tool: ConversationTurnDecision,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<Answer> {
+  ): Promise<ToolAnswer> {
     const turn = this.held.get(key);
-    if (turn === undefined) {
-      return { text: "No turn is running in this session.", isError: true };
-    }
+    if (turn === undefined) return noTurn();
     if (this.decided.has(key) || this.deciding.has(key)) {
-      return {
-        text: "This turn has its decision already: end the turn now.",
-        isError: true,
-      };
+      return failed(agentError("TURN_DECIDED"));
     }
     const sent =
       tool === "propose_task"
         ? foldProposal(input, this.readFor.has(turn.turn_id))
         : { decision: input };
-    if ("notText" in sent) return invalidCall(tool, [[sent.notText]]);
-    if ("notSent" in sent) return { text: sent.notSent, isError: true };
+    if ("wrong" in sent) return sent.wrong;
     const parsed = conversationDecisionSchema.safeParse({
       ...sent.decision,
       tool,
     });
-    if (!parsed.success) {
-      return invalidCall(
-        tool,
-        parsed.error.issues.map((issue) => issue.path),
-      );
-    }
+    if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     let decision = parsed.data;
     const told = this.told.get(key);
     const copies = (said: string) =>
@@ -951,10 +859,10 @@ export class ConversationTools {
     if (told !== undefined && copies(wordsOf(JSON.stringify(decision)))) {
       told.copies += 1;
       if (told.copies <= COPY_REWRITES) {
-        return {
-          text: `Not sent: it copies ${COPIED_TEXT_RUN} characters or more in a row of a post ${this.reporting.has(key) ? "read_channel gave" : "search_channels found"}. Say what you found in your own words, with no part of a post as it was written, and call ${tool} again.`,
-          isError: true,
-        };
+        return copied(
+          tool,
+          this.reporting.has(key) ? "read_channel gave" : FOUND,
+        );
       }
       const reason = SEARCH_COPIED_REASON;
       if (decision.tool === "report_channel") {
@@ -976,10 +884,7 @@ export class ConversationTools {
     try {
       answer = await this.source.decisionTool(turn, decision, signal);
     } catch {
-      return {
-        text: "The decision did not arrive; call it again.",
-        isError: true,
-      };
+      return unanswered("A turn has one decision, however often it is sent.");
     } finally {
       this.deciding.delete(key);
     }
@@ -993,13 +898,6 @@ export class ConversationTools {
         isError: false,
       };
     }
-    const reason =
-      answer.outcome === "refused" ? answer.reason : "turn_not_held";
-    const fix =
-      (REFUSAL_FIXES as Partial<Record<string, string>>)[reason] ?? "";
-    return {
-      text: `Refused (${reason}); this is not the turn's decision.${fix}`,
-      isError: true,
-    };
+    return refusedAnswer("decision", answer);
   }
 }

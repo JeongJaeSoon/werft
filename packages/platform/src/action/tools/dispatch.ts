@@ -24,6 +24,7 @@ import {
   type AgentPlace,
   agentError,
   type PlainAgentErrorCode,
+  wrongInputError,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import {
@@ -47,7 +48,6 @@ import {
   type GitHubSwitch,
   switchOffError,
   toolErrorOf,
-  wrongInputError,
 } from "./tool-error.ts";
 
 const SWITCHES = ["actions", "workflows", "review", "merge"] as const;

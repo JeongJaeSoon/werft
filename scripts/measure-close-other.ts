@@ -54,13 +54,13 @@ import {
 import {
   type AgentError,
   agentError,
+  wrongInputError,
 } from "../packages/contracts/src/shared/agent-error.ts";
 import { SessionServiceError } from "../packages/platform/src/access-control/index.ts";
 import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
 import {
   switchOffError,
   toolErrorOf,
-  wrongInputError,
 } from "../packages/platform/src/action/tools/tool-error.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
 import {

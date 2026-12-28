@@ -14,6 +14,7 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
+import { errorOf, expectWrong } from "../testing/agent-errors.ts";
 import {
   CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
@@ -204,10 +205,9 @@ describe("ConversationTools", () => {
 
   test("a call goes for the turn holding its session, and none while no turn does", async () => {
     const { t, calls } = tools(() => ({ outcome: "read", text: '{"read":1}' }));
-    expect(await callOf(t, "key-1", "read_turns")).toEqual({
-      text: "No turn is running in this session.",
-      isError: true,
-    });
+    expect(errorOf(await callOf(t, "key-1", "read_turns")).code).toBe(
+      "no_turn_yet",
+    );
     t.hold("key-1", turn);
     // Another session's tools do not reach this session's turn.
     expect((await callOf(t, "key-2", "read_turns")).isError).toBe(true);
@@ -221,29 +221,43 @@ describe("ConversationTools", () => {
   });
 
   test("a refusal, a turn no longer held, or an answer that did not arrive is an error the model goes on from", async () => {
-    for (const [answer, text] of [
+    for (const [answer, code, next] of [
       [
         () => ({ outcome: "refused", reason: "thread_read_limit" }) as const,
-        "Refused (thread_read_limit); go on with what else this turn has.",
+        "thread_reads_used",
+        "stop",
       ],
-      [
-        () => ({ outcome: "turn_not_held" }) as const,
-        "Refused (turn_not_held); go on with what else this turn has.",
-      ],
+      [() => ({ outcome: "turn_not_held" }) as const, "turn_over", "stop"],
       [
         () => {
           throw new Error("503 with a body that quotes a request");
         },
-        "The read did not arrive; go on without it.",
+        "call_unanswered",
+        "retry_later",
       ],
     ] as const) {
       const { t } = tools(answer);
       t.hold("key-1", turn);
-      expect(await callOf(t, "key-1", "read_thread")).toEqual({
-        text,
-        isError: true,
-      });
+      const read = await callOf(t, "key-1", "read_thread");
+      expect(errorOf(read)).toMatchObject({ code, next });
+      expect(read.text).not.toContain("503");
     }
+  });
+
+  test("a refusal that came with its error is told as the control host words it", async () => {
+    const error = {
+      code: "a_later_code",
+      message: "Something this release has no words for.",
+      next: "ask_person",
+      who: "an admin",
+    } as const;
+    const { t } = tools(() => ({
+      outcome: "refused",
+      reason: "a_later_reason",
+      error,
+    }));
+    t.hold("key-1", turn);
+    expect(errorOf(await callOf(t, "key-1", "read_thread"))).toEqual(error);
   });
 
   test("the first decision the control host accepts is the turn's, and another is refused here", async () => {
@@ -307,24 +321,20 @@ describe("ConversationTools", () => {
       expect(answer.text).not.toContain("a field reply takes");
     }
     expect(decisions).toEqual([]);
-    expect(
-      await callOf(t, "key-1", "spawn_task", {
-        goal: "g",
-        done_when: "d",
-        reason: "r",
-      }),
-    ).toEqual({
-      text: "Refused (tool_not_allowed); this is not the turn's decision.",
-      isError: true,
+    const refused = await callOf(t, "key-1", "spawn_task", {
+      goal: "g",
+      done_when: "d",
+      reason: "r",
     });
+    expect(errorOf(refused).code).toBe("tool_not_in_turn");
     expect(t.decision("key-1")).toBeUndefined();
   });
 
-  test("a look-around the control host refuses is not the turn's decision, and sends the model back to the person", async () => {
-    for (const reason of [
-      "unknown_server",
-      "look_around_not_here",
-      "sharing_unconfirmed",
+  test("a look-around the control host refuses is not the turn's decision, and is told why", async () => {
+    for (const [reason, code, next] of [
+      ["unknown_server", "mcp_server_unknown", "ask_person"],
+      ["look_around_not_here", "look_around_not_here", "ask_person"],
+      ["sharing_unconfirmed", "audience_unconfirmed", "retry_later"],
     ] as const) {
       const { t, decisions } = tools(
         () => ({ outcome: "read", text: "{}" }),
@@ -345,8 +355,7 @@ describe("ConversationTools", () => {
         reason: "asked to keep an eye on the tracker",
       };
       const answer = await callOf(t, "key-1", "propose_routine", routine);
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toContain("Reply to say");
+      expect(errorOf(answer)).toMatchObject({ code, next });
       expect(decisions).toEqual([
         { turn, decision: { tool: "propose_routine", ...routine } },
       ] as never);
@@ -355,11 +364,11 @@ describe("ConversationTools", () => {
   });
 
   test.each([
-    ["results_in_thread", "`results_in` `thread`", "it says this thread"],
+    ["results_in_thread", "`results_in` `thread`", "they go to this thread"],
     [
       "results_in_channel",
       "`results_in` `channel`",
-      "a new thread in this channel each run",
+      "a new thread in this channel for each run",
     ],
   ] as const)(
     "a routine whose asker named no place for its results is told it: %s",
@@ -377,9 +386,10 @@ describe("ConversationTools", () => {
         results_in: "unsaid",
         reason: "asked for a report every morning",
       });
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toContain(`Call again with ${again}`);
-      expect(answer.text).toContain(words);
+      const { next, message } = errorOf(answer);
+      expect(next).toBe("fix_call");
+      expect(message).toContain(again);
+      expect(message).toContain(words);
       expect(t.decision("key-1")).toBeUndefined();
     },
   );
@@ -524,8 +534,10 @@ describe("a proposal's grounds and plan", () => {
       ...prepared,
       plan: long,
     });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("Shorten grounds and plan");
+    expect(errorOf(refused)).toMatchObject({
+      next: "fix_call",
+      message: expect.stringContaining("`grounds` and `plan`"),
+    });
     expect(refused.text).not.toContain(long);
     expect(decisions).toEqual([]);
     // Shortened, it goes in the same turn.
@@ -543,10 +555,7 @@ describe("a proposal's grounds and plan", () => {
       ...prepared,
       plan: ["step"],
     });
-    expect(answer).toEqual({
-      text: "Not a valid propose_task call (plan); call it again with what it takes.",
-      isError: true,
-    });
+    expectWrong(answer, "plan");
     expect(decisions).toEqual([]);
   });
 
@@ -662,8 +671,7 @@ describe("a proposal's words on its card", () => {
         ...proposal,
         body,
       });
-      expect(refused.isError).toBe(true);
-      expect(refused.text).toStartWith("Not sent: `body`");
+      expectWrong(refused, "body");
       expect(refused.text).not.toContain(body);
       expect(decisions).toEqual([]);
       const said = await callOf(t, "key-1", "propose_task", {
@@ -779,15 +787,13 @@ describe("a session's channel read tools", () => {
       text: "posts",
       isError: false,
     });
-    expect((await channelCallOf(t, { channel: "" })).text).toStartWith(
-      "Not a valid read_channel call (channel)",
-    );
+    expectWrong(await channelCallOf(t, { channel: "" }), "channel");
     expect(calls).toEqual([
       { turn, tool: "read_channel", args: { channel: "support" } },
     ]);
   });
 
-  test("[보안] a refusal tells the model what to say, and of a channel it may not tell of, nothing of why", async () => {
+  test("[보안] a refusal says why, and of a channel it may not tell of, nothing of why", async () => {
     let reason = "not_found";
     const { t } = tools(
       () => ({ outcome: "refused", reason }) as unknown as Answer,
@@ -795,22 +801,23 @@ describe("a session's channel read tools", () => {
     t.hold("key-1", turn);
     const said = async (next: string) => {
       reason = next;
-      const answer = await channelCallOf(t, { channel: "support" });
-      expect(answer.isError).toBe(true);
-      return answer.text;
+      return errorOf(await channelCallOf(t, { channel: "support" }));
     };
-    expect(await said("not_in_channel")).toContain("invite");
-    expect(await said("not_found")).toContain("cannot be found");
-    expect(await said("private_elsewhere")).toContain(
-      "is not dealt with in this place",
+    expect((await said("not_in_channel")).message).toContain("invite");
+    expect((await said("not_found")).message).toContain(
+      "That is all that can be told of it.",
     );
-    expect(await said("a_later_reason")).toBe(
-      "Refused (a_later_reason); go on with what else this turn has.",
+    expect((await said("private_elsewhere")).message).toContain(
+      "whether there is such a channel is not said",
     );
-    // Another tool refused for a reason of the same name speaks of no channel.
-    reason = "unavailable";
-    expect((await callOf(t, "key-1", "read_thread")).text).toBe(
-      "Refused (unavailable); go on with what else this turn has.",
+    expect(await said("a_later_reason")).toMatchObject({
+      code: "forbidden",
+      reason: "withheld",
+    });
+    // The same reason of another tool is of what that one reads.
+    expect((await said("unavailable")).code).toBe("channel_not_read");
+    expect(errorOf(await callOf(t, "key-1", "read_thread")).code).toBe(
+      "thread_not_read",
     );
   });
 
@@ -926,7 +933,7 @@ describe("[보안] a decision that copies a post a search found", () => {
       const { t, call, decisions } = searched();
       t.hold("key-1", turn);
       await call("search_channels", find);
-      expect((await call(tool, input)).text).toStartWith("Not sent");
+      expect((await call(tool, input)).text).toContain("in your own words");
       await call(tool, input);
       await call(tool, input);
       expect(decisions).toEqual([
@@ -1200,8 +1207,7 @@ describe("a session's repository read tools", () => {
         }).success,
       ).toBe(false);
       const answer = await repositoryCallOf(t, "read_ci_status", input);
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toStartWith("Not a valid read_ci_status call (");
+      expect(errorOf(answer).code).toBe("bad_request");
     }
     expect(calls).toEqual([]);
   });
@@ -1214,23 +1220,17 @@ describe("a session's repository read tools", () => {
       repository: "billing",
       path: climbing,
     });
-    expect(answer).toEqual({
-      text: "Not a valid read_repository_file call (path); call it again with what it takes.",
-      isError: true,
-    });
+    expectWrong(answer, "path");
     expect(answer.text).not.toContain(climbing);
     const extra = await repositoryCallOf(t, "read_pull_request", {
       repository: "billing",
       number: 0,
     });
-    expect(extra).toEqual({
-      text: "Not a valid read_pull_request call (number); call it again with what it takes.",
-      isError: true,
-    });
+    expectWrong(extra, "number");
     expect(calls).toEqual([]);
   });
 
-  test("a repository read is sent with its arguments for the held turn, and a refusal reads as go on with what this turn has", async () => {
+  test("a repository read is sent with its arguments for the held turn, and a refusal says why", async () => {
     let answer: Answer = { outcome: "read", text: '{"read":"file"}' };
     const { t, calls } = tools(() => answer);
     const args = { repository: "billing", path: "src/retry.ts", from_line: 40 };
@@ -1251,10 +1251,9 @@ describe("a session's repository read tools", () => {
       { turn, tool: "list_repositories", args: {} },
     ]);
     answer = { outcome: "refused", reason: "private_repository" };
-    expect(await repositoryCallOf(t, "read_repository_file", args)).toEqual({
-      text: "Refused (private_repository); go on with what else this turn has.",
-      isError: true,
-    });
+    expect(
+      errorOf(await repositoryCallOf(t, "read_repository_file", args)).code,
+    ).toBe("repository_not_public");
   });
 
   test("a repository read answered with data grounds a proposal's plan; a refused one does not", async () => {
