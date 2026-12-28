@@ -2,12 +2,15 @@ import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
   SAVES_FAILING_OUTCOME,
+  type SaveBlock,
+  type SaveBlockKind,
   slackDateTime,
   slackEscaped,
   type UnconfirmedWork,
   type UnsavedLeftFor,
   type UserLocale,
 } from "@werft-ai/contracts";
+import { saveBlockSaid } from "./save-block-notice.ts";
 
 type Stretch = { pointerRevision: number | null; unsavedTurn: number | null };
 
@@ -28,21 +31,86 @@ export function notSavedDedupeKey(
   return `checkpoint-not-saved:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
 }
 
-const NOT_SAVED_COPY: Record<UserLocale, (pushable: boolean) => string> = {
-  ko: (pushable) =>
-    `작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 ${pushable ? "GitHub에 올리거나 " : ""}여기에 보내 달라고 말해 주세요.`,
-  ja: (pushable) =>
-    `現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐ${pushable ? "GitHubにプッシュするか、" : ""}ここに投稿するよう伝えてください。`,
-  en: (pushable) =>
-    `I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to ${pushable ? "push it to GitHub or " : ""}post it here now.`,
+/**
+ * Why saves fail and what to do about it, ` ` before it in languages that
+ * space sentences. A cause nobody knows is said to be unknown.
+ */
+function causeSaid(
+  locale: UserLocale | null | undefined,
+  block: SaveBlock | null,
+): string {
+  const { why, todo } = saveBlockSaid(
+    locale,
+    block ?? { kind: "unknown", path: null },
+  );
+  return (locale ?? DEFAULT_USER_LOCALE) === "ja"
+    ? `${why}${todo}`
+    : ` ${why} ${todo}`;
+}
+
+/** Causes in what a push of the session's repository would not hold either. */
+const NOT_BY_PUSH: ReadonlySet<SaveBlockKind> = new Set([
+  "submodule_changed",
+  "submodule_unpushed",
+  "submodule_remote_silent",
+  "submodule_moved",
+  "submodule_folder",
+  "nested_repository",
+  "merge_conflict",
+  "git_setup",
+  "too_large",
+  "git_limit",
+]);
+const pushHelps = (pushable: boolean, block: SaveBlock | null): boolean =>
+  pushable && (block === null || !NOT_BY_PUSH.has(block.kind));
+
+const NOT_SAVED_COPY: Record<
+  UserLocale,
+  (pushable: boolean, cause: string) => string
+> = {
+  ko: (pushable, cause) =>
+    `작업을 저장하지 못하고 있어요.${cause} 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 ${pushable ? "GitHub에 올리거나 " : ""}여기에 보내 달라고 말해 주세요.`,
+  ja: (pushable, cause) =>
+    `現在、作業を保存できていません。${cause}引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐ${pushable ? "GitHubにプッシュするか、" : ""}ここに投稿するよう伝えてください。`,
+  en: (pushable, cause) =>
+    `I can't save this work right now.${cause} I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to ${pushable ? "push it to GitHub or " : ""}post it here now.`,
 };
 
 /** What the thread hears while its worker stays and keeps trying to save. */
 export function notSavedNoticeText(
   locale: UserLocale | null | undefined,
   pushable: boolean,
+  block: SaveBlock | null,
 ): string {
-  return NOT_SAVED_COPY[locale ?? DEFAULT_USER_LOCALE](pushable);
+  return NOT_SAVED_COPY[locale ?? DEFAULT_USER_LOCALE](
+    pushHelps(pushable, block),
+    causeSaid(locale, block),
+  );
+}
+
+/** One post per cause in a stretch, for one found after its first line. */
+export function saveCauseDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  stretch: Stretch,
+  { kind, path }: SaveBlock,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-cause:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${kind}:${path ?? ""}:${sessionLinkId}`;
+}
+
+const CAUSE_COPY: Record<UserLocale, string> = {
+  ko: "아직 저장하지 못하고 있는데, 이번에는 까닭이 달라요.",
+  ja: "まだ保存できていませんが、今回は理由が違います。",
+  en: "I still can't save this work, now for another reason.",
+};
+
+/** What the thread hears once something else keeps the work from being saved. */
+export function saveCauseNoticeText(
+  locale: UserLocale | null | undefined,
+  block: SaveBlock,
+): string {
+  return `${CAUSE_COPY[locale ?? DEFAULT_USER_LOCALE]}${causeSaid(locale, block)}`;
 }
 
 /** One post per stretch of failing saves (`FailingSaves`). */
@@ -55,13 +123,16 @@ export function savesFailingDedupeKey(
   return `checkpoint-failing:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
 }
 
-const FAILING_COPY: Record<UserLocale, (pushable: boolean) => string> = {
-  ko: (pushable) =>
-    `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko}${pushable ? " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요." : ""}`,
-  ja: (pushable) =>
-    `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。" : ""}`,
-  en: (pushable) =>
-    `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en}${pushable ? " If there are changes you need to keep, ask me to push them to GitHub now." : ""}`,
+const FAILING_COPY: Record<
+  UserLocale,
+  (pushable: boolean, cause: string) => string
+> = {
+  ko: (pushable, cause) =>
+    `이 작업에서 바꾼 것을 저장하지 못하고 있어요.${cause} ${SAVES_FAILING_OUTCOME.ko}${pushable ? " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요." : ""}`,
+  ja: (pushable, cause) =>
+    `この作業で変更した内容を保存できていません。${cause}${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。" : ""}`,
+  en: (pushable, cause) =>
+    `I can't save what changed in this work.${cause} ${SAVES_FAILING_OUTCOME.en}${pushable ? " If there are changes you need to keep, ask me to push them to GitHub now." : ""}`,
 };
 
 /**
@@ -71,8 +142,12 @@ const FAILING_COPY: Record<UserLocale, (pushable: boolean) => string> = {
 export function savesFailingNoticeText(
   locale: UserLocale | null | undefined,
   pushable: boolean,
+  block: SaveBlock | null,
 ): string {
-  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE](pushable);
+  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE](
+    pushHelps(pushable, block),
+    causeSaid(locale, block),
+  );
 }
 
 /** One post per turn the work was given up through. */

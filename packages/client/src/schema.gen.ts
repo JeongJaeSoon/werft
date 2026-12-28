@@ -13250,6 +13250,10 @@ export interface components {
             last_completed_turn_id: string | null;
             last_checkpointed_turn_id: string | null;
             checkpoint_pending_reason: string | null;
+            checkpoint_pending_cause?: {
+                kind: string;
+                path: string | null;
+            } | null;
             checkpoint_fallback_revision: number | null;
             context_reset_turn_id: string | null;
         };

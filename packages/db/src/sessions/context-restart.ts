@@ -72,6 +72,7 @@ export async function retireContext(
     contextResetCheckpointRevision:
       session.checkpointRevision ?? session.contextResetCheckpointRevision,
     checkpointPendingReason: null,
+    checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     // A fallback base is at or below the retired pointer, so it goes with it.
     checkpointFallbackRevision: null,

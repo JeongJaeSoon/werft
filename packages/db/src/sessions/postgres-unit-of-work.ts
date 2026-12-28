@@ -184,6 +184,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { saveBlockOfRow } from "./save-block-row.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
 import {
   carriedTurnViews,
@@ -1665,6 +1666,7 @@ export function createPostgresSessionReader(
                 sessionId,
                 row.checkpointPendingReason,
               ),
+              pendingCause: saveBlockOfRow(row),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
             task:

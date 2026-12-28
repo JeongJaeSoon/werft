@@ -373,6 +373,14 @@ export const sessionDurabilitySchema = z.object({
   last_completed_turn_id: turnIdSchema.nullable(),
   last_checkpointed_turn_id: turnIdSchema.nullable(),
   checkpoint_pending_reason: z.string().min(1).nullable(),
+  // What keeps the work from being saved, where the reason has a cause:
+  // `kind` is one of SAVE_BLOCK_KINDS or a later one, `unknown` where nobody
+  // knows, and `path` the submodule or file it is about, null where there is
+  // none or its name may not be shown. An older API leaves it out.
+  checkpoint_pending_cause: z
+    .object({ kind: z.string().min(1), path: z.string().nullable() })
+    .nullable()
+    .optional(),
   // The earlier revision the session was last restored from because the
   // checkpoint at checkpoint_revision was damaged. While set, the
   // session holds that revision's state and has lost what the newer ones

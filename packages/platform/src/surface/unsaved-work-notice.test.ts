@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
-import { slackDateTime, UNSAVED_LEFT_FOR } from "@werft-ai/contracts";
+import {
+  SAVE_BLOCK_KINDS,
+  type SaveBlockKind,
+  slackDateTime,
+  UNSAVED_LEFT_FOR,
+} from "@werft-ai/contracts";
+import { saveBlockSaid } from "./save-block-notice.ts";
 import {
   notSavedNoticeText,
+  saveCauseNoticeText,
   savesFailingNoticeText,
   unsavedWorkNoticeText,
 } from "./unsaved-work-notice.ts";
@@ -33,9 +40,81 @@ test.each(["ko", "ja", "en"] as const)(
   "in %s, a push to GitHub is advised only where one can keep the work",
   (locale) => {
     for (const text of [notSavedNoticeText, savesFailingNoticeText]) {
-      expect(text(locale, true)).toContain("GitHub");
-      expect(text(locale, false)).not.toContain("GitHub");
+      expect(text(locale, true, null)).toContain("GitHub");
+      expect(text(locale, false, null)).not.toContain("GitHub");
+      expect(
+        SAVE_BLOCK_KINDS.filter((kind) =>
+          text(locale, true, { kind, path: null }).includes("GitHub"),
+        ),
+      ).toEqual([
+        "file_rewritten",
+        "file_name",
+        "file_type",
+        "changing",
+        "program_running",
+        "storage",
+        "unknown",
+      ]);
     }
+  },
+);
+
+/** Who can do something about each cause: what is advised names no one else. */
+const WHO = {
+  submodule_changed: "agent",
+  submodule_unpushed: "agent",
+  submodule_remote_silent: "admin",
+  submodule_moved: "agent",
+  submodule_folder: "agent",
+  nested_repository: "agent",
+  merge_conflict: "agent",
+  git_setup: "agent",
+  file_rewritten: "agent",
+  file_name: "agent",
+  file_type: "agent",
+  changing: "agent",
+  program_running: "agent",
+  too_large: "agent",
+  git_limit: "agent",
+  storage: "operator",
+  unknown: "operator",
+} as const satisfies Record<SaveBlockKind, "agent" | "admin" | "operator">;
+
+test.each([
+  ["ko", { agent: "말해 주세요", admin: "어드민", operator: "운영하는 분" }],
+  ["ja", { agent: "伝えてください", admin: "管理者", operator: "運用担当者" }],
+  ["en", { agent: "ask me", admin: "admin", operator: "people who run" }],
+] as const)(
+  "in %s, each cause says what it is and who can do what about it",
+  (locale, words) => {
+    const said = SAVE_BLOCK_KINDS.map((kind) => {
+      const { why, todo } = saveBlockSaid(locale, { kind, path: "vendor/lib" });
+      const advised = Object.entries(words).flatMap(([who, word]) =>
+        todo.toLowerCase().includes(word) ? [who] : [],
+      );
+      expect([kind, advised]).toEqual([kind, [WHO[kind]]]);
+      expect(why + todo).not.toMatch(/[{}]/);
+      expect(
+        saveBlockSaid(locale, { kind, path: null }).why + todo,
+      ).not.toMatch(/[{}`]/);
+      for (const text of [
+        notSavedNoticeText(locale, true, { kind, path: "vendor/lib" }),
+        savesFailingNoticeText(locale, true, { kind, path: "vendor/lib" }),
+        saveCauseNoticeText(locale, { kind, path: "vendor/lib" }),
+      ]) {
+        expect(text).toContain(why);
+        expect(text).toContain(todo);
+        expect(text).not.toContain("  ");
+      }
+      return why;
+    });
+    expect(new Set(said).size).toBe(SAVE_BLOCK_KINDS.length);
+    for (const index of [0, 1, 2])
+      expect(said[index]).toContain("`vendor/lib`");
+    // With no cause known, none is made up.
+    expect(notSavedNoticeText(locale, true, null)).toBe(
+      notSavedNoticeText(locale, true, { kind: "unknown", path: null }),
+    );
   },
 );
 

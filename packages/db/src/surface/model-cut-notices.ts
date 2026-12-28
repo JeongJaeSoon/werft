@@ -5,6 +5,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SaveBlock,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeName,
   type StashLeftOut,
@@ -39,6 +40,8 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  saveCauseDedupeKey,
+  saveCauseNoticeText,
   savesFailingDedupeKey,
   savesFailingNoticeText,
   seatStopDedupeKey,
@@ -422,6 +425,7 @@ export async function tellNotSaved(
     sessionId: string;
     tooLarge: boolean;
     pushable: boolean;
+    block: SaveBlock | null;
   },
 ): Promise<void> {
   const { sessionId } = input;
@@ -449,8 +453,28 @@ export async function tellNotSaved(
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
     tells: "save.failing",
-    text: (locale) => notSavedNoticeText(locale, input.pushable),
+    text: (locale) => notSavedNoticeText(locale, input.pushable, input.block),
     dedupeKey,
+  });
+}
+
+/** The thread that was told saves fail hears of another cause of it. */
+export function tellSaveCause(
+  tx: Database,
+  input: FailingSaves & { sessionId: string; block: SaveBlock },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    tells: "save.failing",
+    text: (locale) => saveCauseNoticeText(locale, input.block),
+    dedupeKey: (workspaceId, linkId) =>
+      saveCauseDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input,
+        input.block,
+        linkId,
+      ),
   });
 }
 
@@ -462,7 +486,11 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string; pushable: boolean },
+  input: FailingSaves & {
+    sessionId: string;
+    pushable: boolean;
+    block: SaveBlock | null;
+  },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -478,7 +506,8 @@ export async function tellSavesFailing(
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
       tells: "save.failing",
-      text: (locale) => savesFailingNoticeText(locale, input.pushable),
+      text: (locale) =>
+        savesFailingNoticeText(locale, input.pushable, input.block),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;
@@ -571,6 +600,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
   tellNotSaved,
+  tellSaveCause,
   tellSavesFailing,
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,

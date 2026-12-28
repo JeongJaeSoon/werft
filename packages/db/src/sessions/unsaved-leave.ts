@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   checkpointBlockReasonSchema,
+  type SaveBlock,
   UNSAVED_WORK_DROPPED_SUBTYPE,
   type UnsavedLeftFor,
 } from "@werft-ai/contracts";
@@ -31,6 +32,7 @@ import {
 } from "./context-gap.ts";
 import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
+import { saveBlockOfRow, saveCauseTold } from "./save-block-row.ts";
 import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
 import { recordEvent } from "./session-events.ts";
@@ -80,7 +82,10 @@ const past = (seconds: number | null | undefined, ms: number): boolean =>
  */
 export async function unsavedAtPoll(
   tx: Database,
-  notices: Pick<SessionThreadNotices, "tellNotSaved" | "tellSavesFailing">,
+  notices: Pick<
+    SessionThreadNotices,
+    "tellNotSaved" | "tellSaveCause" | "tellSavesFailing"
+  >,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   {
     asked,
@@ -106,26 +111,28 @@ export async function unsavedAtPoll(
     .where(eq(workerLaunches.executionId, attempt.executionId))
     .limit(1);
   if (facts === undefined) return null;
+  const block = saveBlockOfRow(session);
+  const stretch = {
+    sessionId: session.id,
+    pointerRevision: session.checkpointRevision,
+    unsavedTurn: session.unsavedTurnSequence,
+  };
   if (session.unsavedToldAt === null) {
     const tellAfterMs = TOLD_SOON.includes(pending)
       ? UNSAVED_RULES.tellAfterMs
       : UNSAVED_RULES.tellWaitingAfterMs;
     if (!facts.stayed && !past(facts.idleForSec, tellAfterMs)) return null;
-    const stretch = {
-      sessionId: session.id,
-      pointerRevision: session.checkpointRevision,
-      unsavedTurn: session.unsavedTurnSequence,
-      pushable: pushKeepsWork(session),
-    };
+    const said = { ...stretch, pushable: pushKeepsWork(session), block };
     if (!leaves) {
       await notices.tellNotSaved(tx, {
-        ...stretch,
+        ...said,
         tooLarge:
           pending === checkpointBlockReasonSchema.enum.workspace_too_large,
       });
       return null;
     }
-    const told = await notices.tellSavesFailing(tx, stretch);
+    const told = await notices.tellSavesFailing(tx, said);
+    if (block !== null) await causeTold(tx, session, block);
     const toldAt = told === "undelivered" ? await inInbox(tx, session) : told;
     if (toldAt !== null) {
       await tx
@@ -137,10 +144,28 @@ export async function unsavedAtPoll(
   }
   // Told by a later release, which this one was gone back to from.
   if (!leaves) return null;
+  // One nobody knows is no news to whoever was told of another.
+  if (block !== null && block.kind !== "unknown" && !saveCauseTold(session)) {
+    await notices.tellSaveCause(tx, { ...stretch, block });
+    await causeTold(tx, session, block);
+  }
   return facts.mayGo &&
     (asked || past(facts.idleForSec, UNSAVED_RULES.unwaitedMs))
     ? { leaveUnsaved: true }
     : null;
+}
+
+/** `block` is what the thread was just told of, or no thread is there to be. */
+async function causeTold(
+  tx: Database,
+  session: SessionRow,
+  block: SaveBlock,
+): Promise<void> {
+  if (saveCauseTold(session)) return;
+  await tx
+    .update(sessions)
+    .set({ checkpointPendingCause: { ...block, told: true } })
+    .where(eq(sessions.id, session.id));
 }
 
 /**
@@ -298,6 +323,7 @@ export async function leaveUnsaved(
   return {
     unsavedTurnSequence: lastRanTurn,
     checkpointPendingReason: null,
+    checkpointPendingCause: null,
     checkpointPendingAttemptId: null,
     ...UNSAVED_TOLD_CLEARED,
   };

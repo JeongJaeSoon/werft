@@ -241,6 +241,7 @@ import {
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { sameEvent } from "./same-event.ts";
+import { recordedCause } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
@@ -662,7 +663,11 @@ export async function advanceCheckpointPointer(
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
-          ? { checkpointPendingReason: null, checkpointPendingAttemptId: null }
+          ? {
+              checkpointPendingReason: null,
+              checkpointPendingCause: null,
+              checkpointPendingAttemptId: null,
+            }
           : {}),
       })
       .where(fencedSession(input.fence))
@@ -2933,6 +2938,7 @@ export function createPostgresWorkerUnitOfWork(
               .update(sessions)
               .set({
                 checkpointPendingReason: input.pendingReason,
+                checkpointPendingCause: recordedCause(fenced.session, input),
                 checkpointPendingAttemptId: fence.attemptId,
                 updatedAt: input.now,
               })

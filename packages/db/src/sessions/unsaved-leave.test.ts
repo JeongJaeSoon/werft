@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { type CheckpointBlockReason, unsavedWorkOf } from "@werft-ai/contracts";
+import {
+  type CheckpointBlockReason,
+  type SaveCause,
+  saveBlockLine,
+  unsavedWorkOf,
+} from "@werft-ai/contracts";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   LEAVES_UNSAVED,
@@ -13,6 +18,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
+  createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -488,6 +494,7 @@ describe.each([
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSaveCause: () => Promise.reject(new Error("the cause is the same")),
         tellSavesFailing,
       },
       fenced,
@@ -608,6 +615,7 @@ describe("a release that sends no worker away", () => {
       db,
       {
         tellNotSaved: async (_, input) => void said.push(input),
+        tellSaveCause: () => Promise.reject(new Error("a later release's")),
         tellSavesFailing: () => Promise.reject(new Error("gives work up")),
       },
       fenced,
@@ -654,6 +662,7 @@ describe("a release that sends no worker away", () => {
       pointerRevision: 0,
       unsavedTurn: null,
       pushable: true,
+      block: { kind: "unknown", path: null },
     };
     expect(await polled(due)).toEqual([{ ...stretch, tooLarge: false }]);
     // A push is refused for the same size, and there is none with no repository.
@@ -662,7 +671,12 @@ describe("a release that sends no worker away", () => {
       .set({ checkpointPendingReason: "workspace_too_large" })
       .where(eq(sessions.id, due.sessionId));
     expect(await polled(due)).toEqual([
-      { ...stretch, tooLarge: true, pushable: false },
+      {
+        ...stretch,
+        tooLarge: true,
+        pushable: false,
+        block: { kind: "too_large", path: null },
+      },
     ]);
     await db
       .update(sessions)
@@ -682,6 +696,102 @@ describe("a release that sends no worker away", () => {
   test("says nothing more of a session a later one warned", async () => {
     expect(await polled(await failing())).toEqual([]);
   });
+});
+
+describe("why saves fail, as the worker reports it", () => {
+  const changed = { kind: "submodule_changed", path: "vendor/lib" } as const;
+
+  const noStore = () => Promise.reject(new Error("a refusal asks no store"));
+  const reports = (worker: Worker, cause?: SaveCause) =>
+    testWorkerGateway(db, CATALOG, {
+      work: work(),
+      checkpointProtocol: {
+        requestCheckpoint: noStore,
+        getRestorePlan: noStore,
+      },
+    }).requestCheckpoint(worker.principal, {
+      ...worker.scope,
+      preparation: {
+        status: "rejected",
+        reason: "publish_failed",
+        detail: "workspace: https://example.invalid/app.git said no",
+        ...(cause && { cause }),
+      },
+    });
+
+  /** What the thread is told at a poll: the warning, or another cause. */
+  async function told(worker: Worker) {
+    const fenced = await acquireFence(db, worker.fence);
+    if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
+    const said: unknown[] = [];
+    await unsavedAtPoll(
+      db,
+      {
+        tellNotSaved: () => Promise.reject(new Error("gives work up")),
+        tellSavesFailing: async (_, { block }) => {
+          said.push(["warned", block]);
+          return new Date();
+        },
+        tellSaveCause: async (_, { block }) => said.push(["cause", block]),
+      },
+      fenced,
+      { asked: false, leaves: true },
+    );
+    return said;
+  }
+
+  test("is told with the warning, and again only once it is another one that is known", async () => {
+    const worker = await failing({ toldS: null });
+    await reports(worker, changed);
+    expect(await told(worker)).toEqual([["warned", changed]]);
+
+    for (const [cause, expected] of [
+      [changed, []],
+      [undefined, []],
+      [{ kind: "storage" }, [["cause", { kind: "storage", path: null }]]],
+      [{ kind: "storage" }, []],
+    ] as const) {
+      await reports(worker, cause);
+      expect(await told(worker)).toEqual([...expected]);
+    }
+  });
+
+  test("goes with the save that goes through", async () => {
+    const worker = await failing();
+    await reports(worker, changed);
+    const shown = async () =>
+      (
+        await createPostgresSessionReader(db).getSession(
+          worker.caller.ownerId,
+          worker.sessionId,
+        )
+      )?.durability;
+    expect(await shown()).toMatchObject({
+      checkpoint_pending_reason: "publish_failed",
+      checkpoint_pending_cause: changed,
+    });
+    await append(worker);
+    expect((await poll(worker)).input?.turn_id).toBe("3");
+    await turnEnds(worker, "3", 1);
+    expect(await shown()).toMatchObject({
+      checkpoint_pending_reason: null,
+      checkpoint_pending_cause: null,
+    });
+  });
+
+  test.each([
+    ["one it can put right", changed, `${saveBlockLine(changed)}\n\ngo on`],
+    ["one it can do nothing about", { kind: "storage" }, "go on"],
+    ["one nobody knows", undefined, "go on"],
+  ] as const)(
+    "is said to the agent with the next turn: %s",
+    async (_, cause, message) => {
+      const worker = await failing();
+      await reports(worker, cause);
+      await append(worker);
+      expect((await poll(worker)).input?.message).toBe(message);
+    },
+  );
 });
 
 /* The worker and the warning may be a later release's: this one takes it. */

@@ -1787,6 +1787,7 @@ describe("a turn its worker ended on a request that expired", () => {
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSaveCause: () => Promise.reject(new Error("the cause is the same")),
         tellSavesFailing,
       },
       {
