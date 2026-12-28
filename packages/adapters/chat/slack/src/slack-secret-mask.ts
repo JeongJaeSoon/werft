@@ -1,5 +1,6 @@
 import type {
   CompanyMasking,
+  HandoffLine,
   SurfaceOutboxBody,
   SurfaceOutboxClaim,
 } from "@werft-ai/platform";
@@ -188,6 +189,7 @@ const NO_WORDS_IN_PART: ReadonlySet<string> = new Set([
   "kind",
   "unread",
   "proposal_id",
+  "task_id",
   "user_id",
   "slack_user_id",
   "agent_id",
@@ -215,6 +217,32 @@ function wordsMasked(value: unknown, mask: (text: string) => string): unknown {
 
 /** Where the rules of a row's workspace come from. */
 export type SlackCompanyRules = Pick<CompanyMasking, "rulesOf">;
+
+/**
+ * What agents wrote each other as people read it, before any of it is cut.
+ * Throws as `slackRowByRules` does.
+ */
+export async function handoffLineByRules(
+  company: SlackCompanyRules | undefined,
+  workspaceId: string,
+  line: HandoffLine,
+): Promise<HandoffLine> {
+  const rules = await company?.rulesOf({ workspaceId });
+  if (!rules) return line;
+  const mask = (text: string | null) =>
+    text === null ? null : maskForReader(text);
+  return checkedWith({ rules }, () => ({
+    ...line,
+    works: line.works.map((work) => ({
+      ...work,
+      title: mask(work.title),
+      messages: work.messages.map((message) => ({
+        ...message,
+        text: mask(message.text),
+      })),
+    })),
+  }));
+}
 
 /**
  * A row with what its workspace's own rules find in its words hidden, as it is

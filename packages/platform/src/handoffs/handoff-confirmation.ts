@@ -5,7 +5,12 @@ import {
   CONFIRMED_HAND_OFF_TOOL,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { checkedAside, holdsUnseen, maskForReader } from "@werft-ai/system";
+import {
+  type CheckedForWorkspace,
+  checkedByWerft,
+  holdsUnseen,
+  maskForReader,
+} from "@werft-ai/system";
 import type { WerftMcpCall } from "../extensions/index.ts";
 import { type GivingPlace, refused } from "./giving-tools.ts";
 import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts";
@@ -47,7 +52,10 @@ type Hold<Call> = NonNullable<GivingPlace<Call>["holds"]>;
 /** A call with the arguments as the model sent them, which are what is allowed. */
 export type AskedCall = { call: WerftMcpCall; sent: unknown };
 
-export function handoffConfirmation(store: HandoffConfirmationStore): {
+export function handoffConfirmation(
+  store: HandoffConfirmationStore,
+  checked: CheckedForWorkspace = checkedByWerft,
+): {
   /** Of a call no person is asked about. */
   unasked: Hold<WerftMcpCall>;
   /** Of a call the engine asked a person about. */
@@ -63,7 +71,9 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
     const asker = turn.asker?.userId;
     if (awaiting.some((userId) => userId !== asker)) return refused(NOT_THEIRS);
     if (Object.values(written).some(holdsUnseen)) return refused(UNSEEN);
-    const shown = await checkedAside(() => maskForReader(written));
+    const shown = await checked({ sessionId }, () => maskForReader(written), {
+      pushBlockingOnly: true,
+    });
     return JSON.stringify(shown) === JSON.stringify(written)
       ? "ask"
       : refused(HIDDEN);

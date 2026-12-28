@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { slackCarriedAuthors } from "./carried-authors.ts";
 import { agentSlackBotToken, createSlackBotApi } from "./chat-slack.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import { type SecretStoreSource, slackApiOptions } from "./slack-api.ts";
 
 type PassDeps = Parameters<typeof createHandoffPass>[0];
@@ -83,6 +84,7 @@ export function wireConversationHandoffs({
     turns,
     handing: createPostgresConversationHandingStore(db),
     handoffs: handoffStore(db, logger),
+    checked: wireCompanyMasking(db).checked,
     carriedAuthors: slackCarriedAuthors({
       db,
       slack: createSlackBotApi(slackApiOptions(slack)),
@@ -111,7 +113,12 @@ export function wireHandoffs(
   const { agents, answerTtlMs, controls, logger, place, sessions } = deps;
   const store = handoffStore(db, logger);
   return {
-    tools: handoffPart({ store, agents, place }),
+    tools: handoffPart({
+      store,
+      agents,
+      place,
+      checked: wireCompanyMasking(db).checked,
+    }),
     reader: createPostgresHandoffReader(db),
     pass: createHandoffPass({
       store,

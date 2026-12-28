@@ -11,7 +11,7 @@ import {
   type ListUsableAgentsResponse,
   type UsableAgent,
 } from "@werft-ai/contracts";
-import { checkedAside } from "@werft-ai/system";
+import { type CheckedForWorkspace, checkedByWerft } from "@werft-ai/system";
 import { z } from "zod";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
@@ -167,12 +167,24 @@ const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
 const NOT_ASKER =
   "Not sent: only the person who asked for this work can answer what the other agent asked, and this turn is not theirs. Do not send that agent what was said here, later either.";
 
+/**
+ * Masks what is written in a workspace. A value that a rule only hides from
+ * people stays: the other agent works with it.
+ */
+export const maskedIn =
+  (checked: CheckedForWorkspace = checkedByWerft, workspaceId: string) =>
+  (text: string): Promise<string> =>
+    checked({ workspaceId }, () => maskSecrets(text), {
+      pushBlockingOnly: true,
+    });
+
 /** The text as it is kept and told on, and what names it. */
 export async function writingOf(
+  masked: (text: string) => Promise<string>,
   text: string,
   ...names: string[]
 ): Promise<HandoffWriting> {
-  const kept = await checkedAside(() => maskSecrets(text));
+  const kept = await masked(text);
   const key = createHash("sha256")
     .update(JSON.stringify([...names, kept]))
     .digest("hex");
@@ -277,6 +289,7 @@ export type GivingDeps = {
       query: ListUsableAgentsQuery,
     ): Promise<ListUsableAgentsResponse>;
   };
+  checked?: CheckedForWorkspace;
 };
 
 /**
@@ -284,7 +297,7 @@ export type GivingDeps = {
  * server judges from the turn that is running there.
  */
 export function givingTools<Call>(
-  { store, agents }: GivingDeps,
+  { store, agents, checked }: GivingDeps,
   place: GivingPlace<Call>,
 ): Record<keyof typeof TOOLS, WerftMcpTool<Call>> {
   type Handing = GivingTurn & { asker: HandoffAsker };
@@ -377,7 +390,8 @@ export function givingTools<Call>(
           written,
         });
         if (held) return held;
-        const title = await checkedAside(() => maskSecrets(args.title));
+        const masked = maskedIn(checked, turn.workspaceId);
+        const title = await masked(args.title);
         const handed = await store.hand({
           workspaceId: turn.workspaceId,
           giverAgentId: turn.agentId,
@@ -387,7 +401,7 @@ export function givingTools<Call>(
           personWroteAt: turn.personWroteAt,
           toldChannels: turn.toldChannels,
           title: title.slice(0, HANDOFF_TITLE_MAX),
-          request: await writingOf(args.request, receiver.id),
+          request: await writingOf(masked, args.request, receiver.id),
           again,
         });
         switch (handed.outcome) {
@@ -453,7 +467,11 @@ export function givingTools<Call>(
           personWroteAt:
             begunByPerson && wokenBy === "person" ? turn.personWroteAt : null,
           toldChannels: turn.toldChannels,
-          writing: await writingOf(args.answer, turnKeyOf(turn.giver)),
+          writing: await writingOf(
+            maskedIn(checked, turn.workspaceId),
+            args.answer,
+            turnKeyOf(turn.giver),
+          ),
         });
         switch (written.outcome) {
           case "written":

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  HandoffLine,
   SurfaceCardClaim,
   SurfaceCardSettleStore,
   SurfaceOutboxClaim,
@@ -10,6 +11,7 @@ import { companyRules } from "@werft-ai/testkit/company-rules";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import {
+  handoffLineByRules,
   type SlackCompanyRules,
   slackRowByRules,
 } from "./slack-secret-mask.ts";
@@ -97,6 +99,43 @@ describe("a post goes out by its workspace's rules", () => {
     expect(said).not.toContain(KEY);
     expect(posts[0]?.threadTs).toBe("1700000000.000100");
     expect(asked).toEqual([{ workspaceId: "ws-1" }]);
+  });
+
+  test("a line of handed-on work with what the agents wrote hidden before it is cut", async () => {
+    const line = {
+      giverName: "가",
+      askerName: null,
+      works: [
+        {
+          id: PERSONAL,
+          title: KEY,
+          messages: [
+            { kind: "request", text: `${KEY} ${PERSONAL}` },
+            { kind: "answer", text: null },
+          ],
+        },
+      ],
+    } as unknown as HandoffLine;
+    expect(await handoffLineByRules(company, "ws-1", line)).toEqual({
+      ...line,
+      works: [
+        {
+          id: PERSONAL,
+          title: "[가린 값: 사번]",
+          messages: [
+            {
+              kind: "request",
+              text: "[가린 값: 사번] [가린 값: 고객 번호]",
+            },
+            { kind: "answer", text: null },
+          ],
+        },
+      ],
+    } as never);
+    expect(await handoffLineByRules(undefined, "ws-1", line)).toBe(line);
+    await expect(handoffLineByRules(broken, "ws-1", line)).rejects.toThrow(
+      SecretFilterError,
+    );
   });
 
   test("a person's own words as they wrote them", async () => {

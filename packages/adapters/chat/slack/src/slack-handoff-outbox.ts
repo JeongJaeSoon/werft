@@ -16,6 +16,10 @@ import { slackHandoffLineBlocks } from "./slack-handoff-line.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { faultOf } from "./slack-row-errors.ts";
+import {
+  handoffLineByRules,
+  type SlackCompanyRules,
+} from "./slack-secret-mask.ts";
 
 /** The lines looked at in one pass: each is a few reads. */
 const LINES_PER_PASS = 20;
@@ -35,6 +39,7 @@ export function slackHandoffLines(deps: {
   /** Judges the line of work that moved to a code channel. */
   codeChannels?: Pick<CodeChannelGate, "ofRow"> | undefined;
   consoleOrigin: string | null;
+  company?: SlackCompanyRules | undefined;
   storeDown?: ((error: unknown) => boolean) | undefined;
   logger: SlackInboxLogger;
 }) {
@@ -92,6 +97,11 @@ export function slackHandoffLines(deps: {
       const line = await lines.toSend(row, await readersOf(row));
       if (line === null) return null;
       const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+      const shown = await handoffLineByRules(
+        deps.company,
+        row.workspaceId,
+        line,
+      );
       return {
         line,
         row: {
@@ -101,7 +111,7 @@ export function slackHandoffLines(deps: {
             text: handoffLineTitle(locale, handoffLineHead(line)),
             blocks: slackHandoffLineBlocks({
               locale,
-              line,
+              line: shown,
               lineId: row.dedupeKey.split(":")[1] as string,
               consoleOrigin: deps.consoleOrigin,
             }),

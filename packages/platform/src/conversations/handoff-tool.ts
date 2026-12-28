@@ -57,6 +57,7 @@ export function createConversationHandoffTools(deps: {
   channelReads: Pick<ChannelReadGate, "standing">;
   /** What Slack says now of who wrote the posts the turn read. */
   carriedAuthors: CarriedAuthors;
+  checked?: GivingDeps["checked"];
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -124,7 +125,11 @@ export function createConversationHandoffTools(deps: {
   }
 
   const tools = givingTools<Call>(
-    { store: deps.handoffs, agents: deps.agents },
+    {
+      store: deps.handoffs,
+      agents: deps.agents,
+      ...(deps.checked && { checked: deps.checked }),
+    },
     {
       turnOf: givingTurn,
       async givenBy({ turn }, id) {

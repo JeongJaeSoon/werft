@@ -23,6 +23,10 @@ import { sessionUrl } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
+import {
+  handoffLineByRules,
+  type SlackCompanyRules,
+} from "./slack-secret-mask.ts";
 
 /** The most tasks one plan block takes. */
 const PLAN_TASKS_MAX = 50;
@@ -283,6 +287,7 @@ export function createHandoffPress(
   host: PressHost,
   deps: {
     handoffs?: HandoffViewer;
+    company?: SlackCompanyRules;
     slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
     connectUrl: string;
     channelLeftFor(
@@ -354,7 +359,7 @@ export function createHandoffPress(
           result = "shown";
           view = slackHandoffWindow({
             locale,
-            line,
+            line: await handoffLineByRules(deps.company, app.workspaceId, line),
             consoleOrigin: new URL(deps.connectUrl).origin,
           });
         }

@@ -4,6 +4,7 @@ import {
   type HandoffState,
   type SessionId,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import { z } from "zod";
 import {
   type WerftMcpCall,
@@ -19,6 +20,7 @@ import {
   type GivingPlace,
   givingTools,
   handoffWriting,
+  maskedIn,
   noTurn,
   refused,
   said,
@@ -57,9 +59,10 @@ export function handoffPart(deps: {
     Pick<HandoffStore, "ask" | "decline" | "readersOf">;
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
+  checked?: CheckedForWorkspace;
 }): WerftMcpPart {
   const { store } = deps;
-  const holds = handoffConfirmation(store);
+  const holds = handoffConfirmation(store, deps.checked);
   const place: GivingPlace<WerftMcpCall> = {
     async turnOf(call, use) {
       if (use === "hand") {
@@ -102,7 +105,11 @@ export function handoffPart(deps: {
       if (turn === null) return noTurn();
       const written = await store[does](
         turn.sessionId,
-        await writingOf(text, String(turn.sequence)),
+        await writingOf(
+          maskedIn(deps.checked, turn.workspaceId),
+          text,
+          String(turn.sequence),
+        ),
       );
       return written.outcome === "written"
         ? said(told(written.state))

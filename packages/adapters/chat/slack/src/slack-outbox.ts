@@ -637,6 +637,7 @@ export async function drainSlackOutbox(
         return false;
       },
       codeChannels: deps.codeChannels,
+      company: deps.company,
       consoleOrigin: deps.consoleOrigin,
       storeDown: deps.storeDown,
       logger: deps.logger,
