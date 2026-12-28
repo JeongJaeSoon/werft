@@ -112,6 +112,32 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     ]);
   });
 
+  test("[부탁 취소]가 거절되고 다시 읽으니 부탁이 없어도 이유는 화면에 남는다", async () => {
+    const id = crypto.randomUUID();
+    let request: ConversationHidingResponse["request"] = {
+      id,
+      requested_at: AT,
+    };
+    at({
+      [HIDING]: () => json(200, told({ may_request: true, request })),
+      [`DELETE ${REQUESTS}/${id}`]: () => {
+        request = null;
+        return apiError(500, "INTERNAL", "x");
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "부탁 취소" }));
+    await gone(() => screen.queryByRole("button", { name: "부탁 취소" }));
+    // The session's own reads fail here too, each with an alert.
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((alert) => alert.dataset.slot === "toast"),
+      ).toBe(true),
+    );
+  });
+
   test("어드민은 부탁하지 않고 숨기기 전 안내로 간다", async () => {
     const who = me();
     const { history } = at(requestServer(), {

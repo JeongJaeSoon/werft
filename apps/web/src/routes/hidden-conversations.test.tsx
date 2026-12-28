@@ -228,6 +228,35 @@ describe("숨기기 부탁", () => {
     expect(sent(app)).toEqual([asked, asked]);
   });
 
+  for (const [status, code] of [
+    [404, "NOT_FOUND"],
+    [500, "INTERNAL"],
+  ] as const)
+    test(`[숨기지 않음]이 거절되고(${code}) 다시 읽은 목록에 그 줄이 없어도 이유는 화면에 남는다`, async () => {
+      const ask = requestOf(PEOPLE.junu, null);
+      let asks = [ask];
+      const app = renderAt(PAGE, {
+        ...server(
+          ADMIN,
+          () => [],
+          () => asks,
+        ),
+        [`POST ${REQUESTS}/${ask.id}/refuse`]: () => {
+          asks = [];
+          return apiError(status, code, "x");
+        },
+      });
+      const user = await setupUser();
+      await user.click(await button("이준우 님이 부탁한 대화 숨기지 않음"));
+      await waitFor(() => expect(sent(app)).toHaveLength(1));
+      // Not every refusal reads the list again by itself.
+      await app.services.queryClient.invalidateQueries();
+      await gone(() =>
+        screen.queryByRole("button", { name: /이준우 님이 부탁한/ }),
+      );
+      expect(await screen.findByRole("alert")).toBeDefined();
+    });
+
   test("[숨기기]는 한 번 더 묻고, 볼 수 없던 대화면 숨긴 뒤에도 프라이머리 오너만 되살린다고 알린다", async () => {
     const ask = requestOf(PEOPLE.junu, "sensitive");
     const row = rowOf({ conversation: null, reason: "sensitive" });
@@ -519,6 +548,21 @@ describe("한 대화와 삭제", () => {
     await button("대화 삭제");
     const asked = ["DELETE", DELETION, null];
     expect(sent(app)).toEqual([asked, asked]);
+  });
+
+  test("[삭제 취소]가 거절되고 다시 읽으니 예약이 없어도 이유는 화면에 남는다", async () => {
+    let now = booked;
+    renderAt(one, {
+      ...oneServer(PRIMARY, () => now),
+      [`DELETE ${DELETION}`]: () => {
+        now = row;
+        return apiError(500, "INTERNAL", "x");
+      },
+    });
+    const user = await setupUser();
+    await user.click(await button("삭제 취소"));
+    await gone(() => screen.queryByRole("button", { name: "삭제 취소" }));
+    expect(await screen.findByRole("alert")).toBeDefined();
   });
 
   test.each([

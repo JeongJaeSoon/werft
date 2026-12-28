@@ -686,6 +686,28 @@ describe("구성원 화면", () => {
     ).toBeDefined();
   });
 
+  test("재활성이 거절되고 다시 읽은 목록에 그 줄이 없어도 이유는 화면에 남는다", async () => {
+    let items = [owner, gone];
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items, next_cursor: null })),
+      ...noInvites,
+      [`POST /v1/members/${GONE_ID}/enable`]: () => {
+        items = [owner];
+        return apiError(409, "REVISION_CONFLICT", "x");
+      },
+    });
+    const user = await setupUser();
+    await choose(user, "Gone", "다시 활성화");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Gone 관리" }) === null).toBe(
+        true,
+      ),
+    );
+    await toastAlert();
+  });
+
   test("초대 링크는 한 번 보이고, 비활성 구성원의 주소면 재활성을 안내한다", async () => {
     const token = "k".repeat(43);
     const { api } = renderAt("/members", {

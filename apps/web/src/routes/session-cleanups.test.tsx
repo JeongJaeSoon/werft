@@ -331,6 +331,32 @@ describe("설정 › 안 쓰는 세션 정리 › 삭제한 세션", () => {
     within(await tabs()).getByRole("link", { name: /삭제한 세션.*2개/ });
   });
 
+  for (const [status, code] of [
+    [404, "NOT_FOUND"],
+    [409, "REVISION_CONFLICT"],
+    [500, "INTERNAL"],
+  ] as const)
+    test(`되살리기가 거절되고(${code}) 다시 읽은 목록에 그 줄이 없어도 이유는 화면에 남는다`, async () => {
+      const hidden = deletedOf({ title: "먼저 되살린 세션" });
+      let deleted = [hidden];
+      renderAt(`${PAGE}?tab=deleted`, {
+        ...server({ deleted: () => deleted }),
+        [`POST /v1/admin/session-cleanups/${hidden.session_id}/restore`]:
+          () => {
+            deleted = [];
+            return apiError(status, code, "x");
+          },
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", {
+          name: "먼저 되살린 세션 되살리기",
+        }),
+      );
+      await screen.findByText("삭제한 세션이 없습니다.");
+      expect(await screen.findByRole("alert")).toBeDefined();
+    });
+
   test("되살리는 사이 더는 되살릴 수 없게 되면 그렇다고 알리고 목록을 다시 읽는다", async () => {
     const hidden = deletedOf({ title: "막 지워지는 세션" });
     let deleted = [hidden];
