@@ -69,7 +69,6 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  transcriptLimitReachedEvent,
   verifyReleaseSpec,
   type WorkerBinding,
   type WorkerFence,
@@ -242,7 +241,7 @@ import {
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { sameEvent } from "./same-event.ts";
-import { recordedCause } from "./save-block-row.ts";
+import { recordPendingReason } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
@@ -2913,42 +2912,12 @@ export function createPostgresWorkerUnitOfWork(
           nextPendingReason(pendingReason, input.pendingReason) ===
             input.pendingReason
         ) {
-          // Announced when it is first recorded, not on every turn that
-          // reports it again.
-          if (
-            pendingReason !== input.pendingReason &&
-            (input.pendingReason === "transcript_too_large" ||
-              input.pendingReason === "transcript_part_too_large")
-          ) {
-            await recordEvent(tx, {
-              sessionId: fence.sessionId,
-              type: "system",
-              payload: transcriptLimitReachedEvent(input.pendingReason),
-              turnRowId: null,
-              attemptId: fence.attemptId,
-              now: input.now,
-            });
-          }
-          if (pendingReason !== input.pendingReason) {
-            await notices.enqueueCheckpointRefusalNotices(tx, input, {
-              sessionId: fence.sessionId,
-              pointerRevision: fenced.session.checkpointRevision ?? -1,
-            });
-          }
+          pendingReason = input.pendingReason;
+          const refused = { ...input, pendingReason };
           expectFenced(
-            await tx
-              .update(sessions)
-              .set({
-                checkpointPendingReason: input.pendingReason,
-                checkpointPendingCause: recordedCause(fenced.session, input),
-                checkpointPendingAttemptId: fence.attemptId,
-                updatedAt: input.now,
-              })
-              .where(fencedSession(fence))
-              .returning({ id: sessions.id }),
+            await recordPendingReason(tx, notices, fenced.session, refused),
             "session pending reason",
           );
-          pendingReason = input.pendingReason;
         }
         return {
           outcome: "ok",

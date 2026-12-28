@@ -172,8 +172,7 @@ export const sessions = pgTable(
     // A CheckpointBlockReason that outlives the turn that produced it
     // (durability.ts CHECKPOINT_REASONS); null once a checkpoint commits.
     checkpointPendingReason: text("checkpoint_pending_reason"),
-    // Why, as people are told (save-block-row.ts), and `told` once the thread
-    // heard it. Read only beside the reason; null where none was named.
+    // Why, as people are told; `told` once the thread was (save-block-row.ts).
     checkpointPendingCause: jsonb("checkpoint_pending_cause").$type<
       SaveBlock & { told?: true }
     >(),

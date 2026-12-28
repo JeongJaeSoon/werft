@@ -2,6 +2,7 @@ import {
   CHECK_ON_GITHUB,
   continuedFromSaveOf,
   type SessionDetail,
+  saveBlockOf,
   type UnconfirmedWork,
 } from "@werft-ai/contracts";
 import {
@@ -97,6 +98,58 @@ export function FromSaveNote({
         </p>
       )}
     </Text>
+  );
+}
+
+/**
+ * A running session whose workspace the worker could not checkpoint keeps
+ * its worker until a checkpoint lands (the Slack thread is told once). While
+ * a message waits for that, the agent takes no word on what to do about it:
+ * `WaitsForSaveNote` says so instead.
+ */
+export function CheckpointHeld({
+  session,
+}: {
+  readonly session: SessionDetail;
+}) {
+  const { t } = useBlockText();
+  const {
+    checkpoint_pending_reason: reason,
+    checkpoint_pending_cause: cause,
+    next_turn_waits_for_save: waited,
+  } = session.durability;
+  const block =
+    session.admission_state === "active" && waited !== true
+      ? saveBlockOf(reason, cause ?? null)
+      : null;
+  if (block === null) return null;
+  const { kind, path } = block;
+  const [named, unnamed] = kind.startsWith("submodule_")
+    ? ([
+        "session.saveBlock.it.submodule",
+        "session.saveBlock.it.submodule.unnamed",
+      ] as const)
+    : kind === "nested_repository"
+      ? ([
+          "session.saveBlock.it.repository",
+          "session.saveBlock.it.repository.unnamed",
+        ] as const)
+      : ([
+          "session.saveBlock.it.file",
+          "session.saveBlock.it.file.unnamed",
+        ] as const);
+  return (
+    <output
+      data-slot="session-checkpoint-held"
+      className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body"
+    >
+      {kind === "too_large"
+        ? t("session.checkpointHeld.tooLarge")
+        : `${t("session.checkpointHeld.failed")} ${t(
+            `session.saveBlock.${kind}`,
+            { it: path === null ? t(unnamed) : t(named, { name: path }) },
+          )}`}
+    </output>
   );
 }
 

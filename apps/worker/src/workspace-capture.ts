@@ -36,7 +36,14 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
-import { because, type Refusal } from "./capture-refusal.ts";
+import {
+  because,
+  type CaptureRefused,
+  NO_COMMIT,
+  NO_REPOSITORY,
+  refused,
+  unreadable,
+} from "./capture-refusal.ts";
 import {
   AS_STORED,
   remotesOf,
@@ -132,17 +139,7 @@ export type UntrackedCapture = {
 
 export type WorkspaceCaptureResult =
   | { capture: WorkspaceCapture; status: "captured" }
-  | (Refusal & {
-      status: "refused";
-      /**
-       * Set when what the workspace holds is too large to pin: the untracked
-       * files over `maxUntrackedBytes` or `maxUntrackedFiles`, the bundle over
-       * `maxBundleBytes`, or the tracked files over `maxFileBytes` or
-       * `maxStagedBytes`. Fixed by
-       * removing files, never by trying again.
-       */
-      overLimit?: true;
-    });
+  | CaptureRefused;
 
 type WorkspaceMarker = { digest: string; status: "marked" } | CaptureRefused;
 
@@ -1168,30 +1165,6 @@ type Written = {
   sha256: string;
   light?: { carried: string[]; needs: string[] };
 };
-
-type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
-
-/** A bare reason is one with no words for people: its cause is unknown. */
-const refused = (why: string | Refusal, overLimit = false): CaptureRefused => ({
-  status: "refused",
-  ...(typeof why === "string" ? { reason: why } : why),
-  ...(overLimit ? { overLimit: true } : {}),
-});
-
-const NO_REPOSITORY = because(
-  "git_setup",
-  "the workspace .git is not a directory",
-);
-const NO_COMMIT = because("git_setup", "HEAD has no commit yet");
-
-const FOUND = { gone: "changing", no_regular_file: "file_type" } as const;
-
-/** Why an untracked file `openWorkspaceFile` would not open is not stored. */
-export const unreadable = (
-  path: string,
-  { found, reason }: { found?: keyof typeof FOUND; reason: string },
-): Refusal =>
-  found === undefined ? { reason } : because(FOUND[found], reason, path);
 
 type CaptureGit = (
   args: string[],

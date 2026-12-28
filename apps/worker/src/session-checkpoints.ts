@@ -23,7 +23,6 @@ import {
   OBJECT_UPLOAD_BYTES_IN_FLIGHT,
   ObjectIntegrityError,
   type ObjectRef,
-  openWorkspaceFile,
   type ReadyCheckpoint,
   type RejectedCheckpoint,
   type RuntimeFingerprint,
@@ -97,6 +96,14 @@ import {
   retryAfterMs,
 } from "./object-store.ts";
 import {
+  causeOfFailure,
+  MirrorLost,
+  PublishFailure,
+  TranscriptLimitReached,
+  untrackedPart,
+  WorkspaceLimitReached,
+} from "./publish-failure.ts";
+import {
   fetchBesideTree,
   fetchRemoteBase,
   notCloned,
@@ -138,7 +145,6 @@ import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
-  unreadable,
   type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
@@ -153,8 +159,6 @@ import {
 import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
-/** One read of an untracked part on its way to the store. */
-const PART_READ_BYTES = 1024 * 1024;
 /**
  * An object-store operation needed at startup is redone after 1s, doubling to
  * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
@@ -269,59 +273,7 @@ type PublishedCheckpoint = BundleChain & {
 
 export { RestoreRefused };
 
-/**
- * A publish that stopped short. Never thrown past the port: it is logged and
- * reported as the advisory `publish_failed`, so the session shows that its
- * last turn went without a checkpoint.
- */
-class PublishFailure extends Error {
-  constructor(
-    readonly stage: string,
-    reason: string,
-    readonly why?: Refusal["cause"],
-  ) {
-    super(reason);
-  }
-}
-
 const TOO_LARGE = { kind: "too_large" } as const;
-const CHANGING = { kind: "changing" } as const;
-
-/**
- * The transcript is missing entries nobody can name. Unlike the other
- * failures this outlives the publish and is blocking: the session must not
- * report a turn complete without a checkpoint, so the gateway is told before
- * the port answers.
- */
-class MirrorLost extends PublishFailure {
-  constructor(reason: string) {
-    super("transcript", reason);
-  }
-}
-
-/**
- * The transcript is past `TRANSCRIPT_LIMITS`. It only grows, so this too
- * outlives the publish: it is reported under its own reason, which keeps the
- * session from taking new turns, rather than as `publish_failed`.
- */
-/**
- * The workspace is over what one checkpoint may pin. Reported under its own
- * reason, which the session's thread hears once, rather than as
- * `publish_failed`; the worker keeps the session until a capture fits.
- */
-class WorkspaceLimitReached extends PublishFailure {
-  constructor(reason: string) {
-    super("workspace", reason);
-  }
-}
-
-class TranscriptLimitReached extends PublishFailure {
-  readonly reason: TranscriptSizeProblem["reason"];
-  constructor(problem: TranscriptSizeProblem) {
-    super("transcript", problem.detail);
-    this.reason = problem.reason;
-  }
-}
 
 function isTranscriptLimit(reason: RejectedCheckpoint["reason"]): boolean {
   return (
@@ -1104,7 +1056,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         else if (error instanceof WorkspaceLimitReached) over = error;
         else {
           failed = `${failedAt}: ${describe(error)}`;
-          cause = this.#causeOf(error);
+          const { mayName } = this.#options;
+          cause = causeOfFailure(error, this.#notStored, mayName);
         }
         context.refused?.(
           error instanceof MirrorLost
@@ -1436,23 +1389,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         }
       }
     }
-  }
-
-  /** What people are told of a failed publish; undefined for a cause unknown. */
-  #causeOf(error: unknown): Refusal["cause"] {
-    if (!(error instanceof PublishFailure)) {
-      return error instanceof Error && this.#notStored.has(error)
-        ? { kind: "storage" }
-        : undefined;
-    }
-    const { why } = error;
-    if (
-      why?.path === undefined ||
-      this.#options.mayName?.(why.path) !== false
-    ) {
-      return why;
-    }
-    return { kind: why.kind };
   }
 
   async #publish(
@@ -2002,56 +1938,6 @@ function isRestoreOutage(error: unknown): boolean {
 
 const damaged = (reason: string) =>
   new RestoreRefused("CHECKPOINT_DAMAGED", reason);
-
-/**
- * `bytes` of the untracked file at `offset`, read again through the
- * capture's confined open on every call, so a store can retry the upload.
- * The store checks the digest the capture took; a file whose size moved
- * since is refused here first.
- */
-async function* untrackedPart(
-  workspaceRoot: string,
-  file: UntrackedCapture,
-  offset: number,
-  bytes: number,
-): AsyncGenerator<Uint8Array> {
-  const opened = await openWorkspaceFile({ path: file.path, workspaceRoot });
-  if (opened.status === "refused") {
-    const { cause, reason } = unreadable(file.path, opened);
-    throw new PublishFailure("workspace", reason, cause);
-  }
-  try {
-    if (opened.size !== file.bytes) {
-      throw new PublishFailure(
-        "workspace",
-        `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
-        CHANGING,
-      );
-    }
-    let position = offset;
-    const end = offset + bytes;
-    while (position < end) {
-      const chunk = new Uint8Array(Math.min(PART_READ_BYTES, end - position));
-      const { bytesRead } = await opened.file.read(
-        chunk,
-        0,
-        chunk.byteLength,
-        position,
-      );
-      if (bytesRead === 0) {
-        throw new PublishFailure(
-          "workspace",
-          `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
-          CHANGING,
-        );
-      }
-      position += bytesRead;
-      yield chunk.subarray(0, bytesRead);
-    }
-  } finally {
-    await opened.file.close().catch(() => undefined);
-  }
-}
 
 function refOf(key: string, bytes: Uint8Array): ObjectRef {
   return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };

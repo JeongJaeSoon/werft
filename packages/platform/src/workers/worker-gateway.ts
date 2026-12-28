@@ -3092,11 +3092,8 @@ export function createWorkerGateway(
         }),
       );
       if (decision.status === "blocked") {
-        return {
-          status: "blocked",
-          reason: decision.reason,
-          detail: decision.detail,
-        };
+        const { reason, detail } = decision;
+        return { status: "blocked", reason, detail };
       }
       return {
         status: "ready",
