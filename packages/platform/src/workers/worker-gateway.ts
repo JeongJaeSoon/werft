@@ -168,6 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { askedByRules, decidedByRules } from "./approval-words.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -2696,14 +2697,20 @@ export function createWorkerGateway(
           : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
-      const { judged, refusedAsOff } = await judgedRequest(
-        deps,
+      const asked = await askedByRules(deps.companyRules, fence, request);
+      const { judged, refusedAsOff } = await judgedRequest(deps, fence, asked);
+      const kept = keptRequestOf(asked);
+      const decided = await decidedByRules(
+        deps.companyRules,
         fence,
-        request,
+        judged.confirm === undefined
+          ? kept.request
+          : { ...kept.request, confirm: judged.confirm },
       );
       const result = await requirePending().registerAtomic({
         fence,
-        ...keptRequestOf(request),
+        ...kept,
+        ...(decided === undefined ? {} : { decided }),
         ttlMs: () => {
           if ("error" in ttl) throw ttl.error;
           return ttl.ms;

@@ -452,6 +452,7 @@ export function createPostgresWorkerPendingStore(
             input.confirm === undefined
               ? input.request
               : { ...input.request, confirm: input.confirm },
+          decidedPayload: input.decided ?? null,
           inputHash: input.inputHash,
           expiresAt,
           parkAt:
@@ -505,7 +506,8 @@ export function createPostgresWorkerPendingStore(
             type: "question",
             payload: questionEvent(
               input.requestId,
-              input.request,
+              // The stream keeps it past the decision.
+              input.decided ?? input.request,
               input.announce,
               expiresAt,
             ),

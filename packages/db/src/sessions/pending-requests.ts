@@ -798,6 +798,7 @@ export function createPostgresPendingRequests(
       const [row] = await db
         .select({
           payload: pendingRequests.payload,
+          decidedPayload: pendingRequests.decidedPayload,
           answer: pendingRequests.answer,
           answeredBy: pendingRequests.answeredBy,
           answeredAt: pendingRequests.answeredAt,
@@ -814,7 +815,9 @@ export function createPostgresPendingRequests(
         .where(ownedRequest(ownerId, sessionId, requestId))
         .limit(1);
       if (!row) return null;
-      const payload = row.payload as {
+      const payload = (
+        row.open ? row.payload : (row.decidedPayload ?? row.payload)
+      ) as {
         kind?: string;
         tool?: unknown;
         input?: unknown;

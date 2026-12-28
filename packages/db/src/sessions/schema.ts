@@ -1306,6 +1306,9 @@ export const pendingRequests = pgTable(
     attemptId: text("attempt_id").notNull(),
     kind: text().notNull(),
     payload: jsonb().notNull(),
+    // `payload` as people are shown it once nobody can answer any more, where
+    // the workspace's rules hide more of it then. Null where they do not.
+    decidedPayload: jsonb("decided_payload"),
     inputHash: text("input_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // Closed to clients: answered, given up on by the worker, or invalidated

@@ -365,6 +365,9 @@ export type RegisterPendingInput = {
   requestId: string;
   inputHash: string;
   request: RegisterPendingRequest["request"];
+  // The payload as it is shown once decided, and in the `question` event.
+  // Absent where the workspace's rules hide no more in it than in `request`.
+  decided?: RegisterPendingRequest["request"];
   // Present: the store writes the `question` event with the row.
   announce?: RegisterPendingRequest["announce"];
   // A lifetime on the storage clock, never a caller deadline. Asked only

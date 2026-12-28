@@ -1,0 +1,1 @@
+ALTER TABLE "pending_requests" ADD COLUMN "decided_payload" jsonb;

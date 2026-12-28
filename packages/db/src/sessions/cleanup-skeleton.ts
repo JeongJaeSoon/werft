@@ -334,6 +334,7 @@ export const DENIED_REQUEST_SKELETON = {
   attempt_id: "keep",
   kind: "keep",
   payload: { emptied: "'{}'::jsonb" },
+  decided_payload: NULLED,
   input_hash: { emptied: "''" },
   expires_at: "keep",
   resolved_at: "keep",
