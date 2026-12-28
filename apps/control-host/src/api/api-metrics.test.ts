@@ -19,6 +19,7 @@ import {
   PACKAGES_BLOCKED_METRIC,
   SLACK_EVENT_RESPONSES_METRIC,
   serveApiMetrics,
+  TOPIC_SESSIONS_MOVED_METRIC,
 } from "./api-metrics.ts";
 import { createApiApp } from "./app.ts";
 import { serveApiApp } from "./listeners.ts";
@@ -199,6 +200,7 @@ describe("the egress authorizer listener's refusals", () => {
     counters.modelCallDaysUnlike.add();
     for (const ms of [0, 0, 30, 7_000]) counters.dbConnectionWaits.observe(ms);
     counters.packagesBlocked.add();
+    counters.topicSessionsMoved.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
@@ -233,6 +235,7 @@ describe("the egress authorizer listener's refusals", () => {
       "_count 4",
     ]);
     expect(text).toContain(`\n${PACKAGES_BLOCKED_METRIC} 1\n`);
+    expect(text).toContain(`\n${TOPIC_SESSIONS_MOVED_METRIC} 1\n`);
   });
 });
 

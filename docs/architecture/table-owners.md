@@ -73,6 +73,7 @@
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
+| `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치와 digest만 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
@@ -81,6 +82,7 @@
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
+| `web_task_drafts` | `conversations` | Wache. 콘솔에서 쓴 말만으로 할 일이 분명하지 않을 때 본인에게 보인 할 일의 글과, 본인이 받아들인 글, 그 글이 나온 자리를 둔다. 턴이 지워지면 같이 지워진다 |
 | `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
 | `judgment_batches` | `conversations` | Wache |
 | `judgment_buffer_overflows` | `conversations` | Wache |
@@ -228,6 +230,7 @@
 | `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
+| `message_files` | `sessions` | Kiel. 사람이 콘솔에서 글과 함께 보내려고 올린 파일. 이름, 크기, 해시와 올린 사람을 둔다. 글이 가져가기 전에는 올린 사람만의 것이고, 한 세션에만 들어간다. 하루 안에 어느 글도 가져가지 않으면 `checkpoint-gc`가 행과 저장한 파일을 함께 지운다 |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |

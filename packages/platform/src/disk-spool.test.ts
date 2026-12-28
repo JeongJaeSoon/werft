@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPushDirectories, storePack } from "./pushed-pack.ts";
+import { createSpoolDirectories, spoolBody } from "./disk-spool.ts";
 
 const MIB = 1024 * 1024;
 let root: string;
@@ -35,7 +35,7 @@ describe("a pack is held on the disk", () => {
       return 100 * MIB;
     };
     const { chunks } = body(20);
-    expect(await storePack(chunks, { directory: root, path }, roomOf)).toBe(
+    expect(await spoolBody(chunks, { directory: root, path }, roomOf)).toBe(
       true,
     );
     const held = await readFile(path);
@@ -54,7 +54,7 @@ describe("a pack is held on the disk", () => {
       return now;
     };
     const { state, chunks } = body(20);
-    expect(await storePack(chunks, { directory: root, path }, roomOf)).toBe(
+    expect(await spoolBody(chunks, { directory: root, path }, roomOf)).toBe(
       false,
     );
     expect((await stat(path)).size).toBe(0);
@@ -66,7 +66,7 @@ describe("a push's directory", () => {
   const entries = () => readdir(root);
 
   test("is gone once the push has ended, however it ended", async () => {
-    const withDirectory = createPushDirectories(root);
+    const withDirectory = createSpoolDirectories(root, "session-push");
     const held = withDirectory(async (path) => {
       await Bun.write(join(path, "pack"), "x");
       expect(await entries()).toHaveLength(1);
@@ -79,7 +79,7 @@ describe("a push's directory", () => {
   test("one a dead server left behind is removed by the next, and no other server's is", async () => {
     await mkdir(join(root, `session-push-${process.pid}-left`));
     await mkdir(join(root, `session-push-${process.pid}1-running`));
-    createPushDirectories(root);
+    createSpoolDirectories(root, "session-push");
     expect(await entries()).toEqual([`session-push-${process.pid}1-running`]);
   });
 });

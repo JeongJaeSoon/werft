@@ -689,6 +689,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/sessions.ts",
   "packages/db/src/testing/setup-link.ts",
   "packages/db/src/testing/spec-pins.ts",
+  "packages/db/src/testing/topic-turn-rows.ts",
   "packages/db/src/testing/turn-permit.ts",
   "packages/db/src/testing/waits.ts",
   "packages/platform/src/testing/agent-welcomable-contract.ts",
@@ -717,6 +718,7 @@ export const pathFixed: readonly string[] = [
   "packages/platform/src/testing/reviewable-contract.ts",
   "packages/platform/src/testing/session-tools.ts",
   "packages/platform/src/testing/skill-gate.ts",
+  "packages/platform/src/testing/topic-session-checks-contract.ts",
   "packages/platform/src/testing/workflow-runnable-contract.ts",
   "packages/platform/src/testing/workspace-mcp-fakes.ts",
   // bunfig.toml preload

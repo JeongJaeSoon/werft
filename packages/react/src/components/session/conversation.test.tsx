@@ -209,7 +209,7 @@ describe("Composer", () => {
     await user.tab();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Send");
     await user.keyboard("{Enter}");
-    expect(onSend).toHaveBeenCalledWith("run the tests");
+    expect(onSend).toHaveBeenCalledWith("run the tests", []);
     await waitFor(() => expect(field.value).toBe(""));
   });
 
@@ -252,7 +252,7 @@ describe("Composer", () => {
     expect(onSend).toHaveBeenCalledTimes(0);
     expect(field.value).toBe("one\ntwo");
     await user.keyboard("{Enter}");
-    expect(onSend).toHaveBeenCalledWith("one\ntwo");
+    expect(onSend).toHaveBeenCalledWith("one\ntwo", []);
   });
 
   test("한글을 조합하는 중의 Enter는 보내지 않고, 조합이 끝난 뒤의 Enter가 보낸다", () => {
@@ -267,7 +267,7 @@ describe("Composer", () => {
     fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
     expect(onSend).toHaveBeenCalledTimes(0);
     fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
-    expect(onSend).toHaveBeenCalledWith("안녕");
+    expect(onSend).toHaveBeenCalledWith("안녕", []);
   });
 
   test("폰에서 Enter는 줄을 바꾸고, 보내는 것은 단추다", async () => {
@@ -284,7 +284,7 @@ describe("Composer", () => {
       expect(onSend).toHaveBeenCalledTimes(0);
       expect(field.value).toBe("one\ntwo");
       await user.click(getByRole("button", { name: COMPOSER.send }));
-      expect(onSend).toHaveBeenCalledWith("one\ntwo");
+      expect(onSend).toHaveBeenCalledWith("one\ntwo", []);
     } finally {
       setViewport({ width: 1440, height: 900 });
     }
@@ -299,7 +299,7 @@ describe("Composer", () => {
     const field = getByLabelText("Message") as HTMLTextAreaElement;
     await user.click(field);
     await user.keyboard("keep me{Control>}{Enter}{/Control}");
-    expect(onSend).toHaveBeenCalledWith("keep me");
+    expect(onSend).toHaveBeenCalledWith("keep me", []);
     await Promise.resolve();
     expect(field.value).toBe("keep me");
   });
@@ -335,7 +335,7 @@ describe("Composer", () => {
       await user.type(getByLabelText("Message"), "wait");
       expect(queryByRole("button", { name: "Stop" })).toBeNull();
       await user.click(getByRole("button", { name: "Send" }));
-      expect(onSend).toHaveBeenCalledWith("wait");
+      expect(onSend).toHaveBeenCalledWith("wait", []);
       expect(stop.onStop).toHaveBeenCalledTimes(1);
       // The field cleared, so the button is the stop again.
       await waitFor(() =>

@@ -111,7 +111,9 @@ const shape = (items: ReturnType<typeof chatItems>) =>
               ? ["reminded", item.text]
               : item.kind === "settled"
                 ? ["settled", item.settled.outcome]
-                : item.kind === "lateForSlack" || item.kind === "unsentFiles"
+                : item.kind === "lateForSlack" ||
+                    item.kind === "unsentFiles" ||
+                    item.kind === "handedFiles"
                   ? [item.kind]
                   : [
                       "tool",
@@ -1871,6 +1873,92 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       { over: "김도현|10:04|웹 콘솔", when: undefined, link: null },
     ]);
     unmount();
+  });
+
+  test("files sent with a message stand over it to download, their names' line left out; those handed over stand under the answer", () => {
+    const file = "/v1/sessions/s-1/files/";
+    const chat = (one: Partial<TurnSummary>) => {
+      const { container, unmount } = draw(
+        <QueryClientProvider client={new QueryClient()}>
+          <WerftProvider
+            client={CLIENT}
+            locale="ko"
+            renderLink={({ children, ...link }) => <a {...link}>{children}</a>}
+          >
+            <SessionChat
+              sessionId="s-1"
+              state="open"
+              events={[
+                frame("1", "1", "1", {
+                  event: "assistant",
+                  data: { type: "assistant", text: "정리했습니다." },
+                }),
+                frame("2", "1", "2", {
+                  event: "result",
+                  data: { type: "result" },
+                }),
+              ]}
+              turns={[{ ...turn("1", "", null), created_by: person, ...one }]}
+            />
+          </WerftProvider>
+        </QueryClientProvider>,
+      );
+      const read = {
+        text: container.textContent ?? "",
+        lists: [...container.querySelectorAll("[data-slot=file-cards]")].map(
+          (list) => ({
+            name: list.getAttribute("aria-label"),
+            cards: [...list.querySelectorAll("[data-slot=file-card]")].map(
+              (card) => card.textContent,
+            ),
+            links: [...list.querySelectorAll("a")].map((link) => [
+              link.getAttribute("href"),
+              link.getAttribute("download"),
+              link.getAttribute("aria-label"),
+            ]),
+          }),
+        ),
+      };
+      unmount();
+      return read;
+    };
+    const shown = chat({
+      message: "정리해 주세요\n\n📎 매출.csv",
+      files: [{ id: "f1", name: "매출.csv", bytes: 2048 }],
+      sent_files: [
+        { id: "h1", path: "out/요약.pdf", bytes: 1024, state: "ready" },
+        { id: "h2", path: "out/표.xlsx", bytes: null, state: "preparing" },
+        { id: "h3", path: "out/원본.zip", bytes: null, state: "too_large" },
+      ],
+    });
+    expect(shown.text).not.toContain("📎");
+    expect(shown.lists).toEqual([
+      {
+        name: "붙인 파일",
+        cards: [expect.stringContaining("매출.csv")],
+        links: [[`${file}f1`, "매출.csv", "매출.csv 다운로드"]],
+      },
+      {
+        name: "만든 파일",
+        cards: [
+          expect.stringContaining("요약.pdf"),
+          expect.stringContaining("준비하는 중"),
+          expect.stringContaining("보관할 수 있는 크기보다 큽니다"),
+        ],
+        // Only what is there can be downloaded.
+        links: [[`${file}h1`, "요약.pdf", "요약.pdf 다운로드"]],
+      },
+    ]);
+    expect(shown.text.indexOf("정리했습니다.")).toBeLessThan(
+      shown.text.indexOf("요약.pdf"),
+    );
+    // Sent alone, a file needs no empty bubble.
+    const alone = chat({
+      message: "📎 a.csv",
+      files: [{ id: "f1", name: "a.csv", bytes: 1 }],
+    });
+    expect(alone.text).not.toContain("📎");
+    expect(alone.lists).toHaveLength(1);
   });
 
   test("the reader's own messages carry no name, and somebody else's a photo and a name once", () => {

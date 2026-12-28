@@ -35,6 +35,19 @@ export type CheckpointCollectorDependencies = {
    * left out, none of its files is looked at.
    */
   files?: { kept(sessionId: string): Promise<ReadonlySet<string>> };
+  /** The files the session's agent handed over, kept as long as it is. */
+  handed?: {
+    objects(
+      sessionId: string,
+    ): Promise<readonly { key: string; version: string | null }[]>;
+  };
+  /** Left out, no upload is looked at. */
+  uploads?: {
+    /** `MessageFileStore.dropUnheld`. */
+    dropUnheld(options: { dryRun: boolean }): Promise<number>;
+    /** Of these, the ones whose upload is the only copy there is. */
+    waiting(ids: readonly string[]): Promise<ReadonlySet<string>>;
+  };
   /** Left out, no failed fork's copies are looked for. */
   forks?: SessionForkCleanupStore;
   /**
@@ -59,6 +72,19 @@ export type SessionCollection =
  * collection lists.
  */
 export const SESSION_ARCHIVE_PREFIX = "session-archive/";
+
+/** Where uploads wait for the session that takes them: `<workspace>/<id>`. */
+export const UPLOADS_OBJECT_PREFIX = "uploads/";
+const UPLOADS_READ_AT_ONCE = 1_000;
+
+/**
+ * Under a session's prefix, the files sent in its messages from the console
+ * and those its agent handed over. Neither is a directory v0.6 lists: its
+ * collection deletes what it does not know from the ones it does, and it may
+ * run on this data again after a rollback.
+ */
+export const MESSAGE_FILES_OBJECT_DIRECTORY = "message-files";
+export const HANDED_FILES_OBJECT_DIRECTORY = "handed-files";
 
 // A revision is a 32-bit integer where it is stored; none reaches its end.
 const REVISION_END = 2 ** 31 - 1;
@@ -225,6 +251,11 @@ export function createCheckpointCollector(
       }
       keep.addManifest(checkpoint, manifest);
     }
+    // After the pointer: one handed over since is in a checkpoint kept above.
+    for (const { key, version } of (await deps.handed?.objects(sessionId)) ??
+      []) {
+      keep.add(key, version ?? undefined);
+    }
     const pointerRevision = pointer?.revision ?? -1;
     const sessionPrefix = sessionObjectPrefix(sessionId);
     const directories = `${sessionPrefix}checkpoints/`;
@@ -279,14 +310,19 @@ export function createCheckpointCollector(
     sessionId: string,
   ): Promise<StoredObjectVersion[]> {
     if (deps.files === undefined) return [];
-    const directory = `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
-    const stored = await collector.listVersions(directory);
+    const stored: StoredObjectVersion[] = [];
+    for (const directory of [
+      TURN_FILES_OBJECT_DIRECTORY,
+      MESSAGE_FILES_OBJECT_DIRECTORY,
+    ]) {
+      const prefix = `${sessionObjectPrefix(sessionId)}${directory}/`;
+      stored.push(...(await collector.listVersions(prefix)));
+    }
     if (stored.length === 0) return [];
     const kept = await deps.files.kept(sessionId);
-    return stored.filter(
-      (entry) =>
-        !kept.has(entry.key.slice(directory.length).replace(/\..*$/, "")),
-    );
+    const idOf = (key: string) =>
+      key.slice(key.lastIndexOf("/") + 1).replace(/\..*$/, "");
+    return stored.filter(({ key }) => !kept.has(idOf(key)));
   }
 
   // The one place a hold is lifted (hold-release-paths.test.ts).
@@ -357,9 +393,36 @@ export function createCheckpointCollector(
     }
   }
 
+  /**
+   * Deletes the uploads a session has its own copy of, those no message took
+   * in time and those whose message or session was deleted. Listed before the rows
+   * are read: a row is written before its object, so one listed here and
+   * named nowhere is one let go of since.
+   */
+  async function purgeUploads(options: { dryRun: boolean }): Promise<number> {
+    if (deps.uploads === undefined || deps.objectProtection !== "locked") {
+      return 0;
+    }
+    const stored = await collector.listVersions(UPLOADS_OBJECT_PREFIX);
+    const dropped = await deps.uploads.dropUnheld(options);
+    const idOf = (key: string) => key.slice(key.lastIndexOf("/") + 1);
+    const doomed: StoredObjectVersion[] = [];
+    for (let at = 0; at < stored.length; at += UPLOADS_READ_AT_ONCE) {
+      const some = stored.slice(at, at + UPLOADS_READ_AT_ONCE);
+      const waiting = await deps.uploads.waiting(
+        some.map(({ key }) => idOf(key)),
+      );
+      doomed.push(...some.filter(({ key }) => !waiting.has(idOf(key))));
+    }
+    if (options.dryRun) return doomed.length + dropped;
+    await release(doomed);
+    return doomed.length;
+  }
+
   return {
     collectSession,
     purgeFailedForks,
+    purgeUploads,
     purgeSession,
 
     /**
