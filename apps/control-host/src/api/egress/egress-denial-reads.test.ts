@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
@@ -530,6 +534,53 @@ describe("one agent's allowed addresses, read only", () => {
         [host, day],
         [host, day],
       ]);
+  });
+
+  test("a use counts for every row its name falls under, whichever row the gate named", async () => {
+    const add = (
+      agentId: string | null,
+      host: string,
+      more: { methods?: ["GET"]; port?: number } = {},
+    ) => fixtureEgressEntry(db, { workspaceId: ws.a, agentId, host, ...more });
+    // The agent's wildcard is named over the workspace's exact row.
+    await add(null, "x.one.example");
+    await add(agentsOf.a1, "*.one.example");
+    await reached("x.one.example", "2026-12-08", {
+      allowedBy: "*.one.example",
+    });
+    // The agent's exact row is named over the workspace's wildcards, and a
+    // name reached later shows on the wildcards alone.
+    await add(agentsOf.a1, "x.a.two.example", { methods: ["GET"] });
+    await add(null, "*.a.two.example");
+    await add(null, "*.two.example");
+    await reached("x.a.two.example", "2026-12-08");
+    await reached("y.two.example", "2026-12-10", {
+      allowedBy: "*.two.example",
+    });
+    // Neither another port nor what public web read opened is a use of these.
+    await add(null, "*.two.example", { port: 8443 });
+    await add(null, "*.three.example");
+    await add(null, "x.three.example");
+    await reached("x.three.example", "2026-12-11", {
+      allowedBy: ALLOWED_BY_PUBLIC_WEB_READ,
+    });
+    const { items } = await destinations.listOfAgent(agentAdmin(), agentsOf.a1);
+    expect(
+      Object.fromEntries(
+        items
+          .filter(({ host }) => /\.(one|two|three)\.example$/.test(host))
+          .map((row) => [`${row.host}:${row.port}`, row.last_used_on]),
+      ),
+    ).toEqual({
+      "x.one.example:443": "2026-12-08",
+      "*.one.example:443": "2026-12-08",
+      "x.a.two.example:443": "2026-12-08",
+      "*.a.two.example:443": "2026-12-08",
+      "*.two.example:443": "2026-12-10",
+      "*.two.example:8443": null,
+      "*.three.example:443": null,
+      "x.three.example:443": null,
+    });
   });
 
   test("[보안] each row says the date alone this agent last reached its address, null for none", async () => {

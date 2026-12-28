@@ -125,9 +125,14 @@ describe("an agent's allowed and refused addresses", () => {
     expect(never?.textContent).not.toContain("마지막 사용");
   });
 
-  test("rows of one address each say that the date is the address's and not the row's own", async () => {
-    const row = (methods: string[], agentId: string | null, port = 443) => ({
-      ...destination("api.example.com", agentId),
+  test("rows that overlap, by one address or a wildcard over it, each say that the date is not the row's own", async () => {
+    const row = (
+      methods: string[],
+      agentId: string | null,
+      port = 443,
+      host = "api.example.com",
+    ) => ({
+      ...destination(host, agentId),
       port,
       methods,
       last_used_on: "2026-12-08",
@@ -147,6 +152,9 @@ describe("an agent's allowed and refused addresses", () => {
               kind: "block",
               network: null,
             },
+            row(["GET"], AGENT_ID, 443, "x.example.org"),
+            row(["POST"], null, 443, "*.example.org"),
+            row(["POST"], null, 443, "*.example.net"),
           ],
         }),
       [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
@@ -159,7 +167,7 @@ describe("an agent's allowed and refused addresses", () => {
         .map((one) =>
           one.textContent?.includes("어느 줄로 접속했는지는 남지 않습니다"),
         ),
-    ).toEqual([true, true, false, false]);
+    ).toEqual([true, true, false, false, true, true, false]);
   });
 
   test("[보안] a model host refused only because web search is off says why and offers no request to allow it", async () => {

@@ -27,7 +27,7 @@ export const agentAccessKo = {
   "agentEgress.column.lastUsed": "마지막 사용 (UTC)",
   "agentEgress.lastUsed": "마지막 사용 {last} (UTC)",
   "agentEgress.lastUsed.shared":
-    "같은 주소의 줄은 마지막 사용이 모두 같습니다. 어느 줄로 접속했는지는 남지 않습니다.",
+    "이 주소와 겹치는 줄이 더 있습니다. 접속한 날짜는 그 주소가 걸리는 줄 모두에 적히며, 어느 줄로 접속했는지는 남지 않습니다.",
   "agentEgress.column.turns": "막힌 턴",
   "agentEgress.column.last": "마지막 시도",
   "agentEgress.column.request": "요청",
@@ -119,7 +119,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.lastUsed": "Last used (UTC)",
   "agentEgress.lastUsed": "Last used {last} (UTC)",
   "agentEgress.lastUsed.shared":
-    "Rows of the same address all show the same last use. Which row let the agent through is not recorded.",
+    "Another row overlaps this address. A use is shown on every row the address falls under, and which row let the agent through is not recorded.",
   "agentEgress.column.turns": "Turns refused",
   "agentEgress.column.last": "Last attempt",
   "agentEgress.column.request": "Request",
@@ -213,7 +213,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.lastUsed": "最終使用 (UTC)",
   "agentEgress.lastUsed": "最終使用 {last} (UTC)",
   "agentEgress.lastUsed.shared":
-    "同じアドレスの行は、最終使用がすべて同じです。どの行で接続したかは記録に残りません。",
+    "このアドレスと重なる行がほかにもあります。接続した日付は、そのアドレスが当てはまるすべての行に表示され、どの行で接続したかは記録に残りません。",
   "agentEgress.column.turns": "拒否されたターン",
   "agentEgress.column.last": "最後の試行",
   "agentEgress.column.request": "申請",

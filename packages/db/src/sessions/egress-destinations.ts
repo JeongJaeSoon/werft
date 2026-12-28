@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AgentOwnConnections,
-  EgressDestinationId,
-  EgressEntryMethod,
+import {
+  type AgentOwnConnections,
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  type EgressDestinationId,
+  type EgressEntryMethod,
 } from "@werft-ai/contracts";
 import {
   type EgressDestinationRecord,
@@ -462,10 +463,11 @@ export async function cutAgentAddresses(
 }
 
 /**
- * The UTC date the agent last reached each address, by the host that opened it
- * (a wildcard's own) and the port. Read from the access log, so nothing is
- * written for it on the way out; the log does not say which of several rows
- * of one address it was.
+ * The UTC date the agent last reached a name that each row's host opens, by
+ * that host and the port. Read from the access log, so nothing is written for
+ * it on the way out. The log names one row at most of those a name falls
+ * under, so the date goes to them all. What public web read alone opened is
+ * no row's.
  */
 async function lastUses(
   db: Database,
@@ -473,10 +475,9 @@ async function lastUses(
   agentId: string,
   presentTeamOnly: boolean,
 ): Promise<Map<string, string>> {
-  const host = sql<string>`coalesce(${egressAccesses.allowedBy}, ${egressAccesses.host})`;
-  const rows = await db
+  const reached = await db
     .select({
-      host,
+      host: egressAccesses.host,
       port: egressAccesses.port,
       on: sql<string>`to_char(max(${egressAccesses.lastAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
     })
@@ -486,13 +487,20 @@ async function lastUses(
         eq(egressAccesses.workspaceId, workspaceId),
         eq(egressAccesses.agentId, agentId),
         eq(egressAccesses.route, "forward"),
+        sql`${egressAccesses.allowedBy} IS DISTINCT FROM ${ALLOWED_BY_PUBLIC_WEB_READ}`,
         presentTeamOnly
           ? sql`${egressAccesses.lastAt} >= ${presentTeamSince(sql`${agentId}::uuid`)}`
           : undefined,
       ),
     )
-    .groupBy(host, egressAccesses.port);
-  return new Map(rows.map((row) => [`${row.host}:${row.port}`, row.on]));
+    .groupBy(egressAccesses.host, egressAccesses.port);
+  const used = new Map<string, string>();
+  for (const { host, port, on } of reached)
+    for (const opening of egressHostsOpening(host)) {
+      const at = `${opening}:${port}`;
+      if (on > (used.get(at) ?? "")) used.set(at, on);
+    }
+  return used;
 }
 
 export function createPostgresEgressDestinationStore(db: Database) {

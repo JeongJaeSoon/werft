@@ -148,7 +148,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       (other) =>
         other.id !== row.id &&
         other.kind !== "block" &&
-        sameAddress(other, row),
+        (covers(other, row) || covers(row, other)),
     );
   const scopeOf = (agentId: string | null) =>
     t(
