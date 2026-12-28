@@ -428,6 +428,8 @@ export const SLACK_NOTICE_KINDS = {
   sessionStoppedQueued: log("stopped"),
   taskStoppedBeforeStart: log("stopped"),
   taskStoppedBeforeStartQueued: log("stopped"),
+  turnStopped: log("stopped"),
+  turnStoppedQueued: log("stopped"),
   sessionStoppedOthersWait: log("stopped"),
   sessionStoppedQueuedOthersWait: log("stopped"),
   nothingToStop: own("note"),

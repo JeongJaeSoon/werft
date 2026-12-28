@@ -377,7 +377,7 @@ export {
   toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
-export { sessionRests } from "./session-rest.ts";
+export { heldWithTurn, sessionRests } from "./session-rest.ts";
 export {
   idleSince,
   idleWorkerCondition,

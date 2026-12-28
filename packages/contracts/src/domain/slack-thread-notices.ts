@@ -20,6 +20,11 @@ const ko = {
     "게스트나 다른 회사 사람이 쓴 글이라 에이전트가 읽지 않아요. 부탁할 내용을 직접 적어 멘션해 주세요.",
   menuPostByApp:
     "앱이 올린 글은 에이전트에게 맡길 수 없어요. 부탁할 내용을 직접 적어 멘션해 주세요.",
+  // To someone who may stop the running turn and not the session.
+  turnStopped:
+    "요청하신 대로 하던 작업만 멈췄어요. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있어요. 이어서 하려면 저를 다시 불러 주세요.",
+  turnStoppedQueued:
+    "요청하신 대로 멈췄어요. 보내신 글 가운데 기다리던 {count}개는 처리하지 않아요. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있어요. 이어서 하려면 저를 다시 불러 주세요.",
   // The same three, to someone who may not control the session, when turns
   // they did not ask for are still queued. `{count}` is their own messages.
   sessionStoppedOthersWait:
@@ -159,6 +164,10 @@ export const SLACK_THREAD_NOTICES = {
       "ゲストや他社の方が書いた投稿なので、エージェントは読みません。依頼の内容を書いてメンションしてください。",
     menuPostByApp:
       "アプリが投稿したメッセージは、エージェントに任せられません。依頼の内容を書いてメンションしてください。",
+    turnStopped:
+      "ご依頼どおり、実行中の作業だけを止めました。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるには、もう一度私を呼んでください。",
+    turnStoppedQueued:
+      "ご依頼どおり止めました。お送りいただいたメッセージのうち、待っていた{count}件は処理しません。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるには、もう一度私を呼んでください。",
     sessionStoppedOthersWait:
       "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     sessionStoppedQueuedOthersWait:
@@ -276,6 +285,10 @@ export const SLACK_THREAD_NOTICES = {
       "A guest or someone from another company wrote this message, so the agent does not read it. Mention the agent and write what you need.",
     menuPostByApp:
       "An app posted this message, so it can't be handed to the agent. Mention the agent and write what you need.",
+    turnStopped:
+      "Stopped only what was running, as you asked. A message from someone else, or anything else that comes in, can start me again. Mention me again to carry on.",
+    turnStoppedQueued:
+      "Stopped, as you asked. {count} of your messages that were waiting will not be processed. A message from someone else, or anything else that comes in, can start me again. Mention me again to carry on.",
     sessionStoppedOthersWait:
       "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
     sessionStoppedQueuedOthersWait:

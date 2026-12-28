@@ -1,3 +1,11 @@
+/** What a sent stop says: whoever may not control the session stops one turn. */
+export const stopSentKey = (session: {
+  readonly controllable?: boolean | undefined;
+}) =>
+  session.controllable === false
+    ? "session.control.sent.turnOnly"
+    : "session.control.sent";
+
 /**
  * The session's control buttons, the dialogs that confirm them, and why a
  * press on [Continue] or an approval was refused.
@@ -25,6 +33,8 @@ export const sessionControlKo = {
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
   "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 대화 끝에 보입니다.",
+  "session.control.sent.turnOnly":
+    "요청을 보냈습니다. 하던 작업만 멈춥니다. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있습니다. 이어서 하려면 메시지를 보내세요.",
   "session.refused.requester_inactive":
     "요청자가 비활성화되어 이 세션은 더 받지 않습니다.",
 };
@@ -53,6 +63,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.cancel": "Cancel",
   "session.control.sent":
     "Request sent. The new state shows at the end of the conversation.",
+  "session.control.sent.turnOnly":
+    "Request sent. Only what is running stops. A message from someone else, or anything else that comes in, can start it again. Send a message to carry on.",
   "session.refused.requester_inactive":
     "The requester has been disabled, so this session takes nothing more.",
 };
@@ -81,6 +93,8 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。新しい状態は会話の最後に表示されます。",
+  "session.control.sent.turnOnly":
+    "リクエストを送信しました。実行中の作業だけを止めます。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるにはメッセージを送ってください。",
   "session.refused.requester_inactive":
     "依頼者が無効化されたため、このセッションはこれ以上受け付けません。",
 };

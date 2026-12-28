@@ -483,6 +483,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: null,
+      turnAlone: true,
       othersWait: true,
       closed: false,
     });
@@ -511,6 +512,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: null,
+      turnAlone: true,
       closed: false,
     });
     expect(await admission()).toBe("active");
@@ -575,9 +577,32 @@ describe("a stop by who may interrupt a session but not control it", () => {
       cancelled: 1,
       waits: 0,
       runningTurnId: "1",
+      turnAlone: true,
       closed: false,
     });
   });
+
+  test.each(["stop", "interrupt"] as const)(
+    "a %s of the running turn is kept as of that turn alone, and the session does not rest on it",
+    async (how) => {
+      await setTurn(1, {
+        status: "running",
+        startedAt: new Date(),
+        attemptId: randomUUID(),
+      });
+      await (how === "stop" ? stopBy(user) : CONTROLS.interrupt[1](user));
+      expect(
+        await db
+          .select({
+            turn: schema.sessionStops.runningTurnId,
+            of: schema.sessionStops.ownInputOf,
+            heldBy: schema.sessionStops.heldBy,
+          })
+          .from(schema.sessionStops)
+          .where(eq(schema.sessionStops.sessionId, sessionId)),
+      ).toEqual([{ turn: "1", of: idOf(user), heldBy: null }]);
+    },
+  );
 
   test("leaves a turn of theirs that took another's post in with it", async () => {
     await sendInput(db, user, sessionId, "both of ours");

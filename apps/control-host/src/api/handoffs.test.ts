@@ -24,6 +24,7 @@ import {
   memberships,
   memberTeamMembers,
   saveBudgetLimit,
+  sessionStops,
   sessions,
   slackOutbox,
   turns,
@@ -755,6 +756,44 @@ describe("telling the giver what came back", () => {
     await giverDone();
     await pass();
     expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("what the turn handed on for another waits for the word of whoever could stop that turn alone", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    const stopper = await person(db, world.workspaceId, "member");
+    await db.insert(sessionStops).values({
+      sessionId: world.giverSessionId,
+      idempotencyKey: randomUUID(),
+      kind: "interrupt",
+      cancelled: 0,
+      runningTurnId: "1",
+      ownInputOf: idOf(stopper),
+    });
+    await giverDone();
+    await pass();
+    expect(await giverTurns()).toHaveLength(1);
+    const says = async (who: typeof stopper, sequence: number) =>
+      db.insert(turns).values({
+        sessionId: world.giverSessionId,
+        sequence,
+        message: "go on",
+        status: "completed",
+        requesterKind: "user",
+        requesterId: idOf(who),
+        requesterAuth: { method: "web_session" },
+        sentByPerson: true,
+        deliveryStartedAt: sql`clock_timestamp()`,
+      });
+    await says(await person(db, world.workspaceId, "member"), 2);
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
+    await says(stopper, 3);
+    await pass();
+    const back = (await giverTurns()).at(-1);
+    expect(back).toMatchObject({ sequence: 4, status: "queued" });
+    expect(back?.message).toContain("| Sales are 1,204.");
   });
 
   test("a question and work that cannot be done come at once, the rest once all is over", async () => {

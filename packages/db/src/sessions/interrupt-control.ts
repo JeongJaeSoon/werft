@@ -326,7 +326,23 @@ export function createPostgresTurnInterrupts(
         );
         // It stays stopped until the word it waits for (session-rest.ts); a
         // stop of the whole session under this key holds it already.
-        if (!keepParked && scope.actor !== null && (open || parked)) {
+        if (keepParked && open) {
+          // The session goes on; what this turn hung on outside waits for
+          // their word (heldWithTurn).
+          await tx
+            .insert(sessionStops)
+            .values({
+              sessionId,
+              idempotencyKey: input.idempotencyKey,
+              kind: INTERRUPT,
+              cancelled: 0,
+              runningTurnId: String(turn.sequence),
+              askedBy: turnOnly,
+              ownInputOf: turnOnly,
+              createdAt: at,
+            })
+            .onConflictDoNothing();
+        } else if (!keepParked && scope.actor !== null && (open || parked)) {
           await tx
             .insert(sessionStops)
             .values({

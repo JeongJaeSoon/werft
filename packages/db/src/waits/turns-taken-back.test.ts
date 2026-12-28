@@ -6,6 +6,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
 import {
   createPostgresMemberStore,
   createPostgresTurnInterrupts,
@@ -45,7 +46,7 @@ import { getWait } from "./wait-store.ts";
  * the session: the other's wait still wakes it. A person's stop is.
  */
 
-const { memberships, queueMessages, turns } = schema;
+const { memberships, queueMessages, sessionStops, turns } = schema;
 
 let client: PGlite;
 let db: Database;
@@ -395,4 +396,88 @@ describe("a person's stop of the leaver's turn, their right there still", () => 
       },
     );
   }
+});
+
+describe("a turn stopped by someone who may stop no more than it", () => {
+  /** Neither of the two: they stopped the turn that armed `theirs`. */
+  let stopper: Caller;
+
+  beforeEach(async () => {
+    const joined = await person(db, world.workspaceId, "member");
+    if (joined.actor === undefined) throw new Error("they have no actor");
+    const webSessionId = randomUUID() as WebSessionId;
+    stopper = { ...joined, actor: { ...joined.actor, webSessionId } };
+    await db.insert(sessionStops).values({
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      kind: "interrupt",
+      cancelled: 0,
+      runningTurnId: "2",
+      askedBy: idOf(stopper),
+      ownInputOf: idOf(stopper),
+    });
+  });
+
+  /** A turn of their words, done. */
+  const says = async (who: Caller, sequence: number) => {
+    await db.insert(turns).values({
+      sessionId: world.sessionId,
+      sequence,
+      message: "go on",
+      status: "completed",
+      requesterKind: "user",
+      requesterId: idOf(who),
+      requesterAuth: { method: "web_session" },
+      sentByPerson: true,
+      deliveryStartedAt: await dbNow(db),
+    });
+  };
+  /** A pass that lifts what is held no more, and one with the checks read. */
+  const wokenOnceRead = async () => {
+    expect((await wake()).woken).toBe(0);
+    await passed(theirs);
+    return (await wake()).woken;
+  };
+  const theirsIsHeld = async () => {
+    expect(await wokenOnceRead()).toBe(0);
+    expect(await standsAt(theirs)).toEqual(["held", "work_stopped"]);
+  };
+  const theirsWakes = async () => {
+    expect(await wokenOnceRead()).toBe(1);
+    expect((await standsAt(theirs))[0]).toBe("waking");
+  };
+
+  test("its own wait is held through what others say, and another turn's is not", async () => {
+    await theirsIsHeld();
+    await says(world.asker, 3);
+    await theirsIsHeld();
+    await otherWakes();
+  });
+
+  test.each([
+    ["whoever stopped it", () => stopper],
+    ["whoever asked for the turn", () => leaver],
+  ])("its wait goes on after the next words of %s", async (_, who) => {
+    await theirsIsHeld();
+    await says(who(), 3);
+    await theirsWakes();
+  });
+
+  test("a run of the same work once more, stopped, holds the wait too", async () => {
+    await says(leaver, 3);
+    await db
+      .update(turns)
+      .set({ prependedTurn: 2, prependSkipReason: "retry" })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
+    await db.delete(sessionStops);
+    await db.insert(sessionStops).values({
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      kind: "stop",
+      cancelled: 0,
+      runningTurnId: "3",
+      ownInputOf: idOf(stopper),
+    });
+    await theirsIsHeld();
+  });
 });

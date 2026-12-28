@@ -164,6 +164,36 @@ export const leavesNoRest = (t: SQL) => sql`
   NOT EXISTS (SELECT 1 ${standingHolds(sql`${t}.session_id`)}
     AND NOT ${saidSince(t, sql.raw("d"))})`;
 
+/**
+ * Whether what turn `sequence` of `session` hung on outside is held: someone
+ * who may stop that turn and no more stopped it, and neither they nor whoever
+ * asked for it spoke since. The session itself rests on no such stop.
+ */
+export const heldWithTurn = (
+  session: SQL,
+  sequence: SQL,
+) => sql<boolean>`EXISTS (
+  SELECT 1 FROM (
+    SELECT st.session_id, st.created_at AS held_at, st.held_by,
+      st.own_input_of::text AS stopper, st.running_turn_id
+    FROM session_stops st
+    WHERE st.session_id = ${session} AND st.own_input_of IS NOT NULL) d
+  JOIN turns stopped ON stopped.session_id = d.session_id
+    AND stopped.sequence::text = d.running_turn_id
+  WHERE ${sequence} IN ${runsOf(sql.raw("stopped"))}
+    AND NOT EXISTS (
+      SELECT 1 FROM turns lt
+      WHERE lt.session_id = d.session_id
+        AND lt.delivery_started_at > d.held_at
+        AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
+        AND ${saidSince(sql.raw("lt"), sql.raw("d"))}
+        AND ((lt.requester_kind = 'user'
+            AND (lt.requester_id = d.stopper OR (stopped.requester_kind = 'user'
+              AND lt.requester_id = stopped.requester_id)))
+          OR EXISTS (SELECT 1 FROM conversation_inputs i
+            WHERE i.turn_id = lt.id AND i.requester_kind = 'user'
+              AND i.requester_id = d.stopper))))`;
+
 /** Whether anything ever held the session: with nothing, no rest is judged. */
 export async function everHeld(
   tx: Database,

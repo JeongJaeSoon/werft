@@ -223,6 +223,7 @@ export function createPostgresSessionStops(
             cancelled: done.cancelled,
             waits: done.waits,
             runningTurnId: done.runningTurnId,
+            ...(done.ownInputOf !== null ? { turnAlone: true as const } : {}),
             ...(done.othersWait ? { othersWait: true as const } : {}),
             closed:
               done.ownInputOf === null &&
@@ -452,6 +453,7 @@ export function createPostgresSessionStops(
         return {
           outcome: "cancelled",
           ...result,
+          ...(ownInputOf !== null ? { turnAlone: true as const } : {}),
           ...(othersWait ? { othersWait } : {}),
           closed,
         };

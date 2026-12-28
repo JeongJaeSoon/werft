@@ -20,6 +20,8 @@ export type SessionStopResult =
       cancelled: number;
       /** A task stopped before its first turn, closed with it. */
       closed: boolean;
+      /** As the store's: anything else may have the session work again. */
+      turnAlone?: true;
       /** As the store's: the session goes on with turns not the caller's. */
       othersWait?: true;
     }
@@ -88,6 +90,7 @@ export function createSessionStop(deps: {
         cancelled: number;
         waits: number;
         closed: boolean;
+        turnAlone?: true;
         othersWait?: true;
       }
   > {
@@ -161,6 +164,7 @@ export function createSessionStop(deps: {
       cancelled: queued.cancelled,
       waits: queued.waits,
       closed: queued.closed,
+      ...(queued.turnAlone ? { turnAlone: true as const } : {}),
       ...(queued.othersWait ? { othersWait: true as const } : {}),
     };
   }

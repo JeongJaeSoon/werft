@@ -68,6 +68,7 @@ import {
   type CutTurnRequesterParticipation,
   carryingOnNeedsPerson,
   enqueueWithin,
+  heldWithTurn,
   leftUnknown,
   newTurnQueue,
   personWaitsOnTurn,
@@ -740,10 +741,13 @@ const wokenTurnUnfinished = () => sql`EXISTS (
  * taken back in a way that stops the wait (`turnStopsWait`). One that does
  * not says nothing: the turn before it does. What a restart stopped is no
  * stop: a person asked for the session to go on without it. Nor is a turn
- * of unknown outcome it went on from its last save without. Read when asked,
- * as what follows.
+ * of unknown outcome it went on from its last save without. A stop of the
+ * turn that armed the wait, and of nothing else, holds it though others go on.
+ * Read when asked, as what follows.
  */
 const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
+  OR EXISTS (SELECT 1 FROM agent_waits aw WHERE aw.id = ${waitId}
+    AND ${heldWithTurn(sql`s.id`, sql`aw.armed_turn_sequence`)})
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
