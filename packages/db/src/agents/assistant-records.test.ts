@@ -4,11 +4,13 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { type WordsPlace, wordsOpenIn } from "../monitoring/words-open.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresEgressAccessRead } from "../sessions/egress-access-reads.ts";
 import { createPostgresEgressDenialRead } from "../sessions/egress-denials.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { dmWork } from "../testing/dm-work.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
@@ -155,4 +157,15 @@ test("the usage screen names a session of the assistant to its person alone", as
     "of an agent",
     "of the assistant",
   ]);
+});
+
+test("nothing said to the assistant is handed to a monitoring tool", async () => {
+  const other = await world.person();
+  const { turnId } = await other.writeOnWeb("look into it");
+  const asked = await dmWork(db, world).askedFor(dm, "look into it too");
+  const places: WordsPlace[] = [
+    { kind: "turn", id: turnId },
+    { kind: "session", id: asked.sessionId },
+  ];
+  expect([...(await wordsOpenIn(db, places))]).toEqual([]);
 });

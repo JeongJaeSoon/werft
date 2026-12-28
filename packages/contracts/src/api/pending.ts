@@ -7,6 +7,8 @@ import {
 import {
   agentIdSchema,
   attemptIdSchema,
+  namedPersonSchema,
+  rememberRuleSchema,
   requestIdSchema,
   requiredUnknownSchema,
   sessionIdSchema,
@@ -143,6 +145,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
     }),
+    session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
+      description:
+        'What an allow with `remember: "session"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.',
+    }),
   }),
   z.object({
     ...pendingRequestBase,
@@ -150,6 +156,42 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     questions: z.array(pendingQuestionSchema).min(1),
   }),
 ]);
+/** How many decided requests of a session one read lists, the latest. */
+export const SETTLED_REQUESTS_MAX = 200;
+
+export const settledRequestSchema = z.object({
+  request: pendingRequestSchema,
+  outcome: z
+    .enum([
+      "allowed",
+      "allowed_session",
+      "denied",
+      "answered",
+      "cancelled_beside_denied",
+    ])
+    .meta({
+      description:
+        "`allowed_session`: allowed for the rest of the session. `cancelled_beside_denied`: nobody decided it; another request its turn waited on beside it was denied, which stopped that turn.",
+    }),
+  decided_at: timestampSchema,
+  decided_by: namedPersonSchema.nullable().meta({
+    description:
+      "Who decided it; null for a request nobody decided, and where the server does not know the person.",
+  }),
+  answers: z
+    .array(
+      z.object({
+        question_id: z.string().min(1),
+        selected_option_ids: z.array(z.string()),
+        typed: z.boolean().meta({
+          description:
+            "Whether an answer was typed; its text is not listed here.",
+        }),
+      }),
+    )
+    .optional()
+    .meta({ description: "Only for `answered`: what was picked." }),
+});
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
@@ -160,6 +202,12 @@ export const listPendingRequestsResponseSchema = z.object({
     description:
       "The session's requests cancelled for a `closed_reason`, oldest first, kept once the agent is on again: each with it and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
   }),
+  settled: z
+    .array(settledRequestSchema)
+    .optional()
+    .meta({
+      description: `The session's requests a person decided, and those a denial beside them closed, oldest first: the latest ${SETTLED_REQUESTS_MAX} of them. Each request is \`answerable: false\`. Absent when there is none, and from a server older than the field.`,
+    }),
 });
 
 /** How many open requests one read of GET /v1/pending-requests looks through. */
@@ -214,6 +262,9 @@ export const endingNoticeItemSchema = z.object({
   ended_at: timestampSchema,
   // For an admin who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // Of `saves_failing` in a session the caller sees: whether a push to GitHub
+  // can keep the work. Absent from an older server.
+  pushable: z.boolean().optional(),
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });
@@ -240,6 +291,7 @@ export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;
 export type PendingRequest = z.infer<typeof pendingRequestSchema>;
+export type SettledRequest = z.infer<typeof settledRequestSchema>;
 export type ListPendingRequestsResponse = z.infer<
   typeof listPendingRequestsResponseSchema
 >;

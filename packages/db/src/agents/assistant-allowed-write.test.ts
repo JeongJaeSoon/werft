@@ -158,9 +158,7 @@ test("[보안] an exchange that asks again is still that one call", async () => 
   expect(await write({ text: "three" })).toBe(REFUSED);
 });
 
-test("[보안] a denial, or a card that hid some of it, allows nothing", async () => {
-  expect(await answer(await asked({ text: "four" }), "deny")).toBe("ok");
-  expect(await write({ text: "four" })).toBe(REFUSED);
+test("[보안] a card that hid some of it allows nothing", async () => {
   await allowed({ text: "five" }, { text: REDACTED });
   expect(await write({ text: "five" })).toBe(REFUSED);
 });
@@ -193,4 +191,12 @@ test("[보안] nor does another person's, or one kept for the session", async ()
     })
     .where(eq(pendingRequests.requestId, requestId));
   expect(await write({ text: "seven" })).toBe(REFUSED);
+});
+
+// The last of the file: a denial stops the turn the others work in.
+test("[보안] a denial allows nothing, and stops the turn", async () => {
+  const before = await callsOut(db, assistant);
+  expect(await answer(await asked({ text: "four" }), "deny")).toBe("ok");
+  expect(await write({ text: "four" })).toBe("turn_stopped");
+  expect(await callsOut(db, assistant)).toBe(before);
 });

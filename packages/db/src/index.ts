@@ -15,6 +15,7 @@ import {
   createPostgresSessionShareStore as createSessionShareStore,
   sessionAudienceCount,
 } from "./access-control/session-shares.ts";
+import { createPostgresPushLooks as createPushLooksWith } from "./action/push-looks.ts";
 import { createPostgresPushTargets as createPushTargetsWith } from "./action/push-targets.ts";
 import {
   createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
@@ -181,6 +182,7 @@ import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
+import { tellPullRequestFound } from "./surface/pull-request-found.ts";
 import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
@@ -628,6 +630,9 @@ export const recordEgressDenial = (
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
+
+export const createPostgresPushLooks = (db: Database) =>
+  createPushLooksWith(db, tellPullRequestFound);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
   createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
@@ -1157,7 +1162,7 @@ export const createPostgresSessionPurge = (
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, continuationSources);
+  createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>

@@ -1,9 +1,7 @@
-import type { PendingRequest } from "@werft-ai/contracts";
-import { VisibleText } from "@werft-ai/ui";
+import { type PendingRequest, runsCommand } from "@werft-ai/contracts";
+import { RequestCommand, VisibleText } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
-import type { PermissionRequest } from "../components/session/approval-card.tsx";
-import { commandOf, descriptionOf } from "../components/session/call-view.tsx";
-import { opensWhole } from "../components/session/input-text.ts";
+import { descriptionOf } from "../components/session/call-view.tsx";
 import type { BlockText } from "./text.ts";
 
 /** Stands where the target goes, so its weight is its own in any language. */
@@ -30,9 +28,9 @@ function withCode(text: string): ReactNode {
 }
 
 /**
- * What a request asks, in one sentence. A question is its own; a command is
- * what the agent wrote it is for, or else its first line; any other call is
- * what it does and to what.
+ * What a request asks, in one line. A question is its own; a command is its
+ * first line, marked where there is more; any other call is a sentence of what
+ * it does and to what.
  */
 export function requestTitle(
   t: BlockText,
@@ -42,23 +40,22 @@ export function requestTitle(
     const text = request.questions[0]?.prompt ?? t("session.pending.question");
     return { text, node: withCode(text) };
   }
-  const { summary, tool, input } = request;
+  const { summary, tool } = request;
   const verb = summary
     ? t(summary.verb.key, summary.verb.params)
     : t("action.tool.useTool", { tool });
   const target = summary?.target ?? null;
   if (target === null) return { text: verb, node: <VisibleText text={verb} /> };
-  if (commandOf(input) !== null && tool === "Bash") {
+  // The command itself, never what the agent says it is for: the two need
+  // not agree, and what an allow runs is the command.
+  if (runsCommand(tool)) {
     return {
       text: target,
-      node:
-        descriptionOf(input) === null ? (
-          <code className="font-mono text-caption">
-            <VisibleText text={target} />
-          </code>
-        ) : (
+      node: (
+        <RequestCommand>
           <VisibleText text={target} />
-        ),
+        </RequestCommand>
+      ),
     };
   }
   const [before = "", after = ""] = t("request.title", {
@@ -79,22 +76,20 @@ export function requestTitle(
   };
 }
 
-const WRITES_FILE = ["action.tool.editFile", "action.tool.writeFile"];
-
 /**
- * Whether the sentence alone cannot carry the decision: a command, what a
- * file is changed to, a text that leaves under the reader's allow, a call
- * whose effect depends on the folder it is made in, or one auto mode refused.
- * Such a request opens by itself, and a list offers to open it instead of an
- * allow.
+ * What stands over an opened request, whose command lies whole under it: what
+ * the agent wrote the command is for, or else that a command runs. Any other
+ * request keeps its line.
  */
-export const isReadFirst = (request: PermissionRequest): boolean =>
-  commandOf(request.input) !== null ||
-  opensWhole(request) ||
-  request.classifier !== undefined ||
-  (request.summary !== undefined &&
-    (request.summary.folder !== undefined ||
-      WRITES_FILE.includes(request.summary.verb.key)));
+export function openedTitle(
+  t: BlockText,
+  request: PendingRequest,
+): { readonly text: string; readonly node: ReactNode } {
+  if (request.kind === "question" || !runsCommand(request.tool))
+    return requestTitle(t, request);
+  const text = descriptionOf(request.input) ?? t("action.tool.runCommand");
+  return { text, node: <VisibleText text={text} /> };
+}
 
 /** How long a request has waited, in whole minutes, as its line says it. */
 export function waitedWords(t: BlockText, minutes: number): string {

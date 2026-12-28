@@ -43,8 +43,9 @@ const dateAndTime = (locale: string, at: string) =>
   new Intl.DateTimeFormat(locale, {
     month: "long",
     day: "numeric",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   }).format(new Date(at));
 
 /** What a page that fills the screen's height subtracts (tokens.css). */

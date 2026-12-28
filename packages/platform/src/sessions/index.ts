@@ -26,6 +26,7 @@ export type { SessionOutputSource } from "./output-service.ts";
 export type { SessionFleetReader } from "./ports/session-fleet.ts";
 export type { SessionStartChannels } from "./ports/session-start-channels.ts";
 export type { RepositoryAttachmentService } from "./repository-attachment-service.ts";
+export { pathNameOf } from "./session-repository.ts";
 export {
   idempotencyConflict,
   type SessionService,

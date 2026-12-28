@@ -48,7 +48,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.off": "알림 연결 해제",
   "slackSystem.off.hint":
     "알림 DM이 멈추고 콘솔에만 남습니다. 구성원의 Slack 계정 연결은 그대로입니다.",
-  "slackSystem.off.action": "해제",
+  "slackSystem.off.action": "연결 해제",
   "slackSystem.off.title": "알림 연결을 해제할까요?",
   "slackSystem.off.done":
     "알림 연결을 해제했습니다. 이제 알림은 콘솔에만 보입니다.",
@@ -283,7 +283,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.off": "通知の接続を解除",
   "slackSystem.off.hint":
     "通知の DM が止まり、コンソールにのみ残ります。メンバーの Slack アカウント連携はそのままです。",
-  "slackSystem.off.action": "解除",
+  "slackSystem.off.action": "接続を解除",
   "slackSystem.off.title": "通知の接続を解除しますか？",
   "slackSystem.off.done":
     "通知の接続を解除しました。通知はコンソールにのみ表示されます。",

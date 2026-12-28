@@ -6,6 +6,7 @@ import {
   type PendingRememberRule,
   type RegisterPendingRequest,
   type ToolDecisionReport,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -81,7 +82,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await askingWorld(db);
-  member = await toldPerson(db, world, "member");
+  const { actor, ...told } = await toldPerson(db, world, "member");
+  if (!actor) throw new Error("no member");
+  // Signed in, so what they send counts as a person's.
+  const webSessionId = webSessionIdSchema.parse(randomUUID());
+  member = { ...told, actor: { ...actor, webSessionId } };
   releaseId = await makeFixtureRelease(db, {
     workspaceId: world.workspaceId,
     model: ASKING_MODEL,
@@ -420,12 +425,20 @@ describe("an allow given after the turn parked", () => {
     expect(await checks(await nextWorker(run, 1), allow)).toEqual(ASKED_AGAIN);
   });
 
-  test("runs its own call though another was denied after it, and covers no later one", async () => {
-    const { run, calls } = await carried(["session", "deny"]);
-    const [allow] = calls as [Call];
-    expect((await serverRuns(run, allow)).kind).toBe("spent");
-    await spent(run, allow);
-    expect(await checks(run, allow)).toEqual(ASKED_AGAIN);
+  test("runs nothing once another beside it was denied, not in the turn after either", async () => {
+    const run = await started();
+    const allow = call();
+    const denied = call();
+    await ask(run, allow);
+    await ask(run, denied);
+    const next = await carriedOn(run, async () => {
+      await answer(run, allow, "session");
+      await answer(run, denied, "deny");
+      await sendInput(db, member, run.sessionId, "go on");
+    });
+    expect((await serverRuns(next, allow)).kind).toBe("none");
+    expect(await checks(next, allow)).toEqual(ASKED_AGAIN);
+    expect(await checks(next, allow, allow)).toEqual(ASKED_AGAIN);
   });
 
   test.each(["once", "session"] as const)(
@@ -636,10 +649,11 @@ describe("the audit row of a call it covered", () => {
   });
 
   test("a report on a refused request, or on one refused since, stays unverified", async () => {
-    const run = await started();
+    const stopped = await started();
     const refused = call("Bash");
-    await ask(run, refused, RULES, "Bash");
-    await answer(run, refused, "deny");
+    await ask(stopped, refused, RULES, "Bash");
+    await answer(stopped, refused, "deny");
+    const run = await nextTurn(stopped, 0);
     const allow = await kept(run);
     const later = call("Bash");
     await ask(run, later, RULES, "Bash");
@@ -692,9 +706,10 @@ describe("a call denied after it", () => {
     await ask(run, denied);
     expect(await checks(run, allow)).toEqual(COVERED);
     await answer(run, denied, "deny");
-    expect(await checks(run, allow, denied)).toEqual(ASKED_AGAIN);
-    expect(await checks(run, allow)).toEqual(ASKED_AGAIN);
-    expect(await checks(run, await allowed(run))).toEqual(COVERED);
+    const next = await nextTurn(run, 0);
+    expect(await checks(next, allow, denied)).toEqual(ASKED_AGAIN);
+    expect(await checks(next, allow)).toEqual(ASKED_AGAIN);
+    expect(await checks(next, await allowed(next))).toEqual(COVERED);
   });
 
   test("ends it for that very call where no rule was offered", async () => {
@@ -703,24 +718,24 @@ describe("a call denied after it", () => {
     const denied = call();
     await ask(run, denied, null);
     await answer(run, denied, "deny");
-    expect(await checks(run, allow, denied)).toEqual(ASKED_AGAIN);
-    expect(await checks(run, allow)).toEqual(COVERED);
+    const next = await nextTurn(run, 0);
+    expect(await checks(next, allow, denied)).toEqual(ASKED_AGAIN);
+    expect(await checks(next, allow)).toEqual(COVERED);
   });
 
   test("leaves it where its rules do not cover the denied call", async () => {
     const run = await started();
-    const allow = call("Bash");
     const rule = (content: string) => [
       { tool_name: "Bash", rule_content: content },
     ];
-    await ask(run, allow, rule("git status:*"), "Bash");
-    await answer(run, allow, "session");
+    const allow = await allowed(run, rule("git status:*"), "Bash");
     const denied = call("Bash");
     await ask(run, denied, rule("git push:*"), "Bash");
     await answer(run, denied, "deny");
+    const next = await nextTurn(run, 0);
     // Which calls a part of a tool covers is the engine's to tell: for the
     // server it covers none.
-    expect(await checks(run, allow, call(), "Bash")).toEqual({
+    expect(await checks(next, allow, call(), "Bash")).toEqual({
       ...COVERED,
       server: false,
     });
@@ -738,29 +753,52 @@ describe("a call denied after it", () => {
         ?.answer;
     };
 
-    test("asked again and denied, the call it was given on does not run", async () => {
+    test.each([
+      ["before the worker took it", false],
+      ["once the worker took it", true],
+    ])(
+      "asked again and denied %s, the call it was given on does not run",
+      async (_, taken) => {
+        const run = await started();
+        const allow = call();
+        await ask(run, allow);
+        await answer(run, allow, given);
+        if (taken) {
+          expect(await handed(run, allow)).toMatchObject({ decision: "allow" });
+        }
+        const again = sameAs(allow);
+        await ask(run, again);
+        await answer(run, again, "deny");
+        expect((await serverRuns(run, allow)).kind).toBe("none");
+        const answered = await handed(run, allow);
+        if (taken) {
+          expect(answered).toMatchObject({
+            decision: "deny",
+            reason: expect.stringContaining(
+              "the same call was denied after that",
+            ),
+          });
+        } else expect(answered).toBeUndefined();
+      },
+    );
+
+    test("denied beside it, that call does not run", async () => {
       const run = await started();
       const allow = call();
+      const other = call();
       await ask(run, allow);
+      await ask(run, other);
       await answer(run, allow, given);
-      const again = sameAs(allow);
-      await ask(run, again);
-      await answer(run, again, "deny");
+      await answer(run, other, "deny");
+      expect(await handed(run, allow)).toBeUndefined();
       expect((await serverRuns(run, allow)).kind).toBe("none");
-      expect(await handed(run, allow)).toMatchObject({
-        decision: "deny",
-        reason: expect.stringContaining("the same call was denied after that"),
-      });
     });
 
-    test("denied beside it, or asked again and not denied, that call runs once", async () => {
+    test("asked again and not denied, that call runs once", async () => {
       const run = await started();
       const allow = call();
-      const twin = sameAs(allow);
       await ask(run, allow);
-      await ask(run, twin);
       await answer(run, allow, given);
-      await answer(run, twin, "deny");
       // A call that never arrived is asked again; no one has answered yet.
       await ask(run, sameAs(allow));
       expect(await handed(run, allow)).toMatchObject({ decision: "allow" });

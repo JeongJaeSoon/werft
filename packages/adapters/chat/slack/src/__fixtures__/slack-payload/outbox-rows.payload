@@ -135,10 +135,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "Run a command: git status",
+            "text": "Run a command",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [

@@ -12,7 +12,6 @@ import {
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { DenyReason, ReasonToggle } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
@@ -48,18 +47,13 @@ export interface ApprovalCardMessages {
   readonly waited?: ((minutes: number) => string) | undefined;
   readonly allow: string;
   readonly deny: string;
-  /** The label of the denial's reason field, which may stay empty. */
-  readonly denyReason: string;
-  /** The text button that unfolds the reason field. */
-  readonly denyReasonOpen: string;
 }
 
 export interface ApprovalCardProps {
   readonly request: PermissionRequest;
   readonly messages: ApprovalCardMessages;
   readonly onAllow: () => void;
-  /** Takes the trimmed reason; empty when the person gave none. */
-  readonly onDeny: (reason: string) => void;
+  readonly onDeny: () => void;
   /** An answer was sent and its receipt has not come back. */
   readonly pending?: boolean | undefined;
   /** The reader may not answer; the screen says why next to the card. */
@@ -88,12 +82,9 @@ export function ApprovalCard({
   className,
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
-  const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
-  const [writing, setWriting] = useState(false);
   const [inputOpen, setInputOpen] = useState(opensWhole(request));
   const inputId = `${titleId}-input`;
-  const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -185,19 +176,12 @@ export function ApprovalCard({
             onClick={() => {
               if (blocked) return;
               setDenying(true);
-              onDeny(writing ? reason.trim() : "");
+              onDeny();
             }}
           >
             <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
-          <ReasonToggle
-            open={writing}
-            controls={reasonId}
-            onToggle={() => setWriting((open) => !open)}
-          >
-            {messages.denyReasonOpen}
-          </ReasonToggle>
           <InputToggle
             open={inputOpen}
             controls={inputId}
@@ -206,15 +190,6 @@ export function ApprovalCard({
             {messages.input}
           </InputToggle>
         </div>
-      )}
-      {expired || !writing ? null : (
-        <DenyReason
-          id={reasonId}
-          value={reason}
-          onChange={setReason}
-          label={messages.denyReason}
-          readOnly={pending}
-        />
       )}
       <div
         id={inputId}

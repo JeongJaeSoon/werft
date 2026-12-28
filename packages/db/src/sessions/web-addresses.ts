@@ -226,6 +226,23 @@ export async function keepSentAddresses(
   await keepPersonsAddresses(tx, { personId, sessionId }, words.join("\n"));
 }
 
+/** `keepSentAddresses` for what a person wrote as the answer to a question. */
+export async function keepAnsweredAddresses(
+  tx: Database,
+  sessionId: string,
+  actor: { readonly actor_user_id?: string | null } | null | undefined,
+  answer:
+    | { readonly answers: readonly { readonly free_text?: string }[] }
+    | NonNullable<unknown>,
+): Promise<void> {
+  if (!("answers" in answer)) return;
+  await keepSentAddresses(
+    tx,
+    { sessionId, requesterId: actor?.actor_user_id ?? null },
+    answer.answers.flatMap((item) => item.free_text ?? []),
+  );
+}
+
 /**
  * Keeps the addresses in the events an assistant's session stores: what it
  * says, and what it gives a tool of the worker's own. What goes to any other

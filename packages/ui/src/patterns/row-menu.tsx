@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 
-import { Button } from "../primitives/button.tsx";
+import { Button, type ButtonProps } from "../primitives/button.tsx";
 import { Link } from "../primitives/link.tsx";
 import { MenuItem } from "../primitives/menu-item.tsx";
 import {
@@ -60,6 +60,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function RowMenu({
   label,
   text,
+  trigger,
   row = false,
   disabled,
   children,
@@ -78,6 +79,8 @@ export function RowMenu({
   readonly disabled?: boolean | undefined;
   /** A primary button with this text instead of the ⋯ button. */
   readonly text?: ReactNode;
+  /** The ⋯ button drawn otherwise, as the arrow at the end of a split button. */
+  readonly trigger?: Pick<ButtonProps, "variant" | "className" | "children">;
   /**
    * RowMenuItem and RowMenuLink; each closes the menu when chosen. `close`
    * returns the menu's button, for a dialog the item opens to focus on close.
@@ -105,8 +108,9 @@ export function RowMenu({
             aria-label={label}
             aria-haspopup="menu"
             aria-controls={open ? menuId : undefined}
+            {...trigger}
           >
-            <Ellipsis aria-hidden="true" />
+            {trigger?.children ?? <Ellipsis aria-hidden="true" />}
           </Button>
         ) : (
           <Button
@@ -155,9 +159,12 @@ export function RowMenuItem({
   tone,
   reason,
   label,
+  wraps = false,
   children,
 }: {
   readonly onSelect: () => void;
+  /** Its text is a sentence, on as many lines as it takes. */
+  readonly wraps?: boolean;
   readonly tone?: "danger" | undefined;
   /**
    * A fuller name than its text, such as one with the row's id; it must
@@ -188,7 +195,9 @@ export function RowMenuItem({
       className={
         disabled
           ? "h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2"
-          : undefined
+          : wraps
+            ? "h-auto min-h-[var(--werft-control-height)] max-w-90 py-1.5 wrap-anywhere max-md:h-auto max-md:min-h-11"
+            : undefined
       }
       onClick={disabled ? undefined : onSelect}
     >

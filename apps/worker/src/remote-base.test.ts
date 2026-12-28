@@ -3,8 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceRepository } from "@werft-ai/contracts";
-
-import { type RepositoryAccess, repositoryGit } from "./remote-base.ts";
+import { isolatedGit } from "@werft-ai/testkit/git";
+import { startGitHttpServer } from "@werft-ai/testkit/git-http";
+import {
+  type RepositoryAccess,
+  remoteHolds,
+  repositoryGit,
+} from "./remote-base.ts";
 
 let into: string;
 
@@ -37,6 +42,39 @@ async function environmentOf(
     }),
   );
 }
+
+test("a server that gives no commit by its id still holds one below the branch's tip", async () => {
+  await using stack = new AsyncDisposableStack();
+  const server = await startGitHttpServer({
+    intercept(request) {
+      request.headers.delete("git-protocol");
+      return undefined;
+    },
+  });
+  stack.defer(() => server.stop());
+  const git = isolatedGit(() => into);
+  await git(into, "init", "--quiet", "--initial-branch=main");
+  const commits: string[] = [];
+  for (const at of ["one", "two", "three"]) {
+    await git(into, "commit", "--quiet", "--allow-empty", "-m", at);
+    commits.push((await git(into, "rev-parse", "HEAD")).trim());
+  }
+  await git(into, "clone", "--quiet", "--bare", ".", `${server.root}/app.git`);
+  const url = `${server.origin}/app.git`;
+  const holds = (...asked: string[]) =>
+    remoteHolds(
+      {
+        descriptor: { repository: { id: "sample-app", branch: "main", url } },
+        repositoryTransport: null,
+      },
+      asked,
+      new AbortController().signal,
+    );
+
+  const [below = "", , tip = ""] = commits;
+  expect(await holds(tip, below)).toBe(true);
+  expect(await holds(tip, "a".repeat(40))).toBe(false);
+});
 
 // Booleans only: a failure must not print an environment.
 describe("a git in the worker's own repository", () => {

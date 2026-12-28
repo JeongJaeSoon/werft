@@ -103,8 +103,8 @@ export function AuditRetention({
         >
           {t("limits.change")}
         </RowAction>
+        <LockedNote id={noteId} reason={withheld} />
       </div>
-      <LockedNote id={noteId} reason={withheld} />
       <FormDialog
         open={open}
         onOpenChange={setOpen}

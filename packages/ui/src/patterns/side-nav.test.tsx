@@ -239,7 +239,7 @@ describe("SideNav, below 768px", () => {
     ).toEqual(["flex", "flex-col", "gap-0.5"]);
     // Rows a thumb presses: 44px.
     expect(sheet.className.split(" ")).toContain(
-      "[&_[data-slot=side-nav-link]]:h-11",
+      "[&_[data-slot=side-nav-link]]:min-h-11",
     );
     expect(getByRole("button", { name: "닫기" })).not.toBeNull();
     expect(

@@ -1,3 +1,0 @@
-#### Release that sends a DM about Slack apps to approve [#승인할-slack-앱을-dm으로-알리는-릴리스]
-
-When a new version asks for more Slack permissions, the workspace's Werft app sends one DM to each person who can approve them (admins, agent admins). If some apps still wait for the permissions of an earlier version when you upgrade to this release, those people get it once. If you do not want that, approve the remaining apps under **Agents > Slack app approvals** in the console before you upgrade. It does not go out where the Werft app is not installed, or to people who have not linked their Slack account. You can go back to `vPREVIOUS`, and upgrading again does not send it again for the same permissions.

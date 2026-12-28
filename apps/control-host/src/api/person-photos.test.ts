@@ -65,6 +65,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a Slack app or bot": [
     "getSlackAppBots.name",
+    "getSlackSystemApp.app_name",
     "putSlackAppBots.name",
     "requester.name",
   ],
@@ -76,6 +77,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "agents.label",
     "agents.name",
     "agents_left_without_admin.name",
+    "assistant.name",
     "by_agent.name",
     "giver.name",
     "listAdministeredAgents.name",
@@ -149,6 +151,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "refreshPersonalMcpTools.name",
     "refreshWorkspaceMcpTools.name",
     "server.name",
+    "session_allow.tool_name",
     "tools.name",
   ],
   "a skill or what holds one": [

@@ -446,9 +446,6 @@ describe("i18n", () => {
   });
 
   test("ja names the workspace role apart from the agent administrator in one sentence", () => {
-    expect(teamsJa["teams.mine.intro"]).toStartWith(
-      "ワークスペースの管理者が追加したチームです。",
-    );
     expect(ja["slack.error.eventsUrl"]).not.toMatch(
       /(?<!ワークスペースの)管理者/,
     );

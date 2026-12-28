@@ -15,6 +15,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
@@ -231,7 +232,10 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
     },
-    tool: ConversationReadTool | ConversationRepositoryReadTool = "read_turns",
+    tool:
+      | ConversationReadTool
+      | ConversationRepositoryReadTool
+      | typeof SCHEDULED_WORK_TOOL = "read_turns",
     token?: ConversationRuntimeToken,
   ) =>
     store().admit({
@@ -983,6 +987,21 @@ describe("the read tools' store on PostgreSQL", () => {
     );
     await admit(older, "read_turns");
     expect((await permitOf(older.turnId))?.readTools).toBeNull();
+  });
+
+  test("keeps the scheduled work tool's name, which a later try does not read again", async () => {
+    const inputId = randomUUID();
+    const first = await leased(open, { tryOf: { inputId, attempt: 1 } });
+    await admit(first, "read_thread");
+    await admit(first, SCHEDULED_WORK_TOOL);
+    expect((await permitOf(first.turnId))?.readTools).toEqual([
+      "read_thread",
+      "scheduled_work",
+    ]);
+    const second = await leased(open, { tryOf: { inputId, attempt: 2 } });
+    await admit(second, SCHEDULED_WORK_TOOL);
+    const third = await leased(open, { tryOf: { inputId, attempt: 3 } });
+    expect(await store().earlierReads(third.turnId)).toEqual(["read_thread"]);
   });
 
   describe("a repository read's side of the store", () => {

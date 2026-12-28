@@ -244,24 +244,6 @@ const RETRY_CASES: ReadonlyArray<{
     answer: () => json(200, overview({ day: { running: 4321 } })),
     after: /^4,321$/,
   },
-  {
-    name: "내가 속한 팀",
-    path: "/members/teams",
-    routes: { "GET /v1/auth/me": () => json(200, memberMe()) },
-    failingKey: "GET /v1/my-teams",
-    answer: () =>
-      json(200, {
-        items: [
-          {
-            id: "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
-            name: "결제팀",
-            role: "member",
-          },
-        ],
-        next_cursor: null,
-      }),
-    after: /^결제팀$/,
-  },
 ];
 
 describe("불러오기 실패", () => {

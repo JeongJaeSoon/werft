@@ -126,6 +126,8 @@ export function fakeRepositoryReads(
       failure("branch read", options.failing?.branch);
       return branch === defaultBranch;
     },
+    getTagTarget: async () => null,
+    hasCommit: async (sha) => snapshots.has(sha),
     async readTree(treeSha) {
       calls.push(`tree ${treeSha}`);
       failure("tree read", options.failing?.tree);

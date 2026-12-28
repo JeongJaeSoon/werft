@@ -14,6 +14,7 @@ import {
   type CodeChannelToOpen,
   type CodeChannelToShut,
   type CodeChannelToTell,
+  type CodeChannelUnsaid,
   codeChannelKeys,
   type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
@@ -62,6 +63,7 @@ let places: Record<string, SlackChannelPlace | Error>;
 let fails: Record<string, Error>;
 let told: CodeChannelEndTold;
 let result: boolean;
+let unsaid: CodeChannelUnsaid;
 /** What the last look at the channel's lines of handed-on work comes to. */
 let lastEdits: "waiting" | "done" | Error;
 let mayShow: "yes" | "no" | "unknown";
@@ -85,6 +87,7 @@ beforeEach(() => {
   fails = {};
   told = "none";
   result = true;
+  unsaid = { result: null, pullRequest: null };
   lastEdits = "done";
   mayShow = "yes";
   sharing = "internal";
@@ -120,6 +123,7 @@ const run = () =>
         did.push(["queueResult"]);
         return result;
       },
+      unsaidOfEnd: async () => unsaid,
       move: async (...args: unknown[]) => {
         did.push(["move", ...args]);
         return moves;
@@ -606,6 +610,69 @@ describe("the end", () => {
     await run();
     expect(steps()).toEqual(["queueResult", "retry"]);
     expect(queued).toEqual([]);
+  });
+
+  describe("ended with nothing more asked of it since it moved", () => {
+    const PULL = {
+      url: "https://github.com/acme/shop/pull/42",
+      repository: "acme/shop",
+      number: 42,
+    };
+    const SOURCES = { direct: [], inherited: [] };
+    const said = (text: string) => ({
+      turnId: 3,
+      sources: SOURCES,
+      events: [{ payload: { text } }],
+    });
+
+    test.each([
+      ["Fixed the retries.", `Fixed the retries.\n\n${PULL.url}`],
+      [`Fixed in ${PULL.url}`, `Fixed in ${PULL.url}`],
+    ])(
+      "an earlier result the thread was never given goes there with its pull request, by the rule of answers: %s",
+      async (answer, text) => {
+        result = false;
+        unsaid = { result: said(answer), pullRequest: PULL };
+        toEnd = [ending()];
+        await run();
+        expect(queued).toMatchObject([
+          {
+            kind: "reply",
+            channelId: "C0ORIGIN",
+            sessionId: SESSION,
+            sessionLinkId: "link-2",
+            sources: SOURCES,
+            sourcesTurn: 3,
+            body: { text },
+          },
+        ]);
+      },
+    );
+
+    test("one the thread has is not said again: the end and the pull request are", async () => {
+      result = false;
+      for (const earlier of [null, said(" ")]) {
+        queued = [];
+        unsaid = { result: earlier, pullRequest: PULL };
+        toEnd = [ending()];
+        await run();
+        // Of the session, so who may read its answers decides here too.
+        expect(queued).toMatchObject([
+          { kind: "failure_notice", sessionId: SESSION },
+        ]);
+        const body = JSON.stringify(queued[0]?.body);
+        expect(body).toContain(SLACK_NOTICE_MESSAGES.en.codeChannelDone);
+        expect(body).toContain(`<${PULL.url}|acme/shop#42>`);
+      }
+    });
+
+    test("work that did not finish says only that", async () => {
+      unsaid = { result: said("Half of it."), pullRequest: PULL };
+      toEnd = [ending({ reason: "cancelled" })];
+      await run();
+      expect(queued).toMatchObject([{ sessionId: null }]);
+      expect(JSON.stringify(queued[0]?.body)).not.toContain(PULL.url);
+    });
   });
 
   test("a channel waits for the last edit of its lines, and not for one that cannot be made", async () => {

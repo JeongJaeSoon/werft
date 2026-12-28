@@ -4,9 +4,12 @@ import {
   isValidElement,
   type JSX,
   type ReactNode,
+  useEffect,
+  useRef,
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { scrollSideways } from "../foundations/scroll-sideways.ts";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
 import { segmentTrackClassName } from "../primitives/segmented-control.tsx";
@@ -31,7 +34,8 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * the scroll clip: padding given back by margin above, below and on the left,
  * and the list's own padding on the right, so the nav never grows past its
  * parent's right edge. On a phone the line runs to both edges of the page,
- * past its 16px.
+ * past its 16px. The tab one is on is brought into view, again once the words
+ * or counts of the tabs change their widths.
  */
 export function LinkTabs({
   className,
@@ -39,13 +43,25 @@ export function LinkTabs({
   variant = "line",
   ...props
 }: LinkTabsProps): JSX.Element {
+  const nav = useRef<HTMLElement>(null);
+  const shown = useRef("");
+  useEffect(() => {
+    const box = nav.current;
+    const current = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !current) return;
+    const now = `${current.textContent} of ${box.textContent}`;
+    if (shown.current === now) return;
+    shown.current = now;
+    scrollSideways(box, current, 16);
+  });
   return (
     <nav
+      ref={nav}
       data-slot="link-tabs"
       data-orientation="horizontal"
       className={cn(
         "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-        variant === "line" && "max-md:-mx-4 max-md:pl-0",
+        variant === "line" && "max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
         className,
       )}
       {...props}

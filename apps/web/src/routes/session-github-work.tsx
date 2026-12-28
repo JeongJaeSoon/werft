@@ -1,18 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
-import { isApiError } from "@werft-ai/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ListSessionPushesResponse,
   SessionDetail,
   SessionPush,
+  SessionPushFoundReason,
   SessionPushUpdateReason,
 } from "@werft-ai/contracts";
-import { sessionPushesQuery } from "@werft-ai/core";
+import { queryKeysOf, sessionPushesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
-import { Button, Code, RelativeTime, Text } from "@werft-ai/ui";
+import { Button, Code, Link, RelativeTime, Text } from "@werft-ai/ui";
 import { Tag, Upload } from "lucide-react";
 import { useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
 const HEAD = "refs/heads/";
@@ -33,14 +35,28 @@ function shortRef(name: string): string {
   return name.replace(/^(agent\/[0-9a-f]{8})[0-9a-f-]{20,}$/i, "$1…");
 }
 
-const UPDATE_REASON_KEY = {
+/** The reasons Werft gives; any other is GitHub's own words. */
+const REASON_KEY = {
   server_updated: "session.github.reason.serverUpdated",
   pull_request_not_opened: "session.github.reason.pullRequestNotOpened",
   pull_request_unknown: "session.github.reason.pullRequestUnknown",
-} as const satisfies Record<SessionPushUpdateReason, MessageKey>;
+  not_on_github: "session.github.reason.notOnGithub",
+  said_by_person: "session.github.reason.saidByPerson",
+} as const satisfies Record<
+  SessionPushUpdateReason | SessionPushFoundReason,
+  MessageKey
+>;
 
-const isUpdateReason = (reason: string): reason is SessionPushUpdateReason =>
-  Object.hasOwn(UPDATE_REASON_KEY, reason);
+const isKnownReason = (reason: string): reason is keyof typeof REASON_KEY =>
+  Object.hasOwn(REASON_KEY, reason);
+
+const LATER_KEY = {
+  pushed: "session.github.later.pushed",
+  refused: "session.github.later.refused",
+} as const satisfies Record<
+  NonNullable<SessionPush["later_answer"]>,
+  MessageKey
+>;
 
 /** Pushes by repository and ref, newest group first, each newest first. */
 function groupsOf(pushes: readonly SessionPush[]): [string, SessionPush[]][] {
@@ -53,6 +69,69 @@ function groupsOf(pushes: readonly SessionPush[]): [string, SessionPush[]][] {
 }
 
 type Names = ReadonlyMap<string, string | null>;
+
+/** For a push GitHub could not be asked about: a person looks and says. */
+function SayHowItEnded({ push }: { readonly push: SessionPush }) {
+  const { t } = useI18n();
+  const sessionId = push.session_id;
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const queryKey = queryKeysOf(client).sessionPushes(sessionId);
+  const end = useMutation<ListSessionPushesResponse, ApiError, boolean>({
+    mutationFn: (pushed) =>
+      unwrap(
+        client.POST("/v1/sessions/{id}/pushes/{push_id}/end", {
+          params: { path: { id: sessionId, push_id: push.id } },
+          body: { pushed },
+        }),
+      ) as Promise<ListSessionPushesResponse>,
+    onSuccess: (listed) => queryClient.setQueryData(queryKey, listed),
+    // Another person may have said it first.
+    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5">
+      <Text as="span" variant="meta" data-slot="output-row-note">
+        {t("session.github.unconfirmed.choose")}
+      </Text>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex gap-2">
+          {([true, false] as const).map((pushed) => (
+            <Button
+              key={String(pushed)}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={end.isPending}
+              onClick={() => end.mutate(pushed)}
+            >
+              {t(
+                pushed
+                  ? "session.github.unconfirmed.pushed"
+                  : "session.github.unconfirmed.refused",
+              )}
+            </Button>
+          ))}
+        </span>
+        {push.url ? (
+          <Link
+            href={push.url}
+            target="_blank"
+            newTabLabel={t("github.newTab")}
+            className="text-caption"
+          >
+            {t("session.changes.openOnGitHub")}
+          </Link>
+        ) : null}
+      </span>
+      {end.error === null ? null : (
+        <Text as="span" variant="meta" role="alert">
+          {t(errorKey(end.error.code))}
+        </Text>
+      )}
+    </span>
+  );
+}
 
 function RefGroup({
   pushes,
@@ -99,7 +178,7 @@ function PushRow({
   readonly names: Names;
 }) {
   const { t, locale } = useI18n();
-  const { commit, reason, state } = push;
+  const { commit, later_answer: later, reason, state } = push;
   const name = refName(push.ref);
   const refused = state === "refused";
   // A push with no commit removed the ref; one refused before it had one too
@@ -132,14 +211,35 @@ function PushRow({
         </>
       }
       note={
-        reason === null ? null : (
+        push.unconfirmed ? (
+          push.endable ? (
+            <SayHowItEnded push={push} />
+          ) : (
+            <Text as="span" variant="meta" data-slot="output-row-note">
+              {t("session.github.unconfirmed")}
+            </Text>
+          )
+        ) : reason === null && later === undefined ? null : (
           <Text
             as="span"
             variant="meta"
             data-slot="output-row-note"
-            role={refused ? "alert" : undefined}
+            role={refused && later === undefined ? "alert" : undefined}
           >
-            {isUpdateReason(reason) ? t(UPDATE_REASON_KEY[reason]) : reason}
+            {[
+              // What GitHub did not have then, it answered since that it took.
+              reason === null || (later && reason === "not_on_github")
+                ? null
+                : isKnownReason(reason)
+                  ? t(REASON_KEY[reason])
+                  : reason,
+              later === undefined ? null : t(LATER_KEY[later]),
+              later === "pushed" && commit !== null && !push.ref.startsWith(TAG)
+                ? t("session.github.later.openable")
+                : null,
+            ]
+              .filter((text) => text !== null)
+              .join(" ")}
           </Text>
         )
       }

@@ -1,5 +1,5 @@
 export const agentPackagesKo = {
-  "agent.packages.title": "패키지 레지스트리",
+  "agent.packages.title": "패키지 받기",
   "agent.packages.description":
     "켜면 이 에이전트의 세션이 공개 npm·RubyGems·Go·PyPI·crates.io·Maven Central 레지스트리에서 패키지를 받습니다. 끄면 다음 요청부터 거절합니다.",
   "agent.packages.switch": "공개 레지스트리에서 받기",
@@ -10,7 +10,7 @@ export const agentPackagesKo = {
 };
 
 export const agentPackagesEn: Record<keyof typeof agentPackagesKo, string> = {
-  "agent.packages.title": "Package registries",
+  "agent.packages.title": "Package downloads",
   "agent.packages.description":
     "On, this agent's sessions fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. Off, the next request is refused.",
   "agent.packages.switch": "Fetch from public registries",
@@ -21,7 +21,7 @@ export const agentPackagesEn: Record<keyof typeof agentPackagesKo, string> = {
 };
 
 export const agentPackagesJa: Record<keyof typeof agentPackagesKo, string> = {
-  "agent.packages.title": "パッケージレジストリ",
+  "agent.packages.title": "パッケージの取得",
   "agent.packages.description":
     "オンにすると、このエージェントのセッションが公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。オフにすると次のリクエストから拒否します。",
   "agent.packages.switch": "公開レジストリから取得",

@@ -14,6 +14,7 @@ import {
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
+  MAX_CHECKPOINT_MERGED,
   OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
@@ -26,6 +27,7 @@ import {
   lineEndingProblem,
   namesOf,
   required,
+  trackedSizes,
   unrepresentable,
 } from "./capture-checks.ts";
 import {
@@ -34,6 +36,16 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
+import {
+  AS_STORED,
+  remotesOf,
+  type SubmoduleRemotes,
+} from "./capture-submodule-remotes.ts";
+import {
+  type LeftSubmodules,
+  type SubmoduleGit,
+  workspaceSubmodules,
+} from "./capture-submodules.ts";
 import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
@@ -85,15 +97,19 @@ export type WorkspaceCapture = {
    * them, since every restore writes those again.
    */
   ignored: { count: number; paths: string[] };
+  submodules?: LeftSubmodules;
   /**
    * Set when the bundle leaves out the remote's history: what the manifest's
-   * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
+   * `remoteBase` names, where `commits` are no more than `needs` so that a
+   * restore asks for nothing it can do without. `carried` and `history`, the
+   * `merged` this workspace knows them by, are for the next capture.
    */
   remoteBase?: {
     carried: string[];
     commits: string[];
     needs: string[];
     merged?: CheckpointMergedCommit[];
+    history: CheckpointMergedCommit[];
   };
   /** Stash entries left behind: some held ignored files, some did not fit. */
   stashLeftOut?: { ignored: number; overLimit: number };
@@ -338,9 +354,9 @@ const SNAPSHOT_IDENTITY = {
  * A workspace whose state this cannot represent exactly is refused, never
  * approximated: an unborn HEAD, a shallow or partial clone, sparse checkout,
  * a split index, unmerged paths, entries marked assume-unchanged or
- * skip-worktree (their disk content is not what `add -u` stages), tracked
- * submodules, untracked symlinks, a tracked path that is now a special file,
- * and untracked nested repositories. An untracked special file (a FIFO,
+ * skip-worktree (their disk content is not what `add -u` stages), a tracked
+ * submodule the session added or changed something in, untracked symlinks, a
+ * tracked path that is now a special file, and untracked nested repositories. An untracked special file (a FIFO,
  * say) is neither refused nor captured: git does not list it as untracked,
  * so it is left out, and a resumed session starts without it. Ignored
  * files are not captured at all — build output and dependencies, but also an
@@ -360,7 +376,15 @@ type WorkspaceCaptureInput = {
   bundlePath: string;
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
-  instructions?: InstructionsPin;
+  instructions?: InstructionsPin | undefined;
+  /**
+   * The commits of the repository the session's work started from. Only a
+   * commit they name for a submodule may be missing from its own remote.
+   */
+  began?: ReadonlyArray<string | null | undefined>;
+  /** HEAD of the checkpoint it went on from, whose submodules are not new. */
+  restored?: string | undefined;
+  submodules?: SubmoduleRemotes;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -382,13 +406,15 @@ type WorkspaceCaptureInput = {
   writeStash?: boolean;
   /**
    * Leave out what a remote already has: `commits` are those the worker
-   * itself fetched from it, and `carried` what the bundles this one builds on
-   * hold of the remote's trees and files. A bundle then needs the remote to be
-   * opened (`light-bundle.ts`). Commits this workspace no longer holds are
-   * dropped; with none left the bundle is a whole one.
+   * itself fetched from it, `carried` what the bundles this one builds on
+   * hold of the remote's trees and files, and `needs` the commits they need.
+   * A bundle then needs the remote to be opened (`light-bundle.ts`). Commits
+   * this workspace no longer holds are dropped; with none left, or none that
+   * the history meets, the bundle is a whole one.
    */
   remoteBase?: {
     carried?: readonly string[];
+    needs?: readonly string[];
     commits: readonly string[];
     history?: SessionHistory;
   };
@@ -479,10 +505,7 @@ async function markNewFiles(
   const neutralized: Array<[string, string]> = [];
   const options = {
     cwd: root,
-    extra: {
-      config: CHECKPOINT_GIT_CONFIG,
-      env: { GIT_DIR: gitDirectory, GIT_WORK_TREE: root },
-    },
+    extra: captureExtra({ GIT_DIR: gitDirectory, GIT_WORK_TREE: root }),
     limits: checkpointGitLimits(limits),
     network: null,
     overrides: neutralized,
@@ -550,15 +573,7 @@ async function captureWorkspaceOnce(
 ): Promise<WorkspaceCaptureResult> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-  const refused = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-  });
-  const tooLarge = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-    overLimit: true,
-  });
+  const tooLarge = (reason: string) => refused(reason, true);
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) {
@@ -582,14 +597,21 @@ async function captureWorkspaceOnce(
     neutralized.push(...(await filterOverrides(workspace)));
 
     const index = join(scratch, "index");
-    const early = await beforeStaging(runBytes, root, index, limits, signal);
-    if (typeof early !== "string") return early;
-    const headCommit = early;
+    const pin = input.instructions;
+    const early = await beforeStaging(
+      runBytes,
+      root,
+      index,
+      limits,
+      signal,
+      input,
+    );
+    if ("status" in early) return early;
+    const { headCommit, submodules } = early;
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
     );
-    const pin = input.instructions;
     await writeFile(
       join(repository, "objects", "info", "alternates"),
       [join(gitDirectory, "objects"), pin?.objects]
@@ -620,7 +642,14 @@ async function captureWorkspaceOnce(
       : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
-    let added = await stage(["add", "--update"]);
+    // Nor one submodule that is checked out: git would run another git inside
+    // it, under its own config, to say what `checkSubmodules` just has.
+    const filled = submodules?.filled ?? [];
+    let added = await stage([
+      ...["add", "--update"],
+      ...(filled.length === 0 ? [] : ["--", ":/"]),
+      ...filled.map((path) => `:(top,exclude,literal)${path}`),
+    ]);
     if (added.code === 0) {
       added = await stage(["add", "--renormalize", "--", ":/"]);
     }
@@ -762,10 +791,7 @@ async function captureWorkspaceOnce(
           ],
           {
             cwd: root,
-            extra: {
-              config: CHECKPOINT_GIT_CONFIG,
-              env: { GIT_DIR: repository },
-            },
+            extra: captureExtra({ GIT_DIR: repository }),
             limits: { ...gitLimits, fileSizeBytes: maxBytes + 1 },
             maxStdoutBytes: OUTPUT_LIMIT_BYTES,
             network: null,
@@ -807,6 +833,7 @@ async function captureWorkspaceOnce(
           chain,
           covered,
           names,
+          needed: chain.length ? needed : [],
           remote,
           snapshot: gitCommit,
         },
@@ -827,10 +854,7 @@ async function captureWorkspaceOnce(
           ["pack-objects", "--stdout", "--delta-base-offset"],
           {
             cwd: root,
-            extra: {
-              config: CHECKPOINT_GIT_CONFIG,
-              env: { GIT_DIR: repository },
-            },
+            extra: captureExtra({ GIT_DIR: repository }),
             input: `${listing.objects.join("\n")}\n`,
             limits: gitLimits,
             maxStdoutBytes: maxBytes + 1,
@@ -859,7 +883,10 @@ async function captureWorkspaceOnce(
         ? undefined
         : {
             ...digest,
-            light: { carried: listing.carried, needs: listing.needs },
+            // One that meets nothing of the remote's holds all it needs.
+            ...(listing.needs.length > 0 && {
+              light: { carried: listing.carried, needs: listing.needs },
+            }),
           };
     };
     const direct = async () => {
@@ -883,6 +910,7 @@ async function captureWorkspaceOnce(
     // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
     const incremental = async (chain: string[], maxBytes: number) => {
       const negatives = [...remote, ...chain];
+      const onChain = createHash("sha256").update(chain.join()).digest("hex");
       await direct();
       const names: string[] = [];
       const covered: string[] = [];
@@ -911,7 +939,9 @@ async function captureWorkspaceOnce(
               "--force",
               "-a",
               "-m",
-              `Werft checkpoint: ${name}`,
+              // Never a tag the chain has, as one made in the same second
+              // could be: git leaves out a ref whose object it has.
+              `Werft checkpoint: ${name} ${onChain}`,
               `werft/${name}`,
               oid,
             ],
@@ -941,9 +971,15 @@ async function captureWorkspaceOnce(
         ? { ...digest, incremental: chain.length > 0, tips: [...offer.tips] }
         : undefined;
     };
-    // A chain written under a larger limit than this one may leave nothing.
+    const needed = [...(input.remoteBase?.needs ?? [])];
+    // A chain written under a larger limit than this one may leave nothing,
+    // and one whose needed commits are gone from here cannot be gone on with.
     const chain =
-      base !== undefined && base.maxBytes > 0 ? await stillHere(base.tips) : [];
+      base !== undefined &&
+      base.maxBytes > 0 &&
+      (await stillHere(needed)).length === needed.length
+        ? await stillHere(base.tips)
+        : [];
     const build = async () => {
       const chained =
         base !== undefined && chain.length > 0
@@ -1041,6 +1077,24 @@ async function captureWorkspaceOnce(
             remote,
             input.remoteBase?.history ?? {},
           );
+    // One left to the remote is told by the commits a restore asks for: what
+    // the session may have pushed is gone with any of those below it.
+    const mergedNeeds = new Map<string, CheckpointMergedCommit>();
+    for (const one of merged) {
+      if (!remote.includes(one.commit)) {
+        mergedNeeds.set(one.commit, one);
+        continue;
+      }
+      for (const commit of light?.needs ?? []) {
+        const below = await workspace([
+          "merge-base",
+          "--is-ancestor",
+          commit,
+          one.commit,
+        ]);
+        if (below.code === 0) mergedNeeds.set(commit, { ...one, commit });
+      }
+    }
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
@@ -1062,13 +1116,22 @@ async function captureWorkspaceOnce(
         headCommit,
         fingerprint,
         ignored,
+        ...(submodules && { submodules }),
         ...(light === undefined
           ? {}
           : {
               remoteBase: {
                 ...light,
-                commits: remote,
-                ...(merged.length === 0 ? {} : { merged }),
+                commits: light.needs,
+                ...(mergedNeeds.size === 0
+                  ? {}
+                  : {
+                      merged: [...mergedNeeds.values()].slice(
+                        0,
+                        MAX_CHECKPOINT_MERGED,
+                      ),
+                    }),
+                history: merged,
               },
             }),
         ...(stashes.ignored + overLimit === 0
@@ -1102,12 +1165,22 @@ type Written = {
 
 type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
+const refused = (reason: string, overLimit = false): CaptureRefused =>
+  overLimit
+    ? { status: "refused", reason, overLimit: true }
+    : { status: "refused", reason };
+
 type CaptureGit = (
   args: string[],
   env: Record<string, string>,
   maxStdoutBytes?: number,
   input?: string,
 ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>;
+
+const captureExtra = (env: Record<string, string>) => ({
+  config: CHECKPOINT_GIT_CONFIG,
+  env: { ...env, GIT_NO_LAZY_FETCH: "1" },
+});
 
 /** Git as a capture runs it, under its settings and limits. */
 function captureGit(
@@ -1120,7 +1193,7 @@ function captureGit(
   return (args, env, maxStdoutBytes = OUTPUT_LIMIT_BYTES, input) =>
     runGitBytes(args, {
       cwd: root,
-      extra: { config: CHECKPOINT_GIT_CONFIG, env },
+      extra: captureExtra(env),
       ...(input === undefined ? {} : { input }),
       limits: gitLimits,
       maxStdoutBytes,
@@ -1131,11 +1204,17 @@ function captureGit(
     });
 }
 
+type BeforeStaging = Pick<
+  WorkspaceCaptureInput,
+  "instructions" | "began" | "restored" | "submodules"
+>;
+
 /**
  * What a capture refuses before it writes an object: HEAD with no commit,
  * an index past its size, a state it cannot represent, tracked files past
- * their sizes. Answers HEAD's commit when none of them stands. The index
- * is copied to `index` first, and every check reads the copy.
+ * their sizes, submodules it cannot go without (`workspaceSubmodules`). Answers
+ * HEAD's commit and what is left of submodules when none of them stands. The
+ * index is copied to `index` first, and every check reads the copy.
  */
 async function beforeStaging(
   runBytes: CaptureGit,
@@ -1143,12 +1222,12 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-): Promise<string | CaptureRefused> {
+  { instructions: pin, began = [], restored, submodules }: BeforeStaging,
+): Promise<
+  | { headCommit: string; submodules: LeftSubmodules | undefined }
+  | CaptureRefused
+> {
   const gitDirectory = join(root, ".git");
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   const env = { GIT_DIR: gitDirectory, GIT_WORK_TREE: root };
   const head = await runBytes(
     ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
@@ -1168,7 +1247,43 @@ async function beforeStaging(
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
   if (staged !== undefined) return refused(staged.reason, staged.overLimit);
-  return new TextDecoder().decode(head.stdout).trim();
+  const headCommit = new TextDecoder().decode(head.stdout).trim();
+  const text =
+    (run: CaptureGit, env: Record<string, string>): SubmoduleGit =>
+    async (args, { input, objects } = {}) => {
+      const more = objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+      const result = await run(args, { ...env, ...more }, undefined, input);
+      return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+    };
+  const checked = await workspaceSubmodules({
+    root,
+    git: text(runBytes, {
+      ...env,
+      ...(pin?.objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: pin.objects }),
+    }),
+    listed: await required(
+      text(indexed, {})(["ls-files", "-z", "--stage"]),
+      "ls-files",
+    ),
+    pins: [pin?.commit, restored].filter((commit) => commit !== undefined),
+    began: began.filter((commit) => typeof commit === "string"),
+    reach: {
+      gitIn: async (at, repository) => {
+        const overrides = [...AS_STORED];
+        const git = text(captureGit(at, limits, signal, overrides), {
+          GIT_DIR: repository,
+          GIT_GRAFT_FILE: "/dev/null",
+          GIT_WORK_TREE: at,
+        });
+        overrides.push(...(await filterOverrides(git)));
+        return git;
+      },
+      remotes: remotesOf(submodules, signal),
+    },
+  });
+  return checked.status === "refused"
+    ? refused(checked.reason)
+    : { headCommit, submodules: checked.submodules };
 }
 
 /**
@@ -1182,10 +1297,6 @@ async function untrackedPaths(
   index: string,
   limits: WorkspaceCaptureLimits,
 ): Promise<string[] | CaptureRefused> {
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   let listed: Uint8Array;
   try {
     // Against the workspace's repository: a file its own excludes leave
@@ -1239,13 +1350,15 @@ async function untrackedPaths(
  * read through a copy). Undefined is no promise the capture succeeds:
  * staging, line endings and the bundle's size are judged only by one.
  */
-export async function workspaceRefusal(input: {
-  root: string;
-  signal: AbortSignal;
-  limits?: WorkspaceCaptureLimits;
-  /** False skips the untracked files, for a capture that marks them first. */
-  untracked?: boolean;
-}): Promise<string | undefined> {
+export async function workspaceRefusal(
+  input: BeforeStaging & {
+    root: string;
+    signal: AbortSignal;
+    limits?: WorkspaceCaptureLimits;
+    /** False skips the untracked files, for a capture that marks them first. */
+    untracked?: boolean;
+  },
+): Promise<string | undefined> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   const scratch = await workerScratch(root, "preflight");
@@ -1263,8 +1376,15 @@ export async function workspaceRefusal(input: {
       })),
     );
     const index = join(scratch, "index");
-    const early = await beforeStaging(runBytes, root, index, limits, signal);
-    if (typeof early !== "string") return early.reason;
+    const early = await beforeStaging(
+      runBytes,
+      root,
+      index,
+      limits,
+      signal,
+      input,
+    );
+    if ("status" in early) return early.reason;
     if (input.untracked === false) return undefined;
     const paths = await untrackedPaths(runBytes, root, index, limits);
     return Array.isArray(paths) ? undefined : paths.reason;
@@ -1298,14 +1418,11 @@ async function workspaceMarker(
   const run = (args: string[], index?: string) =>
     runGitBytes(args, {
       cwd: root,
-      extra: {
-        config: CHECKPOINT_GIT_CONFIG,
-        env: {
-          GIT_DIR: gitDirectory,
-          ...(index === undefined ? {} : { GIT_INDEX_FILE: index }),
-          GIT_WORK_TREE: root,
-        },
-      },
+      extra: captureExtra({
+        GIT_DIR: gitDirectory,
+        ...(index === undefined ? {} : { GIT_INDEX_FILE: index }),
+        GIT_WORK_TREE: root,
+      }),
       limits: checkpointGitLimits(limits),
       maxStdoutBytes: OUTPUT_LIMIT_BYTES,
       network: null,
@@ -1369,77 +1486,6 @@ async function workspaceMarker(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
-}
-
-/**
- * Every tracked file on disk against `maxFileBytes`, and what staging would
- * write into the scratch object store against `maxStagedBytes`: the tracked
- * files whose disk content differs from the index, by their size on disk (an
- * upper bound on the loose objects they become). Once a `.gitattributes` has
- * changed, `--renormalize` may rewrite any tracked file, so every one counts.
- */
-async function trackedSizes(
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-  root: string,
-  limits: WorkspaceCaptureLimits,
-  signal: AbortSignal,
-): Promise<{ overLimit: boolean; reason: string } | undefined> {
-  const listing = async (args: string[]) => {
-    const listed = await git(["ls-files", "-z", ...args]);
-    if (listed.code !== 0) {
-      throw new OutsideError(
-        "git",
-        `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-      );
-    }
-    return listed.stdout;
-  };
-  const rules = await listing([
-    "--modified",
-    "--others",
-    "--exclude-standard",
-    "--",
-    ":(glob)**/.gitattributes",
-  ]);
-  // Decoded as strictly as the untracked names, or lstat measures a
-  // different file than the one `add -u` is about to write.
-  const tracked = namesOf(await listing(["--cached"]));
-  const modified =
-    rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
-  if (tracked === undefined || modified === undefined) {
-    return {
-      overLimit: false,
-      reason: "a tracked file's name is not valid UTF-8",
-    };
-  }
-  const changed = new Set(modified.split("\0"));
-  let total = 0;
-  for (const path of new Set(tracked.split("\0"))) {
-    if (path === "") continue;
-    signal.throwIfAborted();
-    const found = await lstat(join(root, path)).catch(() => null);
-    // A link is staged as a blob of its target, which lstat sizes.
-    if (found === null || !(found.isFile() || found.isSymbolicLink())) {
-      continue;
-    }
-    if (found.size > limits.maxFileBytes) {
-      return {
-        overLimit: true,
-        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
-      };
-    }
-    if (!changed.has(path)) continue;
-    total += found.size;
-    if (total > limits.maxStagedBytes) {
-      return {
-        overLimit: true,
-        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
-      };
-    }
-  }
-  return undefined;
 }
 
 function lastLine(result: GitResult): string {
