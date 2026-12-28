@@ -32,6 +32,7 @@ import {
   type GitHubWork,
   githubRefusalCode,
   githubRefusalMessage,
+  leftUnanswered,
 } from "../../github/ports/github-gate.ts";
 import type {
   Commentable,
@@ -81,6 +82,10 @@ const notThereOrFailed = (error: unknown) =>
   error instanceof GitHubCallError && error.status === 404
     ? "no_pull_request"
     : "forge_failed";
+
+/** What a failed write's receipt says of whether it may have been done. */
+const doneOrNot = (error: unknown) =>
+  leftUnanswered(error) ? ({ unanswered: true } as const) : {};
 
 /** What each `mergeable_state` GitHub refuses on says, as fact and without advice. */
 export const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
@@ -529,6 +534,7 @@ export function createPullRequestService(
         refuse,
       );
       const base = body.base ?? registered;
+      let opening = false;
       try {
         const commit = await forge
           .getBranchHead(head)
@@ -579,6 +585,10 @@ export function createPullRequestService(
         // Judged again at the last moment before GitHub is written, not
         // under a lock: no row lock is held across a forge call.
         await recheck();
+        if (found === null) {
+          await store.beginOpening({ sessionId, repositoryId, head, commit });
+          opening = true;
+        }
         const opened =
           found === null
             ? await forge.createPullRequest({
@@ -643,11 +653,22 @@ export function createPullRequestService(
           receipt_id: saved.receiptId,
         };
       } catch (error) {
-        if (error instanceof GitHubGateError) {
-          return await refusedByGate(error, refuse);
+        const gated = error instanceof GitHubGateError;
+        const answered =
+          gated ||
+          error instanceof SessionServiceError ||
+          (isForgeFailure(error) && !leftUnanswered(error));
+        if (opening && answered) {
+          await store.endOpening({ sessionId, repositoryId, head });
         }
+        if (gated) return await refusedByGate(error, refuse);
         if (isForgeFailure(error))
-          return await refuse("forge_failed", { base }, {}, error);
+          return await refuse(
+            "forge_failed",
+            { base, ...doneOrNot(error) },
+            {},
+            error,
+          );
         throw error;
       }
     },
@@ -716,7 +737,7 @@ export function createPullRequestService(
         // A reopen GitHub refuses (its branch is gone, or the branch has
         // another open pull request) lands here too.
         if (isForgeFailure(error)) {
-          return await refuse("forge_failed", {}, {}, error);
+          return await refuse("forge_failed", doneOrNot(error), {}, error);
         }
         throw error;
       }
@@ -802,7 +823,10 @@ export function createPullRequestService(
           return await refusedByGate(error, refuse);
         }
         if (!isForgeFailure(error)) throw error;
-        return await refuse(notThereOrFailed(error), {}, {}, error);
+        // The read before the close fails as a GitHubCallError.
+        const done =
+          error instanceof ForgeCredentialError ? doneOrNot(error) : {};
+        return await refuse(notThereOrFailed(error), done, {}, error);
       }
       const receiptId = await store.recordStateChange({
         ...call.receipt,
@@ -1051,7 +1075,12 @@ export function createPullRequestService(
           }
         }
         if (isForgeFailure(error)) {
-          return await refuse(notThereOrFailed(error), {}, {}, error);
+          return await refuse(
+            notThereOrFailed(error),
+            doneOrNot(error),
+            {},
+            error,
+          );
         }
         throw error;
       }
@@ -1090,7 +1119,12 @@ export function createPullRequestService(
           return await refusedByGate(error, call.refuse);
         }
         if (error instanceof ForgeCredentialError) {
-          return await call.refuse("forge_failed", { marker }, {}, error);
+          return await call.refuse(
+            "forge_failed",
+            { marker, ...doneOrNot(error) },
+            {},
+            error,
+          );
         }
         throw error;
       }

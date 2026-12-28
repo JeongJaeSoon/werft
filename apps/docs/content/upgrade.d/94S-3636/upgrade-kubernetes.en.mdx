@@ -1,0 +1,3 @@
+### Release that leaves history the remote has out of checkpoints [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
+
+From the release after `vPREVIOUS`, history that came from the remote repository is not put in a checkpoint. It is fetched from the repository again when the session is brought back. There is nothing to set. One database migration adds columns to the record of pushes (`session_pushes`) and builds an index. With a repository that has a large history, leave that much more room in `worker.workspace.quotaMb`. For what changes while you upgrade and after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스).

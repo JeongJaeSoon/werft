@@ -103,6 +103,8 @@ function outsideError(
 ): AgentError | null {
   if (cause instanceof GitHubCallError) return gitHubCallError(cause, id);
   if (cause instanceof ForgeCredentialError) {
+    // One of its requests went unanswered, whatever a later one got.
+    if (cause.unanswered) return agentError("GITHUB_UNAVAILABLE", { id });
     if (cause.cause instanceof GitHubCallError) {
       return gitHubCallError(cause.cause, id);
     }

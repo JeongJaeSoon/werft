@@ -672,16 +672,19 @@ describe("workspace MCP servers an admin connects", () => {
         `select id from receipts where id::text like '${told}%'`,
       );
       expect(second?.data.data.is_error).toBe(true);
-      expect(await api.receipt(receiptId ?? "")).toMatchObject({
+      // Only the person who asked reads why, and never through a key;
+      // the reason itself is in the row (REFUSED_AFTER_CUT below).
+      const receipt = await api.receipt(receiptId ?? "");
+      expect(receipt).toMatchObject({
         operation: "call_mcp",
         status: "failed",
-        error: { code: "CREDENTIAL_UNBOUND" },
-        result: {
-          server_id: TRACKER,
-          workspace_server_id: oauthServer.id,
-          reason: "credential_unavailable",
+        error: {
+          code: "CREDENTIAL_UNBOUND",
+          message: "The MCP call was refused",
         },
+        result: { server_id: TRACKER, workspace_server_id: oauthServer.id },
       });
+      expect(receipt.result).not.toHaveProperty("reason");
       const after = await workspaceCalls();
       expect(after.oauth.calls).toBe(before.oauth.calls + 1);
       expect(after.oauth.revocations).toBeGreaterThan(before.oauth.revocations);

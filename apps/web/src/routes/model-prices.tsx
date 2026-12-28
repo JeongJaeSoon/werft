@@ -163,7 +163,7 @@ export function ModelPrices() {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-sm:[&>[data-slot=native-select-wrapper]]:w-full">
             <SearchInput
               wrapperClassName="max-w-none basis-full sm:max-w-60 sm:basis-60"
               type="search"

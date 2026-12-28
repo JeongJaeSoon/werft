@@ -12,6 +12,7 @@ import {
   turns,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { ownTurn } from "./turn-projections.ts";
 
 function triggerOf(row: {
   channel: string | null;
@@ -80,7 +81,7 @@ export function createPostgresSessionAttributionStore(
         })
         .from(turns)
         .innerJoin(sessions, eq(sessions.id, turns.sessionId))
-        .where(eq(turns.sessionId, sessionId))
+        .where(and(eq(turns.sessionId, sessionId), ownTurn(sql.raw('"turns"'))))
         .orderBy(desc(turns.sequence))
         .limit(1);
       if (latest === undefined) return null;

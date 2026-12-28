@@ -11,6 +11,7 @@ import {
 } from "../catalog/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { hashToken } from "../token-hash.ts";
+import { chatTextWithoutNames } from "./chat-notation.ts";
 import type { SessionTitleStore } from "./ports/session-title-store.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 
@@ -101,7 +102,7 @@ export function createSessionTitler(deps: {
         title = await call(
           token,
           run.model,
-          promptOf(issued.message, issued.result),
+          promptOf(await chatTextWithoutNames(issued.message), issued.result),
         );
       } catch (error) {
         deps.onError?.(error, input);

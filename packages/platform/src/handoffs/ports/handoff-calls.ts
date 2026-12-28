@@ -8,7 +8,11 @@ import type {
 import type { EndingWork } from "../../sessions/ports/session-endings.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
 import type { HandingTurn } from "../handoff-rules.ts";
-import type { HandoffAsker, HandoffGiver } from "./handoff-store.ts";
+import type {
+  DeniedCall,
+  HandoffAsker,
+  HandoffGiver,
+} from "./handoff-store.ts";
 
 /** The session and attempt a tool call's grant names. */
 export type HandoffCall = { sessionId: string; attemptId: string };
@@ -45,6 +49,8 @@ export type GivenHandoff = {
   endReason: HandoffEndReason | null;
   /** As `HandoffBack.cutOff`. */
   cutOff: readonly EndingWork[] | null;
+  /** As `HandoffBack.denied`. */
+  denied?: DeniedCall | undefined;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */

@@ -75,6 +75,27 @@ export async function approvalWait(db: Database, sessionId: SessionId) {
       });
     },
 
+    /** The worker, still there, ends the turn as a denial has it do. */
+    async stopped() {
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: input.turn_id,
+        finalize_key: `${attempt}:${input.turn_id}`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "interrupted",
+          reason: "interrupted",
+          result: null,
+          usage: null,
+        },
+        checkpoint: {
+          revision: 0,
+          manifest_ref: `sessions/${sessionId}/checkpoints/${"0".repeat(10)}/${attempt}/${randomUUID().replaceAll("-", "")}/manifest.json`,
+          manifest_sha256: "c".repeat(64),
+        },
+      });
+    },
+
     /** Nor in the days a parked request stays open. */
     async lapse() {
       await db

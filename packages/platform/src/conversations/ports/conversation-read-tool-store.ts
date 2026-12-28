@@ -185,9 +185,10 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool, the wait tool, the scheduled work tool, one every
-       * turn has or one that hands work on: each counts the same. Only the names of a read tool and of the one that finds the
-       * agent's other work are kept as what the turn read.
+       * follow-up tool, the wait tool, the scheduled work tool, one every turn
+       * has or one that hands work on: each counts the same. Only the names of
+       * a read tool, the scheduled work tool and the one that finds the agent's
+       * other work are kept as what the turn read.
        */
       tool:
         | ConversationReadTool

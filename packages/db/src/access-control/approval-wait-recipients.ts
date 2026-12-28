@@ -1,8 +1,5 @@
-import {
-  type UserId,
-  type UserLocale,
-  WORKSPACE_MANAGER_ROLES,
-} from "@werft-ai/contracts";
+import type { UserId, UserLocale } from "@werft-ai/contracts";
+import { rolesHolding } from "@werft-ai/platform";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
@@ -16,7 +13,7 @@ export function repositoryNoticeFallback(
   agentId: string | SQLWrapper,
   role: SQLWrapper,
 ) {
-  return sql`(${inArray(role, WORKSPACE_MANAGER_ROLES)} AND NOT ${hasOwner(db, workspaceId, agentId)})`;
+  return sql`(${inArray(role, rolesHolding("agent.manage"))} AND NOT ${hasOwner(db, workspaceId, agentId)})`;
 }
 
 /**
@@ -26,7 +23,7 @@ export function repositoryNoticeFallback(
  */
 const standsAs = (db: Database, as: SQL, agentId: SQL): SQL => sql`CASE ${as}
   WHEN 'requester' THEN true
-  WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, WORKSPACE_MANAGER_ROLES)}
+  WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, rolesHolding("agent.manage"))}
   ELSE ${administers(db, sql`m.workspace_id`, sql`m.user_id`, agentId)} END`;
 
 /**

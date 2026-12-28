@@ -32,6 +32,7 @@ import {
   installationConfig,
   sessions,
   turns,
+  workerCredentials,
   workspaces,
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -104,11 +105,25 @@ afterEach(async () => {
 
 /** A session whose first turn ("first input") a claimed worker is running. */
 async function runningTurn() {
-  const worker = await claimedSession(db, gateway, OWNER);
+  const worker = await claimedSession(db, gateway, OWNER, {
+    capabilities: { egress_start_bind: true },
+  });
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   return worker;
 }
+
+/** Its calls all went out with its token, so its records can be trusted. */
+const heldItsToken = (worker: { scope: { attempt_id: string } }) =>
+  db
+    .update(workerCredentials)
+    .set({ startBoundAt: new Date() })
+    .where(
+      and(
+        eq(workerCredentials.attemptId, worker.scope.attempt_id),
+        eq(workerCredentials.purpose, "egress_report"),
+      ),
+    );
 
 /**
  * The worker gives its lease up and the scheduler sees it gone. The first
@@ -348,6 +363,7 @@ describe("the turn right after a cut-off turn", () => {
   test("the continuation ([Continue]) runs the cut-off input alone", async () => {
     const worker = await runningTurn();
     await cutOff(worker);
+    await heldItsToken(worker);
     expect(await publicTurn(worker.sessionId, "1")).not.toHaveProperty(
       "may_have_reached_outside",
     );
@@ -436,6 +452,7 @@ describe("a turn its worker ended for an object store it could not reach", () =>
   test("[Continue] runs its input again", async () => {
     const worker = await runningTurn();
     await storageCut(worker);
+    await heldItsToken(worker);
     const continued = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({

@@ -1367,8 +1367,123 @@ describe("the session's GitHub work", () => {
         "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
       ],
     });
-    // No row has buttons: no person decides a push.
+    // No row has buttons: a person decides none whose end GitHub can say.
     expect(within(area).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("a push GitHub could not settle asks a person, whose answer ends it on the screen at once", async () => {
+    const push = pushTo("refs/heads/feature/lost", {
+      state: "sent",
+      unconfirmed: true,
+      endable: true,
+      url: "https://github.com/acme/demo/tree/feature/lost",
+    });
+    const bodies: unknown[] = [];
+    let refuse = true;
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...working([push]),
+      [`POST /v1/sessions/${SESSION_ID}/pushes/${push.id}/end`]: async (
+        request: Request,
+      ) => {
+        bodies.push(await request.json());
+        if (refuse) return apiError(403, "FORBIDDEN", "not yours");
+        const { unconfirmed: _, ...ended } = push;
+        return json(200, {
+          items: [{ ...ended, state: "refused", reason: "said_by_person" }],
+        });
+      },
+    });
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    expect(area.textContent).toContain(
+      "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+    );
+    within(area).getByRole("button", { name: "push됨" });
+    expect(
+      within(area)
+        .getByRole("link", { name: /GitHub에서 열기/ })
+        .getAttribute("href"),
+    ).toBe("https://github.com/acme/demo/tree/feature/lost");
+    const user = await setupUser();
+    const not = () => within(area).getByRole("button", { name: "push 안 됨" });
+    await user.click(not());
+    await within(area).findByRole("alert");
+    refuse = false;
+    await user.click(not());
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "사람이 GitHub에서 확인하고 고른 결과입니다.",
+      ),
+    );
+    expect(within(area).queryAllByRole("button")).toEqual([]);
+    expect(area.textContent).toContain("push 안 됨");
+    expect(bodies).toEqual([{ pushed: false }, { pushed: false }]);
+  });
+
+  test("an answer of GitHub's that came after an end was written is told beside it", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      working([
+        pushTo("refs/heads/feature/said", {
+          state: "refused",
+          reason: "said_by_person",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/asked", {
+          state: "refused",
+          reason: "not_on_github",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/other", {
+          state: "pushed",
+          reason: null,
+          later_answer: "refused",
+        }),
+        // Neither is a branch a pull request can be opened from.
+        pushTo("refs/tags/v1", {
+          state: "refused",
+          reason: "not_on_github",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/deleted", {
+          state: "refused",
+          reason: "not_on_github",
+          commit: null,
+          later_answer: "pushed",
+        }),
+      ]),
+    );
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    const notes = [
+      ...area.querySelectorAll('[data-slot="output-row-note"]'),
+    ].map((note) => note.textContent);
+    const took = "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.";
+    const openable = `${took} 이 커밋으로 PR을 열 수 있습니다.`;
+    expect(notes).toEqual([
+      `사람이 GitHub에서 확인하고 고른 결과입니다. ${openable}`,
+      openable,
+      "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+      took,
+      took,
+    ]);
+  });
+
+  test("whoever may not write in the session reads only that it is not known", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      working([
+        pushTo("refs/heads/feature/lost", {
+          state: "sent",
+          unconfirmed: true,
+          endable: false,
+          url: "https://github.com/acme/demo/tree/feature/lost",
+        }),
+      ]),
+    );
+    const area = await screen.findByRole("region", { name: "GitHub 작업" });
+    expect(area.textContent).toContain("push됐는지 확인하지 못했습니다.");
+    expect(area.textContent).not.toContain("골라 주세요");
+    expect(within(area).queryAllByRole("button")).toEqual([]);
+    expect(within(area).queryAllByRole("link")).toEqual([]);
   });
 
   test("nothing is shown for a session with no push, and a session without a repository is not asked", async () => {

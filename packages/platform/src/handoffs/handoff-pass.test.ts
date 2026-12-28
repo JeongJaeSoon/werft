@@ -17,6 +17,7 @@ import {
   UNTOLD_AGENT,
   withAgentsTold,
 } from "../sessions/agent-marks.ts";
+import { showsOthersWork } from "./giving-tools.ts";
 import {
   askerCaller,
   handoffAnswerInput,
@@ -26,6 +27,7 @@ import {
   handoffReturnsInput,
   returnsAtOnce,
 } from "./handoff-pass.ts";
+import type { GivenHandoff } from "./ports/handoff-calls.ts";
 import type { HandoffBack } from "./ports/handoff-store.ts";
 
 const refused = (
@@ -174,6 +176,28 @@ describe("what a giver is told of what came back", () => {
     expect(input).toContain(`(${told.goingOn})`);
     for (const { id } of told.back) expect(input).toContain(id);
   });
+});
+
+test("a refusal is told by who refused and the tool, and by neither to one who may not be told", () => {
+  const words = (by: string | null, named?: boolean) =>
+    handoffEndWords(
+      { endReason: "stopped", cutOff: null, denied: { tool: "Bash", by } },
+      named,
+    );
+  expect(words("Kim")).toStartWith(
+    'Not done: "Kim" refused a call of the tool "Bash"',
+  );
+  expect(words(null)).toStartWith("Not done: a person refused a call of");
+  const untold = words("Kim", false);
+  expect(untold).toStartWith("Not done: a person refused a call that");
+  expect(untold).not.toMatch(/Kim|Bash/);
+});
+
+test("a list of handoffs has another agent's work in it once a call was refused there", () => {
+  const given = { word: null, cutOff: null } as unknown as GivenHandoff;
+  const denied = { tool: "Bash", by: "Kim" };
+  expect(showsOthersWork([given], undefined)).toBe(false);
+  expect(showsOthersWork([given, { ...given, denied }], undefined)).toBe(true);
 });
 
 describe("what a giver is told of work that was cut off", () => {

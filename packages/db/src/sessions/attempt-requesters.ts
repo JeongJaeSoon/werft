@@ -12,7 +12,7 @@ import {
   UNKNOWN_AUTHOR,
   UNRECORDED_AUTHOR,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, or, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresSlackGuestSetting,
   heldRequesterKind,
@@ -532,9 +532,19 @@ const ranBefore = (db: Database, sessionId: string, sequence: number | null) =>
   askedTurns(
     db,
     sessionId,
-    and(
-      isNotNull(turns.attemptId),
-      sequence === null ? undefined : lt(turns.sequence, sequence),
+    or(
+      and(
+        isNotNull(turns.attemptId),
+        sequence === null ? undefined : lt(turns.sequence, sequence),
+      ),
+      // One set aside was heard with the turn that took it along.
+      sql`${turns.sequence} IN (SELECT along.sequence FROM turns along
+        JOIN turns took ON took.session_id = along.session_id
+          AND took.sequence = along.taken_along_by
+        WHERE along.session_id = ${sessionId}
+          AND along.taken_along_by IS NOT NULL
+          AND took.attempt_id IS NOT NULL
+          ${sequence === null ? sql`` : sql`AND took.sequence < ${sequence}`})`,
     ),
   );
 
@@ -594,13 +604,15 @@ const CARRIED_FROM = sql`CASE
  * that goes on from another (`carried_from`) counts that turn with all it was
  * delivered with, and one delivered with a cut-off turn's input first
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it. With `again`, one that takes a cut-off turn up again, by
+ * was put before it. So does one that took along what a rest had set aside
+ * (`taken_along_by`). With `again`, one that takes a cut-off turn up again, by
  * a person's word or by itself, counts that turn too with all it was
  * delivered with.
  */
 function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
-  // own input alone. Each step goes to a lower sequence, so it ends.
+  // own input alone. Each step goes to a lower sequence, or to a turn that was
+  // set aside and took nothing along itself, so it ends.
   return sql`${turns.sequence} IN (
     WITH RECURSIVE counted (sequence, delivered) AS (
       SELECT own.sequence, true FROM turns own
@@ -617,6 +629,10 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
           AND t.prepended_turn < t.sequence
           AND (t.prepend_skip_reason IS NULL OR (${again}
             AND t.prepend_skip_reason IN ('continuation', 'retry')))
+        UNION ALL
+        SELECT along.sequence, false FROM turns along
+        WHERE counted.delivered AND along.session_id = t.session_id
+          AND along.taken_along_by = t.sequence
         UNION ALL
         SELECT source.sequence, true FROM turns source
         WHERE source.session_id = t.session_id

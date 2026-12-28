@@ -19,6 +19,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import {
   createPostgresEgressForwardBinding,
+  createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -54,7 +55,9 @@ import {
   CONTINUED_TRACE_LINE,
   CUT_OFF_INPUT_LINE,
   LEFT_TRACE_LINE,
+  LEFT_TRACES_LINE,
   NEW_WORKER_LINE,
+  NEXT_REQUEST_LINE,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
 import {
@@ -315,6 +318,20 @@ describe("a cut-off turn that left no trace", () => {
     expect(await turnsOf(run.sessionId)).toEqual([
       { ...first, status: FAILED },
       retryOf(1, "queued"),
+    ]);
+    // The public turn says so, for a screen to show the message once.
+    const said = await Promise.all(
+      ["1", "2"].map((turnId) =>
+        createPostgresSessionReader(db).getTurn(
+          owner.ownerId,
+          run.sessionId,
+          turnId,
+        ),
+      ),
+    );
+    expect(said.map((turn) => turn?.runs_again_turn_id)).toEqual([
+      undefined,
+      "1",
     ]);
     const session = await sessionOf(run.sessionId);
     expect(session.status).toBe("queued");
@@ -836,6 +853,40 @@ describe("a cut-off turn that left no trace of its own", () => {
     const message = await given(await nextRun(sessionId));
     expect(message).toStartWith(`${LEFT_TRACE_LINE}\n\nfirst input`);
     expect(message).toEndWith("\n\ngo on");
+  });
+
+  test("a message told of one that left one too is cut off: the next is told of both, oldest first", async () => {
+    const sessionId = await tracedCut();
+    await append(sessionId, { message: "go on" });
+    const second = await nextRun(sessionId);
+    await callMcpAccepted(sessionId, second.turnId);
+    await cutOff(second);
+    expect(await turnsOf(sessionId)).toHaveLength(2);
+
+    await append(sessionId, { message: "third input" });
+    const message = await given(await nextRun(sessionId));
+    expect(message).toStartWith(
+      `${LEFT_TRACES_LINE}\n\nfirst input\n\n${NEXT_REQUEST_LINE}\n\ngo on\n\n`,
+    );
+    expect(message).toEndWith("The new request:\n\nthird input");
+  });
+
+  const beforeSince = async () => {
+    await retrySince(sql`clock_timestamp() + interval '1 hour'`);
+    return tracedCut({ trace: false });
+  };
+  test.each([
+    ["it began before calls were marked", beforeSince],
+    [
+      "its calls may have gone out unmarked",
+      () => tracedCut({ trace: false, bind: false }),
+    ],
+  ])("a [Continue] is told to look first where %s", async (_, cut) => {
+    const sessionId = await cut();
+    await append(sessionId, { continueTurn: 1 });
+    expect(await given(await nextRun(sessionId))).toEndWith(
+      `${CONTINUED_TRACE_LINE}\n\nfirst input`,
+    );
   });
 });
 

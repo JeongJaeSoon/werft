@@ -1,6 +1,8 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import type { Remote } from "./git-environment.ts";
+import { routed, splitSecret } from "./workspace.ts";
 
 /**
  * The engine's user-level git configuration (`$HOME/.config/git/config`).
@@ -14,7 +16,11 @@ const USER_GIT_CONFIG = ".gitconfig";
 // The one segment the proxy's repository route takes as an id.
 const ROUTE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-type Routed = { id: string; url: URL };
+type Routed = {
+  id: string;
+  url: URL;
+  access: NonNullable<NonNullable<WorkspaceDescriptor["repository"]>["access"]>;
+};
 
 /**
  * The session's repositories the proxy's repository route serves: the
@@ -25,7 +31,7 @@ function routedRepositories(workspace: WorkspaceDescriptor): Routed[] {
     ...(workspace.repository === null ? [] : [workspace.repository]),
     ...(workspace.additional_repositories ?? []),
   ];
-  const routed: Routed[] = [];
+  const listing: Routed[] = [];
   for (const repository of listed) {
     if (
       repository.id === null ||
@@ -45,9 +51,9 @@ function routedRepositories(workspace: WorkspaceDescriptor): Routed[] {
     url.password = "";
     url.search = "";
     url.hash = "";
-    routed.push({ id: repository.id, url });
+    listing.push({ id: repository.id, url, access: repository.access });
   }
-  return routed;
+  return listing;
 }
 
 /** `https://host/owner/repo`, whichever way the catalog spelled the end. */
@@ -87,6 +93,31 @@ export function repositoryRoutesConfig(
     );
   }
   return [...lines, ""].join("\n");
+}
+
+/**
+ * How the worker's own git reaches `address` when it is one of the session's
+ * repositories: by the route the config above gives the session's git, taken
+ * from the claim and not from that file, which the session can write.
+ */
+export function attachedRemote(
+  address: string,
+  workspace: WorkspaceDescriptor,
+  transport: ((token: string) => string) | null,
+): Remote | undefined {
+  const url = URL.parse(address);
+  if (url === null) return undefined;
+  const found = routedRepositories(workspace).find(
+    (one) => bareUrl(one.url) === bareUrl(url),
+  );
+  if (found === undefined) return undefined;
+  const { route, ...remote } = routed(
+    splitSecret(address),
+    found.access,
+    transport,
+    found.id,
+  );
+  return { ...remote, ...(route && { route: `${route}/.git` }) };
 }
 
 /**

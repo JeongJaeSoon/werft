@@ -11,7 +11,7 @@ export const executionLimitsKo = {
   "limits.title": "세션 규칙",
   "limits.description":
     "이 서버의 모든 워크스페이스에 적용되는 값입니다. 워크스페이스 어드민만 바꿀 수 있습니다.",
-  "limits.sections": "이 화면의 구역",
+  "limits.sections": "이 쪽의 구역",
   "limits.section.time": "기다리는 시간과 일하는 시간",
   "limits.section.cost": "비용",
   "limits.section.share": "먼저 내주는 기준",

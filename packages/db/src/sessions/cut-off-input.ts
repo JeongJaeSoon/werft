@@ -27,8 +27,10 @@ import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
 import {
   cutRequestAfterRetrySince,
+  cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
+import { callDenied } from "./denial-rest.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { lastTurnErrorLine } from "./last-turn-error.ts";
@@ -47,6 +49,11 @@ import { startsOverFrom } from "./stopped-before-answer.ts";
 /** The line before a cut-off turn's input, in the turn after it. Why it was
  * cut off is `lastTurnErrorLine`'s to say, here and below. */
 export const CUT_OFF_INPUT_LINE = "The request that was not finished:";
+
+/** The same where a person refused a call of that turn before it was cut off:
+ * the refusal stopped it, and it is there to be known, not to be done. */
+export const DENIED_INPUT_LINE =
+  "The request before this one was stopped when a call of it was refused. Do not take it up again unless the new request asks for it. It was:";
 
 /** The first line of a turn that starts a session over which stopped before
  * its first answer. */
@@ -93,7 +100,7 @@ export const NEW_WORKER_LINE =
 export function unsavedWorkLine(everSaved: boolean): string {
   const back = everSaved
     ? "The work after this session's last save was finished but could not be saved: the conversation and the workspace folder are back as they were at that save."
-    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files from that work, so check what is there first.";
+    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files and branches from that work, so check what is there first.";
   return `${back} What it did outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
 }
 
@@ -123,6 +130,11 @@ export const NEXT_REQUEST_LINE = "---";
  * done something outside. */
 export const LEFT_TRACE_LINE =
   "The request that was not finished. It may already have done something outside, such as a push or a tool call that changes something, so it is not run again by itself; where you have no way to look whether something is done, ask the person once:";
+
+/** The same of several cut off one after another, NEXT_REQUEST_LINE between
+ * two of them. */
+export const LEFT_TRACES_LINE =
+  "The requests that were not finished, oldest first. They may already have done something outside, such as a push or a tool call that changes something, so they are not run again by themselves; where you have no way to look whether something is done, ask the person once:";
 
 /** Before the input of a cut-off turn a person asked to go on with, as it may
  * have done something outside. */
@@ -230,22 +242,25 @@ export async function deliveredTurnInput(
   const traced =
     over === null
       ? await tracedBefore(tx, { ...first, sessionId: input.turn.sessionId })
-      : first.prependSkipReason === "left_trace"
-        ? first.prependedTurn
-        : null;
-  // One that work's own lines quote is not quoted twice.
-  const leftTrace =
-    traced === null || (unsaved !== null && traced <= unsaved.through)
-      ? null
-      : await requestOf(tx, input.turn, traced, input.workspaceId, sources);
-  const quoted = unsaved?.quotes === true || leftTrace !== null;
+      : first.prependSkipReason === "left_trace" && first.prependedTurn !== null
+        ? [first.prependedTurn]
+        : [];
+  const leftTrace: string[] = [];
+  for (const sequence of traced) {
+    // One that work's own lines quote is not quoted twice.
+    if (unsaved !== null && sequence <= unsaved.through) continue;
+    const { turn, workspaceId } = input;
+    const request = await requestOf(tx, turn, sequence, workspaceId, sources);
+    if (request !== null) leftTrace.push(request);
+  }
+  const quoted = unsaved?.quotes === true || leftTrace.length > 0;
   const continuesTrace =
     first.prependSkipReason === "continuation" &&
     first.prependedTurn !== null &&
-    (await cutRequestTrace(tx, {
+    (await mayHaveReached(tx, {
       sessionId: input.turn.sessionId,
       sequence: first.prependedTurn,
-    })) !== null;
+    }));
   const message = continuesTrace
     ? `${CONTINUED_TRACE_LINE}\n\n${own}`
     : text === null
@@ -254,12 +269,16 @@ export async function deliveredTurnInput(
         : quoted
           ? `${NEW_REQUEST_LINE}\n\n${own}`
           : own
-      : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
+      : `${await putFirstLine(tx, input.turn.sessionId, first.prependedTurn)}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const failed = await lastTurnErrorLine(tx, input.turn);
   const lines = [
     ...(failed === null ? [] : [failed]),
     ...(unsaved === null ? [] : [unsaved.text]),
-    ...(leftTrace === null ? [] : [`${LEFT_TRACE_LINE}\n\n${leftTrace}`]),
+    ...(leftTrace.length === 0
+      ? []
+      : [
+          `${leftTrace.length === 1 ? LEFT_TRACE_LINE : LEFT_TRACES_LINE}\n\n${leftTrace.join(`\n\n${NEXT_REQUEST_LINE}\n\n`)}`,
+        ]),
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
@@ -268,6 +287,15 @@ export async function deliveredTurnInput(
   ];
   return { message: [...lines, message].join("\n\n"), record };
 }
+
+const putFirstLine = async (
+  tx: Database,
+  sessionId: string,
+  sequence: number | null,
+): Promise<string> =>
+  sequence !== null && (await callDenied(tx, { sessionId, sequence }))
+    ? DENIED_INPUT_LINE
+    : CUT_OFF_INPUT_LINE;
 
 /** The work a session goes on without: what comes after the turn `after` that
  * its last save holds, through `turn`; and whether there is such a save. */
@@ -417,9 +445,19 @@ async function cutOffWork(
 }
 
 /**
- * The cut-off turn that left a trace which this turn is to be told of: the
- * one right before it, or the one a cut-off turn whose input it is given was
- * told of, as the engine that heard it is gone.
+ * Whether a run of cut-off turn `at`'s request reached outside, or may have
+ * with nothing to say so: one begun while an older release's calls went
+ * unmarked, or on an attempt whose calls may have gone out without its token.
+ */
+const mayHaveReached = async (tx: Database, at: CutOffTurn): Promise<boolean> =>
+  (await cutRequestTrace(tx, at)) !== null ||
+  !(await cutRequestAfterRetrySince(tx, at)) ||
+  !(await cutRequestTokenHeld(tx, at));
+
+/**
+ * The cut-off turns that left a trace which this turn is to be told of, oldest
+ * first: the one right before it, and those a cut-off turn before it was told
+ * of or given, as the engine that heard of them is gone.
  */
 async function tracedBefore(
   tx: Database,
@@ -427,8 +465,8 @@ async function tracedBefore(
     DeliveredTurn,
     "sessionId" | "prependedTurn" | "prependSkipReason"
   >,
-): Promise<number | null> {
-  const [found] = rowsOf<{ sequence: number }>(
+): Promise<number[]> {
+  const found = rowsOf<{ sequence: number }>(
     await tx.execute(sql`
       WITH RECURSIVE told(turn, skipped) AS (
         SELECT ${given.prependedTurn}::integer, ${given.prependSkipReason}::text
@@ -436,11 +474,13 @@ async function tracedBefore(
         SELECT t.prepended_turn, t.prepend_skip_reason
         FROM told JOIN turns t ON t.session_id = ${given.sessionId}::uuid
           AND t.sequence = told.turn AND t.prepended_turn < t.sequence
-        WHERE told.skipped IS NULL OR told.skipped IN ('continuation', 'retry')
+        WHERE told.skipped IS NULL
+          OR told.skipped IN ('continuation', 'retry', 'left_trace')
       )
-      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'`),
+      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'
+      ORDER BY turn`),
   );
-  return found?.sequence ?? null;
+  return found.map(({ sequence }) => sequence);
 }
 
 /** The input of the session's turn `sequence`, or null where it is not to be
@@ -844,7 +884,7 @@ export async function cutOffInputEdited(
  * as a turn's insert locks them, to the end of the delivery: a delete under
  * way is waited for and seen.
  */
-async function readCutOff(
+export async function readCutOff(
   tx: Database,
   cut: TurnInputRow & CutOffTurn,
   workspaceId: string | null,

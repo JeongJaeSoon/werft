@@ -6,12 +6,16 @@ import {
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
+  TURN_TAKEN_ALONG_REASON,
   UNFINISHED_TURN_STATUSES,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
   SHARED_TOOLS_ERRORS,
   type SurfaceUnansweredTurn,
+  WERFT_CODE_CHANNEL_TOOL,
+  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { budgetMonthStartInstant } from "../limits/index.ts";
@@ -438,6 +442,14 @@ export const releaseOfSession = (session: Expression) =>
   sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${session})`;
 
 /**
+ * Whether the turn `t` is one of its own: not one a rest set aside, whose
+ * input went to another (taken-along.ts). What a session's last turn says of
+ * its work is read from these.
+ */
+export const ownTurn = (t: SQL) =>
+  sql`${t}.terminal_reason IS DISTINCT FROM ${TURN_TAKEN_ALONG_REASON}`;
+
+/**
  * The sequence of `session`'s last turn, 0 for none, read by alias `as`: a
  * query the caller puts in parentheses.
  */
@@ -447,7 +459,7 @@ export const lastTurnSequence = (
 ) => {
   const t = sql.raw(as);
   return sql`SELECT coalesce(max(${t}.sequence), 0) FROM turns ${t}
-    WHERE ${t}.session_id = ${session}`;
+    WHERE ${t}.session_id = ${session} AND ${ownTurn(t)}`;
 };
 
 /**
@@ -469,8 +481,7 @@ export const unfinishedTurnMark = (session: Expression) =>
   sql`(SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
      FROM turns ot
      WHERE ot.session_id = ${session}
-       AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
-     ORDER BY ot.sequence
+       AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})     ORDER BY ot.sequence
      LIMIT 1)`;
 
 // A query the caller puts in parentheses.
@@ -868,6 +879,29 @@ const isToolCall = (x: SQL) => {
     AND jsonb_typeof(${call} -> 'name') = 'string'
     AND ${call} -> 'input' IS NOT NULL, false)`;
 };
+// Calls that do none of a turn's work: the move itself, finding the tool for
+// it, and the note of what the agent does.
+const MOVE_TOOL = `mcp__${WERFT_MCP_SERVER}__${WERFT_CODE_CHANNEL_TOOL}`;
+const NO_WORK_TOOLS = [
+  MOVE_TOOL,
+  `mcp__${WERFT_MCP_SERVER}__${WERFT_PROGRESS_TOOL}`,
+  "ToolSearch",
+];
+/**
+ * Whether the turn numbered `sequence` of `session` did no more than have the
+ * work moved to a code channel, so what it said is no result.
+ */
+export const turnOnlyMoved = (session: SQL, sequence: SQL) => {
+  const w = sql.raw("w");
+  const name = sql`${readField(w, "tool_call")} ->> 'name'`;
+  return sql<boolean>`coalesce((
+    SELECT bool_or(${name} = ${MOVE_TOOL})
+      AND bool_and(${name} IN (${sqlLiterals(NO_WORK_TOOLS)}))
+    FROM turns mt JOIN events w ON w.session_id = mt.session_id
+      AND w.turn_id = mt.id AND w.type = 'tool_use' AND ${isToolCall(w)}
+    WHERE mt.session_id = ${session} AND mt.sequence = ${sequence}), false)`;
+};
+
 // After-turn result `e` has something to say: as finalReplyText reads its
 // events, text after the last tool call since the turn's previous such
 // result.

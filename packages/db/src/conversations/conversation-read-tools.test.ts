@@ -14,6 +14,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
   type ConversationRuntimeToken,
@@ -278,7 +279,9 @@ describe("the read tools' store on PostgreSQL", () => {
       const third = await tryOf(inputId, 3);
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
       // A decision tool is counted as a call and is no read.
-      expect((await admit(third, "find_work")).outcome).toBe("admitted");
+      expect((await admit(third, "read_channel_summary")).outcome).toBe(
+        "admitted",
+      );
       expect(
         (
           await store().admit({
@@ -291,7 +294,7 @@ describe("the read tools' store on PostgreSQL", () => {
         ).outcome,
       ).toBe("admitted");
       const fourth = await tryOf(inputId, 4);
-      expect(await earlier(fourth)).toEqual(["find_work"]);
+      expect(await earlier(fourth)).toEqual(["read_channel_summary"]);
       // Not a later try's, read from an earlier one.
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
 
@@ -981,6 +984,24 @@ describe("the read tools' store on PostgreSQL", () => {
     await admit(older, "read_turns");
     expect((await permitOf(older.turnId))?.readTools).toBeNull();
   });
+
+  test.each([SCHEDULED_WORK_TOOL, "find_work"] as const)(
+    "keeps the name of %s, which a later try does not read again",
+    async (tool) => {
+      const inputId = randomUUID();
+      const first = await leased(open, { tryOf: { inputId, attempt: 1 } });
+      await admit(first, "read_thread");
+      await admit(first, tool);
+      expect((await permitOf(first.turnId))?.readTools).toEqual([
+        "read_thread",
+        tool,
+      ]);
+      const second = await leased(open, { tryOf: { inputId, attempt: 2 } });
+      await admit(second, tool);
+      const third = await leased(open, { tryOf: { inputId, attempt: 3 } });
+      expect(await store().earlierReads(third.turnId)).toEqual(["read_thread"]);
+    },
+  );
 
   describe("a repository read's side of the store", () => {
     // A private channel the agent is bound to and in, on a verified install.

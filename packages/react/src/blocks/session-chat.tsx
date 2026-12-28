@@ -9,8 +9,10 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  pullRequestFoundOf,
   replacedBaseOf,
   type SessionDetail,
+  type SettledRequest,
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
@@ -84,10 +86,12 @@ import {
   speakerOf,
 } from "./session-instruction.tsx";
 import { failedWords, modelFailures } from "./session-model-failures.ts";
+import { NoticeLine } from "./session-notice-line.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
+import { SettledRequestLine } from "./settled-request.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
@@ -220,6 +224,7 @@ export type ChatItem =
       readonly noApprover?: true;
       /** Its reader does what it asks on their own accounts' page. */
       readonly signIn?: true;
+      readonly href?: string | undefined;
     }
   | {
       /**
@@ -240,7 +245,14 @@ export type ChatItem =
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
-    } & SessionReminder);
+    } & SessionReminder)
+  | {
+      /** A request where it was decided (`ListPendingRequestsResponse.settled`). */
+      readonly kind: "settled";
+      readonly id: string;
+      readonly at: string;
+      readonly settled: SettledRequest;
+    };
 
 /**
  * The session as a chat: each turn's instruction as the person's message,
@@ -257,7 +269,10 @@ export function chatItems(
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
-  notices: readonly Extract<ChatItem, { kind: "notice" | "reminded" }>[] = [],
+  notices: readonly Extract<
+    ChatItem,
+    { kind: "notice" | "reminded" | "settled" }
+  >[] = [],
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
 ): ChatItem[] {
@@ -479,8 +494,13 @@ export function chatItems(
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
         replacedBaseOf(payload.data) !== null ||
-        unsavedWorkOf(payload.data) !== null
+        unsavedWorkOf(payload.data) !== null ||
+        pullRequestFoundOf(payload.data) !== null ||
+        inputWaitNoticeStage(payload.data) !== null ||
+        githubActionFailureOf(payload.data) !== null
       ) {
+        // The open request says it itself, with the time to answer by.
+        if (inputWaitNoticeStage(payload.data) === "parked") continue;
         // What a restore left out or a save missed is gone from disk; the
         // person may be counting on it, so it is said in the conversation.
         items.push({
@@ -491,21 +511,7 @@ export function chatItems(
             presentTurnEvent(payload).summary,
             formatMessage,
           ),
-        });
-      } else if (
-        inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null
-      ) {
-        // The open request says it itself, with the time to answer by.
-        if (inputWaitNoticeStage(payload.data) === "parked") continue;
-        items.push({
-          kind: "notice",
-          id: frame.id,
-          at: frame.occurredAt,
-          text: turnSummaryText(
-            presentTurnEvent(payload).summary,
-            formatMessage,
-          ),
+          href: pullRequestFoundOf(payload.data)?.url,
         });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({
@@ -693,7 +699,7 @@ export function chatItems(
         text: formatMessage({ key: "session.event.threadPostsStopped" }),
       });
     }
-    const stopped = stoppedTurnKey(turn);
+    const stopped = stoppedTurnKey(turn, turns, ended);
     if (stopped) {
       items.push({
         kind: "notice",
@@ -799,6 +805,8 @@ export interface SessionChatProps {
   readonly finishedNote?: ReactNode;
   /** What the session watches: its reminders, and what its turns went on from. */
   readonly watching?: SessionWatching | undefined;
+  /** The requests decided in it, each told where it was. */
+  readonly settled?: readonly SettledRequest[] | undefined;
   /**
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, opening to its words.
@@ -977,7 +985,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "unsentFiles", "reminded"]);
+>(["tools", "unsentFiles", "reminded", "settled"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1056,6 +1064,7 @@ export function SessionChat({
   unconfirmed = [],
   finishedNote,
   watching,
+  settled,
   routine,
   ended = false,
   onTurnOff,
@@ -1094,10 +1103,21 @@ export function SessionChat({
         events,
         turns,
         formatMessage,
-        (reminders ?? []).map((sent) => ({ kind: "reminded", ...sent })),
+        [
+          ...(reminders ?? []).map((sent) => ({
+            kind: "reminded" as const,
+            ...sent,
+          })),
+          ...(settled ?? []).map((one) => ({
+            kind: "settled" as const,
+            id: `settled:${one.request.request_id}`,
+            at: one.decided_at,
+            settled: one,
+          })),
+        ],
         ended,
       ),
-    [events, turns, formatMessage, reminders, ended],
+    [events, turns, formatMessage, reminders, settled, ended],
   );
   // A thread is looked at again after its session ended too: those lines
   // follow the one that says it did.
@@ -1256,10 +1276,13 @@ export function SessionChat({
                 })}
               </>
             ) : item.kind === "notice" ? (
-              <Text variant="meta" className="text-center">
-                {time(item.at)} · {item.text}
+              <NoticeLine
+                time={time(item.at)}
+                text={item.text}
+                href={item.href}
+              >
                 {item.noApprover ? noApproverAction?.() : null}
-              </Text>
+              </NoticeLine>
             ) : item.kind === "lateForSlack" ? (
               <Text variant="meta" className="text-center">
                 {t("session.record.lateForSlack")}
@@ -1268,6 +1291,8 @@ export function SessionChat({
               <UnsentFiles files={item.files} />
             ) : item.kind === "reminded" ? (
               <RemindedLine item={item} when={when(item.at)} />
+            ) : item.kind === "settled" ? (
+              <SettledRequestLine settled={item.settled} when={when(item.at)} />
             ) : item.kind === "reminder" ? (
               <ReminderLine item={item} onTurnOff={onTurnOff} />
             ) : item.kind === "user" ? (

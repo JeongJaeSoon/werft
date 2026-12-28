@@ -18,9 +18,11 @@ import {
   budgetEndOfTurn,
   cancelQueuedInput,
   mayGoOnFromCut,
+  ownTurn,
   parkStanding,
   sessionAlias,
   sessionCleanedUp,
+  sessionRests,
   waitsAtSave,
   waitsOnPerson,
 } from "../sessions/index.ts";
@@ -39,9 +41,9 @@ import {
 export type SessionGoesOn = (session: "s") => SQL<boolean>;
 
 /** The turn the session `s` ran last. */
-const LAST_TURN = sql`LEFT JOIN LATERAL (
+const lastTurn = () => sql`LEFT JOIN LATERAL (
   SELECT t.id, t.sequence, t.status, t.terminal_reason
-  FROM turns t WHERE t.session_id = s.id
+  FROM turns t WHERE t.session_id = s.id AND ${ownTurn(sql.raw("t"))}
   ORDER BY t.sequence DESC LIMIT 1) last ON true`;
 
 /** Whether the handoff `u` waits for a word of its giver's. */
@@ -57,23 +59,32 @@ export const SESSION_OVER = sql<boolean>`(
   s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
   OR s.source_deleted_at IS NOT NULL)`;
 
-/** Whether the session `s` that asked its giver can take no answer any more. */
+/** Whether no turn of the session `s` runs, is in line or waits for a person. */
+const runsNothing = () => sql<boolean>`(NOT EXISTS (
+    SELECT 1 FROM turns t WHERE t.session_id = s.id
+      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+  AND ${parkStanding("s")} IS DISTINCT FROM 'open')`;
+
+/**
+ * Whether the session `s` that asked its giver can take no answer any more. One
+ * that rests on a denial goes on from none: it is another agent's word.
+ */
 const askingOver = () => sql<boolean>`(${SESSION_OVER}
-  OR ${sessionCleanedUp(sql`s.id`)})`;
+  OR ${sessionCleanedUp(sql`s.id`)}
+  OR (${sessionRests(sql`s.id`)} AND ${runsNothing()}))`;
 
 /**
  * Whether the work of the session `s` is over: it was cut off and stays so, or
  * it runs no turn, none is in line or parked till a person answers, nothing it
- * waits for will wake it, and it does not go on from a cut-off turn. A turn
+ * waits for will wake it, and it does not go on from a cut-off turn. One that
+ * rests on a denial is woken by nothing: no person writes to it. A turn
  * that is run again, or one an answer queues, is written with the end of the
  * one before it, so it is never missed in between.
  */
 const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
   ${SESSION_OVER} OR ${waitsOnPerson("s")}
-  OR (NOT ${goesOn("s")} AND NOT ${mayGoOnFromCut("s")} AND NOT EXISTS (
-    SELECT 1 FROM turns t WHERE t.session_id = s.id
-      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
-    AND ${parkStanding("s")} IS DISTINCT FROM 'open'))`;
+  OR ((NOT ${goesOn("s")} OR ${sessionRests(sql`s.id`)})
+    AND NOT ${mayGoOnFromCut("s")} AND ${runsNothing()}))`;
 
 type EndedWork = {
   source_deleted: boolean;
@@ -149,17 +160,22 @@ export type HandoffEndParts = {
   endWaits(tx: Database, sessionId: string): Promise<void>;
 };
 
+/** Whether the session `s` goes on with nothing in line or waited for. */
+const goesNoFurther = () => sql<boolean>`(${waitsOnPerson("s")}
+  OR ${sessionRests(sql`s.id`)})`;
+
 /**
- * Holds the handoff's session where it was cut off and stays so, before the
- * handoff itself: an answer it takes locks the two in that order.
+ * Holds the handoff's session where it was cut off and stays so, or rests on
+ * a denial, before the handoff itself: an answer it takes locks the two in
+ * that order.
  */
-async function holdCutOff(tx: Database, id: HandoffId): Promise<boolean> {
+async function holdStopped(tx: Database, id: HandoffId): Promise<boolean> {
   const held = rowsOf(
     await tx.execute(sql`
       SELECT s.id FROM sessions s
       WHERE s.id = (SELECT u.receiver_session_id FROM agent_handoffs u
           WHERE u.id = ${id}::uuid)
-        AND ${waitsOnPerson("s")}
+        AND ${goesNoFurther()}
       FOR UPDATE OF s`),
   );
   return held.length > 0;
@@ -168,25 +184,28 @@ async function holdCutOff(tx: Database, id: HandoffId): Promise<boolean> {
 /**
  * Ends the handoff, `u` in the lists above, with what its session came to. One
  * that has moved on meanwhile is left: it is judged again under the lock. With
- * the work of a session that was cut off end the input in line there and what
- * it waits for, so neither has it go on with work that is over.
+ * the work of a session that was cut off, or stopped by a denial, end the
+ * input in line there and what it waits for, so neither has it go on with work
+ * that is over.
  */
 export async function settleHandoff(
   tx: Database,
   { goesOn, endWaits }: HandoffEndParts,
   id: HandoffId,
 ): Promise<void> {
-  const held = await holdCutOff(tx, id);
+  const held = await holdStopped(tx, id);
   const handoff = await lockHandoff(tx, { id });
   const sessionId = handoff?.receiverSessionId ?? null;
   if (handoff === null || sessionId === null) return;
   const cutOff = held && (await stillCutOff(tx, sessionId));
   const { state } = handoff;
-  if (state === "working") await settleWork(tx, goesOn, handoff, cutOff);
-  else if (state === "asking" || state === "held") {
-    await settleAsking(tx, handoff, cutOff);
+  let ended = cutOff;
+  if (state === "working") {
+    ended = (await settleWork(tx, goesOn, handoff, cutOff)) || cutOff;
+  } else if (state === "asking" || state === "held") {
+    ended = await settleAsking(tx, handoff, cutOff);
   } else return;
-  if (!cutOff) return;
+  if (!held || !ended) return;
   await cancelQueuedInput(tx, sessionId, {
     now: await dbNow(tx),
     by: "the end of the work another agent handed on",
@@ -202,12 +221,15 @@ async function stillCutOff(tx: Database, sessionId: string): Promise<boolean> {
   return still.length > 0;
 }
 
-/** Ends work that waits for an answer its session can take no more. */
+/**
+ * Ends work that waits for an answer its session can take no more; false for
+ * one that can.
+ */
 async function settleAsking(
   tx: Database,
   handoff: HandoffRow,
   cutOff: boolean,
-): Promise<void> {
+): Promise<boolean> {
   // The turn that asked is no result, however it ended.
   const [over] = rowsOf<{ source_deleted: boolean }>(
     await tx.execute(sql`
@@ -216,7 +238,7 @@ async function settleAsking(
       WHERE s.id = ${handoff.receiverSessionId}::uuid
         AND (${cutOff}::boolean OR ${askingOver()})`),
   );
-  if (over === undefined) return;
+  if (over === undefined) return false;
   await moveHandoff(tx, handoff, {
     state: "ended",
     reason: over.source_deleted
@@ -225,6 +247,7 @@ async function settleAsking(
         ? "failed"
         : "stopped",
   });
+  return true;
 }
 
 const unansweredFor = (afterMs: number) => sql`(${WAITS} AND NOT ${ANSWERED}
@@ -254,14 +277,15 @@ export async function endUnanswered(
   await moveHandoff(tx, handoff, { state: "ended", reason: "not_answered" });
 }
 
+/** Ends work that is over; false for one that went on meanwhile. */
 async function settleWork(
   tx: Database,
   goesOn: SessionGoesOn,
   handoff: HandoffRow,
   cutOff: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const { id, receiverSessionId } = handoff;
-  if (receiverSessionId === null) return;
+  if (receiverSessionId === null) return false;
   const [work] = rowsOf<EndedWork>(
     await tx.execute(sql`
       SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
@@ -272,11 +296,11 @@ async function settleWork(
         last.id::int AS turn_id, last.sequence, last.status,
         last.terminal_reason,
         ${budgetEndOfTurn(sql`s.id`, sql`last.id`)} AS budget_end
-      FROM sessions s ${LAST_TURN}
+      FROM sessions s ${lastTurn()}
       WHERE s.id = ${receiverSessionId}::uuid AND ${workOver(goesOn)}`),
   );
   // One cut off since its session was looked at is ended at the next look.
-  if (work === undefined || work.waits_on_person !== cutOff) return;
+  if (work === undefined || work.waits_on_person !== cutOff) return false;
   const answer =
     work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
   const reason = endOf(work, answer);
@@ -289,4 +313,5 @@ async function settleWork(
     });
   }
   await moveHandoff(tx, handoff, { state: "ended", reason });
+  return true;
 }

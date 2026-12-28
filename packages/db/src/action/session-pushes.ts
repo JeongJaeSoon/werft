@@ -1,21 +1,15 @@
 import { randomUUID } from "node:crypto";
-import {
-  type PushReceiptResult,
-  parseRequestId,
-  sessionPushStateSchema,
-} from "@werft-ai/contracts";
-import {
-  pushRefusalCode,
-  type SessionPushRecord,
-  type SessionPushRecords,
-} from "@werft-ai/platform";
+import { sessionPushStateSchema } from "@werft-ai/contracts";
+import type { SessionPushRecords } from "@werft-ai/platform";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionPushes } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { pushUnconfirmed } from "./push-looks.ts";
+import { insertPushReceipt } from "./push-receipt.ts";
+import { heldPush, TAKEN_UNCONFIRMED } from "./push-state.ts";
 
 const LISTED_AT_MOST = 200;
+const laterAnswerSchema = sessionPushStateSchema.exclude(["sent"]);
 
 /** What a session's own `git push` leaves: a row a ref and its receipt. */
 export function createPostgresSessionPushes(db: Database): SessionPushRecords {
@@ -33,25 +27,45 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         ref: command.ref,
         previousCommit: command.previous,
         commit: command.commit,
+        sendingAt: sql`now()`,
       });
       return id;
     },
+    async sending(id) {
+      await db
+        .update(sessionPushes)
+        .set({ sendingAt: sql`now()` })
+        .where(eq(sessionPushes.id, id));
+    },
     end: (push) =>
       db.transaction(async (tx) => {
+        const row = push.id === null ? null : await heldPush(tx, push.id);
+        if (row === null) return insertPushReceipt(tx, push);
+        // Whoever learns its end writes the receipt.
+        if (push.unknown) return;
+        const state = push.outcome.state === "pushed" ? "pushed" : "refused";
+        const its = eq(sessionPushes.id, row.id);
+        if (row.state !== "sent") {
+          if (row.state === state) return;
+          await tx
+            .update(sessionPushes)
+            .set(
+              state === "pushed"
+                ? { laterAnswer: TAKEN_UNCONFIRMED, askedAt: null }
+                : { laterAnswer: state },
+            )
+            .where(its);
+          return;
+        }
         await insertPushReceipt(tx, push);
-        if (push.id === null || push.unknown) return;
         await tx
           .update(sessionPushes)
-          .set({
-            state: push.outcome.state === "pushed" ? "pushed" : "refused",
-            reason: push.reason,
-            endedAt: sql`now()`,
-          })
-          .where(eq(sessionPushes.id, push.id));
+          .set({ state, reason: push.reason, endedAt: sql`now()` })
+          .where(its);
       }),
     async list(ownerId, sessionId) {
       const rows = await db
-        .select()
+        .select({ row: sessionPushes, unconfirmed: pushUnconfirmed })
         .from(sessionPushes)
         .where(
           and(
@@ -61,7 +75,7 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         )
         .orderBy(desc(sessionPushes.sentAt), desc(sessionPushes.id))
         .limit(LISTED_AT_MOST);
-      return rows.map((row) => ({
+      return rows.map(({ row, unconfirmed }) => ({
         id: row.id,
         session_id: row.sessionId,
         turn_id: row.turnSequence === null ? null : String(row.turnSequence),
@@ -72,69 +86,11 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         state: sessionPushStateSchema.parse(row.state),
         reason: row.reason,
         sent_at: row.sentAt.toISOString(),
+        ...(unconfirmed ? { unconfirmed } : {}),
+        ...(row.laterAnswer === null || row.laterAnswer === TAKEN_UNCONFIRMED
+          ? {}
+          : { later_answer: laterAnswerSchema.parse(row.laterAnswer) }),
       }));
     },
   };
-}
-
-/**
- * The `push` receipt of one ref of a session's own `git push`. It names no
- * push request, since there was none, and the App as who GitHub saw.
- */
-async function insertPushReceipt(
-  db: Database,
-  push: SessionPushRecord,
-): Promise<void> {
-  const { sessionId, turnId, requestId, actor, command, outcome } = push;
-  const failure = outcome.state === "failed" ? outcome : null;
-  const approval = push.policyApproval;
-  await insertRequestReceipt(db, {
-    id: randomUUID(),
-    ownerId: push.ownerId,
-    operation: "push",
-    targetRef: {
-      session_id: sessionId,
-      turn_id: turnId,
-      request_id: requestId,
-    },
-    status: failure === null ? "succeeded" : "failed",
-    result: {
-      push_request_id: null,
-      action: null,
-      verdict: failure === null ? "allow" : "refuse",
-      refusal: failure?.refusal ?? null,
-      repository_id: push.repositoryId,
-      checkpoint_revision: null,
-      git_commit: command?.commit ?? null,
-      target_branch: command?.ref.replace(/^refs\/heads\//, "") ?? null,
-      identity: "github_app",
-      remote_url: outcome.remoteUrl ?? null,
-      remote_ref: outcome.remoteRef ?? null,
-      previous_commit:
-        outcome.state === "pushed" ? outcome.previousCommit : null,
-      approved_by:
-        approval === null
-          ? null
-          : {
-              kind: "policy",
-              agent_release_id: approval.releaseId,
-              policy_source: approval.source,
-              agent_settings_revision: approval.settingsRevision,
-            },
-      reason_code: failure?.reasonCode ?? null,
-      ...(failure?.files === undefined ? {} : { files: failure.files }),
-      ...(await routineOfTurn(db, {
-        sessionId,
-        agentId: actor.agent_id,
-        turn: { sequence: Number(turnId) },
-      })),
-      ...push.policyFields,
-    } satisfies PushReceiptResult,
-    error: failure && {
-      code: pushRefusalCode(failure.refusal, failure.reasonCode),
-      message: push.reason,
-    },
-    actor,
-    requestId: parseRequestId(requestId),
-  });
 }

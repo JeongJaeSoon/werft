@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import { z } from "zod";
 import { MASKED } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
@@ -454,6 +454,33 @@ describe("no secret value leaves the server", () => {
     expect(called.result).toEqual({
       content: [{ type: "text", text: `found ${MASKED}` }],
       structuredContent: { query: MASKED, leaked: MASKED },
+    });
+  });
+
+  test("an answer this thread has no time to check still arrives, masked", async () => {
+    const ask = serverOf([
+      tools,
+      {
+        resources: {
+          list: async () => [],
+          read: async (uri) => [
+            { uri, mimeType: "text/plain", text: `page ${TOKEN}` },
+          ],
+        },
+      },
+    ]);
+    const [called, read] = await whileChecksFail(async () => [
+      await ask("tools/call", { name: "find", arguments: { query: TOKEN } }),
+      await ask("resources/read", { uri: "werft://page" }),
+    ]);
+    expect(called?.result).toEqual({
+      content: [{ type: "text", text: `found ${MASKED}` }],
+      structuredContent: { query: MASKED, leaked: MASKED },
+    });
+    expect(read?.result).toEqual({
+      contents: [
+        { uri: "werft://page", mimeType: "text/plain", text: `page ${MASKED}` },
+      ],
     });
   });
 
