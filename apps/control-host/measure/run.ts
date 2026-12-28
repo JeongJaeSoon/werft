@@ -100,7 +100,6 @@ for (const size of [700, 50_000]) {
   await Bun.write(`${out}/times-${size}.json`, JSON.stringify(times));
 
   for (const setting of [
-    "session_preload_libraries = 'auto_explain'",
     "auto_explain.log_min_duration = 0",
     "auto_explain.log_analyze = on",
     "log_min_duration_statement = 0",
@@ -109,7 +108,7 @@ for (const size of [700, 50_000]) {
   }
   await psql("postgres", "SELECT pg_reload_conf()");
   for (const side of sides) {
-    // New connections load auto_explain.
+    // New connections, so that nothing is warm but the data.
     await psql(
       "postgres",
       `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${side}_${size}'`,

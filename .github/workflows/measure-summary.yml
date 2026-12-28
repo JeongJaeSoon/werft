@@ -37,7 +37,7 @@ jobs:
         run: |
           docker run -d --name measure-pg -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
             ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6 \
-            postgres -c log_lock_waits=on -c shared_preload_libraries=pg_stat_statements
+            postgres -c log_lock_waits=on -c shared_preload_libraries=pg_stat_statements,auto_explain
           for _ in $(seq 60); do docker exec measure-pg pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
           nproc; free -g | head -2
       - run: bun apps/control-host/measure/run.ts "$RUNNER_TEMP" $(cut -d' ' -f1 apps/control-host/measure/sides.txt)
