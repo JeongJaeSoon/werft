@@ -152,7 +152,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | object store 본문 버퍼(MiB, `512` 미만 경고) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 모델 호출 본문 버퍼(MiB, `32` 미만 경고) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 사설 주소의 연결·저장소를 쓰는 동안 둔다 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 사설 주소의 연결·저장소를 쓰는 동안 둔다 `EGRESS_CREDENTIAL_ALLOWLIST`에도 있는 항목은 사설로 남기지 않는다. 그 변수도 아무것도 열지 않는다. |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 세션 규칙 `packages_redirect_hosts` 사용) |
 | `INTERNAL_API_PORT` | `3200` | 없음 | worker·응답 서버용 `/internal` listener 포트 |
@@ -353,7 +353,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 ## 응답 서버 [#대화-런타임]
 
-응답 서버(conversation runtime, `apps/worker/src/conversation/main.ts`)는 [부르면 답하는](/integrations/slack-use#켜고-끄기) 에이전트의 Slack 멘션·DM을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
+응답 서버(conversation runtime, `apps/worker/src/conversation/main.ts`)는 [부르면 답하는](/integrations/slack-use) 에이전트의 Slack 멘션·DM을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |

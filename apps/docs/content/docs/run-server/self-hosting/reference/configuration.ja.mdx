@@ -152,7 +152,7 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | メモリ比計算 | `egressProxy.extraEnv` | object store 送信バッファ（MiB、`512` 未満で警告） |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | メモリ比計算 | `egressProxy.extraEnv` | モデル呼び出しバッファ（MiB、`32` 未満で警告） |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | メモリ比計算 | `egressProxy.extraEnv` | その他 credential route バッファ（MiB、`32` 未満で警告） |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | API が起動時に読み、記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空の行をプライベートとして残します。何も開かず、proxy は読みません。プライベートアドレスの接続・リポジトリを使う間は残します |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | API が起動時に読み、記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空の行をプライベートとして残します。何も開かず、proxy は読みません。プライベートアドレスの接続・リポジトリを使う間は残します `EGRESS_CREDENTIAL_ALLOWLIST` にもある項目はプライベートとして残しません。この変数も何も開きません。 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 空一覧 | `config.egress.privateDenyHosts` | 内部網接続で常に遮断する host・IP（ポート禁止） |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 空一覧 | `config.egress.packagesRedirectAllowlist` | 未使用（削除対象；セッションルール `packages_redirect_hosts` を使用） |
 | `INTERNAL_API_PORT` | `3200` | なし | worker・応答サーバー向け `/internal` ポート |
@@ -353,7 +353,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 ## 応答サーバー [#대화-런타임]
 
-応答サーバー（`apps/worker/src/conversation/main.ts`）は[呼ばれたら答える](/integrations/slack-use#オンとオフ)エージェントに対する Slack メンション・DM を処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。単一サーバーの環境（`scripts/test-ops.sh`）も既定で有効で、`--no-conversation-runtime` で無効にします。自分で動かす Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
+応答サーバー（`apps/worker/src/conversation/main.ts`）は[呼ばれたら答える](/integrations/slack-use)エージェントに対する Slack メンション・DM を処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。単一サーバーの環境（`scripts/test-ops.sh`）も既定で有効で、`--no-conversation-runtime` で無効にします。自分で動かす Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |

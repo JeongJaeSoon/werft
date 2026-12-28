@@ -152,7 +152,7 @@ List variables **replace** defaults completely rather than appending. The API op
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | Read by the API at start: connections, repositories and MCP servers at a listed `host:port` whose network is empty are kept as private. It opens nothing and the proxy does not read it. Keep it while you use connections or repositories on private addresses |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | Read by the API at start: connections, repositories and MCP servers at a listed `host:port` whose network is empty are kept as private. It opens nothing and the proxy does not read it. Keep it while you use connections or repositories on private addresses An entry that `EGRESS_CREDENTIAL_ALLOWLIST` also has is not kept as private. That variable opens nothing either. |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use the session rule `packages_redirect_hosts`) |
 | `INTERNAL_API_PORT` | `3200` | None | `/internal` listener port for workers and response server |
@@ -353,7 +353,7 @@ Sessions without an explicit title start with the first `80` characters of the i
 
 ## Response server [#대화-런타임]
 
-The response server (the conversation runtime, `apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns for agents that [answer when called](/integrations/slack-use#turn-it-on-and-off). On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. A single-server installation (`scripts/test-ops.sh`) has it on by default too, and `--no-conversation-runtime` turns it off. On a Compose stack you run yourself it is off by default, and `infra/compose.conversation-runtime.yml` turns it on.
+The response server (the conversation runtime, `apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns for agents that [answer when called](/integrations/slack-use). On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. A single-server installation (`scripts/test-ops.sh`) has it on by default too, and `--no-conversation-runtime` turns it off. On a Compose stack you run yourself it is off by default, and `infra/compose.conversation-runtime.yml` turns it on.
 
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
