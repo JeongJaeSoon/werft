@@ -176,6 +176,20 @@ describe("모델 연결", () => {
     );
     expect(writes(api.calls)).toEqual([]);
 
+    // Filled wrong is not left empty: sending it, the browser says which.
+    for (const send of [
+      () => user.click(make),
+      () => user.type(endpoint, "{Enter}"),
+    ]) {
+      await user.clear(endpoint);
+      await user.type(endpoint, "llm.internal");
+      expect(make.getAttribute("aria-disabled")).toBeNull();
+      await send();
+      expect(endpoint.validity.typeMismatch).toBe(true);
+      expect(writes(api.calls)).toEqual([]);
+    }
+
+    await user.clear(endpoint);
     await user.type(endpoint, "https://llm.internal:8443/v1");
     expect(make.getAttribute("aria-disabled")).toBeNull();
   });
@@ -1515,7 +1529,7 @@ describe("모델 연결", () => {
     });
   });
 
-  test("a connection cannot be made without a key: create stays off until one of 8 characters is typed", async () => {
+  test("a connection cannot be made without a key: create stays off until one is typed, and one under 8 characters is not sent", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, {
       ...routes(me(), null, { anthropic: "https://api.anthropic.com" }),
       [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("keyed")),
@@ -1529,7 +1543,7 @@ describe("모델 연결", () => {
     expect(create.getAttribute("aria-disabled")).toBe("true");
     const key = within(dialog).getByLabelText("키 값");
     await user.type(key, "1234567");
-    expect(create.getAttribute("aria-disabled")).toBe("true");
+    expect(create.getAttribute("aria-disabled")).toBeNull();
     await user.click(create);
     expect(writes(api.calls)).toEqual([]);
 

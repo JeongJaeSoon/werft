@@ -827,6 +827,31 @@ describe("업로드 거절", () => {
   });
 });
 
+describe("업로드 창", () => {
+  test("이름의 형식이 틀리면 채우라고 막지 않고, 보낼 때 브라우저가 그 칸과 형식을 말한다", async () => {
+    const { api } = renderAt("/settings/workspace/skills", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /업로드/ }));
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByLabelText<HTMLInputElement>("이름");
+    const files =
+      dialog.querySelector<HTMLInputElement>("input[type=file]") ??
+      expect.unreachable();
+    await user.type(name, "My Skill");
+    files.removeAttribute("webkitdirectory");
+    await user.upload(files, new File(["x"], "SKILL.md"));
+    const send = within(dialog).getByRole("button", { name: "업로드" });
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+    await user.click(send);
+    expect(name.validity.patternMismatch).toBe(true);
+    expect(name.title).toContain("영어 소문자");
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+});
+
 describe("업로드 파일", () => {
   test("첫 줄이 #!인 파일만 실행 파일로 올린다", async () => {
     const files = await uploadFilesOf([

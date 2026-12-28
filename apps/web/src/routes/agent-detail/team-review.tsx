@@ -404,7 +404,6 @@ function Reconnect({
         error={error}
         submitLabel={t("teamCut.reconnect")}
         pendingLabel={t("teamCut.reconnecting")}
-        gated
         onSubmit={(form) => {
           setError(null);
           write.mutate(form);

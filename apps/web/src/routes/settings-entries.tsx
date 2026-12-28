@@ -314,7 +314,6 @@ export function FormDialog({
   pendingLabel,
   onSubmit,
   opener,
-  gated = false,
   blocked = false,
   destructive = false,
   lead,
@@ -332,13 +331,9 @@ export function FormDialog({
   readonly pendingLabel: string;
   readonly onSubmit: (form: FormData) => void;
   /**
-   * Keeps the submit button off until every field holds what it accepts. An
-   * empty required field keeps it off either way.
-   */
-  readonly gated?: boolean;
-  /**
    * Keeps the submit button off while the form still lacks what it needs: a
-   * string says what, where the form does not.
+   * string says what, where the form does not. An empty required field keeps
+   * it off either way; one filled wrong is told by the browser on sending.
    */
   readonly blocked?: boolean | string;
   /** What it does cannot be taken back here, so the submit button is red. */
@@ -368,7 +363,6 @@ export function FormDialog({
           submitLabel={submitLabel}
           pendingLabel={pendingLabel}
           onSubmit={onSubmit}
-          gated={gated}
           blocked={blocked}
           destructive={destructive}
           lead={lead}
@@ -380,9 +374,7 @@ export function FormDialog({
   );
 }
 
-/** Whether no required field is empty; `valid`, whether each is right too. */
-function isFilled(form: HTMLFormElement, valid: boolean): boolean {
-  if (valid && !form.checkValidity()) return false;
+function isFilled(form: HTMLFormElement): boolean {
   const required = form.querySelectorAll<
     HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   >(
@@ -391,7 +383,7 @@ function isFilled(form: HTMLFormElement, valid: boolean): boolean {
   return [...required].every(({ value }) => value.trim() !== "");
 }
 
-/** Mounted with each opening, so a gated form starts off again. */
+/** Mounted with each opening, so a form starts off again. */
 function DialogForm({
   pending,
   title,
@@ -400,7 +392,6 @@ function DialogForm({
   submitLabel,
   pendingLabel,
   onSubmit,
-  gated,
   blocked,
   destructive,
   lead,
@@ -413,7 +404,6 @@ function DialogForm({
   readonly submitLabel: string;
   readonly pendingLabel: string;
   readonly onSubmit: (form: FormData) => void;
-  readonly gated: boolean;
   readonly blocked: boolean | string;
   readonly destructive: boolean;
   readonly lead: ReactNode;
@@ -423,7 +413,7 @@ function DialogForm({
   const [filled, setFilled] = useState(true);
   const form = useRef<HTMLFormElement>(null);
   const look = () => {
-    if (form.current) setFilled(isFilled(form.current, gated));
+    if (form.current) setFilled(isFilled(form.current));
   };
   // Every draw: a choice may have brought another field in.
   useLayoutEffect(look);
@@ -661,7 +651,6 @@ export function useRowActions(
         pending={value.isPending}
         title={t("settings.setValueTitle", { id: valueFor ?? "" })}
         description={t("settings.setValueDescription")}
-        gated
         error={error}
         submitLabel={t("settings.save")}
         pendingLabel={t("settings.saving")}

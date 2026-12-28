@@ -414,7 +414,6 @@ function UploadSkill({
       pending={reading || upload.isPending}
       title={t("skills.uploadDialog.title")}
       description={t("skills.uploadDialog.description")}
-      gated
       error={error}
       submitLabel={t("skills.uploadDialog.submit")}
       pendingLabel={t("skills.uploadDialog.pending")}
@@ -462,6 +461,8 @@ function UploadSkill({
           required
           maxLength={64}
           pattern="[a-z0-9][a-z0-9\-]{0,63}"
+          // The browser says it with what it asks for on a name it refuses.
+          title={t("skills.uploadDialog.nameHint")}
           autoComplete="off"
           spellCheck={false}
         />

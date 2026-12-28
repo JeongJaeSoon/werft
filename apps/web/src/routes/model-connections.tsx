@@ -1074,7 +1074,6 @@ export function AddConnection({
       pending={create.isPending}
       title={t(decision ? "decisionModel.add" : "settings.connections.add")}
       description={t("settings.immutable")}
-      gated
       error={error}
       submitLabel={t("settings.create")}
       pendingLabel={t("settings.creating")}
