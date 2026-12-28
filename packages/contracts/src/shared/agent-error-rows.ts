@@ -1,0 +1,537 @@
+/**
+ * What an agent is told of a failure: the words, what it does next and who can
+ * change it. Imports nothing at run time: the egress proxy's image copies this
+ * file, `agent-error.ts` and `error-definitions.ts`.
+ */
+
+export const AGENT_NEXT_VALUES = [
+  /** Change the call and make it again. */
+  "fix_call",
+  /** A person has to act; the call is not made again before that. */
+  "ask_person",
+  /** The same call can work later. */
+  "retry_later",
+  /** It may have happened: look before doing it again. */
+  "check_first",
+  /** Making the call again does not help. */
+  "stop",
+] as const;
+export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
+
+/** Who can change it, by what they are to the agent or the installation. */
+export const AGENT_WHO = {
+  workspace_admin: "a workspace admin",
+  agent_admin: "an admin of this agent or a workspace admin",
+  requester: "the person who asked for this",
+  approver: "a person who may approve in this session",
+  merger: "a person who may merge on GitHub",
+  reviewer: "a person who may review on GitHub",
+  github_admin: "an admin of the GitHub organization or repository",
+  operator: "whoever runs this Werft installation",
+} as const;
+export type AgentWho = keyof typeof AGENT_WHO;
+
+/**
+ * The console's screens an error points to: the address below the console's
+ * own, `{agent}` being the agent's id, and the way there in words, for a place
+ * that does not know the console's address.
+ */
+export const AGENT_WHERE = {
+  agent_budget: {
+    path: "/agents/{agent}?tab=settings#set-budget",
+    menu: "Agents > this agent > Settings > Budget",
+  },
+  agent_connections: {
+    path: "/agents/{agent}?tab=connect",
+    menu: "Agents > this agent > Connections",
+  },
+  agent_github: {
+    path: "/agents/{agent}?tab=github",
+    menu: "Agents > this agent > GitHub",
+  },
+  workspace_github: {
+    path: "/settings/workspace/integrations/github",
+    menu: "Settings > Connections & tools > App integrations > GitHub",
+  },
+  workspace_limits: {
+    path: "/settings/workspace/limits",
+    menu: "Settings > Limits",
+  },
+  workspace_mcp: {
+    path: "/settings/workspace/mcp-servers",
+    menu: "Settings > Connections & tools > MCP servers",
+  },
+  workspace_models: {
+    path: "/settings/workspace/model-connections",
+    menu: "Settings > Connections & tools > Model connections",
+  },
+  workspace_network: {
+    path: "/settings/workspace/network-access",
+    menu: "Settings > Connections & tools > Network access",
+  },
+} as const;
+export type AgentWhere = keyof typeof AGENT_WHERE;
+
+/** Who stopped it, for a metric or a screen. The agent reads it in `message`. */
+export type ErrorActor = "werft" | "github" | "service" | "person";
+
+export type AgentTelling = {
+  /**
+   * One or two sentences of what was checked, and no more: who stopped it, and
+   * whether anything outside was asked. `{name}` is filled in where the error
+   * is made.
+   */
+  readonly message: string;
+  /** What the place that makes the error may say; the first unless it says. */
+  readonly next: readonly [AgentNext, ...AgentNext[]];
+  readonly who?: AgentWho;
+  readonly where?: AgentWhere;
+  /** Absent where it is not known. */
+  readonly actor?: ErrorActor;
+  /** Set where the message can give no cause: not known, or not to be told. */
+  readonly reason?: "unknown" | "withheld";
+};
+
+type Status = null;
+type Row = {
+  readonly category:
+    | "invalid_request"
+    | "forbidden"
+    | "not_found"
+    | "conflict"
+    | "limited"
+    | "unavailable"
+    | "outside"
+    | "internal";
+  readonly status: Status;
+  readonly retryable: boolean;
+  readonly agent: AgentTelling;
+};
+
+const told = <const Agent extends AgentTelling>(
+  category: Row["category"],
+  agent: Agent,
+) => ({ category, status: null, retryable: false, agent }) as const;
+
+/** Off or not allowed in Werft's GitHub settings: GitHub was not asked. */
+const inGitHubSettings = <const Message extends string>(message: Message) =>
+  told("forbidden", {
+    message,
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_github",
+    actor: "werft",
+  });
+
+/** The same, where only the workspace's own settings can change it. */
+const inWorkspaceGitHub = <const Message extends string>(message: Message) =>
+  told("forbidden", {
+    message,
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "workspace_github",
+    actor: "werft",
+  });
+
+/** A call the agent can put right itself. */
+const fixable = <const Message extends string>(message: Message) =>
+  told("invalid_request", { message, next: ["fix_call"], actor: "werft" });
+
+/** Not here, not now, and no other call changes it. */
+const final = <const Message extends string>(message: Message) =>
+  told("forbidden", { message, next: ["stop"], actor: "werft" });
+
+/** Codes only an agent reads. None is ever the code of an API answer. */
+export const AGENT_ONLY_ERROR_DEFINITIONS = {
+  // The session and who asks.
+  APPROVAL_CHANGED: told("forbidden", {
+    message:
+      "Werft did not run this call: the person who approved it may no longer approve in this session. It needs a new approval.",
+    next: ["ask_person"],
+    who: "approver",
+    actor: "werft",
+  }),
+  APPROVAL_FIELD_HIDDEN: told("forbidden", {
+    message:
+      "Werft did not run this call: {fields} holds a value that is masked on the approval card, so nobody can see what they would approve. The same call is refused each time.",
+    next: ["ask_person", "fix_call"],
+    who: "merger",
+    actor: "werft",
+  }),
+  APPROVAL_MISSING: told("forbidden", {
+    message: "Werft did not run this call: it has no approval on record.",
+    next: ["ask_person"],
+    who: "approver",
+    actor: "werft",
+  }),
+  APPROVAL_UNANSWERED: told("forbidden", {
+    message:
+      "{action} was not done: it needs a person's approval, and nobody answered within {minutes} minutes. Nobody declined it.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "person",
+  }),
+  APPROVAL_UNCONFIRMED: told("forbidden", {
+    message:
+      "Werft did not run this call: it could not be confirmed that the approval card showed the same input. Approving the same call again does not help.",
+    next: ["ask_person"],
+    who: "merger",
+    actor: "werft",
+  }),
+  GUEST_TOOK_PART: told("forbidden", {
+    message:
+      "Werft did not run this call: the connected tools are off for now, because a guest or someone who could not be confirmed took part in this work. They are on again once a member of the workspace asks to go on.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+  LOOK_AROUND_READS_ONLY: final(
+    "Werft did not run this call: a look-around run only reads, and this call writes.",
+  ),
+  MEMBERS_ONLY: told("forbidden", {
+    message:
+      "Werft did not run this call: only a member of the workspace may have it done, and the person this is done for is not known to be one.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+  NO_TURN_YET: told("conflict", {
+    message:
+      "Werft did not run this call: no turn of this session is running, so it is not known for whom it would be done.",
+    next: ["stop"],
+    actor: "werft",
+  }),
+  PERSON_DECLINED: told("forbidden", {
+    message: "{action} was not done: a person declined it.",
+    next: ["stop"],
+    actor: "person",
+  }),
+  SHARED_CHANNEL_TOOLS_OFF: told("forbidden", {
+    message:
+      "Werft did not run this call: connected tools (MCP servers, API connections and GitHub) are off here, because another organization shares this channel. They work in a direct message.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+  SHARING_UNCONFIRMED: told("unavailable", {
+    message:
+      "Werft did not run this call: Slack did not say whether another organization shares this channel, and connected tools are off until it does.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  TOOL_REMOVED: fixable("Werft no longer has this tool. {instead}"),
+  VIEW_ONLY: told("forbidden", {
+    message:
+      "Nothing was written on GitHub: the person this is done for may only view this session. They can act on GitHub itself.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+
+  // GitHub, as Werft's settings and records decide it: GitHub was not asked.
+  ACTIONS_OFF: inGitHubSettings(
+    "Running workflows is turned off for this agent in Werft's settings. GitHub was not asked.",
+  ),
+  AGENT_DELETED: final(
+    "Nothing was written on GitHub: this agent was deleted in Werft, so its sessions can no longer write there.",
+  ),
+  AGENT_REF_REFUSED: final(
+    "Werft starts no workflow on a branch named as agents' branches are. GitHub was not asked. A person can start it on GitHub.",
+  ),
+  ALLOWED_IN_NEWER_RELEASE: told("forbidden", {
+    message:
+      "The repository was not attached: this agent's settings allow it now, and this turn still runs on the settings from before. It can be attached after the next message of the person who asked.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+  AMBIGUOUS_APP: inWorkspaceGitHub(
+    "Werft did not ask GitHub: more than one GitHub App reaches this repository, and none is chosen for it.",
+  ),
+  APP_PERMISSION_MISSING: told("forbidden", {
+    message:
+      "GitHub gave Werft no access for this: the workspace's GitHub App lacks a permission it needs there.",
+    next: ["ask_person"],
+    who: "github_admin",
+    where: "workspace_github",
+    actor: "github",
+  }),
+  APP_REQUIRED: inWorkspaceGitHub(
+    "Werft did not ask GitHub: this repository needs a GitHub App, and none is connected for it.",
+  ),
+  BASE_DIFFERS: fixable(
+    "Nothing was opened or changed: the branch already has an open pull request, number {number}, and it goes into {base}, not into the branch this call names.",
+  ),
+  BASE_NOT_FOUND: fixable(
+    "No pull request was opened: the repository has no branch named {base} to merge into.",
+  ),
+  FEATURE_OFF: inGitHubSettings(
+    "This is turned off for this agent in Werft's GitHub settings. GitHub was not asked.",
+  ),
+  GITHUB_DISABLED: inGitHubSettings(
+    "GitHub is turned off for this agent in Werft's settings. GitHub was not asked.",
+  ),
+  GITHUB_HOST_UNSUPPORTED: final(
+    "Werft does this only on github.com, and this repository is on another server. That server was not asked.",
+  ),
+  GITHUB_SETTINGS_UNSUPPORTED: told("unavailable", {
+    message:
+      "This version of Werft cannot read this agent's GitHub settings yet, so it did not ask GitHub. Finishing Werft's update puts it right.",
+    next: ["ask_person"],
+    who: "operator",
+    actor: "werft",
+  }),
+  HEAD_MOVED: told("conflict", {
+    message:
+      "Nothing was done: the branch holds another commit now than the one this session pushed or the call names.",
+    next: ["check_first", "fix_call"],
+    actor: "werft",
+  }),
+  MERGE_OFF: told("forbidden", {
+    message:
+      "Merging is turned off for this agent in Werft's settings. GitHub was not asked.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "agent_github",
+    actor: "werft",
+  }),
+  NO_FORGE: told("unavailable", {
+    message:
+      "Werft got no access to GitHub for this repository, so nothing was done there. Whether no GitHub App is connected for it or GitHub did not answer is not known.",
+    next: ["ask_person", "retry_later"],
+    who: "workspace_admin",
+    where: "workspace_github",
+    reason: "unknown",
+  }),
+  NO_REPOSITORY: fixable(
+    "Nothing was done: the call names no repository, and this session has none of its own. Name one with repository_id.",
+  ),
+  NO_REVIEWER_APP: inWorkspaceGitHub(
+    "Werft did not ask GitHub: a review is written with a reviewer App, and the workspace has none.",
+  ),
+  NOT_OWN_PULL_REQUEST: fixable(
+    "This session did not open the pull request, so this call does not close it. close_other_pull_request closes it when a person asked for that. GitHub was not asked.",
+  ),
+  NOT_THE_REQUESTED_REPOSITORY: told("conflict", {
+    message:
+      "Nothing was attached: repository_id is another repository than the one the call says the person named.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
+  OVER_WORKSPACE_CEILING: inWorkspaceGitHub(
+    "This is turned off for the whole workspace in Werft's GitHub settings. GitHub was not asked.",
+  ),
+  PINNED_APP_REMOVED: inWorkspaceGitHub(
+    "Werft did not ask GitHub: the GitHub App chosen for this repository was removed.",
+  ),
+  PULL_REQUEST_DIFFERS: told("conflict", {
+    message:
+      "Nothing was done: on GitHub, pull request {number} has another title or was opened by someone else than the call says.",
+    next: ["ask_person", "fix_call"],
+    who: "requester",
+    actor: "werft",
+  }),
+  PUSHED_REF_REFUSED: final(
+    "Werft starts no workflow on this branch, because an agent has pushed to it or merged into it. GitHub was not asked. A person can start it on GitHub.",
+  ),
+  REPOSITORY_NONE: inGitHubSettings(
+    "This agent may use no repository. GitHub was not asked.",
+  ),
+  // The same whether or not there is such a repository.
+  REPOSITORY_NOT_ALLOWED: inGitHubSettings(
+    "This session may not use that repository. GitHub was not asked, and whether there is such a repository is not said.",
+  ),
+  REVIEW_OFF: inGitHubSettings(
+    "Approving reviews is turned off for this agent in Werft's settings. GitHub was not asked.",
+  ),
+  RUN_REF_UNPROVABLE: final(
+    "Werft reruns only a workflow run it started itself, and it has no record of starting this one. GitHub was not asked. A person can rerun it on GitHub.",
+  ),
+  SECRET_CHECK_UNFINISHED: told("unavailable", {
+    message:
+      "Nothing was written on GitHub: the text could not be checked for secrets to the end.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  SECRET_FOUND: fixable(
+    "Nothing was written on GitHub: the text holds what looks like a secret, at {places}. Take it out and call again.",
+  ),
+  STALE_COMMIT: told("conflict", {
+    message:
+      "No review was written: the pull request's newest commit is {head}, not the one this review names.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  WORKFLOW_NOT_ALLOWED: inGitHubSettings(
+    "This agent may not run that workflow on that branch. GitHub was not asked.",
+  ),
+  WORKFLOW_REVIEW_NEED_SESSION_REPOSITORY: final(
+    "Werft does this only in the repository the session was started with, and this session has none. GitHub was not asked.",
+  ),
+  WORKFLOWS_OFF: inGitHubSettings(
+    "Pushing workflow files and reading CI results is turned off for this agent in Werft's settings. GitHub was not asked.",
+  ),
+
+  // The way out: addresses, and packages.
+  ADDRESS_LOOK_AROUND: final(
+    "Werft did not send this request to {host}: a look-around run only reads, and this request could write.",
+  ),
+  ADDRESS_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Werft did not let this session connect to {host}: the address is not on this agent's allowed list. The site was not reached.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "workspace_network",
+    actor: "werft",
+  }),
+  ADDRESS_NOT_RESOLVED: told("outside", {
+    message:
+      "The name {host} did not lead to an address, so nothing was sent. Whether the name is wrong or the lookup failed is not known.",
+    next: ["fix_call", "retry_later"],
+    reason: "unknown",
+  }),
+  ADDRESS_NOT_CHECKED: told("unavailable", {
+    message:
+      "Werft could not check whether {host} is allowed, so nothing was sent there.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  ADDRESS_RESERVED: final(
+    "Werft did not let this session connect to {host}: it is an address of the installation itself or of its own network. Allowing the address does not open it.",
+  ),
+  ADDRESS_UNREACHED: told("outside", {
+    message:
+      "Werft allowed the connection to {host}, and no answer came from there. Whether a request arrived is not known.",
+    next: ["check_first", "retry_later"],
+    actor: "service",
+    reason: "unknown",
+  }),
+  ANSWER_HELD_SECRET: told("forbidden", {
+    message:
+      "Werft cut off the answer of {host}: it held a secret value that Werft had put on the request. The request was sent.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  CONNECTION_KEY_NOT_USED: told("forbidden", {
+    message: "Werft did not send this request to {host}: {why}.",
+    next: ["ask_person", "fix_call", "stop"],
+    who: "workspace_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+  CONNECTION_UPGRADE_REFUSED: final(
+    "Werft did not carry this request to {host}: only plain HTTP requests go there, and this one asks to leave HTTP.",
+  ),
+  LOCAL_CERTIFICATE_REFUSED: told("outside", {
+    message:
+      "Nothing was sent to {host}: the program that asked did not take the certificate Werft reads this address's requests with.",
+    next: ["fix_call"],
+    actor: "service",
+  }),
+  PACKAGE_MALICIOUS: told("forbidden", {
+    message:
+      "Werft did not download {package}: it is known to be malicious ({advisory}).",
+    next: ["fix_call"],
+    actor: "werft",
+  }),
+  PACKAGE_NOT_CHECKED: told("unavailable", {
+    message:
+      "Werft did not download {package}: it could not check it, because {why}.",
+    next: ["retry_later", "fix_call"],
+    actor: "werft",
+  }),
+  PACKAGES_OFF: told("forbidden", {
+    message:
+      "The public package registries are turned off for this agent in Werft's settings. The registry was not asked.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+  RELEASE_TOO_NEW: told("forbidden", {
+    message:
+      "Werft left {package} {version} out: it was published on {date}, and this installation uses a release once it is {days} days old. It can be installed from {from}.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  REQUEST_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Werft did not send this {method} request to {host}: the address is allowed for this agent, but not with this method or path.",
+    next: ["ask_person", "fix_call"],
+    who: "workspace_admin",
+    where: "workspace_network",
+    actor: "werft",
+  }),
+  WEB_SEARCH_OFF: told("forbidden", {
+    message: "Web search is turned off for this agent in Werft's settings.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+
+  // MCP servers.
+  MCP_ACCOUNT_UNAVAILABLE: told("forbidden", {
+    message:
+      "Werft did not send this call: this session has no account it can use on this MCP server now. The server was not asked.",
+    next: ["ask_person"],
+    who: "requester",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+  MCP_SERVER_UNAVAILABLE: told("forbidden", {
+    message:
+      "Werft did not send this call: this MCP server is not available to this agent now.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+  MCP_SIGN_IN_EXPIRED: told("forbidden", {
+    message:
+      "Werft did not send this call: the sign-in to this MCP server has expired.",
+    next: ["ask_person"],
+    who: "agent_admin",
+    where: "agent_connections",
+    actor: "werft",
+  }),
+
+  // Money.
+  BUDGET_HELD: told("limited", {
+    message:
+      "Werft did not {action}: other work of this agent is holding what is left of its budget for the month, and it did not come free in time.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  BUDGET_TOO_SMALL: told("forbidden", {
+    message:
+      "Werft did not {action}: what is left of this agent's budget for the month is less than one model call can cost.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "agent_budget",
+    actor: "werft",
+  }),
+  BUDGET_ZERO: told("forbidden", {
+    message:
+      "Werft did not {action}: this agent has no budget for the month, so it makes no model call.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    where: "agent_budget",
+    actor: "werft",
+  }),
+
+  // A turn that ended before its answer.
+  TOOL_CALL_LIMIT: told("limited", {
+    message:
+      "The turn was ended after {count} tool calls, the most one turn makes. What it had done until then stands.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  TURN_CUT_OFF: told("internal", {
+    message:
+      "The turn ended before its answer, because the worker that ran it stopped. What it had done until then may stand.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+} as const satisfies Record<string, Row>;

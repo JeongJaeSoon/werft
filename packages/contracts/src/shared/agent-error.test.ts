@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import { GITHUB_REFUSAL_VALUES } from "../github/github-settings.ts";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+  OUTSIDE_TEXT_MAX,
+  withOutsideText,
+} from "./agent-error.ts";
+import {
+  AGENT_NEXT_VALUES,
+  AGENT_ONLY_ERROR_DEFINITIONS,
+} from "./agent-error-rows.ts";
+import {
+  API_ERROR_DEFINITIONS,
+  ERROR_DEFINITIONS,
+  isAgentErrorCode,
+} from "./error-definitions.ts";
+
+const tellings = Object.entries(ERROR_DEFINITIONS).flatMap(
+  ([code, { agent }]) => (agent === undefined ? [] : [{ code, agent }]),
+);
+
+describe("what the table tells an agent", () => {
+  test("every row says something whole, and what to do next", () => {
+    for (const { code, agent } of tellings) {
+      expect(agent.message, code).toMatch(/^[A-Z{].*[.}]$/s);
+      expect(new Set(agent.next).size, code).toBe(agent.next.length);
+      for (const next of agent.next) expect(AGENT_NEXT_VALUES).toContain(next);
+    }
+  });
+
+  test("a row that sends it to a person names one, and no other row does", () => {
+    expect(
+      tellings
+        .filter(
+          ({ agent }) =>
+            agent.next.includes("ask_person") !== (agent.who !== undefined),
+        )
+        .map(({ code }) => code),
+    ).toEqual([]);
+    expect(
+      tellings
+        .filter(({ agent }) => agent.where && !agent.who)
+        .map(({ code }) => code),
+    ).toEqual([]);
+  });
+
+  test("a code only an agent reads is no API code", () => {
+    expect(
+      Object.keys(AGENT_ONLY_ERROR_DEFINITIONS).filter(
+        (code) => code in API_ERROR_DEFINITIONS,
+      ),
+    ).toEqual([]);
+  });
+
+  test("every reason of the GitHub gate has a row", () => {
+    expect(
+      GITHUB_REFUSAL_VALUES.filter(
+        (reason) => !isAgentErrorCode(reason.toUpperCase()),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("an error for an agent", () => {
+  test("names the person and the screen, and starts of the record's id", () => {
+    const id = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    expect(
+      agentError("REVIEW_OFF", {
+        place: { consoleOrigin: "https://werft.example/", agentId },
+        id,
+      }),
+    ).toEqual({
+      code: "review_off",
+      message:
+        "Approving reviews is turned off for this agent in Werft's settings. GitHub was not asked.",
+      who: "an admin of this agent or a workspace admin",
+      where: `https://werft.example/agents/${agentId}?tab=github`,
+      next: "ask_person",
+      id: `e_${id.slice(0, 8)}`,
+    });
+  });
+
+  test("without the console's address, or the agent, says the way there", () => {
+    const menu = "Werft console: Agents > this agent > GitHub";
+    expect(agentError("REVIEW_OFF").where).toBe(menu);
+    expect(
+      agentError("REVIEW_OFF", {
+        place: { consoleOrigin: "https://werft.example" },
+      }).where,
+    ).toBe(menu);
+  });
+
+  test("the place that makes it picks the next step, and who goes with it", () => {
+    const later = agentError("NO_FORGE", {
+      next: "retry_later",
+      retryAfter: 30,
+    });
+    expect(later).toMatchObject({
+      next: "retry_later",
+      retry_after: 30,
+      reason: "unknown",
+    });
+    expect(later.who).toBeUndefined();
+    expect(later.where).toBeUndefined();
+    expect(
+      agentError("NO_FORGE", { retryAfter: 30 }).retry_after,
+    ).toBeUndefined();
+  });
+
+  test("a value is put in as it is", () => {
+    expect(
+      agentError("BASE_NOT_FOUND", { fill: { base: "$&-{base}" } }).message,
+    ).toBe(
+      "No pull request was opened: the repository has no branch named $&-{base} to merge into.",
+    );
+  });
+
+  test("does not compile with a gap, or a code without words for an agent", () => {
+    // @ts-expect-error the message names a branch
+    agentError("BASE_NOT_FOUND");
+    // @ts-expect-error not one of the row's
+    agentError("REVIEW_OFF", { next: "retry_later" });
+    // @ts-expect-error a row with no words for an agent
+    expect(() => agentError("SLACK_RECONNECT_REQUIRED")).toThrow();
+  });
+});
+
+describe("another service's own words", () => {
+  const error: AgentError = agentError("GITHUB_REFUSED", {
+    fill: { status: 403 },
+  });
+
+  test("are masked before they are cut", () => {
+    const secret = "s".repeat(20);
+    const text = `${"가".repeat(OUTSIDE_TEXT_MAX - 5)}${secret} end`;
+    const said = withOutsideText(error, text, (whole) =>
+      whole.replace(secret, "[masked]"),
+    ).outside_text;
+    expect(said).toBe(`${"가".repeat(OUTSIDE_TEXT_MAX - 5)}[mask`);
+  });
+
+  test("are left out when there are none", () => {
+    for (const text of [null, undefined, " \n"]) {
+      expect(withOutsideText(error, text, (whole) => whole)).toEqual(error);
+    }
+  });
+
+  test("are read under one key, with the rest", () => {
+    expect(
+      JSON.parse(
+        agentErrorJson(withOutsideText(error, "no", (whole) => whole)),
+      ),
+    ).toEqual({ error: { ...error, outside_text: "no" } });
+  });
+});
