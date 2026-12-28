@@ -72,4 +72,8 @@ describe("styles.css", () => {
     const body = css.match(/\nbody \{([^}]*)\}/)?.[1] ?? "";
     expect(body).toContain("word-break: keep-all");
   });
+
+  test("declares no animation of its own; motion comes from utilities", () => {
+    expect(css).not.toContain("@keyframes");
+  });
 });
