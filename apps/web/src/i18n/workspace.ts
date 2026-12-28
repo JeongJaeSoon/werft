@@ -191,7 +191,7 @@ export const workspaceKo = {
   "workspace.webSearch": "웹 검색(WebSearch)",
   "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
   "workspace.webSearchNote":
-    "모델 회사가 검색해 결과만 돌려줍니다. 에이전트가 주소를 직접 열지는 않습니다.",
+    "모델 회사가 검색해 결과만 돌려줍니다. 이 스위치로 에이전트가 주소를 직접 열게 되지는 않습니다.",
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
@@ -412,7 +412,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web search (WebSearch)",
   "workspace.webSearchLabel": "Let sessions use web search",
   "workspace.webSearchNote":
-    "The model company searches and returns only the results. The agent does not open the addresses itself.",
+    "The model company searches and returns only the results. This switch does not let the agent open addresses itself.",
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
@@ -635,7 +635,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web 検索(WebSearch)",
   "workspace.webSearchLabel": "セッションで Web 検索を使う",
   "workspace.webSearchNote":
-    "モデル会社が検索し、結果だけを返します。エージェントが自分でアドレスを開くことはありません。",
+    "モデル会社が検索し、結果だけを返します。このスイッチで、エージェントが自分でアドレスを開けるようになるわけではありません。",
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":

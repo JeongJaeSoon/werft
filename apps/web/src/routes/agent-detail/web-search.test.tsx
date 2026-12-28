@@ -53,7 +53,7 @@ describe("[보안] an agent's web search", () => {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ");
     expect(described).toContain(
-      "모델 회사가 검색해 결과만 돌려줍니다. 에이전트가 주소를 직접 열지는 않습니다.",
+      "모델 회사가 검색해 결과만 돌려줍니다. 이 스위치로 에이전트가 주소를 직접 열게 되지는 않습니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
