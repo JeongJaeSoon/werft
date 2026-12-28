@@ -368,14 +368,14 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.routineStopped.unknown": "理由はルーティンで確認してください",
   "home.todo.budgetStopped": "{agent}が予算の{percent}%を使用",
   "home.todo.budgetPace":
-    "自発的な作業は停止中・このペースでは{date}に使い切ります",
+    "自発的な作業は停止中 · このペースでは{date}に使い切ります",
   "home.todo.budgetOut": "{agent}が今月の予算を使い切りました",
   "home.todo.budgetOutNote": "翌月1日まで新しい呼び出しは始まりません",
   "home.todo.budgetShort": "{agent}の残りの予算が足りません",
   "home.todo.budgetShortNote":
-    "モデルを1回呼び出すには足りず停止中・月間予算を上げるか翌月1日になると解除されます",
+    "モデルを1回呼び出すには足りず停止中 · 月間予算を上げるか翌月1日になると解除されます",
   "home.todo.budgetStoppedShortNote":
-    "モデルを1回呼び出すには足りず自発的な作業は停止中・月間予算を上げるか翌月1日になると解除されます",
+    "モデルを1回呼び出すには足りず自発的な作業は停止中 · 月間予算を上げるか翌月1日になると解除されます",
   "home.todo.longWaits": "30分以上回答を待つセッション {count}件",
   "home.todo.longWaits.one": "30分以上回答を待つセッション 1件",
   "home.todo.longest": "最長 {age}",
@@ -385,7 +385,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.approvals.one": "Slack で承認が必要なアプリ 1件",
   "home.todo.dayResult": "{agent}の初日の結果",
   "home.todo.dayResultNote":
-    "聞いた投稿 {judged}件・声をかけようとした投稿 {speak}件",
+    "聞いた投稿 {judged}件 · 声をかけようとした投稿 {speak}件",
   "home.todo.egress": "許可待ちのアドレス {count}件",
   "home.todo.egress.one": "許可待ちのアドレス 1件",
   "home.todo.keyService": "保存した認証情報を開く AWS KMS のキーを使えません",
