@@ -277,6 +277,8 @@ async function filled(it: World) {
     ][nth % 5];
     const ended = at(ms);
     const answered = endedAs === "succeeded";
+    // No two alike, and not in the order of time: a sort has to mix the days.
+    const size = (nth * 37) % 84;
     const exchangeId = await it.call(ended, {
       ...place,
       endedAs,
@@ -284,11 +286,11 @@ async function filled(it: World) {
       model: nth % 4 ? "model-a" : "model-b",
       connectionId: nth % 6 ? "conn-a" : "conn-b",
       providerRequestId: `req_${nth}`,
-      firstHeaderMs: answered ? 400 + 137 * nth : null,
-      durationMs: 1_000 + 211 * nth,
+      firstHeaderMs: answered ? 400 + 137 * size : null,
+      durationMs: 1_000 + 211 * size,
       ...(answered && {
-        inputTokens: nth,
-        outputTokens: 2 * nth,
+        inputTokens: size,
+        outputTokens: 2 * size,
         cacheCreationInputTokens: 0,
         cacheReadInputTokens: 3,
       }),
@@ -355,77 +357,112 @@ async function filed(reader: ModelCallReader, period: ModelCallPeriod) {
 const idsOf = (rows: readonly ModelCallRow[]) =>
   rows.map(({ exchangeId }) => exchangeId);
 
-test("what is told of a day is the same before and after it is moved, to each reader", async () => {
-  const it = await world();
-  const ids = await filled(it);
-  const { places, agentId } = it;
-  const filters: ModelCallFilter[] = [
-    {},
-    { models: ["model-b"], slow: true },
-    { results: ["busy", "model_error"], kinds: ["session"] },
-    { sessionId: places.own },
-    { conversationId: places.dm },
-    { text: "talk" },
-    { text: "helper" },
+describe("what is told of a day is the same before and after it is moved", () => {
+  type Told = Record<string, unknown>;
+  type Reader = keyof World["readers"];
+  // Whose calls each may see, as their places take turns in `filled`: the open
+  // session, Ann's, her DM, Ben's DM, and the helper in the open session.
+  const SEEN: [Reader, number[]][] = [
+    ["ann", [0, 1, 2, 4]],
+    ["ben", [0, 3, 4]],
+    ["own", [1, 2]],
   ];
-  const told = async () => {
-    const answers: Record<string, unknown> = {
-      since: await store.recordedSince(it.workspaceId),
-    };
-    for (const [who, reader] of Object.entries(it.readers)) {
-      const say = (what: string, answer: unknown) => {
-        answers[`${who} ${what}`] = answer;
-      };
-      for (const [when, period] of Object.entries({ WHOLE, ACROSS })) {
+
+  async function sameAfterTheMove(told: () => Promise<Told>) {
+    const before = await told();
+    expect(await moved()).toMatchObject({ days: 2, calls: 78 });
+    const after = await told();
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    for (const [what, answer] of Object.entries(before)) {
+      expect([what, after[what]]).toEqual([what, answer]);
+    }
+  }
+
+  test.each(
+    SEEN.flatMap(([who]) => [
+      [who, "a day", WHOLE] as const,
+      [who, "24 hours across two", ACROSS] as const,
+    ]),
+  )(
+    "to %s, of %s",
+    async (who, _, period) => {
+      const it = await world();
+      await filled(it);
+      const { places } = it;
+      const reader = it.readers[who];
+      const filters: ModelCallFilter[] = [
+        {},
+        { models: ["model-b"], slow: true },
+        { results: ["busy", "model_error"], kinds: ["session"] },
+        { sessionId: places.own },
+        { conversationId: places.dm },
+        { text: "talk" },
+        { text: "helper" },
+      ];
+      await sameAfterTheMove(async () => {
+        const told: Told = {
+          health: await store.health(reader, period, period),
+          file: await filed(reader, period),
+        };
         for (const [nth, filter] of filters.entries()) {
-          const of = `${when} ${nth}`;
           // The day's own median is to a tenth of a second when it is daily.
-          say(`summary ${of}`, await store.summary(reader, period, filter, 1));
-          say(`took ${of}`, await store.took(reader, period, filter));
+          told[`summary ${nth}`] = await store.summary(
+            reader,
+            period,
+            filter,
+            1,
+          );
+          told[`took ${nth}`] = await store.took(reader, period, filter);
           // Page after page is looked at once: it does not hang on the filter.
           const limit = nth === 0 ? 9 : 100;
           for (const sort of nth < 2 ? SORTS : SORTS.slice(0, 1)) {
             const rows = await listed(reader, period, filter, sort, limit);
-            say(`${sort} ${of}`, rows);
+            told[`${sort} ${nth}`] = rows;
           }
         }
-        say(`health ${when}`, await store.health(reader, period, period));
-        say(`file ${when}`, await filed(reader, period));
-      }
-      const all = await listed(reader, EVERY);
-      say("every", all);
-      say("every in the file", await filed(reader, EVERY));
-      const names = await store.names(all);
-      say(
-        "names",
-        all.map(({ exchangeId }) => names.get(exchangeId)),
-      );
-      const rows = all.filter((_, nth) => nth % 9 === 0);
-      for (const row of rows) {
-        say(`near ${row.exchangeId}`, await store.near(reader, row, 5));
-      }
-      for (const [nth, exchangeId] of ids.slice(20, 30).entries()) {
-        const page = { limit: 1, period: ACROSS };
-        const found = await store.numbered(reader, { exchangeId }, page);
-        say(`number ${nth}`, found);
-      }
-      for (const of of [{ sessionId: places.open }, { agentId }]) {
-        const page = await store.numbered(reader, of, { limit: 100 });
-        say(`of ${Object.keys(of)}`, page);
-      }
-    }
-    return answers;
-  };
-  const before = await told();
-  expect(before["ann every"]).not.toEqual(before["ben every"]);
+        return told;
+      });
+    },
+    60_000,
+  );
 
-  expect(await moved()).toMatchObject({ days: 2, calls: 78 });
-
-  const after = await told();
-  for (const [what, answer] of Object.entries(before)) {
-    expect([what, after[what]]).toEqual([what, answer]);
-  }
-}, 60_000);
+  test.each(SEEN)(
+    "to %s, of each call they may see",
+    async (who, seen) => {
+      const it = await world();
+      const ids = await filled(it);
+      const { places, agentId } = it;
+      const reader = it.readers[who];
+      await sameAfterTheMove(async () => {
+        const all = await listed(reader, EVERY);
+        expect(new Set(idsOf(all))).toEqual(
+          new Set(ids.filter((_, nth) => seen.includes(nth % 5))),
+        );
+        const names = await store.names(all);
+        const told: Told = {
+          since: await store.recordedSince(it.workspaceId),
+          every: all,
+          "every in the file": await filed(reader, EVERY),
+          names: all.map(({ exchangeId }) => names.get(exchangeId)),
+        };
+        for (const row of all.filter((_, nth) => nth % 9 === 0)) {
+          told[`near ${row.exchangeId}`] = await store.near(reader, row, 5);
+        }
+        for (const [nth, exchangeId] of ids.slice(20, 30).entries()) {
+          const page = { limit: 1, period: ACROSS };
+          const found = await store.numbered(reader, { exchangeId }, page);
+          told[`number ${nth}`] = found;
+        }
+        for (const of of [{ sessionId: places.open }, { agentId }]) {
+          const page = await store.numbered(reader, of, { limit: 100 });
+          told[`of ${Object.keys(of)}`] = page;
+        }
+        return told;
+      });
+    },
+    60_000,
+  );
+});
 
 test("a channel whose calls were all moved is among those looked for by name, to who may see it", async () => {
   const it = await world();
