@@ -8,7 +8,7 @@ export const homeKo = {
   "home.checklist.agentHint":
     "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
   "home.checklist.slack": "Slack 앱 연결하기",
-  "home.checklist.slackHint": "에이전트의 Slack 탭에서 앱을 설치합니다.",
+  "home.checklist.slackHint": "에이전트의 Slack 화면에서 앱을 설치합니다.",
   "home.checklist.github": "GitHub App 연결하기",
   "home.checklist.githubHint":
     "건너뛸 수 있습니다. 건너뛰면 에이전트가 저장소를 읽지 못합니다.",
@@ -118,7 +118,7 @@ export const homeKo = {
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
     "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 명령을 쓰면 게시 안내가 올라갑니다",
-  "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
+  "home.todo.effect.unknown": "에이전트의 Slack 화면에서 상태를 확인하세요",
   "home.day.title": "{name} 에이전트가 하루 동안 조용히 들었습니다",
   "home.day.description":
     "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
@@ -134,7 +134,7 @@ export const homeKo = {
   "home.day.turnOff": "켜지 않기",
   "home.day.records": "판단 기록 보기",
   "home.day.turnedOff":
-    "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+    "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
   "home.day.turnOffFailed": "먼저 제안하기를 끄지 못했습니다",
 } as const;
 
@@ -148,7 +148,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.agentHint":
     "Ready once you choose a model connection and model and save, which makes the first settings.",
   "home.checklist.slack": "Connect a Slack app",
-  "home.checklist.slackHint": "Install the app from an agent's Slack tab.",
+  "home.checklist.slackHint": "Install the app from an agent's Slack page.",
   "home.checklist.github": "Connect the GitHub App",
   "home.checklist.githubHint":
     "You can skip this. Without it, agents can't read repositories.",
@@ -265,7 +265,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "Pick the responsible team's managing channel so the publication notice can go out",
   "home.todo.effect.managing_channel_invite_needed":
     "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
-  "home.todo.effect.unknown": "Check the state on the agent's Slack tab",
+  "home.todo.effect.unknown": "Check the state on the agent's Slack page",
   "home.day.title": "{name} listened quietly for a day",
   "home.day.description":
     "It has been offering to help first since {since}. This is how many posts it would have spoken up on while listening.",
@@ -281,7 +281,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.day.turnOff": "Keep it off",
   "home.day.records": "View judgment records",
   "home.day.turnedOff":
-    "Offering first is off. You can turn it back on in the agent's Slack tab.",
+    "Offering first is off. You can turn it back on on the agent's Slack page.",
   "home.day.turnOffFailed": "Could not turn off offering first",
 };
 
@@ -296,7 +296,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
   "home.checklist.slack": "Slack アプリを接続",
   "home.checklist.slackHint":
-    "エージェントの Slack タブでアプリをインストールします。",
+    "エージェントの Slack 画面でアプリをインストールします。",
   "home.checklist.github": "GitHub App を接続",
   "home.checklist.githubHint":
     "スキップできます。スキップすると、エージェントはリポジトリを読めません。",
@@ -413,7 +413,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.effect.managing_channel_invite_needed":
     "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
   "home.todo.effect.unknown":
-    "エージェントの Slack タブで状態を確認してください",
+    "エージェントの Slack 画面で状態を確認してください",
   "home.day.title": "{name} が 1 日、静かに聞いていました",
   "home.day.description":
     "{since} から先に提案しています。聞いている間に声をかけようとした投稿はこの数でした。",
@@ -429,6 +429,6 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.day.turnOff": "オンにしない",
   "home.day.records": "判断の記録を見る",
   "home.day.turnedOff":
-    "先に提案するのをオフにしました。エージェントの Slack タブでまたオンにできます。",
+    "先に提案するのをオフにしました。エージェントの Slack 画面でまたオンにできます。",
   "home.day.turnOffFailed": "先に提案するのをオフにできませんでした",
 };

@@ -166,9 +166,7 @@ describe("a session whose agent has a budget of 0", () => {
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     );
     const set = top.querySelector("a");
-    expect(set?.getAttribute("href")).toBe(
-      `/agents/${AGENT_ID}?tab=settings#set-budget`,
-    );
+    expect(set?.getAttribute("href")).toBe(`/agents/${AGENT_ID}?tab=budget`);
     // No triangle: the tone and the words say it. The button ends the line.
     expect(top.querySelectorAll("svg")).toHaveLength(0);
     expect(set?.previousElementSibling?.getAttribute("data-slot")).toBe(

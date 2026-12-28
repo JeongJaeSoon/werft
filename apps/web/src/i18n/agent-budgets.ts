@@ -17,7 +17,7 @@ export const agentBudgetsKo = {
   "agentBudgets.empty": "에이전트가 없습니다.",
   "agentBudgets.showAll": "모두 보기 ({count})",
   "agentBudgets.note":
-    "예산은 워크스페이스 어드민이 에이전트 설정에서 정합니다. 팀에는 예산이 없습니다.",
+    "예산은 워크스페이스 어드민이 에이전트의 예산에서 정합니다. 팀에는 예산이 없습니다.",
 } as const;
 
 export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
@@ -38,7 +38,7 @@ export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "There are no agents.",
   "agentBudgets.showAll": "Show all ({count})",
   "agentBudgets.note":
-    "A workspace admin sets the budget in the agent's settings. Teams have no budget.",
+    "A workspace admin sets the budget on the agent's Budget page. Teams have no budget.",
 };
 
 export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
@@ -59,5 +59,5 @@ export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "エージェントはありません。",
   "agentBudgets.showAll": "すべて表示（{count}）",
   "agentBudgets.note":
-    "予算はワークスペースの管理者がエージェントの設定で決めます。チームには予算がありません。",
+    "予算はワークスペースの管理者がエージェントの予算で決めます。チームには予算がありません。",
 };

@@ -379,8 +379,7 @@ function BudgetRow({
         <Link
           to="/agents/$id"
           params={{ id: agent.agent_id }}
-          search={{ tab: "settings" }}
-          hash="set-budget"
+          search={{ tab: "budget" }}
           className="font-medium text-foreground underline-offset-2 hover:underline"
         >
           {agent.name}

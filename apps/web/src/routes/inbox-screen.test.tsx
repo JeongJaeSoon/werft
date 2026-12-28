@@ -598,7 +598,7 @@ describe("inbox screen", () => {
       );
     });
 
-    test("?tab=setup lists it and its detail leads to the agent's Slack tab", async () => {
+    test("?tab=setup lists it and its detail leads to the agent's Slack page", async () => {
       renderAt(
         "/inbox?tab=setup",
         routes(REQUESTS, {
@@ -610,7 +610,7 @@ describe("inbox screen", () => {
         name: "상세",
       });
       const open = await within(panel).findByRole("link", {
-        name: "Slack 탭에서 설정하기",
+        name: "Slack 화면에서 설정하기",
       });
       expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=slack`);
       expect(rowLinks()).toHaveLength(1);
@@ -641,7 +641,7 @@ describe("inbox screen", () => {
       const open = await within(panel).findByRole("link", {
         name: "설정 열기",
       });
-      expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=settings`);
+      expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=runtime`);
       expect(rowLinks()).toEqual([
         `에이전트 ‘${base.name}’의 저장소가 Docker를 요청했습니다: acme/billing`,
       ]);

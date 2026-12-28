@@ -174,6 +174,7 @@ export {
   type PageHeaderProps,
   usePageBreadcrumb,
 } from "./page-header.tsx";
+export { PageSaysContext } from "./page-says.ts";
 export {
   Pagination,
   type PaginationMessages,

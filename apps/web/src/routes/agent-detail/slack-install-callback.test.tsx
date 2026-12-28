@@ -23,7 +23,7 @@ const { fakeApi } = await import("../../test-support/fake-api.ts");
 const CALLBACK = `/agents/${AGENT_ID}/slack/callback?state=state1&error=access_denied`;
 
 const EXPIRED =
-  "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 탭에서 다시 설치하세요.";
+  "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 화면에서 다시 설치하세요.";
 
 let closeBrowser = () => {};
 afterEach(() => {
@@ -73,13 +73,13 @@ function openInBrowser(path: string, routes: Parameters<typeof fakeApi>[0]) {
 
 const shown = () => document.querySelector("output")?.textContent;
 const EVENTS_URL_UNSET =
-  "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.";
+  "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 화면에서 다시 확인을 누르세요.";
 const NOT_FINALIZED =
-  "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.";
+  "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 화면에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.";
 const CONFIG_ERROR =
-  "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
+  "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.";
 const JOIN_FAILED =
-  "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.";
+  "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 화면의 채널 목록에서 까닭을 확인하세요.";
 
 function completed(): components["schemas"]["CompleteSlackInstallResponse"] {
   const id = "00000000-0000-4000-8000-000000000001";
@@ -278,7 +278,7 @@ describe("Slack install callback", () => {
         "POST /v1/slack/install/complete": () => json(200, completed()),
       });
       await screen.findByText(
-        "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 탭에서 다시 설치하세요.",
+        "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 화면에서 다시 설치하세요.",
       );
       expect(
         screen.getByRole("link", { name: "Slack 앱" }).getAttribute("href"),

@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=network#con-web`;
 const SEARCH = `/v1/agents/${AGENT_ID}/web-search`;
 
 const section = async () =>
@@ -24,8 +24,6 @@ function server(
     "GET /v1/auth/me": () => json(200, who),
     [`GET /v1/agents/${AGENT_ID}/egress-destinations`]: () =>
       json(200, { items: [] }),
-    [`GET /v1/agents/${AGENT_ID}/egress-denials`]: () =>
-      json(200, { items: [], next_cursor: null }),
     [`GET ${SEARCH}`]: () => json(200, held),
     [`PUT ${SEARCH}`]: async (request: Request) => {
       const { web_search_off } = (await request.json()) as {

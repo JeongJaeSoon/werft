@@ -1,9 +1,9 @@
 export const agentOverviewKo = {
-  "agent.tabs.label": "에이전트 상세",
   "agent.tabs.overview": "개요",
-  "agent.tabs.settings": "설정",
-  "agent.tabs.permissions": "권한",
-  "agent.tabs.connect": "연결",
+  "agent.tabs.instructions": "모델과 지침",
+  "agent.tabs.runtime": "격리와 Docker",
+  "agent.tabs.budget": "예산",
+  "agent.tabs.permissions": "사람과 권한",
   "agent.tabs.toHistory": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint": "Slack 연결과 API 키도 끊깁니다. 지난 세션은 남습니다.",
@@ -77,7 +77,7 @@ export const agentOverviewKo = {
   "agent.ready.settings": "저장한 설정",
   "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.settingsTodo":
-    "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "모델과 지침에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -91,11 +91,11 @@ export const agentOverviewKo = {
 };
 
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.label": "Agent details",
   "agent.tabs.overview": "Overview",
-  "agent.tabs.settings": "Settings",
-  "agent.tabs.permissions": "Access",
-  "agent.tabs.connect": "Connections",
+  "agent.tabs.instructions": "Model and instructions",
+  "agent.tabs.runtime": "Isolation and Docker",
+  "agent.tabs.budget": "Budget",
+  "agent.tabs.permissions": "People and access",
   "agent.tabs.toHistory": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
@@ -171,7 +171,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.settings": "Saved settings",
   "agent.ready.settingsDone": "Saved settings: {count}.",
   "agent.ready.settingsTodo":
-    "On the Settings tab, pick a model connection and model and save to make the first settings.",
+    "Under Model and instructions, pick a model connection and model and save to make the first settings.",
   "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
     "The agent is {status}, so new sessions do not use it.",
@@ -184,11 +184,11 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 };
 
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.label": "エージェント詳細",
   "agent.tabs.overview": "概要",
-  "agent.tabs.settings": "設定",
-  "agent.tabs.permissions": "権限",
-  "agent.tabs.connect": "接続",
+  "agent.tabs.instructions": "モデルと指示",
+  "agent.tabs.runtime": "分離と Docker",
+  "agent.tabs.budget": "予算",
+  "agent.tabs.permissions": "人と権限",
   "agent.tabs.toHistory": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
@@ -245,7 +245,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.settings": "保存した設定",
   "agent.ready.settingsDone": "保存した設定が{count}件あります。",
   "agent.ready.settingsTodo":
-    "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "「モデルと指示」でモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",

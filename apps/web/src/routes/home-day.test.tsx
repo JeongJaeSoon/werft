@@ -325,9 +325,7 @@ describe("an agent admin's overview", () => {
       name: "내가 맡은 에이전트",
     });
     const cost = await within(table).findByRole("link", { name: "$20.00" });
-    expect(cost.getAttribute("href")).toBe(
-      `/agents/${AGENT_ID}?tab=settings#set-budget`,
-    );
+    expect(cost.getAttribute("href")).toBe(`/agents/${AGENT_ID}?tab=budget`);
     expect(
       within(table)
         .getByRole("link", { name: "끝낸 일 12" })

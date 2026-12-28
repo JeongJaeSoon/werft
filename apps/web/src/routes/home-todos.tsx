@@ -347,12 +347,7 @@ export function useHomeTodos(now: number) {
       link: admin ? (
         <Link to="/operations/limits" />
       ) : (
-        <Link
-          to="/agents/$id"
-          params={{ id }}
-          search={{ tab: "settings" }}
-          hash="set-budget"
-        />
+        <Link to="/agents/$id" params={{ id }} search={{ tab: "budget" }} />
       ),
     });
   }

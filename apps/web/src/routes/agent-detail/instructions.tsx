@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentCard,
@@ -16,6 +17,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  MoreLink,
   Section,
   Table,
   TableBody,
@@ -27,7 +29,7 @@ import {
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { type FormEvent, type RefObject, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useHasPermission, useRole } from "../../auth/guard.tsx";
 import {
@@ -98,10 +100,8 @@ interface Result {
  */
 export function AgentInstructions({
   detail,
-  historySection,
 }: {
   readonly detail: AgentDetail;
-  readonly historySection: RefObject<HTMLDivElement | null>;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -336,15 +336,15 @@ export function AgentInstructions({
             </div>
           ) : null}
         </TakesFocus>
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="self-start px-0"
-          onClick={() => historySection.current?.focus()}
-        >
-          {t("agent.instructions.history")}
-        </Button>
+        <MoreLink asChild size="control" className="self-start">
+          <Link
+            to="/agents/$id"
+            params={{ id: detail.agent.id }}
+            search={{ tab: "history" }}
+          >
+            {t("agent.instructions.history")}
+          </Link>
+        </MoreLink>
       </div>
     </Section>
   );

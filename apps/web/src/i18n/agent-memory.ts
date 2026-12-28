@@ -7,8 +7,6 @@ import {
 export const agentMemoryKo = {
   ...agentMemoryFilesKo,
   "agent.tabs.memory": "기억",
-  "agent.memory.forbidden":
-    "이 탭은 워크스페이스 어드민과 이 에이전트의 관리자만 볼 수 있습니다.",
   "agent.memory.title": "적지 않은 것",
   "agent.memory.hint": "기억하라고 했는데 적히지 않은 것과 그 이유입니다.",
   "agent.memory.loading": "적지 않은 것을 불러오는 중",
@@ -75,8 +73,6 @@ export const agentMemoryKo = {
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   ...agentMemoryFilesEn,
   "agent.tabs.memory": "Memory",
-  "agent.memory.forbidden":
-    "Only workspace admins and this agent's admins can see this tab.",
   "agent.memory.title": "Not written down",
   "agent.memory.hint":
     "What it was asked to remember and did not write down, and why.",
@@ -148,8 +144,6 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   ...agentMemoryFilesJa,
   "agent.tabs.memory": "メモリ",
-  "agent.memory.forbidden":
-    "このタブは、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "agent.memory.title": "書き留めなかった内容",
   "agent.memory.hint": "覚えるよう頼んだのに残らなかったものと、その理由です。",
   "agent.memory.loading": "書き留めなかった内容を読み込み中",

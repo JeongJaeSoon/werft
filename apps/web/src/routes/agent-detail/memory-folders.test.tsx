@@ -150,7 +150,7 @@ const calls = (
     .filter((call) => call.method === method && call.path === path)
     .map((call) => call.body);
 
-describe("기억 탭의 폴더와 파일", () => {
+describe("기억 쪽의 폴더와 파일", () => {
   test("the newest file is read first, beside who hears it and where it is read", async () => {
     renderAt(
       TAB,
@@ -755,7 +755,7 @@ describe("기억 파일의 폴더 옮기기", () => {
   });
 });
 
-describe("폰에서 보는 기억 탭", () => {
+describe("폰에서 보는 기억 쪽", () => {
   const { matchMedia } = window;
   afterEach(() => {
     window.matchMedia = matchMedia;

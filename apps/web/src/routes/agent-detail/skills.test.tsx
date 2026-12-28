@@ -24,7 +24,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=settings`;
+const ACCESS = `/agents/${AGENT_ID}?tab=skills`;
 const PATH = `/v1/agents/${AGENT_ID}`;
 const AT = "2026-11-21T03:00:00.000Z";
 
@@ -129,7 +129,7 @@ async function runningOn(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: /^스킬$/ })).closest(
+  (await screen.findByRole("heading", { level: 2, name: /^스킬$/ })).closest(
     "section",
   ) as HTMLElement;
 

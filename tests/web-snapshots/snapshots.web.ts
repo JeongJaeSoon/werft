@@ -34,7 +34,7 @@ const LOCALES = ["ko-KR", "en-US", "ja-JP"] as const;
 const WIDTHS = [1440, 2560, 390] as const;
 const AGENT_TABS = [
   "overview",
-  "settings",
+  "general",
   "permissions",
   "memory",
   "routines",

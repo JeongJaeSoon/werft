@@ -7,6 +7,7 @@ import {
   agentAdminReads,
   MANAGER_ACTIONS,
 } from "../../test-support/agent-admins.ts";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -555,14 +556,14 @@ describe("Slack management", () => {
       within(status)
         .getByRole("link", { name: "개인 대화 꺼짐" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-basic`);
+    ).toBe(`/agents/${AGENT_ID}?tab=general`);
     const nav = screen.getByRole("navigation", { name: "이 쪽의 구역" });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
-      "Slack",
+      "상태",
       "대화",
       "채널",
       "공개 채널 검색",
@@ -572,7 +573,7 @@ describe("Slack management", () => {
       "위험 구역",
     ]);
     expect(
-      within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
+      within(nav).getByRole("link", { name: "상태" }).getAttribute("href"),
     ).toBe("#slack-overview");
     expect(within(status).getByText("연결됨").dataset.slot).toBe("status-text");
     const danger = within(nav).getByRole("link", { name: "위험 구역" });
@@ -3388,7 +3389,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("the status row's one-to-one setting opens the Settings tab, which holds it", async () => {
+  test("the status row's one-to-one setting opens the General page, which holds it", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -3410,11 +3411,7 @@ describe("Slack management", () => {
     await user.click(
       await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("tab", { name: "설정" }).getAttribute("aria-selected"),
-      ).toBe("true"),
-    );
+    await waitFor(() => expect(agentMenu(screen).open()).toBe("일반"));
     expect(
       await screen.findByRole("switch", { name: "개인 대화" }),
     ).toBeDefined();
@@ -3575,7 +3572,7 @@ describe("Slack management", () => {
           .getAllByRole("link")
           .map((link) => link.textContent),
       ).toEqual([
-        "Slack",
+        "상태",
         ...(installed ? ["대화", "채널", "공개 채널 검색", "판단 기록"] : []),
         "Slack 앱 생성",
         "Slack 앱",
@@ -3598,7 +3595,7 @@ describe("Slack management", () => {
   }
   test("the overview tab reads where the agent is reached, none of this tab's settings", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
-    await screen.findByRole("tab", { name: "Slack" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(true),
     );
@@ -3812,7 +3809,7 @@ describe("Slack management", () => {
           failure: "timeout",
         },
       ],
-      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 화면에서 설치를 처음부터 다시 시작하세요.",
       absent: ["코드:"],
     },
     {

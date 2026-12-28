@@ -61,13 +61,23 @@ import {
 } from "./slack/queries.ts";
 import { agentUsageQuery } from "./usable-by.tsx";
 
-export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
+export function OverviewTab({
+  detail,
+  menu,
+}: {
+  readonly detail: AgentDetail;
+  /** The way to the agent's other pages, on a phone. */
+  readonly menu: ReactNode;
+}) {
   const { agent } = detail;
   return (
     <>
       <Figures agentId={agent.id} />
       <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
-        <NewestSessions agentId={agent.id} />
+        <div className="flex min-w-0 flex-col gap-8">
+          <NewestSessions agentId={agent.id} />
+          {menu}
+        </div>
         <div className="flex min-w-0 flex-col gap-8">
           <People agent={agent} />
           <Connections agentId={agent.id} />

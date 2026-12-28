@@ -527,10 +527,7 @@ describe("a budget", () => {
           json(200, monthOf(AGENT_ID, 85)),
       });
       expect((await rows()).map(([title, , href]) => [title, href])).toEqual([
-        [
-          "기다림 배포 지기의 예산 85% 사용",
-          `/agents/${AGENT_ID}?tab=settings#set-budget`,
-        ],
+        ["기다림 배포 지기의 예산 85% 사용", `/agents/${AGENT_ID}?tab=budget`],
       ]);
       expect(
         api.calls

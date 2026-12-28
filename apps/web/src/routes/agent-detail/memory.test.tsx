@@ -97,9 +97,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
-    await screen.findByText(
-      "이 탭은 워크스페이스 어드민과 이 에이전트의 관리자만 볼 수 있습니다.",
-    );
+    await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다.");
     expect(
       api.calls.filter((call) => /\/memory(\/|-access)/.test(call.path)),
     ).toEqual([]);

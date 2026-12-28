@@ -562,7 +562,7 @@ describe("웹 DM 화면", () => {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const link = await screen.findByRole("link", { name: "예산 바꾸기" });
-    expect(link.getAttribute("href")?.endsWith("#set-budget")).toBe(true);
+    expect(link.getAttribute("href")?.endsWith("tab=budget")).toBe(true);
     expect(link.closest("[data-outcome]")?.textContent).toBe(
       "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
     );
@@ -713,7 +713,7 @@ describe("웹 DM 화면", () => {
       const note = notes[index] as HTMLElement;
       expect(note.textContent).toContain(text);
       expect(note.querySelector("[data-failed]") !== null).toBe(failed);
-      expect(note.querySelector("a[href$='#set-budget']") !== null).toBe(
+      expect(note.querySelector("a[href$='?tab=budget']") !== null).toBe(
         text.endsWith("예산 보기"),
       );
     });

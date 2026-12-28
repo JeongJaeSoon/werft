@@ -12,7 +12,7 @@ export const networkAccessKo = {
   "networkAccess.notice.credentialRoute":
     "'이미 열려 있음' 주소(GitHub, 모델 주소)는 Werft가 키를 붙여 따로 처리합니다. 추가해도 막지 않지만 그 줄이 하는 일은 없습니다.",
   "networkAccess.notice.packagesRoute":
-    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트 설정의 '공개 레지스트리에서 받기'를 켜야 받습니다.",
+    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 켜야 받습니다.",
   "networkAccess.saved": "{address} 주소를 저장했습니다.",
   "networkAccess.alreadyOpen": "이미 열려 있음",
   "networkAccess.notice.directCalls":
@@ -60,7 +60,6 @@ export const networkAccessKo = {
     "요청이나 경로를 좁힌 주소에서는 Java와 JVM 도구, 인증서를 고정한 도구가 실패합니다.",
   "networkAccess.table.agent": "에이전트",
   "networkAccess.table.why": "까닭",
-  "networkAccess.table.span": "처음 – 마지막",
   "networkAccess.table.turns": "막힌 턴",
   "networkAccess.private": "사설 주소",
   "networkAccess.block.scope":
@@ -70,7 +69,7 @@ export const networkAccessKo = {
   "networkAccess.block.credentialRoute":
     "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
   "networkAccess.block.packagesRoute":
-    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트 설정에서 '공개 레지스트리에서 받기'를 끄세요.",
+    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 끄세요.",
   "networkAccess.block.added":
     "{address} 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
   "networkAccess.block.removed":
@@ -113,7 +112,7 @@ export const networkAccessKo = {
   "newAgentPackages.description": "허용 주소와 따로, 에이전트마다 켜고 끕니다.",
   "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
   "newAgentPackages.note":
-    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 설정에서 바꿉니다.",
+    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 외부 사이트 접속에서 바꿉니다.",
   "newAgentPackages.savedOn":
     "앞으로 만드는 에이전트는 공개 레지스트리에서 패키지를 받습니다. 있던 에이전트는 그대로입니다.",
   "newAgentPackages.savedOff":
@@ -212,16 +211,11 @@ export const networkAccessKo = {
   "networkAccess.error.web_session_required":
     "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
   "networkAccess.tab.allowed": "허용 주소",
-  "networkAccess.tab.denied": "막힌 주소",
   "networkAccess.tab.web": "웹 검색·웹 읽기",
   "networkAccess.web.read": "웹 읽기",
   "networkAccess.web.readDescription":
     "에이전트가 웹 페이지를 읽는 방법입니다. (WebFetch)",
-  "networkAccess.denied.description":
-    "세션이 열려다 막힌 주소입니다. 최근 것이 위에 옵니다. 주소의 경로는 남기지 않습니다.",
-  "networkAccess.denied.empty": "막힌 주소가 없습니다.",
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
-  "networkAccess.denied.reasons": "까닭: {reasons}",
   "networkAccess.denied.reason.not_listed": "허용한 주소가 아님",
   "networkAccess.denied.reason.blocked": "어드민이 차단한 주소",
   "networkAccess.denied.reason.method": "허용한 메서드가 아님",
@@ -292,7 +286,6 @@ export const networkAccessKo = {
     "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 이 에이전트의 비밀 값을 삭제하고 다시 추가하세요.",
   "networkAccess.denied.fix.key_rules.unknown":
     "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 비밀 값 화면에서 이 값이 붙는 요청을 확인하세요.",
-  "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.',
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
@@ -394,7 +387,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     'Werft handles addresses marked "Already open" (GitHub, model addresses) itself, with its own key. Adding one is not refused, but the row does nothing.',
   "networkAccess.notice.packagesRoute":
-    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"Fetch from public registries\" is on in the agent's settings.",
+    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"Fetch from public registries\" is on under the agent's Website access.",
   "networkAccess.saved": "Saved {address}.",
   "networkAccess.alreadyOpen": "Already open",
   "networkAccess.notice.directCalls":
@@ -443,7 +436,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Java and JVM tools, and tools that pin certificates, fail at an address narrowed by request or path.",
   "networkAccess.table.agent": "Agent",
   "networkAccess.table.why": "Why",
-  "networkAccess.table.span": "First – last",
   "networkAccess.table.turns": "Blocked turns",
   "networkAccess.private": "Private address",
   "networkAccess.block.scope":
@@ -453,7 +445,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
   "networkAccess.block.packagesRoute":
-    'This block does not apply to fetching packages. To stop that, turn off "Fetch from public registries" in the agent\'s settings.',
+    'This block does not apply to fetching packages. To stop that, turn off "Fetch from public registries" under the agent\'s Website access.',
   "networkAccess.block.added":
     "Blocked {address}. New connections are refused at once, and open connections usually close within 30 seconds.",
   "networkAccess.block.removed":
@@ -498,7 +490,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Turned on and off per agent, apart from the allowed addresses.",
   "newAgentPackages.label": "New agents fetch from public registries",
   "newAgentPackages.note":
-    "The default for agents made from now on. Existing agents stay as they are; change them in each agent's settings.",
+    "The default for agents made from now on. Existing agents stay as they are; change them under each agent's Website access.",
   "newAgentPackages.savedOn":
     "Agents made from now on fetch packages from the public registries. Existing agents stay as they are.",
   "newAgentPackages.savedOff":
@@ -596,15 +588,10 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "Allowed addresses can be changed only from a signed-in console session.",
   "networkAccess.tab.allowed": "Allowed addresses",
-  "networkAccess.tab.denied": "Blocked addresses",
   "networkAccess.tab.web": "Web search & reading",
   "networkAccess.web.read": "Web reading",
   "networkAccess.web.readDescription": "How agents read web pages. (WebFetch)",
-  "networkAccess.denied.description":
-    "Addresses sessions tried to open and could not, the latest first. Paths are not kept.",
-  "networkAccess.denied.empty": "No blocked addresses.",
   "networkAccess.denied.noAgent": "Session without an agent",
-  "networkAccess.denied.reasons": "Why: {reasons}",
   "networkAccess.denied.reason.not_listed": "not an allowed address",
   "networkAccess.denied.reason.blocked": "blocked by an admin",
   "networkAccess.denied.reason.method": "method not allowed",
@@ -678,7 +665,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "The secret is not attached to this request, so allowing the address does not help. Delete this agent's secret and add it again.",
   "networkAccess.denied.fix.key_rules.unknown":
     "The secret is not attached to this request, so allowing the address does not help. Check which requests it is attached to on the Secrets screen.",
-  "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     'A git fetch was refused. Switch to "All requests", or use the fetch-only example in the docs.',
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
@@ -781,7 +767,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     "「接続済み」のアドレス（GitHub、モデル）は Werft がキーを付けて別に処理します。追加は拒否されませんが、その行は何もしません。",
   "networkAccess.notice.packagesRoute":
-    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの設定で「公開レジストリから取得」をオンにしたときだけ取得できます。",
+    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの「外部サイトへのアクセス」で「公開レジストリから取得」をオンにしたときだけ取得できます。",
   "networkAccess.saved": "{address} を保存しました。",
   "networkAccess.alreadyOpen": "接続済み",
   "networkAccess.notice.directCalls":
@@ -830,7 +816,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "操作やパスを絞ったアドレスでは、Java と JVM ツール、証明書を固定するツールが失敗します。",
   "networkAccess.table.agent": "エージェント",
   "networkAccess.table.why": "理由",
-  "networkAccess.table.span": "最初〜最後",
   "networkAccess.table.turns": "ブロックされたターン",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.block.scope":
@@ -840,7 +825,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
   "networkAccess.block.packagesRoute":
-    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの設定で「公開レジストリから取得」をオフにしてください。",
+    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの「外部サイトへのアクセス」で「公開レジストリから取得」をオフにしてください。",
   "networkAccess.block.added":
     "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
   "networkAccess.block.removed":
@@ -887,7 +872,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "許可アドレスとは別に、エージェントごとにオン・オフします。",
   "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
   "newAgentPackages.note":
-    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの設定で変更します。",
+    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの「外部サイトへのアクセス」で変更します。",
   "newAgentPackages.savedOn":
     "これから作るエージェントは公開レジストリからパッケージを取得します。既存のエージェントは変わりません。",
   "newAgentPackages.savedOff":
@@ -985,16 +970,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "許可アドレスは、コンソールにログインしたセッションからだけ変更できます。",
   "networkAccess.tab.allowed": "許可アドレス",
-  "networkAccess.tab.denied": "ブロックされたアドレス",
   "networkAccess.tab.web": "Web 検索・Web 閲覧",
   "networkAccess.web.read": "Web 閲覧",
   "networkAccess.web.readDescription":
     "エージェントが Web ページを読む方法です。(WebFetch)",
-  "networkAccess.denied.description":
-    "セッションが開こうとしてブロックされたアドレスです。新しい順で、パスは残しません。",
-  "networkAccess.denied.empty": "ブロックされたアドレスはありません。",
   "networkAccess.denied.noAgent": "エージェントのないセッション",
-  "networkAccess.denied.reasons": "理由: {reasons}",
   "networkAccess.denied.reason.not_listed": "許可したアドレスではない",
   "networkAccess.denied.reason.blocked": "管理者が遮断したアドレス",
   "networkAccess.denied.reason.method": "許可したメソッドではない",
@@ -1066,7 +1046,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。このエージェントのシークレットを削除して、追加し直してください。",
   "networkAccess.denied.fix.key_rules.unknown":
     "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。シークレットの画面で、どのリクエストに付くかを確認してください。",
-  "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。「すべてのリクエスト」に切り替えるか、ドキュメントの取得専用の例を使ってください。",
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",

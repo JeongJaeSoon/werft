@@ -372,7 +372,7 @@ function Detail({
       <div className="relative mt-6">
         <Fold
           label={m.numbers}
-          className="[&>summary]:min-h-(--werft-control-height)"
+          className="md:[&>summary]:min-h-(--werft-control-height)"
         >
           <p className="m-0 pt-1 text-caption">
             {m.numbersNote}

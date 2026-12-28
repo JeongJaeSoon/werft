@@ -4,9 +4,8 @@ export const secretsKo = {
     "모든 에이전트가 쓰는 키와 토큰입니다. 세션에는 가짜 값만 있고, 정한 주소로 보낼 때만 진짜 값이 붙습니다.",
   "secrets.agent.description":
     "허용 주소로 요청할 때 붙는 키와 토큰입니다. 세션에는 가짜 값만 있습니다.",
-  "secrets.onlyManagers": "에이전트 관리자와 어드민만 볼 수 있습니다.",
   "secrets.onlyOne":
-    "한 에이전트만 쓰는 값은 그 에이전트의 연결 탭에서 넣습니다.",
+    "한 에이전트만 쓰는 값은 그 에이전트의 비밀 값에서 넣습니다.",
   "secrets.elsewhere":
     "MCP 서버의 키는 {mcp}, Slack과 GitHub 연결은 {integrations}에서 정합니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
@@ -180,9 +179,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "Keys and tokens every agent uses. Sessions hold only a stand-in; the real value is attached only on requests to its address.",
   "secrets.agent.description":
     "Keys and tokens attached to requests to allowed addresses. Sessions hold only a stand-in.",
-  "secrets.onlyManagers": "Only the agent's admins and admins can see this.",
   "secrets.onlyOne":
-    "A value only one agent needs goes in that agent's Connections tab.",
+    "A value only one agent needs goes in that agent's Secrets.",
   "secrets.elsewhere":
     "Keys of MCP servers are set in {mcp}, and Slack and GitHub in {integrations}.",
   "secrets.workspaceValues.go": "Workspace secrets",
@@ -357,10 +355,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "すべてのエージェントが使うキーとトークンです。セッションには仮の値だけがあり、決めた接続先へ送るときだけ本物の値が付きます。",
   "secrets.agent.description":
     "許可した接続先へのリクエストに付くキーとトークンです。セッションには仮の値だけがあります。",
-  "secrets.onlyManagers":
-    "エージェントの管理者とワークスペースの管理者だけが見られます。",
   "secrets.onlyOne":
-    "1つのエージェントだけが使う値は、そのエージェントの接続タブで登録します。",
+    "1つのエージェントだけが使う値は、そのエージェントのシークレットで登録します。",
   "secrets.elsewhere":
     "MCP サーバーのキーは{mcp}、Slack と GitHub の接続は{integrations}で設定します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",

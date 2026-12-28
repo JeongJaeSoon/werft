@@ -1107,7 +1107,7 @@ function GitHubSettings({
 }
 
 const SECTION_LABEL = {
-  github: "agentGitHub.section.github",
+  github: "agent.section.status",
   repositories: "agentGitHub.section.repositories",
   features: "agentGitHub.section.features",
   activity: "agentGitHub.section.activity",
@@ -1155,6 +1155,7 @@ export default function GitHubTab({
       <SectionNavLayout
         label={t("integrations.sectionNav")}
         groups={[{ items: keys.map(item) }]}
+        quiet
       >
         {github.error ? (
           <LoadFailure

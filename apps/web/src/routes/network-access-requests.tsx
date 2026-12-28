@@ -88,6 +88,7 @@ function useRequestWrite<V, R>(
         scopedKey(client, "egress-destinations"),
         scopedKey(client, "agent-egress-allow-requests"),
         scopedKey(client, "agent-egress-destinations"),
+        scopedKey(client, "egress-log"),
         // An address opened now is open to the secrets that go there too.
         scopedKey(client, "agent-api-connections"),
       ],
@@ -398,8 +399,8 @@ export function AllowDialog({
   /** What was refused: its methods are picked ahead. */
   readonly refusals: Parameters<typeof allowRequestRules>[0];
   readonly description: string;
-  /** The words for allowing it for the agents only. */
-  readonly agentScope: string;
+  /** The words for allowing it for the agents only; without, all it is for. */
+  readonly agentScope: string | undefined;
   readonly defaultScope?: EgressAllowRequestScope | undefined;
   readonly write: (client: ApiClient, body: AllowBody) => Promise<unknown>;
   readonly onOutcome: (outcome: Outcome) => void;
@@ -474,7 +475,9 @@ export function AllowDialog({
           <NativeSelectOption value="workspace">
             {t("networkAccess.scope.workspace")}
           </NativeSelectOption>
-          <NativeSelectOption value="agent">{agentScope}</NativeSelectOption>
+          {agentScope === undefined ? null : (
+            <NativeSelectOption value="agent">{agentScope}</NativeSelectOption>
+          )}
         </NativeSelect>
       </Field>
       <RulesFields

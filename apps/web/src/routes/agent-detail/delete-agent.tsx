@@ -17,10 +17,8 @@ import {
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { useAgentAction } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { EmergencyStopRow } from "./emergency-stop.tsx";
 import {
   filesIn,
   memoryFilesQuery,
@@ -28,10 +26,7 @@ import {
 } from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
-/**
- * Last in the agent's settings, for whoever manages it: its emergency stop
- * (or turning it on again), then deleting it.
- */
+/** Last on the general page, for whoever manages the agent. */
 export function AgentDangerZone({
   anchor,
   agent,
@@ -47,10 +42,6 @@ export function AgentDangerZone({
   const role = useRole();
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const [stopNotice, setStopNotice] = useState<string | null>(null);
-  const zone = useRef<HTMLElement>(null);
-  const canStop =
-    useAgentAction("agent.emergency_stop") && agent.status !== "archived";
   const appRead = useQuery({
     ...slackAppQuery(client, agent.id),
     enabled: confirming,
@@ -133,25 +124,12 @@ export function AgentDangerZone({
       <OutcomeLine
         outcome={refused === null ? null : { kind: "error", text: refused }}
       />
-      <OutcomeLine
-        outcome={
-          stopNotice === null ? null : { kind: "notice", text: stopNotice }
-        }
-      />
       <DangerZone
         id={anchor}
-        ref={zone}
         tabIndex={-1}
         className="scroll-mt-4 outline-none"
         title={t("workspace.danger")}
       >
-        {canStop ? (
-          <EmergencyStopRow
-            agent={agent}
-            landing={zone}
-            onDone={setStopNotice}
-          />
-        ) : null}
         <DangerZoneRow
           stackOnPhone
           title={t("agent.delete")}

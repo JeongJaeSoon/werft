@@ -234,7 +234,7 @@ async function addWorkflow(
   await user.click(within(dialog).getByRole("button", { name: "추가" }));
 }
 
-describe("에이전트 GitHub 탭", () => {
+describe("에이전트 GitHub 쪽", () => {
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<
@@ -820,7 +820,7 @@ describe("에이전트 GitHub 탭", () => {
     // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
-      ["GitHub", "github-overview"],
+      ["상태", "github-overview"],
       ["저장소", "github-repositories"],
       ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
