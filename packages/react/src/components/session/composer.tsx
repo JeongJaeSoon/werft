@@ -3,8 +3,8 @@ import {
   cn,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
+  RefusalNote,
   Text,
   Textarea,
   useEnterSends,
@@ -229,7 +229,7 @@ export function Composer({
               {hint}
             </FieldDescription>
           ) : null}
-          <FieldError>{error}</FieldError>
+          <RefusalNote>{error}</RefusalNote>
         </Field>
       </form>
     </div>

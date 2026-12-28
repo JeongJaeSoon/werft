@@ -824,6 +824,7 @@ export function PendingAnswers({
     >
       <OutcomeLine
         ref={noticeRef}
+        settled={true}
         outcome={
           shownHere
             ? outcome
@@ -1159,7 +1160,8 @@ export function SessionControls({
   // and the terminate button that opened it may be gone by now; the outcome
   // line stays.
   const settle = (next: Outcome) => {
-    if (confirming) outcomeRef.current?.focus();
+    // Refused, the button is still there to go back to.
+    if (confirming && next.kind !== "error") outcomeRef.current?.focus();
     setConfirmingFor(null);
     setOutcome(next);
   };
@@ -1259,17 +1261,11 @@ export function SessionControls({
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a
-            command that was taken, so only a refusal is drawn. */}
+            command that was taken, so nothing is drawn. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className={
-            at !== "head"
-              ? "w-0 min-w-full"
-              : outcome?.kind === "error"
-                ? "max-w-64"
-                : "not-focus:sr-only"
-          }
+          className={at !== "head" ? "w-0 min-w-full" : "not-focus:sr-only"}
         />
       </div>
       <ConfirmDialog
@@ -1483,6 +1479,7 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
+        settled={reason !== undefined}
         outcome={
           notice ??
           (waiting

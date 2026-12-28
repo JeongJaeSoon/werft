@@ -3,6 +3,7 @@ import {
   cn,
   FieldError,
   formatTimestamp,
+  RefusalNote,
   RowAction,
   Text,
 } from "@werft-ai/ui";
@@ -238,7 +239,11 @@ export function ApprovalRow({
           />
         </div>
       ) : null}
-      <FieldError>{error}</FieldError>
+      {expired ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <RefusalNote>{error}</RefusalNote>
+      )}
     </article>
   );
 }

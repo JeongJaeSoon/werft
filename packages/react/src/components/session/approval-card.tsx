@@ -4,6 +4,7 @@ import {
   CodeBlock,
   cn,
   FieldError,
+  RefusalNote,
   RequestCard,
   Text,
   type TimestampLocale,
@@ -143,7 +144,11 @@ export function ApprovalCard({
         classifier={request.classifier}
         messages={messages.classifier}
       />
-      <FieldError>{error}</FieldError>
+      {expired ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <RefusalNote>{error}</RefusalNote>
+      )}
       {expired ? null : (
         <div className="mt-1 flex flex-wrap items-center gap-2 max-md:gap-y-4">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
