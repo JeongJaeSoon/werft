@@ -154,14 +154,20 @@ async function planDay(db: Database, of: Day): Promise<Moved> {
   return { calls: Number(row?.calls), bytes: Number(row?.bytes), parts: 0 };
 }
 
-export type ModelCallArchiveTotals = Moved & { days: number; failed: number };
+export type ModelCallArchiveTotals = Moved & {
+  days: number;
+  failed: number;
+  /** Why the pass stopped before a day, the rest left for a later one. */
+  waiting?: string;
+};
 
 /**
  * One pass over every day older than `afterDays`, 30 at the least; none when
  * it is 0. A dry run counts what would move, uncompressed, and changes
  * nothing. A day that fails keeps every call no part has, and the pass goes
  * on to the next. A call not settled yet stays, and a later pass moves it in
- * a part of its own.
+ * a part of its own. `unread` (movedCallsUnread) is asked before each day,
+ * and a reason, or a check that fails, ends the pass there.
  */
 export async function archiveModelCalls(
   db: Database,
@@ -169,12 +175,15 @@ export async function archiveModelCalls(
   options: {
     afterDays: number;
     dryRun: boolean;
+    unread: () => Promise<string | undefined>;
     onDay?: (day: Day, result: Moved | { error: unknown }) => void;
   },
 ): Promise<ModelCallArchiveTotals> {
   const totals = { days: 0, calls: 0, bytes: 0, parts: 0, failed: 0 };
   if (options.afterDays <= 0) return totals;
   for (const day of await daysToMove(db, options.afterDays)) {
+    const waiting = await options.unread();
+    if (waiting !== undefined) return { ...totals, waiting };
     try {
       const moved = options.dryRun
         ? await planDay(db, day)

@@ -139,16 +139,16 @@ export const ko = {
   "limits.storage.refused": "새 세션과 메시지를 받지 않습니다.",
   "limits.archive.title": "이만큼 쉰 세션의 기록을 옮김",
   "limits.archive.hint":
-    "데이터베이스에서 파일 저장소로 옮깁니다. 운영자가 되돌릴 수 있습니다.",
+    "데이터베이스에서 파일 저장소로 옮깁니다. 이보다 오래된 모델 호출도 함께 옮깁니다.",
   "limits.archive.detail":
-    "옮기는 작업은 운영자가 정한 일정(기본 매주)에 돌고, 작업을 끈 설치에서는 이 값을 쓰지 않습니다. 저장하면 다음 실행부터 적용됩니다.",
+    "옮긴 뒤에도 화면에 그대로 보입니다. 세션의 기록은 운영자가 되돌릴 수 있고, 모델 호출은 되돌리는 방법이 없습니다. 옮기는 작업은 운영자가 정한 일정(기본 매주)에 돌고, 작업을 끈 설치에서는 이 값을 쓰지 않습니다. 저장하면 다음 실행부터 적용됩니다.",
   "limits.archive.zero": "옮기지 않음",
   "limits.archive.refused":
     "옮기는 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
   "limits.archiveMode.title": "옮기는 작업이 할 일",
   "limits.archiveMode.hint": "세어 보기만 하거나 실제로 옮깁니다.",
   "limits.archiveMode.detail":
-    "세어 보기만 함: 옮길 세션·이벤트·바이트 수를 로그에 남기고 아무것도 바꾸지 않습니다. 실제로 옮김: 파일 저장소로 옮기고 데이터베이스에서 지웁니다. 저장하면 다음 실행부터 적용됩니다.",
+    "세어 보기만 함: 옮길 세션·이벤트·모델 호출·바이트 수를 로그에 남기고 아무것도 바꾸지 않습니다. 실제로 옮김: 파일 저장소로 옮기고 데이터베이스에서 지웁니다. 저장하면 다음 실행부터 적용됩니다.",
   "limits.archiveMode.option.true": "세어 보기만 함",
   "limits.archiveMode.option.false": "실제로 옮김",
   "limits.archiveMode.refused":
@@ -377,15 +377,15 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.storage.refused": "no session or message is taken.",
   "limits.archive.title": "Move history of sessions idle for",
   "limits.archive.hint":
-    "From the database to file storage. An operator can bring it back.",
+    "From the database to file storage. Model calls older than this move too.",
   "limits.archive.detail":
-    "The job runs on the operator's schedule (weekly by default). An installation that turned the job off does not use this value. A save applies from the next run.",
+    "Everything moved still shows on the same screens. An operator can bring a session's history back; model calls cannot be brought back. The job runs on the operator's schedule (weekly by default). An installation that turned the job off does not use this value. A save applies from the next run.",
   "limits.archive.zero": "Not moved",
   "limits.archive.refused": "the move job moves nothing and fails.",
   "limits.archiveMode.title": "What the move job does",
   "limits.archiveMode.hint": "Only count, or actually move.",
   "limits.archiveMode.detail":
-    "Count only: logs how many sessions, events and bytes it would move, and changes nothing. Move: puts them in file storage and deletes them from the database. A save applies from the next run.",
+    "Count only: logs how many sessions, events, model calls and bytes it would move, and changes nothing. Move: puts them in file storage and deletes them from the database. A save applies from the next run.",
   "limits.archiveMode.option.true": "Count only",
   "limits.archiveMode.option.false": "Move",
   "limits.archiveMode.refused": "the move job moves nothing and fails.",
@@ -619,15 +619,15 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.storage.refused": "新しいセッションとメッセージを受け付けません。",
   "limits.archive.title": "この期間動きのないセッションの記録を移す",
   "limits.archive.hint":
-    "データベースからファイル保存先へ移します。運用者が元に戻せます。",
+    "データベースからファイル保存先へ移します。これより古いモデル呼び出しも一緒に移します。",
   "limits.archive.detail":
-    "移動処理は運用者が決めた予定 (既定は毎週) で動き、処理を止めたインストールではこの値を使いません。保存すると次の実行から適用されます。",
+    "移した後も画面には同じように表示されます。セッションの記録は運用者が元に戻せますが、モデル呼び出しを元に戻す方法はありません。移動処理は運用者が決めた予定 (既定は毎週) で動き、処理を止めたインストールではこの値を使いません。保存すると次の実行から適用されます。",
   "limits.archive.zero": "移さない",
   "limits.archive.refused": "移動処理は何も移さず、失敗で終わります。",
   "limits.archiveMode.title": "移動処理の動作",
   "limits.archiveMode.hint": "数えるだけか、実際に移すかを選びます。",
   "limits.archiveMode.detail":
-    "数えるだけ: 移すセッション・イベント・バイトの数をログに残し、何も変えません。実際に移す: ファイル保存先へ移し、データベースから削除します。保存すると次の実行から適用されます。",
+    "数えるだけ: 移すセッション・イベント・モデル呼び出し・バイトの数をログに残し、何も変えません。実際に移す: ファイル保存先へ移し、データベースから削除します。保存すると次の実行から適用されます。",
   "limits.archiveMode.option.true": "数えるだけ",
   "limits.archiveMode.option.false": "実際に移す",
   "limits.archiveMode.refused": "移動処理は何も移さず、失敗で終わります。",
