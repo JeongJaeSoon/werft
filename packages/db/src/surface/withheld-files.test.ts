@@ -557,6 +557,20 @@ describe("[보안] every read of a session's files leaves them out", () => {
     const left = [null, "out/both.md", "out/c.md"] as string[];
     expect(await names()).toEqual([left, left]);
     expect(JSON.stringify(await listed())).not.toContain("out/b.md");
+
+    // Nor does the answer to a review of it.
+    const unnamed = (await listed())?.find(({ title }) => title === null);
+    const reviewed = await createPostgresAchievementJudgments(db).review({
+      actor: { workspaceId, userId, principal: { ownerId: workspaceId } },
+      achievementId: unnamed?.id ?? "",
+      action: "confirm",
+      note: null,
+      receiptId: randomUUID(),
+    });
+    expect(reviewed).toMatchObject({
+      outcome: "reviewed",
+      achievement: { title: null, evidence_id: null, payload: null },
+    });
   });
 
   test("a direct message, and a task opened from it", async () => {
