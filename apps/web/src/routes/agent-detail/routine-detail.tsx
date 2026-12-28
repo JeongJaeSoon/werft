@@ -123,7 +123,7 @@ const PAUSED_REASON = {
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
 
-const RUN_REASON = {
+export const RUN_REASON = {
   previous_run_open: "agent.routines.run.reason.previous_run_open",
   server_down: "agent.routines.run.serverDown",
   failed: "agent.routines.run.reason.failed",

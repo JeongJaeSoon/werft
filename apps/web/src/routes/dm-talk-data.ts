@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
+  AgentListItem,
   ListDmThreadsResponse,
   MoveDmMessageResponse,
   ReadDmTalkResponse,
@@ -17,6 +18,12 @@ import { scopedKey } from "../api/queries.ts";
 import { mirrorPending, refetchWhileOpen } from "./dm-state.ts";
 
 // A person's own DM with an agent as one talk, and the threads its work is in.
+
+/** What the talk's screens show of whom the person talks with: an agent, or their assistant. */
+export type TalkAgent = Pick<
+  AgentListItem,
+  "id" | "name" | "character" | "awaiting_budget" | "emergency_stop"
+>;
 
 type ThreadPage = ListDmThreadsResponse;
 

@@ -1,6 +1,6 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import type { AgentListItem, DmThread } from "@werft-ai/contracts";
+import type { DmThread } from "@werft-ai/contracts";
 import { pendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -19,6 +19,7 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn, rolloutOn, threadTitle } from "./dm-state.ts";
 import {
+  type TalkAgent,
   talkChanged,
   useDmTalk,
   useDmThreads,
@@ -45,7 +46,7 @@ export function OpenThread({
   fromList,
   onSee,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly topicId: string;
   readonly fromList: boolean;
   /** Goes to a message of the talk. */
@@ -142,7 +143,7 @@ function ThreadWork({
   sessionId,
   onSee,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly thread: DmThread;
   readonly sessionId: string;
   readonly onSee: (messageId: string) => void;

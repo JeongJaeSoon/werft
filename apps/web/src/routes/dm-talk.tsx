@@ -1,7 +1,6 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import { ApiError } from "@werft-ai/client";
 import type {
-  AgentListItem,
   ConversationTurnDecision,
   DmHiddenTopic,
   DmTalkItem,
@@ -28,6 +27,7 @@ import {
   formatDay,
   Skeleton,
   type SpokenLine,
+  Text,
 } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import { useMe } from "../auth/guard.tsx";
@@ -39,7 +39,12 @@ import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { talkLineId } from "./dm-scroll.tsx";
 import { outcomeOf, threadTitle } from "./dm-state.ts";
-import { useDmThread, useDmThreads, useMoveDmMessage } from "./dm-talk-data.ts";
+import {
+  type TalkAgent,
+  useDmThread,
+  useDmThreads,
+  useMoveDmMessage,
+} from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 import {
   ChannelsReadLine,
@@ -52,6 +57,7 @@ import {
 
 type TalkMessage = Extract<DmTalkItem, { kind: "message" }>;
 type TalkAnswer = Extract<DmTalkItem, { kind: "answer" }>;
+type TalkRoutine = Extract<DmTalkItem, { kind: "routine" }>;
 
 const latestFirst = (a: DmThread, b: DmThread) =>
   Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
@@ -175,9 +181,9 @@ const TO_THREAD: ReadonlySet<ConversationTurnDecision> = new Set([
 const threadsIn = (item: DmTalkItem) =>
   item.kind === "message"
     ? item.threads.map(({ topic_id }) => topic_id)
-    : item.kind === "answer"
-      ? [item.topic_id]
-      : [];
+    : item.kind === "request"
+      ? []
+      : [item.topic_id];
 
 /** Said nothing, and nothing went wrong: the thread's own line has it all. */
 const silent = (item: DmTalkItem) =>
@@ -198,7 +204,7 @@ export function TalkFeed({
   hiddenTopics,
   openThread,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly items: readonly DmTalkItem[];
   /** Oldest first, each drawn where it began. */
   readonly hiddenTopics: readonly DmHiddenTopic[];
@@ -227,6 +233,8 @@ export function TalkFeed({
   const looks = chatLooks(
     items.flatMap((item): SpokenLine[] => {
       const key = keyOf(item);
+      if (item.kind === "routine")
+        return [{ id: key, speaker: null, at: item.sent_at }];
       if (item.kind !== "message")
         return [
           {
@@ -451,6 +459,24 @@ export function TalkFeed({
       answer.text === null && answer.sent_files === undefined,
     );
 
+  const drawRoutine = (run: TalkRoutine) =>
+    line(
+      run.id,
+      <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+        <Text as="span" variant="meta" dir="auto" className="wrap-anywhere">
+          {run.name === null
+            ? t("assistant.routine.lineDeleted")
+            : t("assistant.routine.line", { name: run.name })}
+          {" · "}
+          <Time at={run.sent_at} />
+        </Text>
+        {/* Until it has answered, only its thread says how it goes. */}
+        {newest.get(run.topic_id) === run
+          ? threadLine(run.topic_id, run)
+          : null}
+      </div>,
+    );
+
   /** The hidden threads that began after one line and before another. */
   const hiddenIn = (after: string | undefined, before: string | undefined) =>
     hiddenTopics
@@ -473,7 +499,9 @@ export function TalkFeed({
           ? drawMessage(item)
           : item.kind === "answer"
             ? [drawAnswer(item)]
-            : []),
+            : item.kind === "routine"
+              ? [drawRoutine(item)]
+              : []),
       ])}
       {hiddenIn(items.at(-1)?.sent_at, undefined)}
     </ChatList>

@@ -49,8 +49,11 @@ export function OwnMemory({
   memory,
   onUnsaved,
   leave,
+  hint,
 }: {
-  readonly agent: AgentListItem;
+  /** Whose files they are and who reads them, where that is not an agent's. */
+  readonly hint?: string;
+  readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly memory: ReturnType<typeof useOwnMemory>;
   readonly onUnsaved: (unsaved: boolean) => void;
   readonly leave: (go: () => void) => void;
@@ -118,7 +121,7 @@ export function OwnMemory({
       ) : (
         <>
           <Text variant="sub">
-            {t("agent.memory.own.hint", { agent: agent.name })}
+            {hint ?? t("agent.memory.own.hint", { agent: agent.name })}
           </Text>
           {none.error ? (
             <LoadFailure
