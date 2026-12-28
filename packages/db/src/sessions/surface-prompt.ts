@@ -32,6 +32,7 @@ export async function surfacePromptOf(
     remember_offer?: unknown;
     classifier?: unknown;
     folder?: unknown;
+    read_whole?: unknown;
   };
   if (stored.kind !== "permission" || typeof stored.tool !== "string") {
     const questions = pendingQuestionSchema
@@ -60,6 +61,7 @@ export async function surfacePromptOf(
     }),
     ...rememberOfferOf(stored.remember_offer),
     ...classifierOf(stored.classifier),
+    ...(stored.read_whole === true ? { readWhole: true as const } : {}),
     expiresAt: expiresAt.toISOString(),
   };
 }

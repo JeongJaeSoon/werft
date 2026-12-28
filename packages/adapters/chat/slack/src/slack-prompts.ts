@@ -53,6 +53,8 @@ export type SlackPrompt =
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call; an allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** Allowed only where all of its input is shown. */
+      readWhole?: true;
       expiresAt: string;
     }
   | {
@@ -892,15 +894,24 @@ export function slackPromptMessage(
   {
     const toAgent = writesToAgent(asked.tool);
     // An allow is for a text the person can read whole here.
-    const whole = toAgent ? wholeInput(asked.input, options.guard) : null;
+    const readWhole = toAgent || asked.readWhole === true;
+    // Any tool's input may be here: as JSON, no text in it reads as a field.
+    const whole = readWhole
+      ? wholeInput(
+          asked.readWhole === true
+            ? JSON.stringify(asked.input, null, 2)
+            : asked.input,
+          options.guard,
+        )
+      : null;
     // A post to the thread is allowed on the card that draws it as the thread
     // will (`slackThreadPostCard`), or on the web; never here.
     const post = asked.tool === THREAD_POST_REQUEST_TOOL;
-    const allowable = !post && (!toAgent || whole !== null);
+    const allowable = !post && (!readWhole || whole !== null);
     // A call auto mode refused is allowed once, never for the session. What
     // is written to an agent says itself how long its allow lasts.
     const offer =
-      prompt.classifier === undefined && !toAgent && !post
+      prompt.classifier === undefined && !readWhole && !post
         ? (prompt.rememberOffer ?? [])
         : [];
     const rules = sessionRulesText(offer, options.locale);
@@ -920,7 +931,10 @@ export function slackPromptMessage(
         ? prompt.input
         : guardedStrings(prompt.input, keptBy(options.guard), true),
     );
-    const open = options.inWindow === true && preview !== null;
+    const open =
+      preview !== null &&
+      (options.inWindow === true ||
+        (asked.readWhole === true && whole !== null));
     // What lies open below needs no first lines of it here.
     if (summary.excerpt !== null && !open) {
       blocks.push(preformatted(summary.excerpt));

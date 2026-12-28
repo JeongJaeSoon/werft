@@ -14189,6 +14189,11 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /**
+                 * @description Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.
+                 * @constant
+                 */
+                read_whole?: true;
             } | {
                 request_id: string;
                 turn_id: string;
@@ -14303,6 +14308,11 @@ export interface components {
                     verdict: "blocked" | "unavailable";
                     reason: string;
                 };
+                /**
+                 * @description Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.
+                 * @constant
+                 */
+                read_whole?: true;
             } | {
                 request_id: string;
                 turn_id: string;
@@ -14428,6 +14438,11 @@ export interface components {
                         verdict: "blocked" | "unavailable";
                         reason: string;
                     };
+                    /**
+                     * @description Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.
+                     * @constant
+                     */
+                    read_whole?: true;
                 } | {
                     request_id: string;
                     turn_id: string;

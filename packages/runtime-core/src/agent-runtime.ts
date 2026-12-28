@@ -277,6 +277,12 @@ export type PlatformMcpServer = {
    * judges every tool as it always did.
    */
   trusted?: readonly string[];
+  /**
+   * Tools whose every call a person is asked about, whatever the mode, and
+   * whose allow is for that one call as they were shown it. One they could
+   * not be shown whole is refused with nobody asked.
+   */
+  asks?: readonly string[];
 };
 
 /**

@@ -36,6 +36,8 @@ export type McpClaimWorker = {
   trust: boolean;
   // `werft_mcp`.
   werft: boolean;
+  // `workspace_mcp_asks`; left out for a claim's fingerprint alone.
+  asks?: boolean;
 };
 
 /**
@@ -151,6 +153,9 @@ export function sessionAttachmentsOf(
       endpoint: workspace.url,
       binding: workspaceMcpBinding(workspace),
       tools: workspace.tools,
+      ...(workspace.asks === undefined || worker.asks !== true
+        ? {}
+        : { asks: workspace.asks }),
     })),
     builtinMcp: builtin.map((server) => ({
       name: server.name,

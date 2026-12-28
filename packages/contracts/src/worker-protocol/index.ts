@@ -289,6 +289,12 @@ export function repositoryInstructionsOn(
 // are in no `tools` list: the server decides what it serves, and the worker
 // leaves the entry out of the checkpoint fingerprint, so neither the server
 // nor a tool it gains stops a checkpoint from restoring.
+//
+// `asks` names the tools the session's person is asked about before every
+// call, in each of the engine's modes: what leaves is the call they allowed,
+// which the server judges again. Set for the assistant's sessions alone, in no
+// fingerprint, and left out for a worker that did not announce
+// `workspace_mcp_asks`: the server then lets none of those calls out.
 export const runtimeMcpServerSchema = z
   .object({
     name: mcpServerIdSchema,
@@ -297,6 +303,7 @@ export const runtimeMcpServerSchema = z
     access: egressTokenAuthSchema,
     platform: z.literal(true).optional(),
     trusted: z.array(z.string().min(1)).min(1).optional(),
+    asks: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 

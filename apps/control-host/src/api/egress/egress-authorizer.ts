@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   mcpServerIdSchema,
+  sha256HexSchema,
 } from "@werft-ai/contracts";
 import {
   GITHUB_MCP_UPSTREAM_PATH,
@@ -30,12 +31,15 @@ import {
 import {
   EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   EGRESS_TOOL_INPUT_HEADER,
+  headerOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
+  TOOL_INPUT,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
 import {
@@ -496,6 +500,17 @@ export function createEgressAuthorizer(
             return deps.gateway.authorizeMcpEgress({
               ...body,
               ...(sessionAccount === null ? {} : { sessionAccount }),
+              toolInput: proxyKeepsTo(request, TOOL_INPUT),
+              inputHash: headerOf(
+                request,
+                EGRESS_TOOL_INPUT_HEADER,
+                sha256HexSchema,
+              ),
+              exchangeId: headerOf(
+                request,
+                EGRESS_EXCHANGE_ID_HEADER,
+                z.uuid(),
+              ),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(
                 request,

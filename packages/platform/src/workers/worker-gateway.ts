@@ -1735,6 +1735,7 @@ export function createWorkerGateway(
           const worker = {
             trust,
             werft: request.capabilities?.werft_mcp === true,
+            asks: request.capabilities?.workspace_mcp_asks === true,
           };
           const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
           const mcp = attachedMcpServers(attached, "claimed");
@@ -2012,7 +2013,13 @@ export function createWorkerGateway(
         rpc.method === "tools/call" &&
         !(request.server === WERFT_MCP_SERVER && rpc.tool === WEB_READ_TOOL) &&
         !request.regrant;
-      if (puts && given === undefined) {
+      // One that cannot say is refused by the server's own route, which tells
+      // of a proxy to be upgraded; the built-in one's has nothing to tell.
+      if (
+        puts &&
+        given === undefined &&
+        (request.toolInput === true || request.server === WERFT_MCP_SERVER)
+      ) {
         throw mcpRefused({
           kind: "refused",
           status: 403,

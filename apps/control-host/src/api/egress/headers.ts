@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 // On an open, `title`: a session title call, which serves no turn and so is
 // held on the account of the session's first turn, whichever turn runs now.
 // A header, not the body: the open's body is strict, and an API before it
@@ -45,8 +47,11 @@ export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
 // how the wait ends too.
 export const EGRESS_BUDGET_WAIT_HEADER = "x-werft-budget-wait";
 // On an MCP call's grant question that says by digest what goes into the
-// tool: the one question that may be longer than MAX_BODY_BYTES.
+// tool, the one question that may be longer than MAX_BODY_BYTES: the digest
+// an approval of the very call is kept under.
 export const EGRESS_TOOL_INPUT_HEADER = "x-werft-tool-input";
+// Among the features: the proxy says that when it is asked for.
+export const TOOL_INPUT = "tool-input";
 // On a report of a busy answer (throttleSecondsOf): the proxy kept it from
 // the engine and asks the call again in its place, and how many such answers
 // in a row the call has had, this one included. A proxy from before sends 1.
@@ -69,6 +74,13 @@ export const countOf = (header: string | null) =>
 // it was begun on, as an earlier grant's `upstream.account` gave it, or
 // `none`. A proxy from before sends none at all.
 export const EGRESS_MCP_SESSION_ACCOUNT_HEADER = "x-werft-mcp-session-account";
+
+/** A header's value as `schema` reads it; undefined for none, or any other. */
+export const headerOf = <T>(
+  request: Request,
+  name: string,
+  schema: z.ZodType<T>,
+): T | undefined => schema.safeParse(request.headers.get(name)).data;
 
 /** Whether the proxy that asks said it keeps to `feature`. */
 export function proxyKeepsTo(request: Request, feature: string): boolean {

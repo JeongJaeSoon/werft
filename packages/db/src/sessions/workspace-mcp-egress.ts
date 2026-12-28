@@ -32,7 +32,11 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { releaseMcpOf, releaseOfAssistant } from "../agents/index.ts";
+import {
+  isAssistantRelease,
+  releaseMcpOf,
+  releaseOfAssistant,
+} from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
   checkedServer,
@@ -54,6 +58,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { spendAssistantWrite } from "./assistant-writes.ts";
 import {
   attemptAskedInside,
   attemptRequestersOf,
@@ -224,6 +229,71 @@ export async function sessionWorkspaceMcpOf(
           },
         ];
   });
+}
+
+/**
+ * As `sessionWorkspaceMcpOf`, for the claim: the assistant's also name the
+ * tools its person is asked about before every call, which is each one not
+ * marked read-only on the connection a call would use. The route judges the
+ * call itself on what is marked then.
+ */
+export async function claimedWorkspaceMcpOf(
+  db: Database,
+  session: Parameters<typeof sessionWorkspaceMcpOf>[1] & {
+    createdByUserId: string | null;
+  },
+): Promise<SessionWorkspaceMcp[]> {
+  const servers = await sessionWorkspaceMcpOf(db, session);
+  const { agentReleaseId, createdByUserId } = session;
+  if (
+    servers.length === 0 ||
+    agentReleaseId === null ||
+    !(await isAssistantRelease(db, agentReleaseId))
+  ) {
+    return servers;
+  }
+  const rows = await db
+    .select({
+      id: workspaceMcpServers.id,
+      tools: workspaceMcpServers.tools,
+      toolDefault: workspaceMcpServers.toolDefault,
+      toolChoices: workspaceMcpServers.toolChoices,
+      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
+      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
+      toolsReadAt: workspaceMcpServers.toolsReadAt,
+      toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+    })
+    .from(workspaceMcpServers)
+    .where(
+      inArray(
+        workspaceMcpServers.id,
+        servers.map(({ serverId }) => serverId),
+      ),
+    );
+  return Promise.all(
+    servers.map(async (server) => {
+      const row = rows.find(({ id }) => id === server.serverId);
+      const own =
+        createdByUserId === null
+          ? null
+          : await ownConnectionOf(
+              db,
+              server.serverId,
+              userSubjectOf(createdByUserId),
+            );
+      const rules =
+        row === undefined
+          ? { readOnly: [] }
+          : toolRulesOf(own?.state === "active" ? listedTo(row, own) : row);
+      const prefix = `mcp__${server.name}__`;
+      return {
+        ...server,
+        asks: server.tools.filter(
+          (tool) => mcpToolKind(rules, tool.slice(prefix.length)) === "write",
+        ),
+      };
+    }),
+  );
 }
 
 type SessionPlaceInput = {
@@ -613,6 +683,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         workspaceId: session.workspaceId,
         agentId: release.agentId,
         releaseId: session.agentReleaseId,
+        ofAssistant: session.ofAssistant,
         serverId: started.id,
         available:
           row !== undefined &&
@@ -740,6 +811,16 @@ export function createPostgresWorkspaceMcpEgressStore(
           )
           .for("share");
         if (connection === undefined) return "reconnected";
+        if (
+          record.write !== undefined &&
+          !(await spendAssistantWrite(tx, {
+            ...record.write,
+            sessionId: record.sessionId,
+            attemptId: record.result.attempt_id,
+          }))
+        ) {
+          return "not_allowed";
+        }
         await insertReceipt(
           tx,
           unlinkedReceipt({

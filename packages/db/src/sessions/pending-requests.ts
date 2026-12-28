@@ -134,6 +134,8 @@ type StoredPayload =
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
+      /** Allowed only where all of its input is shown; listed as it is. */
+      read_whole?: true;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -503,6 +505,7 @@ function publicPendingRequest(row: {
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(payload.read_whole === true ? { read_whole: true as const } : {}),
   };
 }
 

@@ -8,6 +8,7 @@ export type AttachedMcpServer = {
   binding: string;
   tools: string[];
   trusted?: string[];
+  asks?: string[];
   platform?: true;
 };
 

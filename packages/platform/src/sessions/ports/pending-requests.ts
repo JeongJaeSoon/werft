@@ -189,6 +189,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** It is allowed only where all of its input is shown. */
+      readWhole?: true;
       expiresAt: string;
     }
   | {

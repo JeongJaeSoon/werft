@@ -668,7 +668,7 @@ describe("claimFingerprint", () => {
     );
   });
 
-  test("platform and trusted reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
+  test("platform, trusted and asks reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
     const tools = [
       "Read",
       "mcp__github__open_pull_request",
@@ -706,10 +706,15 @@ describe("claimFingerprint", () => {
       }),
     ]);
     const plain = profileOf({});
-    expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(
-      "trusted",
-    );
+    const asking = profileOf({ asks: ["mcp__github__submit_review"] });
+    expect(asking.bundle.mcpServers[0]?.asks).toEqual([
+      "mcp__github__submit_review",
+    ]);
+    for (const mark of ["trusted", "asks"]) {
+      expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(mark);
+    }
     expect(claude.fingerprint(marked)).toEqual(claude.fingerprint(plain));
+    expect(claude.fingerprint(asking)).toEqual(claude.fingerprint(plain));
   });
 });
 

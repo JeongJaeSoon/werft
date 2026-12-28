@@ -2167,6 +2167,7 @@ describe("egress authorizer: remote MCP", () => {
       {
         ...body,
         regrant: false,
+        toolInput: false,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
         registeredPublicDeny: false,
@@ -2174,6 +2175,7 @@ describe("egress authorizer: remote MCP", () => {
       {
         ...body,
         regrant: true,
+        toolInput: false,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
         registeredPublicDeny: false,
@@ -2182,6 +2184,38 @@ describe("egress authorizer: remote MCP", () => {
 
     await ask(body, { headers: { "x-werft-mcp-session-account": "a1" } });
     expect(asked[2]).toMatchObject({ sessionAccount: "a1" });
+  });
+
+  test("[보안] passes what the proxy says of a call's input and exchange, and takes no other form of it", async () => {
+    const asked: Record<string, unknown>[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(request as unknown as Record<string, unknown>);
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    const digest = "ab".repeat(32);
+    const exchange = crypto.randomUUID();
+    const told = (features: string, input: string, id: string) =>
+      ask(body, {
+        headers: {
+          [EGRESS_FEATURES_HEADER]: features,
+          "x-werft-tool-input": input,
+          "x-werft-exchange-id": id,
+        },
+      });
+    expect((await told("x,tool-input", digest, exchange)).status).toBe(200);
+    expect((await told("tool-input-v2", "1", "1")).status).toBe(200);
+    expect(asked[0]).toMatchObject({
+      toolInput: true,
+      inputHash: digest,
+      exchangeId: exchange,
+    });
+    for (const name of ["toolInput", "inputHash", "exchangeId"]) {
+      expect(asked[1]?.[name] ?? false).toBe(false);
+    }
   });
 
   test("says whether the proxy keeps to the registered-upstream mark", async () => {

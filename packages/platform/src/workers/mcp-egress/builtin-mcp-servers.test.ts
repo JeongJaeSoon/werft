@@ -94,6 +94,16 @@ function route(builtin: readonly BuiltinMcpServer[]) {
   return { decide, asked };
 }
 
+test("the tools a person is asked about are named to a worker that takes them, and to no other", () => {
+  const asks = ["mcp__docs__write"];
+  const asking = { workspaceMcp: [{ ...workspace("docs"), asks }] };
+  const named = (by: McpClaimWorker) =>
+    claimedMcpServers([], asking, by).map((server) => server.asks);
+  expect(named({ ...worker, asks: true })).toEqual([asks]);
+  expect(named({ ...worker, asks: false })).toEqual([undefined]);
+  expect(named(worker)).toEqual([undefined]);
+});
+
 describe("the built-in MCP server list", () => {
   test("each built-in server's route, upstream and endpoint are made from its name as before", () => {
     expect(GITHUB_MCP_UPSTREAM_PATH).toBe("/mcp/github");

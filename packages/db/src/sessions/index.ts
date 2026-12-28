@@ -8,7 +8,7 @@ export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";
-export { spendCallApproval } from "./approval-spends.ts";
+export { allowGiverOf, spendCallApproval } from "./approval-spends.ts";
 export {
   type ArchivedObject,
   type ArchivedObjectSource,
@@ -23,6 +23,7 @@ export {
   saveAskedSlackScopes,
 } from "./asked-slack-scopes.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { spendAssistantWrite } from "./assistant-writes.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,

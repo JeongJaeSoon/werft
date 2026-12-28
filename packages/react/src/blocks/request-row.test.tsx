@@ -262,6 +262,15 @@ describe("the end of a request's row in a list", () => {
       ),
     ],
     [
+      "what the assistant writes with a connected tool",
+      asked(
+        "mcp__notes__keep",
+        { text: "Hello" },
+        { key: "action.tool.useMcpTool", target: null },
+        { read_whole: true },
+      ),
+    ],
+    [
       "a call auto mode refused",
       asked(
         "WebFetch",

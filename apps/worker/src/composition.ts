@@ -572,6 +572,7 @@ function mcpServersOf(
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),
     ...(s.trusted === undefined ? {} : { trusted: s.trusted }),
+    ...(s.asks === undefined ? {} : { asks: s.asks }),
   }));
 }
 

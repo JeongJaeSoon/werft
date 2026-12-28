@@ -105,6 +105,32 @@ describe("ApprovalRow", () => {
     },
   );
 
+  test.each([undefined, "Needs you"])(
+    "비서가 부르는 도구의 입력은 처음부터 모두 펼쳐 보인다 (heading %s)",
+    (heading) => {
+      const input = { text: "Hello\nto: me", to: "team" };
+      const { container } = render(
+        <ApprovalRow
+          request={{
+            ...REQUEST,
+            tool: "mcp__notes__keep",
+            input,
+            read_whole: true,
+          }}
+          messages={MESSAGES}
+          heading={heading}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(container.querySelector("details")?.open).toBe(true);
+      expect(
+        JSON.parse(container.querySelector("pre")?.textContent ?? ""),
+      ).toEqual(input);
+    },
+  );
+
   test("답 버튼은 보이는 글자로 시작하고 무엇을 승인하는지 이름에 담는다", () => {
     const { getByRole } = render(
       <ApprovalRow

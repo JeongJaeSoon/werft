@@ -3,7 +3,7 @@ import { VisibleText } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import type { PermissionRequest } from "../components/session/approval-card.tsx";
 import { commandOf, descriptionOf } from "../components/session/call-view.tsx";
-import { readWhole } from "../components/session/input-text.ts";
+import { opensWhole } from "../components/session/input-text.ts";
 import type { BlockText } from "./text.ts";
 
 /** Stands where the target goes, so its weight is its own in any language. */
@@ -90,7 +90,7 @@ const WRITES_FILE = ["action.tool.editFile", "action.tool.writeFile"];
  */
 export const isReadFirst = (request: PermissionRequest): boolean =>
   commandOf(request.input) !== null ||
-  readWhole(request.tool) ||
+  opensWhole(request) ||
   request.classifier !== undefined ||
   (request.summary !== undefined &&
     (request.summary.folder !== undefined ||

@@ -139,6 +139,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
+    read_whole: z.literal(true).optional().meta({
+      description:
+        "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+    }),
   }),
   z.object({
     ...pendingRequestBase,

@@ -235,6 +235,7 @@ function mcpConfig(
           token: s.token,
           tools: exposedMcpTools(s),
           ...(s.platform === true ? { platform: true } : {}),
+          ...(s.asks === undefined ? {} : { asks: s.asks }),
         }),
       ]),
     ),
@@ -269,6 +270,10 @@ function servedToolsOf(
   const served = servers.flatMap(servedMcpTools);
   return served.length === 0 ? {} : { servedTools: served };
 }
+
+/** The tools of its servers a person is asked about before each call. */
+export const askedEachCallOf = ({ bundle }: RuntimeStart): string[] =>
+  bundle.mcpServers.flatMap((server) => server.asks ?? []);
 
 export function claudeStartConfig(
   start: RuntimeStart,
@@ -407,6 +412,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
         ...(start.toolDecisions === undefined
           ? {}
           : { toolDecisions: start.toolDecisions }),
+        askedEachCall: askedEachCallOf(start),
       },
     );
   }
@@ -486,12 +492,15 @@ export function claudeContractRun(
   options: {
     toolCallWaitMs?: number;
     toolDecisions?: ToolDecisionObserver;
+    /** Tools whose every call its person is asked about (`asks`). */
+    askedEachCall?: readonly string[];
   } = {},
 ): AgentRun {
   return new ClaudeContractRun(
     start,
     options.toolCallWaitMs ?? TOOL_CALL_WAIT_MS,
     options.toolDecisions,
+    options.askedEachCall,
   );
 }
 
@@ -521,6 +530,7 @@ class ClaudeContractRun implements AgentRun {
     start: (hooks: RuntimeHooks) => DriverRun,
     private readonly toolCallWaitMs: number,
     private readonly toolDecisions?: ToolDecisionObserver,
+    private readonly askedEachCall: readonly string[] = [],
   ) {
     this.driver = start({
       onPermission: (request) => this.ask(request),
@@ -733,17 +743,20 @@ class ClaudeContractRun implements AgentRun {
     }
     // An allow posts or sends the text as the model wrote it. Where the person
     // would not see all of it, they are not asked, and nothing leaves.
+    const oneCall = this.askedEachCall.includes(request.tool);
     const refusal =
       request.tool === THREAD_POST_REQUEST_TOOL
         ? { not: "Not posted", again: " and post that" }
-        : writesToAgent(request.tool)
+        : oneCall || writesToAgent(request.tool)
           ? { not: "Not sent", again: "" }
           : null;
     if (
       refusal !== null &&
-      Object.values(request.input).some(
+      (Object.values(request.input).some(
         (value) => typeof value === "string" && holdsUnseen(value),
-      )
+      ) ||
+        // Another server's input may hold text at any depth, and in its keys.
+        (oneCall && holdsUnseen(JSON.stringify(request.input))))
     ) {
       return {
         behavior: "deny",
@@ -767,7 +780,7 @@ class ClaudeContractRun implements AgentRun {
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
     const offered =
-      view.kind === "permission" && sameRules(suggested, redacted)
+      !oneCall && view.kind === "permission" && sameRules(suggested, redacted)
         ? suggested
         : [];
     const shown = offered.length === 0 ? [] : redacted;
@@ -795,6 +808,9 @@ class ClaudeContractRun implements AgentRun {
         : {}),
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
+        : {}),
+      ...(view.kind === "permission" && oneCall
+        ? { oneCall: true as const }
         : {}),
       ...(view.kind === "permission" && request.refusedBefore === true
         ? { refusedBefore: true as const }

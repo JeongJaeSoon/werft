@@ -98,6 +98,12 @@ export const workerCapabilitiesSchema = z
      */
     workspace_mcp_sign_in_again: z.literal(true).optional(),
     /**
+     * The worker has a person asked before each call of the tools an entry of
+     * `runtime_config.mcp_servers` names in `asks`. A worker without the key
+     * is not sent it, and the server lets none of those calls out.
+     */
+    workspace_mcp_asks: z.literal(true).optional(),
+    /**
      * `runtime_config.extensions[].name` may be a repository skill's
      * `<source>:<name>`. A worker without it is never handed a claim that
      * pins such a name.

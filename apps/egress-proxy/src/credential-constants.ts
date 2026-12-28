@@ -91,7 +91,8 @@ export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.
 export const TURN_STOPPED = "turn_stopped";
 // The authorizer asks what the call puts into its tool, by digest; the
-// question that says so carries the header.
+// question that says so carries the header, with the digest an approval of
+// the very call is kept under (`approvalInputHash`).
 export const TOOL_INPUT_REQUIRED = "tool_input_required";
 export const TOOL_INPUT_HEADER = "x-werft-tool-input";
 // The authorizer's reason_code for a question under another bearer than its
@@ -139,6 +140,10 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
     "workspace_server_unavailable",
     "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
+  ],
+  [
+    "write_not_allowed",
+    "this tool writes, and the person has not allowed this very call: nothing was sent; an allow is for one call with exactly the input they were shown; if they denied it or nobody answered, do not call it again, and say in your answer what was not sent",
   ],
 ]);
 /**

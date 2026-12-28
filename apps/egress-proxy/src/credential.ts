@@ -180,7 +180,7 @@ import {
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
-import { createAddressNotes, givenInCall } from "./web-addresses.ts";
+import { createAddressNotes, toolInputOf } from "./web-addresses.ts";
 import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
@@ -512,6 +512,8 @@ export function startCredentialProxy(
     more: Record<string, string> = {},
   ): Promise<Authorized> {
     const timeoutMs = askMs;
+    // Told in a header, so no authorizer refuses the question for it.
+    const { inputHash, ...asked } = question;
     let response: Response;
     let granted: unknown = null;
     try {
@@ -523,13 +525,15 @@ export function startCredentialProxy(
           // The marks this proxy reads, so the API can tell it from one that
           // would hold a registered upstream to the operator's list.
           "x-werft-egress-features": EGRESS_FEATURES,
-          ...(purpose === "provider"
+          ...(purpose === "provider" || purpose === "mcp"
             ? { "x-werft-exchange-id": exchangeId }
             : {}),
-          ...(question.given === undefined ? {} : { [TOOL_INPUT_HEADER]: "1" }),
+          ...(typeof inputHash === "string"
+            ? { [TOOL_INPUT_HEADER]: inputHash }
+            : {}),
           ...more,
         },
-        body: JSON.stringify({ token, purpose, ...question }),
+        body: JSON.stringify({ token, purpose, ...asked }),
         redirect: "manual",
         signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
       });
@@ -1370,7 +1374,12 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? { ...question, given: undefined, regrant: true }
+              ? {
+                  ...question,
+                  given: undefined,
+                  inputHash: undefined,
+                  regrant: true,
+                }
               : question,
             exchangeId,
             undefined,
@@ -1455,7 +1464,7 @@ export function startCredentialProxy(
           ) {
             return answer;
           }
-          Object.assign(question, { given: givenInCall(sentIn) });
+          Object.assign(question, toolInputOf(route.server ?? "", sentIn));
           sentIn = null;
           return asked();
         };

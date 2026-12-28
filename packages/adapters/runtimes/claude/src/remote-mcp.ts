@@ -29,6 +29,8 @@ import {
 
 const CALL_TIMEOUT_MS = 30 * 60_000;
 const MAX_LIST_PAGES = 50;
+/** The engine asks a person about every call of a tool listed with this. */
+const ASKS_PERSON = "anthropic/requiresUserInteraction";
 
 /**
  * How long a relay request other than a tool call waits for its answer. The
@@ -102,6 +104,11 @@ export type RemoteMcpServer = {
    * an administrator named gives the engine its pinned tools and nothing else.
    */
   platform?: boolean;
+  /**
+   * The `mcp__<name>__<tool>` names a person is asked about before each call:
+   * the engine is told so of them whatever the server says, in every mode.
+   */
+  asks?: readonly string[];
   /** How long the engine's handshake waits for a platform server's own. */
   handshakeWaitMs?: number;
 };
@@ -198,7 +205,13 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         ),
       ),
     );
-    return { tools };
+    return {
+      tools: tools.map((tool) =>
+        server.asks?.includes(`${prefix}${tool.name}`)
+          ? { ...tool, _meta: { ...tool._meta, [ASKS_PERSON]: true } }
+          : tool,
+      ),
+    };
   });
   relay.server.setRequestHandler(
     CallToolRequestSchema,

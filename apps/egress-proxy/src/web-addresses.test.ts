@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 import {
   givenDigests,
   webAddressDigests,
@@ -61,7 +62,11 @@ function before(
       return answered;
     }
     if (path !== "/authorize") return Response.json({ state: "open" });
-    asked.push(body);
+    asked.push({
+      ...body,
+      digest: request.headers.get("x-werft-tool-input"),
+      exchange: request.headers.get("x-werft-exchange-id"),
+    });
     // The authorizer takes a long question only under this header.
     if (body.given && !request.headers.has("x-werft-tool-input")) {
       return new Response("no", { status: 413 });
@@ -116,12 +121,12 @@ function before(
     lines,
     sent: () => sent,
     found: () => told.flatMap((one) => one.found.map(({ exact }) => exact)),
-    call: (args: unknown = {}) =>
+    call: (args?: unknown, more: Record<string, unknown> = {}) =>
       post("/mcp/notes", {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "look", arguments: args },
+        params: { name: "look", arguments: args, ...more },
       }),
     ask: () =>
       post("/provider/v1/messages", {
@@ -171,6 +176,36 @@ describe("what goes into a tool", () => {
     }
     expect(JSON.stringify(proxy.asked)).not.toContain("note.example");
     expect(proxy.sent()).toBe(1);
+  });
+
+  test("comes with the digest an allow of that call is kept under, and the one exchange", async () => {
+    const proxy = before(() => Response.json(result("ok")));
+    const digests = async (args: unknown) => {
+      const from = proxy.asked.length;
+      await proxy.call(args);
+      const [first, second] = proxy.asked.slice(from);
+      expect(first?.digest).toBeNull();
+      expect(second?.exchange).toBe(String(first?.exchange));
+      expect(second?.exchange).toMatch(/^[0-9a-f-]{36}$/);
+      return second?.digest;
+    };
+    const args = { text: "one", to: "team" };
+    const allowed = approvalInputHash("mcp__notes__look", args);
+    expect(await digests(args)).toBe(allowed);
+    expect(await digests({ to: "team", text: "one" })).toBe(allowed);
+    expect(await digests({ to: "team", text: "onE" })).not.toBe(allowed);
+    expect(await digests(undefined)).toBe(
+      approvalInputHash("mcp__notes__look", {}),
+    );
+    expect(JSON.stringify(proxy.asked)).not.toContain("inputHash");
+  });
+
+  test("has no such digest when another reader could find other arguments in it", async () => {
+    const proxy = before(() => Response.json(result("ok")));
+    await proxy.call({ text: "one" }, { Arguments: { text: "two" } });
+    expect(proxy.asked.map(({ digest }) => digest)).not.toContain(
+      approvalInputHash("mcp__notes__look", { text: "one" }),
+    );
   });
 
   test("goes nowhere when it cannot be told", async () => {

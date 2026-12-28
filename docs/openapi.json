@@ -18059,6 +18059,11 @@
                         "reason"
                       ],
                       "additionalProperties": false
+                    },
+                    "read_whole": {
+                      "description": "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -18448,6 +18453,11 @@
                         "reason"
                       ],
                       "additionalProperties": false
+                    },
+                    "read_whole": {
+                      "description": "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -18869,6 +18879,11 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "read_whole": {
+                          "description": "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [

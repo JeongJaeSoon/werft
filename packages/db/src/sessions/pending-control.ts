@@ -41,6 +41,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
+import { isAssistantRelease } from "../agents/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -166,6 +167,28 @@ function questionEvent(
         : { questions: request.questions },
     expires_at: expiresAt.toISOString(),
   };
+}
+
+/**
+ * What the row keeps of the request. The assistant asks its person about each
+ * call to a server's tool by itself, whatever its worker offers: every surface
+ * then shows all of the input where it takes an allow, and none for longer.
+ */
+async function keptPayloadOf(
+  tx: Database,
+  releaseId: string | null,
+  request: RegisterPendingInput["request"],
+) {
+  if (
+    request.kind !== "permission" ||
+    mcpServerOf(request.tool) === null ||
+    releaseId === null ||
+    !(await isAssistantRelease(tx, releaseId))
+  ) {
+    return request;
+  }
+  const { remember_offer: _, ...kept } = request;
+  return { ...kept, read_whole: true };
 }
 
 // A parked request's answer is not for the attempt that asked, even one
@@ -444,7 +467,11 @@ export function createPostgresWorkerPendingStore(
           turnId: turn.id,
           attemptId: fence.attemptId,
           kind: input.request.kind,
-          payload: input.request,
+          payload: await keptPayloadOf(
+            tx,
+            fenced.session.agentReleaseId,
+            input.request,
+          ),
           inputHash: input.inputHash,
           expiresAt,
           parkAt:

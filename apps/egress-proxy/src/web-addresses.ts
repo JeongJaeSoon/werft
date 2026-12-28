@@ -1,3 +1,4 @@
+import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 import {
   type GivenDigests,
   givenDigests,
@@ -8,6 +9,7 @@ import {
   webAddressOf,
 } from "@werft-ai/system/web-addresses";
 import type { EgressGrant } from "./credential-grant.ts";
+import { hasLookalike } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 
 /**
@@ -36,13 +38,30 @@ function jsonOf(text: string): unknown {
   }
 }
 
-/** What an MCP call puts into its tool, by digest. */
-export function givenInCall(body: Uint8Array): GivenDigests {
+/**
+ * What an MCP call, as it is sent, puts into its tool: its addresses by
+ * digest, and the digest an approval of the call is kept under. None for one
+ * whose arguments another parser could read elsewhere than they are shown.
+ */
+export function toolInputOf(
+  server: string,
+  body: Uint8Array,
+): { given: GivenDigests; inputHash?: string } {
   const message = jsonOf(new TextDecoder().decode(body));
-  if (!isRecord(message)) return givenDigests(null);
+  if (!isRecord(message)) return { given: givenDigests(null) };
   const { jsonrpc: _version, method: _method, params, ...rest } = message;
-  const { name: _tool, ...put } = isRecord(params) ? params : {};
-  return givenDigests({ ...rest, put });
+  const { name, ...put } = isRecord(params) ? params : {};
+  return {
+    given: givenDigests({ ...rest, put }),
+    ...(hasLookalike(put, ["arguments"])
+      ? {}
+      : {
+          inputHash: approvalInputHash(
+            `mcp__${server}__${name}`,
+            put.arguments ?? {},
+          ),
+        }),
+  };
 }
 
 /** What came up since it was last asked; null for nothing. */

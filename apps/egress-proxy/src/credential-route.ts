@@ -327,7 +327,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // A key another parser could read as one of these (a case-insensitive
 // one, say) would let the upstream act on a method the authorizer never saw.
-function hasLookalike(record: Record<string, unknown>, keys: string[]) {
+export function hasLookalike(record: Record<string, unknown>, keys: string[]) {
   return Object.keys(record).some((key) => {
     const lower = key.toLowerCase();
     return keys.includes(lower) && key !== lower;

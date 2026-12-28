@@ -289,6 +289,15 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
+    // Told nothing of what goes into the tool by a proxy that cannot say it.
+    if (
+      state.ofAssistant === true &&
+      method === "tools/call" &&
+      !request.regrant &&
+      request.toolInput !== true
+    ) {
+      return refuse("egress_proxy_outdated");
+    }
     const at = new URL(state.url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
     if (state.network === "private") {
@@ -392,8 +401,19 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         : credential.kind === "bearer"
           ? credential.token
           : credential.accessToken;
+    const named = `mcp__${request.server}__${tool}`;
+    const reads = tool !== null && chosen.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       const recorded = await store.recordCall({
+        ...(state.ofAssistant === true && !reads
+          ? {
+              write: {
+                tool: named,
+                inputHash: request.inputHash ?? null,
+                exchangeId: request.exchangeId,
+              },
+            }
+          : {}),
         id: randomUUID(),
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,
@@ -423,6 +443,15 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           "The attempt this token belongs to no longer owns its session",
         );
       }
+      if (recorded === "not_allowed") {
+        return {
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message: "The person has not allowed this very call",
+          reasonCode: "write_not_allowed",
+        };
+      }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.
       if (recorded === "reconnected") {
@@ -431,10 +460,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     }
     return {
       kind: "granted",
-      ...(tool !== null &&
-      chosen.reads?.includes(`mcp__${request.server}__${tool}`)
-        ? { reads: true as const }
-        : {}),
+      ...(reads ? { reads: true as const } : {}),
       upstream: {
         url: `${at.origin}${at.pathname}`,
         // As registered: the proxy would trim a trailing slash from `url`

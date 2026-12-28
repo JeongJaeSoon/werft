@@ -47,6 +47,12 @@ export type McpEgressRequest = {
    * session alone (`EGRESS_TOOL_INPUT_REQUIRED_REASON`).
    */
   given?: GivenDigests | undefined;
+  /** With it, `approvalInputHash` of the call as it goes out. */
+  inputHash?: string | undefined;
+  /** The proxy says both when asked (it sent `tool-input`). */
+  toolInput?: boolean;
+  /** The proxy's id for the exchange asking, the same while it asks again. */
+  exchangeId?: string | undefined;
 };
 
 export type McpEgressDecision =

@@ -283,6 +283,7 @@ import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary, leavesForAskerGone } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
+  claimedWorkspaceMcpOf,
   sessionSignInAgainOf,
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -1234,7 +1235,7 @@ async function bindingOf(
     ...(await volumeOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
-    workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
+    workspaceMcp: await claimedWorkspaceMcpOf(tx, session),
     workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
     signInAgain: sessionSignInAgainOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
