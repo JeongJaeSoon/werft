@@ -230,7 +230,7 @@ export function createSessionPush(deps: {
       }
       return bindingOf(now.target) === bindingOf(arrived.target)
         ? now
-        : { refused: "the repository's settings have changed; push again" };
+        : { refused: SETTINGS_CHANGED };
     };
 
     const path = join(directory, "pushed.pack");
@@ -413,6 +413,7 @@ export type SessionGitPush = ReturnType<typeof createSessionPush>;
 const UNREAD = "the push could not be checked, so it was not sent; try again";
 const UNKNOWN =
   "the push was sent, but GitHub's answer did not arrive, so whether it moved is not known; look at it on GitHub before you push again";
+const SETTINGS_CHANGED = "the repository's settings have changed; push again";
 const NOT_SENT = { id: null, unknown: false };
 const CUT_OFF = "the push was cut off before this was sent; push it again";
 const NO_ROOM =
@@ -435,6 +436,7 @@ function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
   if (outcome.runStarting) {
     return "a workflow run was just started on this branch or tag, so it takes no push for a minute; push it again after that";
   }
+  if (outcome.settingsChanged) return SETTINGS_CHANGED;
   if (said !== undefined) return `GitHub turned this down: ${said}`;
   if (refusal === "internal_registry_address") {
     return `these files hold the installation's internal package registry address: ${files.join(", ")}; put the public registry's address back, commit and push again`;

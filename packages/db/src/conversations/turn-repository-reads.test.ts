@@ -351,14 +351,14 @@ describe("the repository places a turn read", () => {
         place: {
           kind: "pull_request",
           repository: "catalog-repo-1",
-          path: "docs/readme.md",
+          path: "docs/guide.md",
           number: 7,
           commit: null,
         },
         row: {
           repository: "catalog-repo-1",
           kind: "pull_request",
-          path: "docs/readme.md",
+          path: "docs/guide.md",
           number: 7,
           commit_sha: null,
         },

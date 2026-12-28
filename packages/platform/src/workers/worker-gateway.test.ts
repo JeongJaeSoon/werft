@@ -4815,6 +4815,7 @@ describe("egress and claim through the real GitHub gate", () => {
         fresh: true,
       }),
       api: () => ({}) as GitHubGrant["api"],
+      writeApi: () => ({}) as GitHubGrant["api"],
     };
     if (failure !== undefined) {
       connection.credential = () => Promise.reject(failure);
@@ -4918,7 +4919,7 @@ describe("egress and claim through the real GitHub gate", () => {
           repository_id,
         });
       await expect(
-        refusal(new ForgeCredentialError("not installed", null, true)),
+        refusal(new ForgeCredentialError("not installed", null, false, true)),
       ).rejects.toMatchObject({ status: 409, code: "GITHUB_REFUSED" });
       await expect(
         refusal(new ForgeCredentialError("GitHub did not answer")),

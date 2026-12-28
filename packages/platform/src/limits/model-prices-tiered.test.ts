@@ -320,12 +320,12 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(586);
+    expect(expected.length).toBe(590);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
   test("names the confirmed routes, each with its page and day", () => {
-    expect(Object.keys(TIERED_CARDS).length).toBe(291);
+    expect(Object.keys(TIERED_CARDS).length).toBe(293);
     expect(TIERED_CARDS["xai/grok-4.7"]).toEqual({
       source: ["https://docs.grok.com/developers/models/grok-4.7"],
       checked: "2026-12-16",
@@ -488,27 +488,58 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
     });
   });
 
-  test("a promotional price carries its last day and stops pricing after it", () => {
-    expect(TIERED_CARDS["gpt-6-rosalind"]).toMatchObject({
-      source: ["https://developers.openai.com/api/docs/pricing"],
-      until: "2026-12-31",
-      base: {
-        input: 10,
-        output: 50,
-        cacheRead: 1,
-        cacheWrite: 12.5,
-        cacheWriteLong: 25,
-      },
-    });
+  test("a price guaranteed at least through 2026-12-31 has no last day: it is the same on 2027-01-01", () => {
     const { ratesFor } = tieredPrices(TIERED_CARDS);
-    expect(ratesFor("gpt-6-rosalind", 0, "2026-12-31")).toEqual({
-      input: 10,
-      output: 50,
-      cacheRead: 1,
-      cacheWrite: 12.5,
-      cacheWriteLong: 25,
+    for (const name of [
+      "gpt-6-astra-healthcare",
+      "gpt-6-astra-law",
+      "gpt-6-rosalind",
+      "gpt-6.1-sol-healthcare",
+      "gpt-6.2-astra-healthcare",
+      "gpt-6.2-astra-law",
+      "gpt-6.2-sol-healthcare",
+    ]) {
+      for (const tokens of [272_000, 272_001]) {
+        const before = ratesFor(name, tokens, "2026-12-31");
+        expect(before).toBeDefined();
+        expect([name, ratesFor(name, tokens, "2027-01-01")]).toEqual([
+          name,
+          before,
+        ]);
+      }
+    }
+  });
+
+  test("gpt-6.3-astra-law, whose page fixes the day its price ends, is priced through 2027-03-31 and not after", () => {
+    const { ratesFor, names } = tieredPrices(TIERED_CARDS);
+    expect(ratesFor("gpt-6.3-astra-law", 0, "2027-03-31")).toEqual({
+      input: 8,
+      output: 40,
+      cacheRead: 0.4,
+      cacheWrite: 10,
+      cacheWriteLong: 20,
     });
-    expect(ratesFor("gpt-6-rosalind", 0, "2027-01-01")).toBeUndefined();
+    expect(ratesFor("gpt-6.3-astra-law", 0, "2027-04-01")).toBeUndefined();
+    expect(names("gpt-6.3-astra-law", "2027-04-01")).toBe(false);
+  });
+
+  test("the cards read again or added on 2026-12-28 carry that day", () => {
+    for (const name of [
+      "azure/eu/gpt-5.6-luna",
+      "azure/eu/gpt-5.6-sol",
+      "azure/eu/gpt-5.6-terra",
+      "gpt-6-astra-healthcare",
+      "gpt-6-astra-law",
+      "gpt-6-rosalind",
+      "gpt-6.1-sol-healthcare",
+      "gpt-6.2-astra-healthcare",
+      "gpt-6.2-astra-law",
+      "gpt-6.2-cyber",
+      "gpt-6.2-sol-healthcare",
+      "gpt-6.3-astra-law",
+    ]) {
+      expect([name, TIERED_CARDS[name]?.checked]).toEqual([name, "2026-12-28"]);
+    }
   });
 
   test("leaves out the routes no page confirmed, a boundary only guessed, and the names the card tables price", () => {

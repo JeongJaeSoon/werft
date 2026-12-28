@@ -6,14 +6,22 @@ import type {
 } from "@werft-ai/contracts";
 import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
 
-/** PUSH_REFUSAL_ERRORS, in the gate's words when the agent was deleted. */
+const REASON_MESSAGES: Partial<Record<PushReasonCode, string>> = {
+  agent_deleted: AGENT_DELETED_REFUSAL,
+  merge_off:
+    "This push would bring the commits of an open pull request into the branch that pull request merges into, and merging pull requests is off for this agent. Push without those commits, or tell the person that this agent cannot merge the pull request and where merging is turned on: the agent's GitHub settings and the workspace's App integrations > GitHub",
+};
+
+/** PUSH_REFUSAL_ERRORS, or a narrower reason's own words. */
 export const pushRefusalError = (
   refusal: PushRefusal,
   reasonCode?: PushReasonCode | null,
-): { code: ApiErrorCode; message: string } =>
-  reasonCode === "agent_deleted"
-    ? { code: "GITHUB_REFUSED", message: AGENT_DELETED_REFUSAL }
-    : PUSH_REFUSAL_ERRORS[refusal];
+): { code: ApiErrorCode; message: string } => {
+  const message = reasonCode == null ? undefined : REASON_MESSAGES[reasonCode];
+  return message === undefined
+    ? PUSH_REFUSAL_ERRORS[refusal]
+    : { code: "GITHUB_REFUSED", message };
+};
 
 /**
  * What a refused push answers, and its receipt records. The agent reads these
@@ -123,6 +131,8 @@ export type PushOutcome =
       said?: string;
       /** `push_failed` only: a workflow run was being started on the branch. */
       runStarting?: true;
+      /** `push_failed` only: what it was checked against changed meanwhile. */
+      settingsChanged?: true;
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

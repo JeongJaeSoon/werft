@@ -121,6 +121,7 @@ export function wireOutboxReadChecks(
   const send = deps.fetch ?? fetch;
   const bounded = {
     ...deps,
+    endsReads: true,
     fetch: (async (input, init) => {
       over.throwIfAborted();
       return send(input, init);

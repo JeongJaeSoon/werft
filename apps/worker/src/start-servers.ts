@@ -141,7 +141,7 @@ export async function startServerProcesses(
 /** What the next turn is told once after a stop on a worker that stayed. */
 export function restartStartServers(commands: readonly string[]): string {
   return [
-    "The repository's start servers were stopped while this session was idle, and nothing else starts them again. Start each in a background shell of its own (run_in_background), with the command exactly as written and from the folder it ran in before:",
+    "The repository's start servers were stopped after the last turn, and nothing else starts them again. Start each in a background shell of its own (run_in_background), with the command exactly as written and from the folder it ran in before:",
     ...commands.map((command) => `- ${command}`),
   ].join("\n");
 }

@@ -722,6 +722,8 @@ describe("OpenAPI document", () => {
         "/v1/installation-config",
         "/v1/monitoring",
         "/v1/monitoring/test",
+        "/v1/monitoring/engines/{engine}",
+        "/v1/monitoring/engines/{engine}/test",
         "/v1/lost-checkpoint-notices",
         "/v1/lost-checkpoint-notices/close",
         "/v1/conversation-runtime-tokens",

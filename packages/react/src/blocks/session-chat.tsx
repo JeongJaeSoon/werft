@@ -59,6 +59,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { OwnAccountLines } from "./own-account-lines.tsx";
 import {
   groupTools,
   stoppedTurnKey,
@@ -161,6 +162,8 @@ export type ChatItem =
        * next turn's, never shown here.
        */
       readonly reminder?: true;
+      /** On an ended turn's last reply: what it did not use the asker's own account on. */
+      readonly ownAccounts?: TurnSummary["own_accounts_unused"];
     }
   | {
       /**
@@ -327,6 +330,7 @@ export function chatItems(
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
+  const lastReplies = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
   // By attempt: the line of its newest wakeup still set, and whether its
@@ -639,6 +643,9 @@ export function chatItems(
     const presentation = presentTurnEvent(payload);
     if (presentation.reply?.trim()) {
       const reminder = woken.delete(frame.attemptId);
+      if (frame.turnId !== null && !reminder && !presentation.error) {
+        lastReplies.set(frame.turnId, items.length);
+      }
       items.push({
         kind: "reply",
         id: frame.id,
@@ -661,6 +668,16 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
+    const answer = lastReplies.get(turn.turn_id);
+    const reply = answer === undefined ? undefined : items[answer];
+    if (
+      answer !== undefined &&
+      reply?.kind === "reply" &&
+      turn.ended_at !== null &&
+      turn.own_accounts_unused?.length
+    ) {
+      items[answer] = { ...reply, ownAccounts: turn.own_accounts_unused };
+    }
     if (turn.thread_posts_stopped && !withheldTurns.has(turn.turn_id)) {
       items.push({
         kind: "notice",
@@ -1271,6 +1288,11 @@ export function SessionChat({
                 time={time(item.at)}
                 place={item.reminder ? t("session.chat.reminder") : null}
                 tone={item.error ? "error" : "default"}
+                footer={
+                  item.ownAccounts ? (
+                    <OwnAccountLines unused={item.ownAccounts} />
+                  ) : null
+                }
               >
                 {item.withheld ? (
                   <span className="text-muted-foreground">

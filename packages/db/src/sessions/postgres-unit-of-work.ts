@@ -122,6 +122,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import type { ArchivedObjectSource } from "./archive-objects.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import { availableActions } from "./available-actions.ts";
 import {
@@ -188,7 +189,6 @@ import { countVisibleSessions } from "./session-agent-counts.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
-  type ArchivedEventSource,
   archiveChunkHolding,
   archiveChunksAfter,
   createArchivedEventCache,
@@ -221,7 +221,7 @@ import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
-import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
+import { eventShown } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1078,7 +1078,7 @@ export function createPostgresSessionReader(
     neutralize?: NeutralizeEvent;
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
-    archivedEvents?: ArchivedEventSource | undefined;
+    archivedEvents?: ArchivedObjectSource | undefined;
     line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
@@ -1892,12 +1892,10 @@ export function createPostgresSessionReader(
           row.turn_sequence === null
             ? undefined
             : withheld.get(Number(row.turn_sequence));
-        const payload =
-          deletedAt !== undefined
-            ? withheldEventPayload(neutral)
-            : owned.titleDeleted && neutral.event === "status"
-              ? withoutTitle(neutral)
-              : neutral;
+        const payload = eventShown(neutral, {
+          withheld: deletedAt !== undefined,
+          titleDeleted: owned.titleDeleted,
+        });
         if (payload !== stored.payload) {
           filledBytes +=
             byteLength(payload.data) - byteLength(stored.payload.data);

@@ -1,5 +1,9 @@
 import type { HideAsk } from "@werft-ai/contracts";
-import type { GitEnvironment, TranscriptMirror } from "@werft-ai/runtime-core";
+import type {
+  GitEnvironment,
+  TelemetryExport,
+  TranscriptMirror,
+} from "@werft-ai/runtime-core";
 
 import type { DriverConfig } from "./driver.ts";
 
@@ -118,6 +122,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   shellEnvironment?: Readonly<Record<string, string>>;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithTraceId`). */
   egressTraceId?: string;
+  /** Not part of the checkpoint fingerprint. */
+  telemetry?: TelemetryExport;
   /**
    * Required for every plugin and for every MCP server that is not plain
    * data; a run missing one is refused before it starts, because no

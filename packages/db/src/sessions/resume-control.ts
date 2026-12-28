@@ -42,6 +42,7 @@ import {
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus, takeInputAgain } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
+import { resumeErrorShown } from "./start-failures.ts";
 import { dropTimedParks } from "./timed-park.ts";
 import { HEAVY_TOKEN_USE, tokenPauseHeld } from "./token-pause.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
@@ -94,13 +95,14 @@ async function resumeReceiptResult(
 
 /**
  * A resume that cannot complete: the session goes to recovery_required and
- * the resume receipt fails with why. Retrying from `paused` would advertise
+ * the resume receipt fails with the kind of failure. Retrying from `paused` would advertise
  * a restore point that may be damaged, so an operator decides instead.
  */
 export async function failResume(
   tx: Database,
   input: { sessionId: string; error: ReceiptError; now: Date },
 ) {
+  const error = resumeErrorShown(input.error);
   await tx
     .update(sessions)
     .set({
@@ -111,14 +113,14 @@ export async function failResume(
     .where(eq(sessions.id, input.sessionId));
   await tx
     .update(receipts)
-    .set({ status: "failed", error: input.error, updatedAt: input.now })
+    .set({ status: "failed", error, updatedAt: input.now })
     .where(openResumeReceipt(input.sessionId));
   await recordStatus(tx, {
     sessionId: input.sessionId,
     phase: "failed",
     extra: {
       admission_state: "recovery_required",
-      resume_failed: input.error,
+      resume_failed: error,
     },
     turnRowId: null,
     now: input.now,

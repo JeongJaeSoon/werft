@@ -1,5 +1,12 @@
 import type { StructuredLogger } from "@werft-ai/observability";
-import { GitHubCallError } from "@werft-ai/platform";
+import {
+  ForgeCredentialError,
+  GitHubCallError,
+  GitHubGateError,
+  githubFailureOf,
+  unansweredStatus,
+} from "@werft-ai/platform";
+import { githubReason } from "./github-reason.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 
 export const statusOf = (error: unknown): number | undefined =>
@@ -20,7 +27,9 @@ export function onceFailure(
   error: unknown,
   /** GitHub's words, for a request that carries no caller value. */
   said: string | null = null,
-): GitHubCallError {
+): GitHubCallError | GitHubGateError {
+  // Refused before it was sent: not GitHub's answer.
+  if (error instanceof GitHubGateError) return error;
   const status = statusOf(error) ?? null;
   const requestId = requestIdOf(error);
   logger?.warn("GitHub request failed", {
@@ -42,3 +51,46 @@ export function onceFailure(
     said,
   );
 }
+
+// The status, the error's class and GitHub's reason (githubReason), never the
+// error itself: an octokit error carries the request, whose headers hold the
+// JWT or the token.
+export function failure(
+  logger: Pick<StructuredLogger, "warn"> | undefined,
+  what: string,
+  cause: unknown,
+  writes = false,
+): ForgeCredentialError | GitHubGateError {
+  if (
+    cause instanceof ForgeCredentialError ||
+    cause instanceof GitHubGateError
+  ) {
+    return cause;
+  }
+  const status = statusOf(cause);
+  const error = cause instanceof Error ? cause.name : "response";
+  logger?.warn("GitHub request failed", {
+    request: what,
+    ...(status === undefined ? {} : { status }),
+    error,
+    ...githubReason(cause),
+  });
+  return new ForgeCredentialError(
+    `GitHub ${what} failed${status === undefined ? ` (${error})` : ` (${status})`}`,
+    null,
+    mayMend(what, cause),
+    false,
+    writes && unansweredStatus(status),
+  );
+}
+
+const mayMend = (what: string, cause: unknown): boolean =>
+  githubFailureOf(
+    new GitHubCallError(
+      what,
+      statusOf(cause) ?? null,
+      null,
+      null,
+      githubRetryAt(cause, new Date()),
+    ),
+  ).kind !== "permanent";

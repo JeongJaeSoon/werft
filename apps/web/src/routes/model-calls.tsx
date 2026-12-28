@@ -52,6 +52,7 @@ import {
   cn,
   EmptyState,
   Link as FileLink,
+  Input,
   linkVariants,
   PHONE_QUERY,
   SegmentedControl,
@@ -65,17 +66,24 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useFiguresDetailed } from "../components/figures-detailed.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { useOpened } from "../components/window-steps.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
   DEFAULT_PERIOD,
+  dayAround,
+  dayOfRange,
+  dayRange,
+  dayText,
   filtersOf,
   type ModelCallsSearch,
   modelCallsSearch,
   PERIOD_NAMES,
   picksOf,
   rangeQuery,
+  searchOfCall,
   searchOfPicks,
+  searchOfPlace,
 } from "./model-calls-search.ts";
 
 const STALE_MS = 60_000;
@@ -89,6 +97,16 @@ const WIDER: Partial<Record<ModelCallPeriodName, ModelCallPeriodName>> = {
   "24h": "7d",
   "7d": "30d",
 };
+
+type FindMore = { cursor?: string; from?: string; to?: string };
+/** `day`: the one its calls were looked for in. */
+type Found = ModelCallFindResponse & { day?: string };
+
+const NO_RANGE = { from: undefined, to: undefined };
+
+/** Old calls are counted a day at a time, and an address asked for more. */
+const isOverADay = (error: Error) =>
+  error instanceof ApiError && reasonCode(error) === "moved_calls_over_a_day";
 
 function fileAddress(query: Record<string, string | readonly string[]>) {
   const params = new URLSearchParams();
@@ -113,22 +131,33 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
   const read = { retry: false, staleTime: STALE_MS } as const;
   const shape = pastedAs(picks.text);
   const findQuery = { number: picks.text, limit };
+  const day = dayAround(range);
   const find = useInfiniteQuery({
     ...read,
-    queryKey: key("find", findQuery),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/usage/model-calls/find", {
-          params: {
-            query: {
-              ...findQuery,
-              ...(pageParam ? { cursor: pageParam } : {}),
-            },
+    queryKey: key("find", findQuery, day?.from),
+    queryFn: async ({ pageParam }): Promise<Found> => {
+      const ask = (more: FindMore) =>
+        unwrap(
+          client.GET("/v1/usage/model-calls/find", {
+            params: { query: { ...findQuery, ...more } },
+          }),
+        ) as Promise<ModelCallFindResponse>;
+      const told = await ask(pageParam);
+      // Of any time first. What was moved and is not found so is of a day.
+      return day !== undefined &&
+        told.moved_through !== undefined &&
+        dayText(day.from) <= told.moved_through
+        ? { ...(await ask(rangeQuery(day))), day: dayText(day.from) }
+        : told;
+    },
+    initialPageParam: {} as FindMore,
+    getNextPageParam: (last, [first]): FindMore | undefined =>
+      last.next_cursor === null
+        ? undefined
+        : {
+            cursor: last.next_cursor,
+            ...(first?.day !== undefined && rangeQuery(day)),
           },
-        }),
-      ) as Promise<ModelCallFindResponse>,
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: shape === "number" || shape === "short",
   });
   // A short one that no call has is looked for in the names instead.
@@ -151,6 +180,12 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
   // part is read beside it.
   const whole = useQuery(summary(undefined));
   const part = useQuery({ ...summary(range), enabled: range !== undefined });
+  // A part from before the period is drawn in its own day.
+  const before =
+    range && whole.data && range.to <= Date.parse(whole.data.period.since)
+      ? (day ?? range)
+      : undefined;
+  const old = useQuery({ ...summary(before), enabled: before !== undefined });
   const picked = { ...base, ...filters, ...rangeQuery(range) };
   const duration = useQuery({
     ...read,
@@ -173,7 +208,6 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
           params: { query: stateQuery },
         }),
       ) as Promise<ModelCallConnectionsResponse>,
-    placeholderData: keepPreviousData,
   });
   const { result: _, ...others } = filters;
   const busyQuery = { ...base, ...others };
@@ -206,11 +240,14 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
   });
   const detail = useQuery({
     ...read,
-    queryKey: key("detail", search.call),
+    queryKey: key("detail", search.call, search.on),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/model-calls/{id}", {
-          params: { path: { id: search.call ?? "" } },
+          params: {
+            path: { id: search.call ?? "" },
+            query: rangeQuery(dayRange(search.on)),
+          },
         }),
       ) as Promise<ModelCallDetailResponse>,
     enabled: search.call !== undefined,
@@ -225,7 +262,8 @@ function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
     noNumber: shape === "short" && find.data?.pages[0]?.found === null,
     limit,
     query: picked,
-    whole,
+    before,
+    whole: before ? old : whole,
     /** The figures of what is listed. */
     shown: range === undefined ? whole : part,
     duration,
@@ -252,11 +290,12 @@ export function OperationsModelCallsScreen() {
   const scope = search.scope ?? (admin ? "installation" : "me");
   const [detailed, setDetailed] = useFiguresDetailed();
   const reads = useCalls(search, scope === "installation", detailed);
-  const { period, picks, pasted, whole, shown, connections, busy } = reads;
+  const { period, picks, pasted, whole, before, shown, connections, busy } =
+    reads;
   const { range } = picks;
   const roomy = useMediaQuery(APP_NAV_ROOMY, true);
   // Beside the list the filters are there until folded; over it, once asked.
-  const [folded, setFolded] = useState(false);
+  const [isFolded, setFolded] = useState(false);
   const [sheet, setSheet] = useState(false);
 
   const go = (next: Partial<ModelCallsSearch>, replace = true) =>
@@ -268,19 +307,23 @@ export function OperationsModelCallsScreen() {
     });
   const setPicks = (next: CallPicks) => go(searchOfPicks(next));
   const setPeriod = (next: ModelCallPeriodName) =>
-    go({ period: next, from: undefined, to: undefined });
+    go({ period: next, ...NO_RANGE });
   const phone = useMediaQuery(PHONE_QUERY, false);
   const opened = useOpened("call");
-  const open = (call: string) =>
-    phone ? opened.show(call) : go({ call }, search.call !== undefined);
-  const close = () => (phone ? opened.setOpen(false) : go({ call: undefined }));
+  const open = (call: ModelCall) => {
+    const { call: id, on } = searchOfCall(call);
+    if (phone) opened.show(id, { on });
+    else go({ call: id, on }, search.call !== undefined);
+  };
+  const close = () =>
+    phone ? opened.setOpen(false) : go({ call: undefined, on: undefined });
 
   const answer = whole.data;
   const now = answer ? Date.parse(answer.refreshed_at) : Date.now();
   const recordedSince = answer?.recorded_since
     ? Date.parse(answer.recorded_since)
     : undefined;
-  const bars = answer && barsOf(answer.buckets);
+  const bars = answer && barsOf(answer);
   // Another period's or filter's figures are not shown as this one's.
   const figures =
     shown.data && !shown.isPlaceholderData ? figuresOf(shown.data) : undefined;
@@ -294,13 +337,20 @@ export function OperationsModelCallsScreen() {
   const items: readonly ModelCall[] | undefined = (
     byNumber ? reads.find.data?.pages : reads.list.data?.pages
   )?.flatMap((page) => page.items);
-  const found = reads.find.data?.pages[0]?.found;
+  const answered = reads.find.data?.pages[0];
+  const found = answered?.found;
+  // A page may have none of the calls and another after it: that is read too.
+  const { hasNextPage, isFetching, fetchNextPage, error: pagesError } = pages;
+  const isLooking = items?.length === 0 && hasNextPage && !pagesError;
+  useEffect(() => {
+    if (isLooking && !isFetching) void fetchNextPage();
+  }, [isLooking, isFetching, fetchNextPage]);
   const at = items?.findIndex(({ id }) => id === search.call) ?? -1;
   const listTotal = byNumber ? undefined : total;
 
   // Enter opens the one call a number names, once it is found.
   const entered = useRef("");
-  const only = pasted === "number" && items?.length === 1 ? items[0]?.id : null;
+  const only = pasted === "number" && items?.length === 1 ? items[0] : null;
   const openOnly = () => {
     if (!only || entered.current !== picks.text) return;
     entered.current = "";
@@ -308,9 +358,14 @@ export function OperationsModelCallsScreen() {
   };
   useEffect(openOnly);
 
-  const failure = (error: Error, retry: () => unknown) => (
-    <LoadFailure error={error} onRetry={() => void retry()} />
-  );
+  const overADay = shown.error && isOverADay(shown.error) && shown.error;
+  const folded = isFolded || Boolean(overADay);
+  const failure = (error: Error, retry: () => unknown) =>
+    isOverADay(error) ? (
+      <EmptyState size="sm" title={m.oneDayOnly} />
+    ) : (
+      <LoadFailure error={error} onRetry={() => void retry()} />
+    );
   const empty = (
     title: string,
     action?: { words: string; go: () => void },
@@ -348,9 +403,16 @@ export function OperationsModelCallsScreen() {
   const instead = (): ReactNode => {
     if (pasted === "trace") return empty(m.notByTrace, clearNumber);
     if (pages.error) return failure(pages.error, pages.refetch);
-    if (items === undefined || items.length > 0) return undefined;
+    if (items === undefined || items.length > 0 || isLooking) return undefined;
     if (byNumber || reads.noNumber) {
-      return empty(m.noneWithNumber, clearNumber, m.noneWithNumberNote);
+      const through = answered?.moved_through;
+      const needsDay =
+        through && m.numberNeedsDay(dateWords(Date.parse(through), locale));
+      return empty(
+        m.noneWithNumber,
+        clearNumber,
+        [m.noneWithNumberNote, needsDay].filter(Boolean).join(" "),
+      );
     }
     // The period's count is of the text and the place alone where there is one.
     if (answer?.period_call_count !== 0 || picks.text || picks.place) {
@@ -360,6 +422,7 @@ export function OperationsModelCallsScreen() {
         emptyGap ? m.channelsUnconfirmed : undefined,
       );
     }
+    if (before) return empty(m.nonePeriod, undefined, sinceNote);
     const wider = WIDER[period];
     return empty(
       m.idle(m.periods[period]),
@@ -372,7 +435,14 @@ export function OperationsModelCallsScreen() {
   };
   const notes = byNumber
     ? found
-      ? [m.foundBy(m.numberOf[found])]
+      ? [
+          answered.day === undefined
+            ? m.foundBy(m.numberOf[found])
+            : m.foundOn(
+                dateWords(Date.parse(answered.day), locale),
+                m.numberOf[found],
+              ),
+        ]
       : []
     : [
         ...(answer && total !== undefined && total < answer.period_call_count
@@ -417,7 +487,7 @@ export function OperationsModelCallsScreen() {
         <SegmentedControl
           size="sm"
           aria-label={m.period}
-          value={period}
+          value={before ? "" : period}
           onValueChange={(value) => setPeriod(value as ModelCallPeriodName)}
         >
           {PERIOD_NAMES.map((name) => (
@@ -426,6 +496,17 @@ export function OperationsModelCallsScreen() {
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
+        <DayField
+          label={m.oneDay}
+          day={dayOfRange(before ?? range) ?? ""}
+          first={
+            recordedSince === undefined ? undefined : dayText(recordedSince)
+          }
+          last={dayText(now)}
+          onDay={(day) =>
+            go({ period: "30d", ...NO_RANGE, ...rangeQuery(dayRange(day)) })
+          }
+        />
         {answer ? (
           <span className="ml-auto whitespace-nowrap text-caption text-subtle-foreground max-md:ml-0 max-md:w-full">
             {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
@@ -455,11 +536,11 @@ export function OperationsModelCallsScreen() {
                 })
               : []
           }
-          range={range}
+          range={dayOfRange(before) && dayOfRange(range) ? undefined : range}
           onRangeChange={(next) =>
             setPicks({
               ...picks,
-              range: next && { from: next.from, to: next.to },
+              range: next ? { from: next.from, to: next.to } : before,
             })
           }
           recordedSince={recordedSince}
@@ -483,43 +564,48 @@ export function OperationsModelCallsScreen() {
           }
         />
       </div>
-      <CallSummary
-        shown={figures}
-        tookP50Ms={
-          // One that cannot be read leaves its place empty, as "—".
-          reads.duration.error ? null : reads.duration.data?.p50_ms
-        }
-        detailed={detailed}
-        onDetailedChange={setDetailed}
-        results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
-        onView={(view) => go({ view })}
-        onFailed={
-          quickOf(picks.result) === "failed"
-            ? undefined
-            : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
-        }
-        error={
-          shown.error ? (
-            whole.error ? (
-              // Told of in the graph, which is the same read.
-              <></>
-            ) : (
-              failure(shown.error, shown.refetch)
-            )
-          ) : undefined
-        }
-        connections={connections.data?.connections}
-        connectionsError={
-          connections.error
-            ? failure(connections.error, connections.refetch)
-            : undefined
-        }
-        picked={picks.connection}
-        onPick={(connection) =>
-          setPicks(toggled(picks, "connection", connection))
-        }
-        now={now}
-      />
+      {overADay ? (
+        // Told of in the graph too, where that is the same read.
+        !whole.error && failure(overADay, shown.refetch)
+      ) : (
+        <CallSummary
+          shown={figures}
+          tookP50Ms={
+            // One that cannot be read leaves its place empty, as "—".
+            reads.duration.error ? null : reads.duration.data?.p50_ms
+          }
+          detailed={detailed}
+          onDetailedChange={setDetailed}
+          results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
+          onView={(view) => go({ view })}
+          onFailed={
+            quickOf(picks.result) === "failed"
+              ? undefined
+              : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
+          }
+          error={
+            shown.error ? (
+              whole.error ? (
+                // Told of in the graph, which is the same read.
+                <></>
+              ) : (
+                failure(shown.error, shown.refetch)
+              )
+            ) : undefined
+          }
+          connections={connections.data?.connections}
+          connectionsError={
+            connections.error
+              ? failure(connections.error, connections.refetch)
+              : undefined
+          }
+          picked={picks.connection}
+          onPick={(connection) =>
+            setPicks(toggled(picks, "connection", connection))
+          }
+          now={now}
+        />
+      )}
       <section aria-label={m.list} className={CALL_CARD}>
         <h2 className="m-0 mb-3 font-semibold text-control leading-5">
           {m.list}
@@ -587,11 +673,11 @@ export function OperationsModelCallsScreen() {
             )}
           >
             <CallList
-              calls={items}
+              calls={isLooking ? undefined : items}
               total={listTotal}
               notes={notes}
               opened={search.call}
-              onOpen={(call) => open(call.id)}
+              onOpen={open}
               hasMore={pages.hasNextPage}
               loadingMore={pages.isFetchingNextPage}
               onLoadMore={() => void pages.fetchNextPage()}
@@ -620,33 +706,26 @@ export function OperationsModelCallsScreen() {
         reads={reads}
         admin={admin}
         scope={admin ? scope : "me"}
-        call={search.call}
+        search={search}
         place={
           at < 0 || items === undefined
             ? null
             : { nth: at + 1, total: listTotal ?? items.length }
         }
-        above={items?.[at - 1]?.id}
-        below={at < 0 ? undefined : items?.[at + 1]?.id}
+        above={items?.[at - 1]}
+        below={at < 0 ? undefined : items?.[at + 1]}
         onOpen={open}
         onClose={close}
         onOnly={(call) =>
           go({
-            ...searchOfPicks({
-              ...NO_PICKS,
-              place:
-                call.session_id !== null
-                  ? { kind: "session", id: call.session_id }
-                  : call.conversation_id !== null
-                    ? { kind: "conversation", id: call.conversation_id }
-                    : undefined,
-            }),
             // One found by its number may be from before the period.
             ...(answer &&
             Date.parse(call.ended_at) < Date.parse(answer.period.since)
               ? { period: "30d" }
               : {}),
+            ...searchOfPlace(call, now),
             call: undefined,
+            on: undefined,
           })
         }
       />
@@ -654,11 +733,51 @@ export function OperationsModelCallsScreen() {
   );
 }
 
+/** A day (YYYY-MM-DD) to look at alone, or "" for none. */
+function DayField({
+  label,
+  day,
+  first,
+  last,
+  onDay,
+}: {
+  readonly label: string;
+  readonly day: string;
+  readonly first: string | undefined;
+  readonly last: string;
+  readonly onDay: (day: string) => void;
+}) {
+  const [typed, setTyped] = useState(day);
+  const [told, setTold] = useState(day);
+  // Set or taken back by the address, from outside.
+  if (told !== day) {
+    setTold(day);
+    setTyped(day);
+  }
+  return (
+    <Input
+      type="date"
+      aria-label={label}
+      title={label}
+      value={typed}
+      min={first}
+      max={last}
+      className="h-7 w-auto px-2 text-caption"
+      onChange={({ currentTarget: { value } }) => {
+        setTyped(value);
+        // A year is typed a figure at a time: 0002 comes before 2026.
+        const isDay = value >= (first ?? "") && value <= last;
+        if ((isDay || value === "") && value !== day) onDay(value);
+      }}
+    />
+  );
+}
+
 function OpenCall({
   reads: { detail },
   admin,
   scope,
-  call,
+  search: { call, on },
   place,
   above,
   below,
@@ -670,11 +789,11 @@ function OpenCall({
   readonly admin: boolean;
   /** What the tool activity tab opens on. */
   readonly scope: UsageSummaryScope;
-  readonly call: string | undefined;
+  readonly search: Pick<ModelCallsSearch, "call" | "on">;
   readonly place: { readonly nth: number; readonly total: number } | null;
-  readonly above: string | undefined;
-  readonly below: string | undefined;
-  readonly onOpen: (id: string) => void;
+  readonly above: ModelCall | undefined;
+  readonly below: ModelCall | undefined;
+  readonly onOpen: (call: ModelCall) => void;
   readonly onClose: () => void;
   readonly onOnly: (call: ModelCall) => void;
 }) {
@@ -703,7 +822,7 @@ function OpenCall({
       below={below === undefined ? undefined : () => onOpen(below)}
       onOpen={onOpen}
       onOnly={onOnly}
-      link={`${window.location.origin}/operations/model-calls?call=${encodeURIComponent(call ?? "")}`}
+      link={`${window.location.origin}/operations/model-calls?${new URLSearchParams({ call: call ?? "", ...(on && { on }) })}`}
       logLink={
         agent ? (
           <Link

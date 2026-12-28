@@ -622,7 +622,7 @@ export const createPostgresPushLooks = (db: Database) =>
   createPushLooksWith(db, tellPullRequestFound);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, sessionHeld);
+  createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -1176,14 +1176,17 @@ export {
   githubPackagesSection,
   repositoriesSection,
 } from "./github/setting-section.ts";
+export { archiveModelCalls } from "./limits/model-call-archives.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
+export type {
+  ArchivedObjectSource,
+  ArchiveObjectStore,
+} from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
 export {
-  type ArchivedEventSource,
-  type ArchiveObjectStore,
   archiveSessionEvents,
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";
@@ -1287,6 +1290,7 @@ export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
+export { createPostgresMemberCheckStore } from "./surface/slack-member-checks.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";

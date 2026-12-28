@@ -1182,6 +1182,7 @@ describe("API connections as stored", () => {
     // The names a repository file may not set: by name, by prefix and an
     // engine's settings.
     for (const name of [
+      "OTEL_EXPORTER_OTLP_HEADERS",
       "EDITOR",
       "NPM_CONFIG_REGISTRY",
       "DISABLE_PROMPT_CACHING_HAIKU",

@@ -1,0 +1,1 @@
+ALTER TABLE "channel_summary_lines" ADD COLUMN "posts_only" boolean DEFAULT false NOT NULL;

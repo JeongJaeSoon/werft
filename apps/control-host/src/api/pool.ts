@@ -74,7 +74,7 @@ export async function sizeApiPool(
   );
 }
 
-/** With `tracer`, each statement run under a request span draws a span. */
+/** With `tracer`, the statements run under a request span are told on it (`traceQueries`). */
 export function createApiPool(
   connectionString: string,
   logger: StructuredLogger,

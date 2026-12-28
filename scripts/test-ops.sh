@@ -1601,8 +1601,11 @@ init_config() {
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  # Registered before the file is there: a signal while mktemp runs is taken
+  # as soon as the name is set.
+  INIT_TMP=""
+  CLEANUPS+=('[ -z "$INIT_TMP" ] || rm -f "$INIT_TMP"')
   INIT_TMP="$(mktemp "${dir}/.test-ops-init.XXXXXX")" || die "init-config: cannot create a file in $dir"
-  CLEANUPS+=('rm -f "$INIT_TMP"')
   # Each value replaces the first line, set or commented out, of its name;
   # one the example lacks goes at the end.
   INIT_VALUES="$(printf '%s\n' "${values[@]}")" awk '

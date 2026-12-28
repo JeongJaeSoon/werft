@@ -229,7 +229,7 @@ lease（`5` 分）内に使用量報告がない呼び出しは、いくら使�
 
 セッションルール「監査記録のコピーをファイル保存先に置く」（既定はオフ）をオンにすると、reconciler がこの設置のすべてのワークスペースの監査行を checkpoint bucket の `audit-log/` の下にコピーします。会社の SIEM はこのオブジェクトを読みます。Werft が SIEM へ直接送ることはありません。object store をオフにした設置ではオンにできません。
 
-- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前の行も対象です。オフの間の行は、再びオンにするとコピーします。秘密の値は隠します。会話の内容はこれらの表にありません。
+- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前の行も対象です。オフの間の行は、再びオンにするとコピーします。秘密の値は隠します。会話の内容はこれらの表にありません。`receipts` の行は保存されたとおりにコピーし、アドレスからはログイン情報とクエリを除きます。
 - **DB の行はそのままです。** コピーしても DB から消さないため、DB とバックアップの大きさは減りません。
 - **確認できたものだけを完了とします。** オブジェクトを保存し、読み直して一致したときだけ完了と記録します。失敗したものは次の回に送り直します。そのため、同じ行が二つあることはあっても、欠けることはありません。
 - **ロックします。** 保護モードが `locked` なら、オブジェクト version に legal hold を付けます。消す必要があるときは、運用者がその version の legal hold を解除してから消します。checkpoint の整理とセッションの完全削除は `audit-log/` に触れません。bucket の期限 lifecycle も設けません。

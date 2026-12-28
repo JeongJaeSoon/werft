@@ -116,6 +116,9 @@ export const RECORDED: PullRequest = {
   receipt_id: receiptId(0),
 };
 
+/** What a merge of one the world made says of it. */
+export const SHOWN = { title: "t", opened_by: "werft[bot]" };
+
 export type ChangedFile = {
   filename: string;
   previousFilename?: string;
@@ -174,7 +177,11 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     /** GitHub's pull requests, by number. */
     pulls: new Map<
       number,
-      ForgePullRequest & { title: string; body: string }
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy?: string | null;
+      }
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
@@ -196,6 +203,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     ancestors: new Set<string>(),
     /** Every write and find fails; or the call of this name alone. */
     failing: false as boolean | string,
+    /** Whether that failure may pass by itself. */
+    mends: true,
     /** Whether what fails may have been done. */
     unanswered: false,
     readStatus: null as number | null,
@@ -220,12 +229,25 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         })
       | null,
     gateRefusal: options.gateRefusal ?? null,
+    /** The gate, asked again as a write is to be sent, stops it. */
+    stoppedAtSend: false,
+    /** What stops the session is an emergency stop. */
+    emergencyStopped: false,
   };
   const fail = (call: string) => {
+    if (world.stoppedAtSend && call !== "find") {
+      throw new GitHubGateError(
+        "session_stopped",
+        "gate-receipt",
+        undefined,
+        world.emergencyStopped,
+      );
+    }
     if (world.failing === true || world.failing === call) {
       throw new ForgeCredentialError(
         "GitHub call failed (502)",
         null,
+        world.mends,
         false,
         world.unanswered,
       );
@@ -237,7 +259,13 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     world.pulls.set(number, { ...pull, ...to });
   };
   const add = (
-    pull: Partial<ForgePullRequest & { title: string; body: string }> & {
+    pull: Partial<
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy: string | null;
+      }
+    > & {
       number: number;
     },
   ) => {
@@ -251,6 +279,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       closedAt: null,
       title: "t",
       body: "",
+      openedBy: "werft[bot]",
       ...pull,
     };
     world.pulls.set(pull.number, made);
@@ -460,6 +489,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     mergePullRequest: async ({ number, sha, method }) => {
       world.calls.push(`merge ${number} ${method}`);
       world.merges.push(`sent ${sha.slice(0, 1)}`);
+      if (world.stoppedAtSend) fail("merge");
       const done = world.onMerge?.();
       if (done !== undefined) return done;
       change(number, { state: "closed", mergedAt: "2026-11-08T00:00:00Z" });
@@ -506,6 +536,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
           world.gateRefusal,
           "gate-receipt",
           options.offIn,
+          world.emergencyStopped,
         );
       }
       return {

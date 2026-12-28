@@ -114,7 +114,6 @@ const DOCS_SLOW_TESTS = [
   "tests/backup-restore.test.ts",
   "tests/ci-services.test.ts",
   "tests/select-observe.test.ts",
-  "tests/test-ops.test.ts",
 ];
 
 export function docsSliceOf(path: string): DocsSlice {

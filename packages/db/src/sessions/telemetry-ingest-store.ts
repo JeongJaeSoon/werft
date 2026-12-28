@@ -1,5 +1,6 @@
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,6 +22,7 @@ export interface TelemetryAttemptRecord {
   executionId: string;
   executionGeneration: number;
   workspaceId: string | null;
+  agentId: string | null;
   /** True while the credential is live and the attempt still holds the session's fence. */
   held: boolean;
   /** How long ago the attempt stopped holding it, by the database clock; 0 while held. */
@@ -53,6 +55,7 @@ export function createPostgresTelemetryIngestStore(db: Database) {
           revokedAt: workerCredentials.revokedAt,
           expiresAt: workerCredentials.expiresAt,
           workspaceId: sessions.workspaceId,
+          agentId: agentIdOfRelease(sessions.agentReleaseId),
           sessionLeaseEpoch: sessions.leaseEpoch,
           sessionGeneration: sessions.executionGeneration,
           sessionAuthRevision: sessions.authRevision,
@@ -105,6 +108,7 @@ export function createPostgresTelemetryIngestStore(db: Database) {
         executionId: row.executionId,
         executionGeneration: row.executionGeneration,
         workspaceId: row.workspaceId,
+        agentId: row.agentId,
         held,
         lostForMs: Math.max(0, now - lostAt),
       };

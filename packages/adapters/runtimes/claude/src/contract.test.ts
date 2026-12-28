@@ -1440,6 +1440,21 @@ describe("gitEnvironment", () => {
     );
   });
 
+  test("the engine's own telemetry reaches the run's config and leaves the fingerprint as it is, so a session saved before it was turned on goes on after", () => {
+    const telemetry = {
+      endpoint: "http://127.0.0.1:4000/key",
+      signals: ["logs" as const],
+      includeContent: true,
+      metrics: null,
+    };
+    const sending = { ...start, config: { ...start.config, telemetry } };
+    expect(claudeStartConfig(sending, deps).telemetry).toEqual(telemetry);
+    expect(claudeStartConfig(start, deps)).not.toHaveProperty("telemetry");
+    expect(claudeRuntimeModule.fingerprint(sending)).toEqual(
+      claudeRuntimeModule.fingerprint(start),
+    );
+  });
+
   test("egressTrust reaches both bundles of the run's config and leaves the fingerprint as it is", () => {
     const egressTrust = {
       authorities: "/tenant/home/.werft/egress-trust/authorities.pem",

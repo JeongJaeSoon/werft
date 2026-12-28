@@ -472,8 +472,8 @@ describe("from a private channel to the last pull request", () => {
     forge.set(12, { head: "other", state: "open", mergedAt: null });
     expect(await close(withPulls)).toEqual({
       pull_requests: [
-        { number: 11, state: "closed" },
-        { number: 12, state: "open" },
+        { number: 11, state: "closed", url: urlOf(11) },
+        { number: 12, state: "open", retryable: false, url: urlOf(12) },
       ],
     });
     expect(await openNumbers(withPulls)).toEqual([12]);
@@ -667,7 +667,7 @@ describe("what an admin's close leaves for the refresher", () => {
     const held = forge.get(51);
     if (held) Object.assign(held, { state: "closed", mergedAt: new Date() });
     expect(await close(frozen)).toEqual({
-      pull_requests: [{ number: 51, state: "merged" }],
+      pull_requests: [{ number: 51, state: "merged", url: urlOf(51) }],
     });
     await refresh(frozen);
     const row = await outcomeOf(frozen);

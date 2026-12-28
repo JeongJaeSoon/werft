@@ -36,6 +36,22 @@ import {
 } from "./workspaces.ts";
 
 /**
+ * What keeps a Slack app from reading any channel's members, as far as Werft
+ * could tell; `unknown` when it could not. Never a claim about Slack itself.
+ */
+export const SLACK_MEMBER_CHECK_CAUSES = [
+  "unreachable",
+  "timeout",
+  "rate_limited",
+  "disconnected",
+  "credentials",
+  "missing_scope",
+  "unreadable",
+  "unknown",
+] as const;
+export type SlackMemberCheckCause = (typeof SLACK_MEMBER_CHECK_CAUSES)[number];
+
+/**
  * Cookie the web surface authenticates with: HttpOnly, Secure, SameSite=Lax.
  * The `__Host-` prefix makes browsers refuse it with a Domain attribute or a
  * Path other than `/`, so a sibling subdomain cannot plant a same-named
@@ -447,6 +463,33 @@ export const authMeResponseSchema = z
           )
           .exactOptional(),
         /**
+         * For an admin: the admins added in the last 14 days, newest first,
+         * but a role they changed, their own joining by an invite and those
+         * from before they were an admin. The console shows a notice from it.
+         * `by_name` is who changed the role or sent the invite, null for the
+         * server's operator. `own_invite` is an invite they sent; `you_by_…`
+         * is of themselves made an admin.
+         */
+        admins_added: z
+          .array(
+            z
+              .object({
+                at: z.iso.datetime(),
+                admin_name: displayNameSchema,
+                by_name: displayNameSchema.nullable(),
+                via: z.enum([
+                  "role_change",
+                  "invite",
+                  "own_invite",
+                  "operator",
+                  "you_by_role_change",
+                  "you_by_operator",
+                ]),
+              })
+              .strict(),
+          )
+          .exactOptional(),
+        /**
          * The login that sent this request. A notice of what was done with
          * the person's account is closed for one login alone.
          */
@@ -489,6 +532,20 @@ export const authMeResponseSchema = z
      * otherwise.
      */
     slack_account: z.enum(["unconfirmed", "unreadable"]).exactOptional(),
+    /**
+     * Why a Slack app of the workspace cannot tell who is in its channels,
+     * for as long as it cannot: the same for everyone with a linked account,
+     * whether or not a conversation is kept from them. `not_linked` in its
+     * place for a person with no account linked in the app's Slack team.
+     */
+    slack_channel_members: z
+      .object({
+        cause: z.enum([...SLACK_MEMBER_CHECK_CAUSES, "not_linked"]),
+        /** When Slack may be asked again; with `rate_limited` alone. */
+        check_again_at: z.iso.datetime().exactOptional(),
+      })
+      .strict()
+      .exactOptional(),
   })
   .strict()
   .superRefine((response, ctx) => {

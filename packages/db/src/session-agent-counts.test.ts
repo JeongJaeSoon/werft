@@ -13,6 +13,7 @@ import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { agentSummaries } from "./agents/agent-summaries.ts";
 import {
   createPostgresSessionFleet,
   createPostgresSessionReader,
@@ -301,6 +302,9 @@ test("the counts, the fleet's figures and the timeline are read with JIT off, an
   expect(readWith.splice(0)).toEqual(["off"]);
   await fleet.agentFleet(ws, [known.id], viewer);
   expect(readWith.splice(0)).toEqual(["off", "off", "off"]);
+  // The live counts and the parked ones; the small reads beside them stay out.
+  await agentSummaries(through, ws, [known.id], viewer);
+  expect(readWith.splice(0)).toEqual(["off", "off"]);
   await createPostgresTimelineStore(through).sessionEvents({
     workspaceId: ws,
     since: new Date(0).toISOString(),
@@ -380,6 +384,16 @@ test("each figure is the length of the list it opens, for readers of different r
       ).toBe(ids.length);
       lists[status] = ids.length;
     }
+    const card = (
+      await agentSummaries(db, ws, [known.id], viewerOf(userId))
+    ).get(known.id);
+    const row = agents.find(({ agent }) => agent?.id === known.id)?.sessions;
+    // Outside the team that manages the agent there is no card at all.
+    expect([card?.running_count, card?.needs_input_count]).toEqual(
+      userId === colleague
+        ? [undefined, undefined]
+        : [row?.running, row?.needs_input],
+    );
     return lists;
   };
   expect(await listed(member, "idle")).toEqual(expect.arrayContaining(lost));

@@ -39,6 +39,7 @@ import {
   type ParkedApproval,
   type RuntimeEvent,
   type RuntimeStart,
+  type TelemetryExport,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
@@ -58,6 +59,7 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
 import type { TurnLimit } from "./turn-limits.ts";
@@ -102,6 +104,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   shellEnvironment?: Readonly<Record<string, string>>;
   /** The claim's egress trace ID for the engine's proxy variables. */
   egressTraceId?: string;
+  /** What the engine is to write about itself, and where to. */
+  telemetry?: TelemetryExport;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**
@@ -198,6 +202,8 @@ export type WorkerHostOptions = {
   /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */
   approvalCheckpointMs?: number;
   telemetry?: TelemetryFactory;
+  /** Where the engine's own data goes on from; absent, it sends none. */
+  engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold">;
   /** Hands the claim's commit author and trailers to the image's git config and hook. */
   gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
   /**

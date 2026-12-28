@@ -1,6 +1,8 @@
 import {
+  isChannelThread,
   type McpAskChoice,
   SLACK_INTERACTION_ACTIONS,
+  SLACK_OWN_ACCOUNT_MESSAGES,
   type SlackNoticeMessage,
   type SlackOwnAccountWord,
   slackAccountDocsUrl,
@@ -46,6 +48,21 @@ const HOW: Readonly<Record<McpAskCardKind, SlackOwnAccountWord>> = {
   connect: "needsHow",
 };
 
+const isOwnAccountWord = (word: string): word is SlackOwnAccountWord =>
+  word in SLACK_OWN_ACCOUNT_MESSAGES.en;
+
+/**
+ * The word as it is said at `threadTs`: a code channel is called a channel,
+ * where one of the words names the place.
+ */
+export function ownAccountWordAt(
+  threadTs: string,
+  word: SlackOwnAccountWord,
+): SlackOwnAccountWord {
+  const there = `${word}InChannel`;
+  return isChannelThread(threadTs) && isOwnAccountWord(there) ? there : word;
+}
+
 /** The choices the card offers, in the order it shows them. */
 export const mcpAskOffered = (kind: McpAskCardKind): McpAskChoice[] =>
   kind === "connect"
@@ -60,6 +77,8 @@ export function slackMcpAskCard(input: {
   askId: string;
   requesterSlackUserId: string;
   serverName: string;
+  /** Where the card is shown. */
+  threadTs: string;
   kind: McpAskCardKind;
   /** Where they connect the server; a card with no safe one has no button. */
   connectUrl?: string;
@@ -70,12 +89,10 @@ export function slackMcpAskCard(input: {
     server: escapeMrkdwn(input.serverName),
     docs: slackAccountDocsUrl(locale),
   };
-  const head = slackOwnAccountText(
-    locale,
-    kind === "connect" ? "needs" : "head",
-    said,
-  );
-  const how = slackOwnAccountText(locale, HOW[kind], said);
+  const say = (word: SlackOwnAccountWord) =>
+    slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
+  const head = say(kind === "connect" ? "needs" : "head");
+  const how = say(HOW[kind]);
   const connect =
     kind === "connect" &&
     input.connectUrl !== undefined &&

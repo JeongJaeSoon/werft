@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import {
   THREAD_POST_REQUEST_TOOL,
   type ThreadPostHold,
@@ -53,6 +54,7 @@ const cardOf = (
 ) => {
   const card = slackThreadPostCard(prompt, {
     locale: "ko",
+    threadTs: "1700000000.000100",
     hold: "sensitive",
     linkUrl: WEB,
     guard,
@@ -113,6 +115,22 @@ describe("the card of a call of the post tool", () => {
       const card = cardOf(asked({ text: "The summary." }), { hold });
       expect(card.text).toBe(`이 답을 스레드에 올릴까요?\n${why}`);
       expect(JSON.stringify(card)).not.toContain(REASON);
+    },
+  );
+
+  test.each([
+    ["ko", "이 답을 채널에 올릴까요?", "채널에 올리기"],
+    ["en", "Post this answer to the channel?", "Post to channel"],
+    ["ja", "この回答をチャンネルに投稿しますか？", "チャンネルに投稿"],
+  ] as const)(
+    "asks to post to the channel in a code channel (%s)",
+    (locale, question, post) => {
+      const { text, elements } = cardOf(asked({ text: "x" }), {
+        locale,
+        threadTs: SLACK_CHANNEL_THREAD_TS,
+      });
+      expect(text).toStartWith(`${question}\n`);
+      expect(elements[0]).toMatchObject({ text: { text: post } });
     },
   );
 
@@ -229,6 +247,7 @@ describe("the card of a call of the post tool", () => {
   test("is the post tool's alone: any other request keeps its own card", () => {
     const options = {
       locale: "ko",
+      threadTs: "1700000000.000100",
       hold: "sensitive",
       linkUrl: WEB,
       guard,

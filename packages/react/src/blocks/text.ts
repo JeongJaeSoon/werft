@@ -25,6 +25,8 @@ export const inputNamesOf = (t: BlockText): InputViewNames => ({
   tool: t("session.input.tool"),
   change: t("session.input.change"),
   reason: t("session.input.reason"),
+  title: t("session.input.title"),
+  openedBy: t("session.input.openedBy"),
   folder: {
     label: t("session.input.folder"),
     root: t("session.input.folderRoot"),

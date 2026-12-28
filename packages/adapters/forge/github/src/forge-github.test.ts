@@ -1110,6 +1110,7 @@ describe("the App registered in the console", () => {
       new ForgeCredentialError(
         "GitHub App is not installed on acme/absent",
         null,
+        false,
         true,
       ),
     );

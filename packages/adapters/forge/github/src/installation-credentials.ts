@@ -53,6 +53,7 @@ export function createInstallationCredentials(deps: {
       throw new ForgeCredentialError(
         "GitHub installation is suspended",
         null,
+        false,
         true,
       );
     }
@@ -82,6 +83,7 @@ export function createInstallationCredentials(deps: {
           throw new ForgeCredentialError(
             `GitHub App is not installed on ${repo.owner}/${repo.name}`,
             null,
+            false,
             true,
           );
         }
