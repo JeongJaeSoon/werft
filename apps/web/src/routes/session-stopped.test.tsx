@@ -393,6 +393,62 @@ describe("a session cut off after its last save", () => {
   });
 });
 
+describe("a message that waits for the work before it to be saved", () => {
+  const waiting = (
+    waits: boolean,
+    actions: SessionDetail["available_actions"],
+  ) =>
+    session({
+      admission_state: "active",
+      status: "queued",
+      queued_turn_count: 1,
+      attention: null,
+      stopped_before_answer: null,
+      start_fresh_available: false,
+      available_actions: actions,
+      durability: {
+        ...session().durability,
+        checkpoint_pending_reason: "publish_failed",
+        checkpoint_pending_cause: {
+          kind: "submodule_unpushed",
+          path: "vendor/lib",
+        },
+        next_turn_waits_for_save: waits,
+      },
+    });
+  const note = () =>
+    document.querySelector<HTMLElement>("[data-slot=session-waits-for-save]")
+      ?.textContent ?? null;
+
+  test.each([
+    [["message", "restart"], true],
+    [["message"], false],
+  ] as const)(
+    "says over the field that it was received and why it waits (%p)",
+    async (actions, restarts) => {
+      show(waiting(true, [...actions]));
+      await waitFor(() =>
+        expect(note()).toStartWith(
+          "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
+        ),
+      );
+      expect(note()?.includes("[새로 시작]")).toBe(restarts);
+      expect(note()?.includes("사라질 수 있고")).toBe(restarts);
+      expect(field()?.disabled).toBe(false);
+      // The agent takes no word on it meanwhile: none is asked for.
+      expect(document.body.textContent).not.toContain("vendor/lib");
+    },
+  );
+
+  test("says nothing of it while none waits, and why it is not saved instead", async () => {
+    show(waiting(false, ["message", "restart"]));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("vendor/lib"),
+    );
+    expect(note()).toBeNull();
+  });
+});
+
 describe("the controls a session is shown", () => {
   test("only what the server lists is drawn", async () => {
     show(

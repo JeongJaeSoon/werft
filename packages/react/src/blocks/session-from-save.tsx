@@ -100,6 +100,34 @@ export function FromSaveNote({
   );
 }
 
+/**
+ * Over the composer while a message waits until the work before it is saved.
+ * `restarts`: the viewer has the button that starts over without waiting.
+ */
+export function WaitsForSaveNote({ restarts }: { readonly restarts: boolean }) {
+  const { t, locale } = useBlockText();
+  return (
+    <Text
+      as="div"
+      variant="meta"
+      role="status"
+      data-slot="session-waits-for-save"
+      className="px-1 pb-3 [overflow-wrap:anywhere]"
+    >
+      {[
+        t("session.waitsForSave"),
+        ...(restarts
+          ? [
+              t("session.waitsForSave.restart", {
+                restart: t("session.control.restart"),
+              }),
+            ]
+          : []),
+      ].join(locale === "ja" ? "" : " ")}
+    </Text>
+  );
+}
+
 /** The button that goes on from a cut-off turn, and what to know of it. */
 export function CutTurnGoOn({
   workerGone,

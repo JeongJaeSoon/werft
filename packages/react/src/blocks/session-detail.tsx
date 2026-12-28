@@ -100,7 +100,11 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
-import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
+import {
+  FromSaveNote,
+  savesGoneOnFrom,
+  WaitsForSaveNote,
+} from "./session-from-save.tsx";
 import { isByAgent } from "./session-handoff-lines.ts";
 import {
   goesOn,
@@ -951,6 +955,14 @@ export function SessionDetail({
               handedOver={handedOver}
             />
           ) : null}
+          {detail.durability.next_turn_waits_for_save && foot !== null ? (
+            <WaitsForSaveNote
+              restarts={
+                !onlyViews &&
+                detail.available_actions?.includes("restart") === true
+              }
+            />
+          ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
@@ -1403,14 +1415,19 @@ function Cost({
 
 /**
  * A running session whose workspace the worker could not checkpoint keeps
- * its worker until a checkpoint lands (the Slack thread is told once).
+ * its worker until a checkpoint lands (the Slack thread is told once). While
+ * a message waits for that, the agent takes no word on what to do about it:
+ * `WaitsForSaveNote` says so instead.
  */
 function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
   const { t } = useBlockText();
-  const { checkpoint_pending_reason: reason, checkpoint_pending_cause: cause } =
-    session.durability;
+  const {
+    checkpoint_pending_reason: reason,
+    checkpoint_pending_cause: cause,
+    next_turn_waits_for_save: waited,
+  } = session.durability;
   const block =
-    session.admission_state === "active"
+    session.admission_state === "active" && waited !== true
       ? saveBlockOf(reason, cause ?? null)
       : null;
   if (block === null) return null;
