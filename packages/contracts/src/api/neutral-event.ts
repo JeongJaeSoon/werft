@@ -203,12 +203,16 @@ export type UnsavedLeftFor = (typeof UNSAVED_LEFT_FOR)[number];
 /**
  * What an `unsaved_work_dropped` event says: when the checkpoint the session
  * goes on from was saved, null for a session never saved, and why its worker
- * went; an event older than `left_for` is of saves that kept failing. Null
- * for anything else.
+ * went; an event older than `left_for` is of saves that kept failing.
+ * `repository` is whether the session had one to commit and push to: one that
+ * had none says so, and an event older than the field reads as one that had.
+ * Null for anything else.
  */
-export function unsavedWorkOf(
-  data: unknown,
-): { savedAt: string | null; leftFor: UnsavedLeftFor } | null {
+export function unsavedWorkOf(data: unknown): {
+  savedAt: string | null;
+  leftFor: UnsavedLeftFor;
+  repository: boolean;
+} | null {
   const record = asRecord(data);
   if (
     record === null ||
@@ -222,6 +226,7 @@ export function unsavedWorkOf(
     leftFor:
       UNSAVED_LEFT_FOR.find((why) => why === record.left_for) ??
       "saves_failing",
+    repository: record.repository !== false,
   };
 }
 

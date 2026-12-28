@@ -284,6 +284,7 @@ export async function leaveUnsaved(
       saved_at: savedAt?.toISOString() ?? null,
       reason: unsaved.reason,
       left_for: leftFor,
+      repository: session.repositoryMode === "repository",
     },
     turnRowId: null,
     attemptId: fence.attemptId,

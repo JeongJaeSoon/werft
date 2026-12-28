@@ -606,7 +606,7 @@ export function buildSdkOptions(
       return await askOfRefusal(input, toolUseId, options);
     } finally {
       ledger.permissionSettled(input.tool_use_id);
-      ledger.toolSettled(input.tool_use_id);
+      ledger.toolRefused(input.tool_use_id);
     }
   };
   // The engine's retry note leaves the retry to whether the user asked for
@@ -648,7 +648,7 @@ export function buildSdkOptions(
       // A denied tool never runs and no PostToolUse follows, so the gate
       // settles it here rather than waiting on a tool_result.
       const deny = (message: string, basis: "not_permitted" | "hook_deny") => {
-        ledger.toolSettled(options.toolUseID);
+        ledger.toolRefused(options.toolUseID);
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -751,7 +751,7 @@ export function buildSdkOptions(
       } finally {
         folders.delete(options.toolUseID);
         ledger.permissionSettled(options.toolUseID);
-        if (!allowed) ledger.toolSettled(options.toolUseID);
+        if (!allowed) ledger.toolRefused(options.toolUseID);
       }
     },
     cwd: config.cwd,

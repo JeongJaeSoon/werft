@@ -1059,7 +1059,11 @@ test("a pull request found later is a notice of the platform's, with its way to 
   const url = "https://github.com/acme/app/pull/8";
   const { container, unmount } = draw(
     <QueryClientProvider client={new QueryClient()}>
-      <WerftProvider client={CLIENT} locale="ko">
+      <WerftProvider
+        client={CLIENT}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
         <SessionChat
           events={[
             frame("5", "1", "1", {
