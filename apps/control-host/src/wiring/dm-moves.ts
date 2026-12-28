@@ -1,7 +1,9 @@
 import {
   createPostgresDmMoveStore,
   createPostgresDmTalkReadStore,
+  createPostgresMessageFiles,
   createPostgresSessionStops,
+  createPostgresTalkToldStore,
   createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
   type Database,
@@ -9,9 +11,11 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type ChannelReadGate,
   createDmMoves,
   createInterruptService,
   type DmMoves,
+  messageFilesAgain,
   type SessionService,
   type SurfaceAppStore,
   type ThreadPostTexts,
@@ -29,9 +33,12 @@ export function wireDmMoves(deps: {
   slack: SlackAuthorApi;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
+  channelReads: Pick<ChannelReadGate, "standing">;
+  /** Absent where the install keeps no files. */
+  objects: Parameters<typeof messageFilesAgain>[0]["objects"] | undefined;
   logger: StructuredLogger;
 }): DmMoves {
-  const { db, authorization, logger, postTexts, sessions } = deps;
+  const { db, authorization, logger, objects, postTexts, sessions } = deps;
   return createDmMoves({
     authorization,
     sessions,
@@ -46,6 +53,16 @@ export function wireDmMoves(deps: {
     // A DM is shared with no organization: nothing of a channel is read here.
     talkBefore: createPostgresTopicTurnContexts(db, async () => null, postTexts)
       .talkBefore,
+    talk: createPostgresTalkToldStore(db),
+    channelReads: deps.channelReads,
+    ...(objects !== undefined && {
+      filesAgain: (owner, ids) =>
+        messageFilesAgain(
+          { store: createPostgresMessageFiles(db), objects },
+          owner,
+          ids,
+        ),
+    }),
     carriedAuthors: slackCarriedAuthors({
       db,
       slack: deps.slack,

@@ -1,12 +1,9 @@
 import { z } from "zod";
 import {
-  clientMessageIdSchema,
   conversationInputIdSchema,
   conversationInputSlackMirrorSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
-import { agentIdSchema } from "../shared/ids.ts";
-import { CONVERSATION_TURN_TEXT_MAX } from "../worker-protocol/conversation-turn.ts";
 import { DM_NOT_STARTED_REASON_VALUES } from "./direct-messages.ts";
 
 // A person's own message to an agent in their DM, written in the console.
@@ -18,19 +15,6 @@ import { DM_NOT_STARTED_REASON_VALUES } from "./direct-messages.ts";
 export function storesAsSent(text: string): boolean {
   return !text.includes("\u0000") && !/\p{Cs}/u.test(text);
 }
-
-export const postDmMessageRequestSchema = z
-  .object({
-    /** Null writes in the talk itself. */
-    topic_id: conversationTopicIdSchema.nullable(),
-    client_message_id: clientMessageIdSchema,
-    body: z
-      .string()
-      .min(1)
-      .max(CONVERSATION_TURN_TEXT_MAX)
-      .refine(storesAsSent),
-  })
-  .strict();
 
 export const postDmMessageResponseSchema = z
   .object({
@@ -47,16 +31,17 @@ export const postDmMessageResponseSchema = z
   })
   .strict();
 
-export const dmMessageParamsSchema = z.object({
-  id: agentIdSchema,
-  message_id: conversationInputIdSchema,
-});
-
 export const resendDmMirrorResponseSchema = z
   .object({ mirror: z.literal("pending") })
   .strict();
 
-export type PostDmMessageRequest = z.infer<typeof postDmMessageRequestSchema>;
+export const startDmTaskDraftResponseSchema = z
+  .object({ state: z.literal("accepted") })
+  .strict();
+
+export type StartDmTaskDraftResponse = z.infer<
+  typeof startDmTaskDraftResponseSchema
+>;
 export type PostDmMessageResponse = z.infer<typeof postDmMessageResponseSchema>;
 export type ResendDmMirrorResponse = z.infer<
   typeof resendDmMirrorResponseSchema

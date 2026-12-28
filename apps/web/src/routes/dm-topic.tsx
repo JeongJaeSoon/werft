@@ -10,7 +10,9 @@ import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
   Markdown,
+  MessageFileCards,
   OPERATIONS_MESSAGES,
+  withoutFileNames,
 } from "@werft-ai/react/components";
 import {
   Button,
@@ -39,7 +41,12 @@ import {
   MissingTopic,
   TopicHideRequest,
 } from "../components/own-conversation-hiding.tsx";
-import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import {
+  errorKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
 import {
@@ -54,8 +61,10 @@ import {
   queuedLineDueIn,
   refetchWhileOpen,
   rolloutOn,
+  taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
+import { TaskDraft } from "./dm-task-draft.tsx";
 
 /** A thread's own messages, the newest page first; each page is oldest first. */
 function useTopic(agentId: string, topicId: string) {
@@ -318,13 +327,8 @@ function TopicMessages({
             author={me}
             time={<Time at={message.sent_at} />}
             footer={<MirrorLine agentId={agent.id} message={message} />}
-          >
-            {message.body === null ? (
-              <span className="italic">{t(missingBody(message))}</span>
-            ) : (
-              <div dir="auto">{message.body}</div>
-            )}
-          </ChatMessage>,
+            {...messageWords(message, t)}
+          />,
         );
         if (outcome.kind === "none") return [mine];
         if (outcome.kind !== "reply")
@@ -332,7 +336,11 @@ function TopicMessages({
             mine,
             line(
               `n-${key}`,
-              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+              outcome.kind === "draft" ? (
+                <TaskDraft agentId={agent.id} outcome={outcome} />
+              ) : (
+                <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
+              ),
               true,
             ),
           ];
@@ -414,13 +422,32 @@ export function ChannelsReadLine({
   );
 }
 
+/** A message of the person's own: its words, or why they are not here, and its files. */
+export const messageWords = (
+  message: Pick<DmMessage, "body" | "body_state" | "files" | "source">,
+  t: Translate,
+) => {
+  const { body, files } = message;
+  const said =
+    body !== null && files !== undefined ? withoutFileNames(body) : body;
+  return {
+    files: files ? <MessageFileCards files={files} own /> : null,
+    children:
+      said === null ? (
+        <span className="italic">{t(missingBody(message))}</span>
+      ) : said === "" ? null : (
+        <div dir="auto">{said}</div>
+      ),
+  };
+};
+
 export function OutcomeNote({
   agentId,
   outcome,
   now,
 }: {
   readonly agentId: string;
-  readonly outcome: Exclude<Outcome, { kind: "reply" }>;
+  readonly outcome: Exclude<Outcome, { kind: "reply" | "draft" }>;
   readonly now: number;
 }) {
   const { t, locale } = useI18n();
@@ -447,12 +474,15 @@ export function OutcomeNote({
       ? ["dm.noReply", false]
       : outcome.kind === "handedToTask"
         ? ["dm.handedToTask", false]
-        : outcome.kind === "notStarted"
-          ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
-          : [
-              outcome.held ? "dm.ended.budgetHeld" : endedKey(outcome.reason),
-              outcome.reason !== "dm_turned_off",
-            ];
+        : outcome.kind === "taskRefused"
+          ? // One sentence more starts it: nothing went wrong.
+            [taskRefusedKey(outcome.reason), outcome.reason !== "unclear"]
+          : outcome.kind === "notStarted"
+            ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
+            : [
+                outcome.held ? "dm.ended.budgetHeld" : endedKey(outcome.reason),
+                outcome.reason !== "dm_turned_off",
+              ];
   const short = outcome.kind === "ended" ? outcome.short : undefined;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (

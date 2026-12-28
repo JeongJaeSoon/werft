@@ -1,9 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
-import { useWerft } from "@werft-ai/react";
+import { useAttachments, useWerft } from "@werft-ai/react";
 import { requestKeys } from "@werft-ai/react/blocks";
-import { Composer } from "@werft-ai/react/components";
+import {
+  Composer,
+  filesUnavailable,
+  useAttaching,
+} from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
@@ -21,16 +25,22 @@ type SendState =
       readonly failure: SendFailure;
       readonly error: unknown;
       readonly body: string;
+      readonly fileIds: readonly string[];
     };
 
 interface Draft {
   readonly text: string;
   readonly state: SendState;
   /**
-   * The key a send that may have been kept went out under: the same text is
-   * sent again under it, so the server answers that message, not a second.
+   * The key a send that may have been kept went out under: the same text and
+   * files are sent again under it, so the server answers that message, not a
+   * second.
    */
-  readonly kept: { readonly body: string; readonly id: string } | null;
+  readonly kept: {
+    readonly body: string;
+    readonly files: string;
+    readonly id: string;
+  } | null;
   /** After a 429 nothing goes out until this time (epoch ms). */
   readonly waitUntil: number | null;
 }
@@ -98,7 +108,9 @@ export function DmComposer({
   readonly stopped: boolean;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
+  const { client, messages } = useWerft();
+  const attachments = useAttachments(`dm:${agentId}:${topicId ?? "talk"}`);
+  const attaching = useAttaching(attachments);
   const queryClient = useQueryClient();
   const key = JSON.stringify(
     scopedKey(client, "dm-draft", agentId, topicId ?? "talk"),
@@ -135,21 +147,31 @@ export function DmComposer({
     );
   }, [key, off, budgetZero]);
 
-  const send = async (body: string) => {
+  const send = async (body: string, fileIds: readonly string[]) => {
     const { kept } = drafts.get(key) ?? EMPTY;
-    const id = kept?.body === body ? kept.id : crypto.randomUUID();
+    const files = fileIds.join();
+    const id =
+      kept?.body === body && kept.files === files
+        ? kept.id
+        : crypto.randomUUID();
     updateDraft(key, (current) => ({
       ...current,
-      kept: { body, id },
+      kept: { body, files, id },
       state: { kind: "sending" },
     }));
     try {
       await unwrap(
         client.POST("/v1/agents/{id}/dm/messages", {
           params: { path: { id: agentId } },
-          body: { topic_id: topicId, client_message_id: id, body },
+          body: {
+            topic_id: topicId,
+            client_message_id: id,
+            body,
+            ...(fileIds.length > 0 ? { file_ids: [...fileIds] } : {}),
+          },
         }),
       );
+      attachments.sent(fileIds);
       updateDraft(key, (current) => ({
         // What was typed on while it was sent stays.
         text: current.text.trim() === body ? "" : current.text,
@@ -159,10 +181,11 @@ export function DmComposer({
       }));
       void talkChanged(queryClient, client, agentId);
     } catch (error) {
+      if (filesUnavailable(error)) attachments.lost(fileIds);
       const failure = sendFailure(error);
       updateDraft(key, (current) => ({
         ...current,
-        state: { kind: "failed", failure, error, body },
+        state: { kind: "failed", failure, error, body, fileIds },
         kept: failure === "retry" ? current.kept : null,
         waitUntil:
           isApiError(error) && error.status === 429
@@ -184,7 +207,7 @@ export function DmComposer({
 
   const failed = state.kind === "failed" ? state : null;
   const shut = off || notOn || budgetZero || stopped;
-  if (off && text === "")
+  if (off && text === "" && attaching.now.files.length === 0)
     return (
       <div className="flex min-w-0 flex-col gap-2">
         {over}
@@ -239,12 +262,15 @@ export function DmComposer({
             }))
           }
           onSend={send}
+          attaching={attaching}
           pending={state.kind === "sending"}
           error={
             waiting
               ? t("dm.composer.wait")
               : failed
-                ? t(failureKey(failed.failure, failed.error))
+                ? filesUnavailable(failed.error)
+                  ? messages["attach.lost"]
+                  : t(failureKey(failed.failure, failed.error))
                 : undefined
           }
         />
@@ -265,7 +291,7 @@ export function DmComposer({
           size="sm"
           className="self-start"
           once={true}
-          onClick={() => void send(failed.body).catch(() => {})}
+          onClick={() => void send(failed.body, failed.fileIds).catch(() => {})}
         >
           {t("dm.composer.resend")}
         </Button>

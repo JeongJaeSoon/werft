@@ -1,18 +1,23 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
+  ConversationTopicId,
   ConversationTurnId,
   SessionId,
   WebSessionId,
 } from "@werft-ai/contracts";
 import {
   EMPTY_SOURCE_SET,
+  SOURCE_SET_LIMIT,
+  sourceSetOf,
   storedSourceSet,
   turnBegunBy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { revokeLoginSession } from "../access-control/login-sessions.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { ownAccountHolder } from "../sessions/session-mcp-audience.ts";
@@ -151,6 +156,61 @@ describe("work a web message of the talk asks for", () => {
       expect(first?.message).not.toContain("secret plan");
       expect(first?.message).not.toContain("noodles");
       expect(first?.sources).toContain(before.inputId);
+    });
+
+    test("and how the request was read, after months of a talk that read more posts than one session lists", async () => {
+      const dm = await world.person({ linked: false });
+      const reads = createPostgresConversationReadToolStore(db);
+      const post = (ts: string) => ({
+        inputId: null,
+        place: { teamId: world.teamId, channelId: "C0NEWS", ts },
+      });
+      const readPosts: string[] = [];
+      let topicId = "" as ConversationTopicId;
+      for (let day = 0; day < 140; day += 1) {
+        const { receipt, turnId } = await dm.writeOnWeb(
+          `day ${day}, any news?`,
+        );
+        ({ topicId } = receipt);
+        const read = [world.nextTs(), world.nextTs()];
+        expect(await reads.addDirectSources(turnId, read.map(post), [])).toBe(
+          true,
+        );
+        readPosts.push(...read);
+        await dm.decided(turnId, `news of day ${day}`);
+      }
+      const folds = createPostgresTalkFoldStore(db);
+      for (let stretch = 0; stretch < 2; stretch += 1) {
+        const { messages, readAt } = await folds.read(topicId, 50);
+        const text = `notes of stretch ${stretch}`;
+        expect(await folds.add(topicId, { text, messages, readAt })).toBe(true);
+      }
+      expect(readPosts.length).toBeGreaterThan(SOURCE_SET_LIMIT);
+
+      const { receipt, turnId } = await dm.writeOnWeb("그럼 그대로 진행해 줘");
+      await dm.askedForWork(turnId);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const { rows } = await client.query<{
+        message: string;
+        stays_private: boolean;
+        sources: unknown;
+      }>(
+        `SELECT t.message, s.stays_private, t.sources
+         FROM conversation_turn_sessions l
+         JOIN turns t ON t.session_id = l.session_id
+         JOIN sessions s ON s.id = l.session_id
+         WHERE l.turn_id = $1`,
+        [turnId],
+      );
+      const first = rows[0];
+      expect(first?.message).toContain("Goal: look");
+      expect(first?.stays_private).toBe(true);
+      const { direct, inherited, overflow } = sourceSetOf(first?.sources);
+      expect(overflow).toBe(false);
+      expect(direct.map(({ inputId }) => inputId)).toEqual([receipt.inputId]);
+      // The answers it was told of are named by every post they came from.
+      const named = inherited.map(({ place }) => place?.ts);
+      expect(named).toEqual(expect.arrayContaining(readPosts.slice(-40)));
     });
 
     test("[보안] but not an answer made from another channel", async () => {

@@ -1,3 +1,5 @@
+// The tasks a person's web messages ask for. They open on this role's pass,
+// as those Slack's messages ask for do.
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import {
   createDatabaseAgentAuthority,

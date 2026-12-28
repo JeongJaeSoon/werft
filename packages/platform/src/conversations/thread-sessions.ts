@@ -54,6 +54,8 @@ export type ThreadOpening = {
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
+  /** As `AcceptSessionInput.staysPrivate`. */
+  staysPrivate?: true;
   /** As `AcceptSessionInput.closedToGuests`. */
   closedToGuests?: ToldChannels;
   /** As `AcceptSessionInput.foundBySearch`. */
@@ -292,6 +294,7 @@ export function createThreadSessionRouter(deps: {
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),
+        ...(opening.staysPrivate && { staysPrivate: true }),
         ...(opening.closedToGuests && {
           closedToGuests: opening.closedToGuests,
         }),

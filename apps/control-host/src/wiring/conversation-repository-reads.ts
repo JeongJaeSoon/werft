@@ -11,6 +11,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresSharedChannelReader,
   createPostgresTalkRecordStore,
+  createPostgresTalkToldStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
   followUpChain,
@@ -212,6 +213,7 @@ export function wireConversationReads(
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       clockNote: clock.ofConversation,
+      keepTold: createPostgresTalkToldStore(deps.db).keepTold,
       logger: deps.logger,
     }),
     readTools,

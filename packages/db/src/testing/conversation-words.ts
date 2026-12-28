@@ -89,6 +89,10 @@ export async function putWords(
         ${decision}, ${said}::jsonb)`);
   }
   await run(sql`
+    INSERT INTO web_task_drafts (turn_id, body, sources, accepted_body,
+      accepted_at)
+    VALUES (${turnId}::uuid, ${word}, '{}'::jsonb, ${word}, now())`);
+  await run(sql`
     INSERT INTO conversation_turn_repository_reads (turn_id, repository, kind,
       path, commit_sha)
     VALUES (${turnId}::uuid, 'acme/app', 'file', ${`docs/${word}.md`},

@@ -25,6 +25,10 @@ const OWN_WORDS = {
     "FORBIDDEN",
     "Only a private session is carried on with the team",
   ],
+  stays_private: [
+    "FORBIDDEN",
+    "This session is only its person's: it was started from their one-to-one conversation",
+  ],
   no_team: [
     "FORBIDDEN",
     "No team manages the session's agent, so there is no team to carry it on with",

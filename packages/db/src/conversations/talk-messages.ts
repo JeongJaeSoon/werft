@@ -223,10 +223,18 @@ export async function talkMessages(
   });
 }
 
+/** Whether a turn of the session ran with memory no record names the folders of. */
+export const handedUnknownMemory = (sessionId: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM turns mt
+  WHERE mt.session_id = ${sessionId} AND mt.started_at IS NOT NULL
+    AND mt.memory_access IS DISTINCT FROM 'off'
+    AND mt.memory_folder_ids IS NULL)`;
+
 /**
  * The threads of the DM a talk is in that have work its person sees, the one
  * worked on last first: what each is named, how it stands and what it last
- * came to. None an admin hid.
+ * came to. None an admin hid. A result is left out where it is not known which
+ * folders of memory its work was handed.
  */
 export async function talkThreads(
   tx: Database,
@@ -260,6 +268,7 @@ export async function talkThreads(
         SELECT left(t.result_json ->> 'result', ${THREAD_RESULT_CHARS}) AS result,
           t.sources
         FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
+          AND NOT ${handedUnknownMemory(sql`t.session_id`)}
         ORDER BY t.sequence DESC LIMIT 1) done ON true
       WHERE ${sessionVisibleTo(tx, {
         userId: conversation.personUserId,
@@ -287,6 +296,8 @@ export async function talkThreads(
       result,
       at: new Date(row.updated_at),
       sources,
+      // As `titleDeletedAt` judges a title.
+      titleSources: title === null ? [] : titled.direct,
     };
   });
 }

@@ -40,6 +40,7 @@ import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionInput,
   AcceptSessionTask,
+  InputFiles,
   SessionInputOrigin,
   ToldChannels,
   WokenBy,
@@ -216,6 +217,8 @@ export function sessionStart(
       input: {
         idempotencyKey: string;
         body: SessionStartRequest;
+        /** As `AcceptSessionInput.files`; absent, `body.file_ids`. */
+        files?: InputFiles;
         /** What a derived title is cut from; absent, `body.message`. */
         titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */
@@ -225,11 +228,15 @@ export function sessionStart(
         closedToGuests?: ToldChannels;
         /** As `AcceptSessionInput.foundBySearch`. */
         foundBySearch?: AnswerChannelsRead;
+        /** As `AcceptSessionInput.staysPrivate`. */
+        staysPrivate?: true;
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;
         wokenBy?: WokenBy;
         traceContext?: string;
+        /** As `AppendMessageInput.timeZone`. */
+        timeZone?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
@@ -510,6 +517,7 @@ export function sessionStart(
           : { parentConversationId: input.parentConversationId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
+        ...(input.staysPrivate && { staysPrivate: input.staysPrivate }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.readBefore === undefined
           ? {}
@@ -518,6 +526,7 @@ export function sessionStart(
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
+        ...(input.timeZone && { timeZone: input.timeZone }),
         ...(input.body.permission_wait === undefined
           ? {}
           : { permissionWait: input.body.permission_wait }),
@@ -527,6 +536,9 @@ export function sessionStart(
           : { threadLinkId: input.threadLinkId }),
         ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
+        ...(input.files
+          ? { files: input.files }
+          : input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
       });
       if (result.outcome === "not_runnable") {

@@ -11,6 +11,7 @@ export const SESSION_CARRY_REFUSALS = [
   "private_channel",
   "nothing_said",
   "not_private",
+  "stays_private",
   "no_team",
   "not_in_team",
 ] as const;

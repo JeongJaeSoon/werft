@@ -13,8 +13,7 @@ import {
 } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { routineSchema } from "./routines.ts";
-import { LONG_WAIT_MINUTES } from "./session-requests.ts";
-import { windowEdgeSchema } from "./timeline.ts";
+import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
 
 /** How many agents the overview shows, the last to work first. */
 export const OVERVIEW_AGENTS = 5;

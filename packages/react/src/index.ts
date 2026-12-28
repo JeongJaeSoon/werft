@@ -1,4 +1,5 @@
 export { type QueryScope, queryScopeOf } from "@werft-ai/core";
+export { useAttachments } from "./attachments.ts";
 export {
   CONSOLE_ALIGN_MS,
   CONSOLE_COVER_MS,

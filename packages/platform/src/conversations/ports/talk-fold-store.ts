@@ -37,7 +37,10 @@ export type TalkThread = {
   /** The start of what its work last came to. */
   result: string | null;
   at: Date;
+  /** What both came from. */
   sources: SourceKey[];
+  /** What the title alone tells of, once the result is left out. */
+  titleSources: SourceKey[];
 };
 
 /** A stretch of a talk in the agent's own words. */

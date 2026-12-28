@@ -2,6 +2,7 @@ import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   createPostgresSurfaceBindingStore,
   createPostgresTalkFoldStore,
+  createPostgresTalkToldStore,
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -11,6 +12,7 @@ import {
   createThreadPostTexts,
   type TalkBefore,
   type TalkFolder,
+  type TalkToldStore,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
 import { wireChannelReadGate } from "./channel-reading.ts";
@@ -21,7 +23,11 @@ import { wireSlackThreadReader } from "./slack-api.ts";
 /** What new work reads: the channels its request may use, and its DM's talk. */
 export function wireTaskReads(
   deps: Parameters<typeof wireChannelReadGate>[0],
-): { channelReads: ChannelReadGate; talkBefore: TalkBefore } {
+): {
+  channelReads: ChannelReadGate;
+  talkBefore: TalkBefore;
+  talk: TalkToldStore;
+} {
   const { db, logger } = deps;
   const { talkBefore } = createPostgresTopicTurnContexts(
     db,
@@ -35,7 +41,11 @@ export function wireTaskReads(
       logger,
     }),
   );
-  return { channelReads: wireChannelReadGate(deps), talkBefore };
+  return {
+    channelReads: wireChannelReadGate(deps),
+    talkBefore,
+    talk: createPostgresTalkToldStore(db),
+  };
 }
 
 type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];

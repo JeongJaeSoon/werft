@@ -10,16 +10,21 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
+  EMPTY_SOURCE_SET,
   type PendingWebRoute,
   type PendingWebTask,
   type SecretBox,
   type StoredSourceSet,
+  sourceSetOf,
+  storedSourceSet,
   type WebTaskStore,
   webTaskKey,
+  withDirectSources,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   countTaskOpenFailure,
+  draftMemoryRead,
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
@@ -30,6 +35,7 @@ import {
   releaseKeptTurnRequest,
   type StoppedScope,
   threadOfSession,
+  webTaskDrafted,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -38,14 +44,19 @@ import {
   sessionMadeUnderKey,
   turnInputHanded,
   turnInputHandedAs,
+  untakenFilesOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { tellEffect } from "./conversation-tasks.ts";
 import { stoppedTaskLine } from "./emergency-stop-hold.ts";
+import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { agentAppInstallJoin } from "./slack-input-mirrors.ts";
 import { threadOfWebWork } from "./talk-threads.ts";
 
 type WebAsk = PendingWebTask | PendingWebRoute;
+
+/** How far back in the talk a new thread looks for files no work took. */
+const FILES_FROM_MESSAGES = 12;
 
 /**
  * What a web message's decision on work reads and writes: `ConversationTasks`
@@ -69,18 +80,21 @@ export function createPostgresWebTasks(
       release_id: string | null;
       task_draft: ConversationTaskDraft | null;
       routed_session_id: string | null;
+      trace_context: string | null;
+      time_zone: string | null;
     }>(
       await db.execute(sql`
         SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
           t.requester_id, q.input_id, t.sources, t.release_id, t.task_draft,
           t.routed_session_id, t.given_up_at IS NOT NULL AS stopped,
+          t.trace_context, i.time_zone,
           -- Only a sign-in of that person's own.
-          (SELECT w.id FROM conversation_inputs i
-           JOIN web_sessions w ON w.id = i.web_session_id
-             AND w.user_id::text = t.requester_id
-           WHERE i.id = q.input_id) AS web_session_id
+          (SELECT w.id FROM web_sessions w
+           WHERE w.id = i.web_session_id
+             AND w.user_id::text = t.requester_id) AS web_session_id
         FROM conversation_turns t
         JOIN conversation_turn_queue q ON q.turn_id = t.id
+        LEFT JOIN conversation_inputs i ON i.id = q.input_id
         JOIN conversations c ON c.id = t.conversation_id AND c.kind = 'dm'
           AND c.person_user_id::text = t.requester_id
         WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
@@ -101,8 +115,64 @@ export function createPostgresWebTasks(
         requesterUserId: turn.requester_id,
         webSessionId: turn.web_session_id,
         sources: turn.sources,
+        traceContext: turn.trace_context,
+        timeZone: turn.time_zone,
         stopped: turn.stopped,
       },
+    };
+  }
+
+  /**
+   * The files new work is given: the message's, and those of the person's
+   * messages just before it that no work took. Each message a file is from is
+   * among what the work came from, so that its deletion takes the file along.
+   */
+  async function filesBefore({
+    inputId,
+    sources,
+  }: Pick<WebAsk, "inputId" | "sources">) {
+    const messages = rowsOf<{
+      id: ConversationInputId;
+      team_id: string | null;
+      channel_id: string | null;
+      ts: string | null;
+    }>(
+      await db.execute(sql`
+        SELECT id, slack_team_id AS team_id, slack_channel_id AS channel_id,
+          slack_ts AS ts
+        FROM (
+          SELECT i.* FROM conversation_inputs i
+          JOIN conversation_inputs asked ON asked.topic_id = i.topic_id
+            AND asked.id = ${inputId}::uuid
+          WHERE i.seq <= asked.seq AND i.requester_kind = 'user'
+            AND i.requester_id = asked.requester_id
+          ORDER BY i.seq DESC LIMIT ${FILES_FROM_MESSAGES}) newest
+        ORDER BY seq`),
+    );
+    const files = await untakenFilesOf(
+      db,
+      messages.map(({ id }) => id),
+    );
+    const from = messages.filter(({ id }) =>
+      files.some((file) => file.inputId === id),
+    );
+    return {
+      fileIds: files.map(({ id }) => id),
+      sources:
+        from.length === 0
+          ? sources
+          : storedSourceSet(
+              withDirectSources(
+                sources === null ? EMPTY_SOURCE_SET : sourceSetOf(sources),
+                from.map(({ id, team_id, channel_id, ts }) => ({
+                  inputId: id,
+                  place:
+                    team_id && channel_id && ts
+                      ? { teamId: team_id, channelId: channel_id, ts }
+                      : null,
+                })),
+              ),
+            ),
     };
   }
 
@@ -163,17 +233,24 @@ export function createPostgresWebTasks(
     async pendingTask(turnId) {
       const found = await pending(turnId, sql`'spawn_task'`);
       const draft = found?.turn.task_draft ?? null;
-      return found === null || draft === null
-        ? null
-        : { ...found.ask, releaseId: found.turn.release_id, draft };
+      if (found === null || draft === null) return null;
+      const { ask, turn } = found;
+      return {
+        ...ask,
+        ...(await filesBefore(ask)),
+        releaseId: turn.release_id,
+        draft,
+        drafted: draft.unclear === true ? await webTaskDrafted(db, ask) : null,
+      };
     },
 
     async pendingRoute(turnId) {
       const found = await pending(turnId, sql`'route_to_task'`);
       const sessionId = found?.turn.routed_session_id ?? null;
-      return found === null || sessionId === null
-        ? null
-        : { ...found.ask, sessionId };
+      if (found === null || sessionId === null) return null;
+      const { ask } = found;
+      const files = await untakenFilesOf(db, [ask.inputId]);
+      return { ...ask, fileIds: files.map(({ id }) => id), sessionId };
     },
 
     sourceDeleted: (ask) =>
@@ -182,7 +259,7 @@ export function createPostgresWebTasks(
           (await lockedDeletedSource(tx, {
             workspaceId: ask.workspaceId,
             sessionId: null,
-            sources: ask.sources,
+            sources: ask.drafted?.sources ?? ask.sources,
             throughTurn: null,
           })) !== null || (await lockedTopicHidden(tx, ask.topicId)),
       ),
@@ -215,6 +292,10 @@ export function createPostgresWebTasks(
           await recordOpenedSession(tx, task.turnId, sessionId);
           const topicId = await threadOfWebWork(tx, { ...task, sessionId });
           await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
+        } else if (settled.refused !== null) {
+          await tx.execute(sql`
+            UPDATE conversation_turns SET task_refused = ${settled.refused}
+            WHERE id = ${task.turnId}::uuid`);
         }
         await tell(tx, task, effect, written.stopped_by, line);
         return true;
@@ -245,12 +326,35 @@ export function createPostgresWebTasks(
         return true;
       }),
 
+    offerDraft: ({ turnId, drafted }, { body, repository }) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO web_task_drafts (turn_id, body, repository, sources)
+          VALUES (${turnId}::uuid, ${body}, ${repository},
+            ${JSON.stringify(drafted.sources)}::jsonb)
+          ON CONFLICT (turn_id) DO NOTHING`);
+        await releaseKeptTurnRequest(tx, turnId);
+      }),
+
+    readsItsMemory: (task, standings) =>
+      draftMemoryRead(
+        db,
+        task,
+        task.drafted.sources,
+        standings,
+        slackSessionPlaceParticipation,
+      ),
+
     async giveUp(task, limit) {
       const tried = await countTaskOpenFailure(db, task.turnId, limit);
       if (!tried?.spent || (await store.madeSession(task)) !== null) {
         return false;
       }
-      return store.settleTask(task, { effect: "failed" }, "taskFailed");
+      return store.settleTask(
+        task,
+        { effect: "failed", refused: "failed" },
+        "taskFailed",
+      );
     },
   };
   return store;

@@ -80,10 +80,10 @@ import {
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
 import { LaunchRecords } from "./launch-records.tsx";
+import { focusLost } from "./request-focus.ts";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {
-  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -805,6 +805,7 @@ export function SessionDetail({
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}

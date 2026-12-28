@@ -287,6 +287,8 @@ export const sessions = pgTable(
     // The channels a search found posts in that the session was started with,
     // and when. Never what a post said.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // `AcceptSessionInput.staysPrivate`, kept by a session that goes on from it.
+    staysPrivate: boolean("stays_private").notNull().default(false),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -603,6 +605,8 @@ export const turns = pgTable(
     slackMessage: jsonb("slack_message").$type<SlackMessageRef>(),
     /** W3C traceparent of the API request span that queued the turn; null before 0263 or when the request was untraced. */
     traceContext: text("trace_context"),
+    /** The IANA zone of the browser the input was sent from; null off the web and when it named none that is known. */
+    timeZone: text("time_zone"),
     // Why the person or key that queued the turn could use the agent, and who
     // they were. Null before 0267, for a session without an agent, and for a
     // caller with no workspace. No foreign keys: the row is a record of what

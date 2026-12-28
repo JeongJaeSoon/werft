@@ -29,6 +29,7 @@ import {
   actionableOfSession,
   awaitingOfSession,
   fromSessions,
+  handedFilesOf,
   LAST_TURN_CUT_OFF,
   sessionAlias,
   sessionCleanedUp,
@@ -119,11 +120,7 @@ type TalkRow = {
 const turnName = (turn: { session_id: string; sequence: number }) =>
   `${turn.session_id}:${turn.sequence}`;
 
-function workItem(
-  row: TalkRow,
-  work: Work,
-  answers: Map<string, string | null>,
-): DmTalkItem {
+function workItem(row: TalkRow, work: Work, answers: Answers): DmTalkItem {
   const at = {
     id: row.key,
     topic_id: row.topic_id,
@@ -136,7 +133,7 @@ function workItem(
         ...at,
         kind: "answer",
         status: work.status,
-        text: answers.get(turnName(work)) || null,
+        ...(answers.get(turnName(work)) ?? { text: null }),
       }
     : {
         ...at,
@@ -147,22 +144,29 @@ function workItem(
       };
 }
 
-/** What each turn answered; null for one whose own source Slack deleted. */
-async function answerTexts(
+/** By `turnName`. */
+type Answers = Map<
+  string,
+  Pick<Extract<DmTalkItem, { kind: "answer" }>, "text" | "sent_files">
+>;
+
+/** What each turn answered, and the files with it; no word of either for one whose own source Slack deleted. */
+async function answersOf(
   db: Database,
   workspaceId: string,
   turns: readonly Work[],
-): Promise<Map<string, string | null>> {
+): Promise<Answers> {
   if (turns.length === 0) return new Map();
   const rows = rowsOf<{
     session_id: string;
     sequence: number;
     text: string | null;
+    deleted: boolean;
   }>(
     await db.execute(sql`
-      SELECT t.session_id, t.sequence, CASE WHEN
-        ${directSourceDeletedAt(sql`t.sources`, sql`${workspaceId}::uuid`)} IS NULL
-        THEN t.result_json ->> 'result' END AS text
+      SELECT t.session_id, t.sequence, t.result_json ->> 'result' AS text,
+        ${directSourceDeletedAt(sql`t.sources`, sql`${workspaceId}::uuid`)}
+          IS NOT NULL AS deleted
       FROM turns t WHERE (t.session_id, t.sequence) IN (${sql.join(
         turns.map(
           (turn) => sql`(${turn.session_id}::uuid, ${turn.sequence}::int)`,
@@ -170,7 +174,22 @@ async function answerTexts(
         sql`, `,
       )})`),
   );
-  return new Map(rows.map((row) => [turnName(row), row.text]));
+  const filesOfTurn = await handedFilesOf(db, [
+    ...new Set(rows.map((row) => row.session_id)),
+  ]);
+  return new Map(
+    rows.map((row) => {
+      if (row.deleted) return [turnName(row), { text: null }];
+      const sent_files = filesOfTurn(row.session_id, row.sequence);
+      return [
+        turnName(row),
+        {
+          text: row.text || null,
+          ...(sent_files.length > 0 && { sent_files }),
+        },
+      ];
+    }),
+  );
 }
 
 /** The threads each message went to and is still in, the first first. */
@@ -289,7 +308,11 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             FROM work JOIN turns t ON t.session_id = work.session_id
             WHERE t.ended_at IS NOT NULL
               AND (t.status <> 'completed'
-                OR coalesce(t.result_json ->> 'result', '') <> '')
+                OR coalesce(t.result_json ->> 'result', '') <> ''
+                OR EXISTS (SELECT 1 FROM session_sent_files f
+                  WHERE f.session_id = t.session_id
+                    AND f.turn_sequence = t.sequence
+                    AND (f.link_id IS NULL OR f.object_key IS NOT NULL)))
               AND ${NOT_RUN_AGAIN}
               AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
             UNION ALL
@@ -335,7 +358,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         input,
         messages.map(({ message }) => message),
       );
-      const answers = await answerTexts(
+      const answers = await answersOf(
         db,
         input.workspaceId,
         page.flatMap(({ work }) => (work?.kind === "answer" ? [work] : [])),

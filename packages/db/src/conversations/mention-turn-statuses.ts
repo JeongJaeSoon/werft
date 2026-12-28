@@ -269,7 +269,11 @@ export function createPostgresMentionTurnStatuses(
         await db.execute(sql`
           WITH confirmed AS (
             UPDATE conversation_turns SET slack_status_reset_at = now()
-            WHERE id = ${turnId}::uuid AND slack_status_reset_at IS NULL)
+            WHERE id = ${turnId}::uuid AND slack_status_reset_at IS NULL
+              -- Its draft was started since the pass read it: still to open.
+              AND NOT (task_effect IS NULL AND EXISTS (
+                SELECT 1 FROM web_task_drafts d WHERE d.turn_id = ${turnId}::uuid
+                  AND d.accepted_body IS NOT NULL)))
           ${leaveThreadOf(turnId, NEWER_DUE)}
           RETURNING rev`),
       );

@@ -20,7 +20,10 @@ import { sql } from "drizzle-orm";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
-import { createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresSessionUnitOfWork,
+  createPostgresTalkToldStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresWebTasks } from "../surface/web-tasks.ts";
@@ -29,6 +32,16 @@ import { TEST_MODEL } from "./spec-pins.ts";
 
 type World = Awaited<ReturnType<typeof dmTalkWorld>>;
 type Dm = Awaited<ReturnType<World["person"]>>;
+
+/** No turn read another channel. */
+export const NOTHING_READ = {
+  standing: async () => ({
+    open: true,
+    elsewhere: false,
+    channels: [],
+    found: null,
+  }),
+};
 
 export function dmWork(db: Database, world: World) {
   /** The session a start makes, by the real acceptance. */
@@ -119,16 +132,10 @@ export function dmWork(db: Database, world: World) {
                 findLiveRole(db, userId, workspaceId),
             }),
       repositoriesOf: async () => null,
-      channelReads: {
-        standing: async () => ({
-          open: true,
-          elsewhere: false,
-          channels: [],
-          found: null,
-        }),
-      },
+      channelReads: NOTHING_READ,
       talkBefore: createPostgresTopicTurnContexts(db, async () => null)
         .talkBefore,
+      talk: createPostgresTalkToldStore(db),
       carriedAuthors: async () => [],
       logger: { info() {}, warn() {} },
     };

@@ -19,13 +19,10 @@ import type {
 import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ConversationKey } from "./ports/conversation-store.ts";
 import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
-import {
-  mergeSources,
-  SOURCE_SET_LIMIT,
-  type SourceKey,
-} from "./source-sets.ts";
+import { mergeSources, type SourceKey } from "./source-sets.ts";
 import { talkedBefore } from "./talk-before.ts";
 import { talkMessageText, withTalkPosts } from "./talk-memory.ts";
+import { TALK_STARTS_WITH_SOURCES } from "./talk-told.ts";
 
 /**
  * The scopes a conversation may read: a channel conversation its channel's, a
@@ -350,6 +347,23 @@ export function fitContext(input: {
     );
   let sources = sourcesOf();
   if (input.sourceLimit !== undefined) {
+    // What a thread came to goes before any message does.
+    const threads = byKind.get("talk_thread") ?? [];
+    for (const [at, piece] of threads.entries()) {
+      if (!sources.overflow) break;
+      if (piece.kind !== "talk_thread" || piece.thread.result === null) {
+        continue;
+      }
+      const named: ContextFragment = {
+        ...piece,
+        sources: piece.thread.titleSources,
+        thread: { ...piece.thread, result: null },
+      };
+      threads[at] = named;
+      bytes +=
+        pieceBytes(fragmentText(named)) - pieceBytes(fragmentText(piece));
+      sources = sourcesOf();
+    }
     for (const { kind, from } of CUT_ORDER) {
       const list = byKind.get(kind) ?? [];
       while (sources.overflow && list.length > 0) {
@@ -524,6 +538,8 @@ export type TopicTurnContext =
       instructionsLeftOut: boolean;
       /** A DM, or a channel known to be shared with no other organization. */
       internal: boolean;
+      /** Of a DM, whether the text holds the agent's notes of it; else null. */
+      dm: { notes: boolean } | null;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -555,6 +571,7 @@ function topicTurnText(
       outcome: "assembled";
       text: string;
       sources: { keys: SourceKey[]; overflow: boolean };
+      notes: boolean;
     }
   | Extract<FittedContext, { outcome: "too_large" }> {
   let kept = fragments;
@@ -565,8 +582,7 @@ function topicTurnText(
       current: [current],
       fragments: kept,
       capBytes,
-      // Past what a set lists, the session would start anew at every message.
-      ...(kept.some(ofTalk) ? { sourceLimit: SOURCE_SET_LIMIT } : {}),
+      ...(kept.some(ofTalk) ? { sourceLimit: TALK_STARTS_WITH_SOURCES } : {}),
     });
     if (fitted.outcome === "too_large") return fitted;
     const earlier =
@@ -589,7 +605,12 @@ function topicTurnText(
       conversationFreshTextExcess(text, room),
     );
     if (over <= 0) {
-      return { outcome: "assembled", text, sources: fitted.sources };
+      return {
+        outcome: "assembled",
+        text,
+        sources: fitted.sources,
+        notes: fitted.fragments.some(({ kind }) => kind === "talk_summary"),
+      };
     }
     if (fitted.fragments.length === 0) {
       return {
@@ -706,23 +727,28 @@ export function topicTurnContexts(
               f.kind !== "channel_summary_line" &&
               f.kind !== "buffered_message",
           );
-      const textWith = (instructions: string, room = 0) =>
-        topicTurnText(
+      const textWith = (instructions: string, room = 0): TopicTurnContext => {
+        const made = topicTurnText(
           instructions,
           room,
           input.current,
           fragments,
           input.clock,
         );
+        if (made.outcome !== "assembled") return made;
+        const { notes, ...text } = made;
+        return {
+          ...text,
+          instructionsLeftOut: instructions !== input.instructions,
+          internal,
+          dm: conversation.kind === "dm" ? { notes } : null,
+        };
+      };
       const whole = textWith(input.instructions, input.room);
-      if (whole.outcome === "assembled") {
-        return { ...whole, instructionsLeftOut: false, internal };
-      }
       // The conversation is kept over instructions there is no room for.
-      const without = input.instructions === "" ? whole : textWith("");
-      return without.outcome === "assembled"
-        ? { ...without, instructionsLeftOut: true, internal }
-        : without;
+      return whole.outcome === "assembled" || input.instructions === ""
+        ? whole
+        : textWith("");
     },
 
     /** What a DM's talk held before the message `turnId` answers. */

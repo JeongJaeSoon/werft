@@ -104,7 +104,20 @@ export type WokenBy =
   | { method: "handoff_turn"; handoff_turn_id: string }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
+/**
+ * The sender's own uploads an input takes, in the order they are shown.
+ * `ofInputs`: they came with DM messages of theirs, whose words name them in
+ * `message` already; otherwise the write puts their names under it.
+ */
+export type InputFiles = { ids: readonly string[]; ofInputs?: true };
+
+/** Its files' names do not fit under the message. */
+export type MessageTooLargeRefusal = { outcome: "message_too_large" };
+/** A file is not the sender's to send, or a message has it already. */
+export type FileUnavailableRefusal = { outcome: "file_unavailable" };
+
 export type AcceptSessionInput = {
+  files?: InputFiles;
   principal: Principal;
   wokenBy?: WokenBy;
   idempotencyKey: string;
@@ -119,6 +132,8 @@ export type AcceptSessionInput = {
   channel?: SurfaceKind;
   // The request span's traceparent for turn 1; see AppendMessageInput.
   traceContext?: string;
+  // As `AppendMessageInput.timeZone`, for turn 1.
+  timeZone?: string;
   // As given, or derived from the message; null when neither has text.
   title?: string | null;
   // `user` when the request gave one; left out, it is `derived`.
@@ -189,11 +204,14 @@ export type AcceptSessionInput = {
   // The channels a search found posts in that its message was written from:
   // its answers in Slack say so. A fork takes its source's here too.
   foundBySearch?: AnswerChannelsRead;
+  // Its words stay its person's: neither it nor a session that takes them
+  // from it is ever opened to anyone else.
+  staysPrivate?: true;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
   // Set for a task a conversation turn opens; needs parentConversationId,
-  // and its origin.
+  // and its origin, or `readBefore` naming the message it was asked in.
   task?: AcceptSessionTask;
   /**
    * Opens the session a copied fork (session_forks) waits to be: the session
@@ -258,6 +276,8 @@ export type AcceptSessionResult =
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
+  | FileUnavailableRefusal
+  | MessageTooLargeRefusal
   | InputLimitRefusal;
 
 /**
@@ -281,6 +301,7 @@ export type HandedReturn = {
 };
 
 export type AppendMessageInput = {
+  files?: InputFiles;
   principal: Principal;
   wokenBy?: WokenBy;
   sessionId: string;
@@ -295,6 +316,9 @@ export type AppendMessageInput = {
   // The request span's W3C traceparent, stored with the turn as opaque text;
   // platform never parses it.
   traceContext?: string;
+  // The IANA zone the sender's browser was in, kept with the turn: its days
+  // are counted there. Left out where none was sent, or no such zone is known.
+  timeZone?: string;
   // As `AcceptSessionInput.agentPrivate`: only a replay goes through.
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
@@ -375,6 +399,8 @@ export type AppendMessageResult =
    * all. Nothing is recorded.
    */
   | { outcome: "source_deleted"; sessionStopped?: true }
+  | FileUnavailableRefusal
+  | MessageTooLargeRefusal
   | InputLimitRefusal;
 
 // Storage rows carry the session's spec source; the service turns it into

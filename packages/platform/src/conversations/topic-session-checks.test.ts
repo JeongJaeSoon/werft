@@ -101,6 +101,7 @@ function contexts() {
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
         internal: state.internal,
+        dm: null,
       };
     },
     async recordsDeletedAt() {

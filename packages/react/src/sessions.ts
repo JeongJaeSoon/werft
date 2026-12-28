@@ -116,8 +116,20 @@ export function usePendingRequests(id: string, enabled: boolean) {
 
 export function useSessionTurns(id: string, enabled: boolean) {
   const { client } = useWerft();
-  return useQuery({ ...sessionTurnsQuery(client, id), enabled });
+  return useQuery({
+    ...sessionTurnsQuery(client, id),
+    enabled,
+    // No event says that a file handed over is there to download.
+    refetchInterval: ({ state }) =>
+      state.data?.items.some((turn) =>
+        turn.sent_files?.some((file) => file.state === "preparing"),
+      )
+        ? PREPARING_REFETCH_MS
+        : false,
+  });
 }
+
+const PREPARING_REFETCH_MS = 2_000;
 
 /** Where the session was started over; none to a host with an API key. */
 export function useSessionRestarts(id: string, enabled: boolean) {

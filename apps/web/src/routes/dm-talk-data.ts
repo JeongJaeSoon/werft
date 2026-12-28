@@ -45,12 +45,18 @@ export function useDmTalk(agentId: string) {
       const pages = query.state.data?.pages ?? [];
       return refetchWhileOpen(
         (pages[0]?.open ?? false) ||
-          pages.some((page) =>
-            mirrorPending(
-              page.items.flatMap((item) =>
-                item.kind === "message" ? [item] : [],
+          pages.some(
+            (page) =>
+              mirrorPending(
+                page.items.flatMap((item) =>
+                  item.kind === "message" ? [item] : [],
+                ),
+              ) ||
+              page.items.some(
+                (item) =>
+                  item.kind === "answer" &&
+                  item.sent_files?.some(({ state }) => state === "preparing"),
               ),
-            ),
           ),
         query.state.error,
       );

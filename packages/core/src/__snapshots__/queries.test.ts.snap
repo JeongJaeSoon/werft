@@ -1257,7 +1257,7 @@ exports[`query options and the request each query makes 1`] = `
         "sessions",
         "id-1",
       ],
-      "refetchInterval": 5000,
+      "refetchInterval": [Function],
       "retry": false,
     },
   },

@@ -21,6 +21,7 @@ import {
   sessionSummarySchema,
   TERMINAL_TURN_STATUS_VALUES,
 } from "./session.ts";
+import { turnSentFileSchema } from "./turn.ts";
 
 // A person's own DM with an agent as one talk: what stands in the DM itself,
 // and the threads its work is in.
@@ -56,6 +57,8 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       status: z.enum(TERMINAL_TURN_STATUS_VALUES),
       /** Null when it said nothing, or Slack deleted what it answers. */
       text: z.string().nullable(),
+      /** The files the agent handed over with it; absent when there are none. */
+      sent_files: z.array(turnSentFileSchema).min(1).optional(),
     })
     .strict(),
   /** What a thread's work asked the person for, answering such a message. */

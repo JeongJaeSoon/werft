@@ -555,6 +555,8 @@ export function createWebInputConversationTurns(deps: {
         },
         fresh_input: { id: crypto.randomUUID(), text: request.text },
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
+        // What it was sent with goes with the task, Slack or none.
+        tasks_read_files: true,
         // Slack lets no one search from the web.
         channel_read_tools: ["read_channel"],
         handoff_tools: [talkRecordToolDefinition()],

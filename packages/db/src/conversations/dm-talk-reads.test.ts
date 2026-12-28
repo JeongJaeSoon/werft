@@ -104,6 +104,16 @@ const threadsOf = async (dm: Dm, query: Partial<ListDmThreadsQuery> = {}) =>
     }),
   );
 
+const handedOver = (sessionId: string, turnSequence: number, path: string) =>
+  db.insert(schema.sessionSentFiles).values({
+    id: randomUUID(),
+    sessionId: sessionId as SessionId,
+    turnSequence,
+    attemptId: "att-1",
+    position: 0,
+    path,
+  });
+
 const linesOf = (read: Awaited<ReturnType<typeof talkOf>>) =>
   read.items.map((item) =>
     item.kind === "message"
@@ -184,6 +194,23 @@ describe("a DM read as one talk", () => {
       "> Found two.",
       "> Found three.",
     ]);
+  });
+
+  test("gives the files a thread's work handed over with the answer they came with, words or none", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "make a table");
+    await ended(asked.sessionId, 1, "");
+    await handedOver(asked.sessionId, 1, "out/table.csv");
+    await work.saidInThread(dm, asked.sessionId, "and a picture");
+    await ended(asked.sessionId, 2, "Here.");
+    await handedOver(asked.sessionId, 2, "only-in-the-thread.png");
+    expect(
+      (await talkOf(dm)).items.flatMap((item) =>
+        item.kind === "answer"
+          ? [[item.text, item.sent_files?.map(({ path }) => path)]]
+          : [],
+      ),
+    ).toEqual([[null, ["out/table.csv"]]]);
   });
 
   test("tells what a thread's work asks the person, open while it waits", async () => {
@@ -409,8 +436,13 @@ describe("[보안] a DM's talk and threads", () => {
     await dm.askedForWork(turnId);
     await work.effects(dm).spawn(turnId);
     const [thread] = await work.threadsOf(dm);
-    await ended(thread?.session_id ?? "", 1, "Found two.");
-    expect(linesOf(await talkOf(dm)).at(-1)).toBe("> Found two.");
+    const sessionId = thread?.session_id ?? "";
+    await ended(sessionId, 1, "Found two.");
+    await handedOver(sessionId, 1, "out/two.csv");
+    expect((await talkOf(dm)).items.at(-1)).toMatchObject({
+      text: "Found two.",
+      sent_files: [{ path: "out/two.csv", state: "preparing" }],
+    });
     await createPostgresSlackSourceMarkStore(db).markDeleted({
       workspaceId: world.workspaceId,
       teamId: world.teamId,
@@ -418,7 +450,9 @@ describe("[보안] a DM's talk and threads", () => {
       ts,
       at: new Date(),
     });
-    expect(linesOf(await talkOf(dm)).at(-1)).toBe("> null");
+    const answer = (await talkOf(dm)).items.at(-1);
+    expect(answer).toMatchObject({ kind: "answer", text: null });
+    expect(answer).not.toHaveProperty("sent_files");
   });
 });
 

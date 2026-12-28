@@ -165,6 +165,7 @@ export async function retryCutTurn(
       // The Slack message stays the cut-off turn's: the new one is no reply to it.
       slackMessage: null,
       traceContext: cut.traceContext,
+      timeZone: cut.timeZone,
       usageBasis: cut.usageBasis,
       usageTeamId: cut.usageTeamId,
       requesterKind: cut.requesterKind,

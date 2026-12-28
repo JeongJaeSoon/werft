@@ -208,7 +208,10 @@ export type ReceiveWebInput = {
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
   clientMessageId: string;
+  /** Names the files too. */
   body: string;
+  fileIds?: readonly string[];
+  timeZone?: string;
 };
 
 export type ReceiveWebInputResult =
@@ -232,6 +235,7 @@ export type ReceiveWebInputResult =
         // A channel input needs a Slack account in the channel's team.
         | "unlinked"
         | "topic_not_found"
+        | "file_unavailable"
         // A DM to an agent whose one-to-one conversations are off: not kept,
         // so turning them on again answers nothing written meanwhile.
         | "dm_off";
@@ -323,6 +327,8 @@ export function createWebInputService(deps: {
       topicId: input.topicId,
       clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
+      ...(input.fileIds === undefined ? {} : { fileIds: input.fileIds }),
+      ...(input.timeZone && { timeZone: input.timeZone }),
     });
     switch (taken.outcome) {
       case "taken":
@@ -344,6 +350,7 @@ export function createWebInputService(deps: {
       case "not_member":
       case "unlinked":
       case "topic_not_found":
+      case "file_unavailable":
         return { outcome: "refused", reason: taken.outcome };
     }
   }

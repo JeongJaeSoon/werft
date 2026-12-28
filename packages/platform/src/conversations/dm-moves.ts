@@ -20,6 +20,8 @@ import {
 } from "../access-control/index.ts";
 import type { InterruptService, SessionService } from "../sessions/index.ts";
 import type { SessionStops } from "../sessions/ports/session-stops.ts";
+import type { InputFiles } from "../sessions/ports/session-unit-of-work.ts";
+import type { ChannelReadGate } from "./channel-read-gate.ts";
 import {
   REQUEST_DONE_WHEN,
   RETRYABLE_SESSION_CODES,
@@ -37,6 +39,7 @@ import {
   storedSourceSet,
 } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
+import { type TalkToldStore, talkReading } from "./talk-told.ts";
 import type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
 
 /** Where a message of the talk goes, and where it was. */
@@ -128,9 +131,28 @@ export function createDmMoves(deps: {
   stops: Pick<SessionStops, "cancelQueued">;
   interrupts: Pick<InterruptService, "interrupt">;
   talkBefore: TalkBefore;
+  talk: TalkToldStore;
+  channelReads: Pick<ChannelReadGate, "standing">;
   carriedAuthors: CarriedAuthors;
+  /** `messageFilesAgain`; absent where the install keeps no files. */
+  filesAgain?: (
+    owner: { workspaceId: string; userId: UserId },
+    ids: readonly string[],
+  ) => Promise<string[]>;
 }) {
   const { store, sessions, talks } = deps;
+
+  async function filesOf(
+    { workspaceId, userId }: { workspaceId: string; userId: UserId },
+    { files = [] }: DmTalkMessage["message"],
+  ): Promise<{ files?: InputFiles }> {
+    if (files.length === 0 || deps.filesAgain === undefined) return {};
+    const ids = await deps.filesAgain(
+      { workspaceId, userId },
+      files.map(({ id }) => id),
+    );
+    return ids.length === 0 ? {} : { files: { ids, ofInputs: true } };
+  }
 
   async function wordsOf(
     workspaceId: string,
@@ -255,11 +277,12 @@ export function createDmMoves(deps: {
         ],
       }) ?? { direct: [], inherited: [] };
       const asked = { inputId: messageId, topicId: standing.topicId };
-      const standings = await deps.carriedAuthors(dm, sources);
-      const readBefore = (from: StoredSourceSet): ReadBefore => ({
+      const readBefore = async (
+        from: StoredSourceSet,
+      ): Promise<ReadBefore> => ({
         sources: from,
         restsOn: from,
-        standings,
+        standings: await deps.carriedAuthors(dm, from),
         asked,
       });
 
@@ -280,7 +303,8 @@ export function createDmMoves(deps: {
           const taken = await sessions.appendMessage(caller, sessionId, {
             idempotencyKey: `${key}:${to.topic_id}`,
             body: { message: words, mode: "enqueue" },
-            readBefore: readBefore(sources),
+            ...(await filesOf(dm, standing.message)),
+            readBefore: await readBefore(sources),
           });
           return { sessionId, turn: taken.turn_id, opened: false };
         }
@@ -301,11 +325,19 @@ export function createDmMoves(deps: {
             { reason_code: "no_active_release" },
           );
         }
-        const told = await toldTalkBefore(
-          deps,
-          { ...dm, topicId: standing.topicId, turnId, sources },
-          words,
-        );
+        const ask = { ...dm, topicId: standing.topicId, turnId };
+        const { reads, ...known } = await talkReading(deps, {
+          ...ask,
+          requesterUserId: dm.userId,
+          sources,
+        });
+        const told = reads.open
+          ? await toldTalkBefore(
+              deps,
+              { ...ask, sources: known.sources },
+              words,
+            )
+          : { message: words, sources };
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
           body: { agent_release_id: dm.releaseId, message: told.message },
@@ -317,7 +349,13 @@ export function createDmMoves(deps: {
           }),
           shareScope: "private",
           parentConversationId: conversationId,
-          readBefore: readBefore(told.sources ?? sources),
+          ...(await filesOf(dm, standing.message)),
+          ...(known.staysPrivate && { staysPrivate: true }),
+          ...(reads.elsewhere && {
+            closedToGuests: { channels: reads.open ? reads.channels : [] },
+          }),
+          ...(reads.open && reads.found && { foundBySearch: reads.found }),
+          readBefore: await readBefore(told.sources ?? sources),
         });
         return {
           sessionId: parseSessionId(created.session_id),
@@ -345,7 +383,7 @@ export function createDmMoves(deps: {
                         key,
                         words,
                         userId: dm.userId,
-                        readBefore: readBefore(sources),
+                        readBefore: await readBefore(sources),
                       }),
               },
         to: goesTo,

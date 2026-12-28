@@ -21,11 +21,13 @@ import {
   type WebInputReceipt,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
+import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -227,7 +229,46 @@ export async function dmTalkWorld(db: Database) {
         },
       );
       if (outcome !== "queued") throw new Error(`turn ${outcome}`);
+      // As one of an agent that has no memory is handed out.
+      await db.execute(sql`
+        UPDATE conversation_turns SET memory_folder_ids = '{}'
+        WHERE id = ${turnId}::uuid`);
       return turnId;
+    }
+    /** Handed out to a run that starts anew, which keeps what it was told. */
+    async function handedOut(turnId: ConversationTurnId) {
+      const [turn] = rowsOf<{ topic_id: ConversationTopicId }>(
+        await db.execute(sql`
+          SELECT topic_id FROM conversation_turns WHERE id = ${turnId}::uuid`),
+      );
+      if (turn === undefined) throw new Error("no turn");
+      const context = await createPostgresTopicTurnContexts(
+        db,
+        async () => "internal",
+      ).assemble(
+        {
+          workspaceId,
+          agentId,
+          conversationId: person.conversationId,
+          topicId: turn.topic_id,
+        },
+        {
+          instructions: "",
+          turnId,
+          current: {
+            inputId: null,
+            body: "the message to answer",
+            sources: [],
+            receivedAt: new Date(),
+          },
+        },
+      );
+      if (context.outcome !== "assembled") throw new Error(context.outcome);
+      const { keys, overflow } = context.sources;
+      await createPostgresTalkToldStore(db).keepTold(turnId, {
+        sources: { direct: [], inherited: keys, overflow },
+        notes: context.dm?.notes === true,
+      });
     }
     let webSessionId: WebSessionId | null = null;
     return {
@@ -374,6 +415,7 @@ export async function dmTalkWorld(db: Database) {
       /** The turn asked for work: new, or `sessionId`'s to go on with. */
       async askedForWork(turnId: ConversationTurnId, sessionId?: string) {
         const draft = { goal: "look", doneWhen: "looked", repository: null };
+        await handedOut(turnId);
         await db.execute(sql`
           UPDATE conversation_turns SET state = 'decided',
             decision = ${sessionId === undefined ? "spawn_task" : "route_to_task"},

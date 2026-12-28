@@ -19,13 +19,14 @@ import { createPostgresTopicTurnContexts } from "../conversations/context-fragme
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import {
   createPostgresSessionStops,
+  createPostgresTalkToldStore,
   createPostgresTurnInterrupts,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { asks, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
-import { dmWork } from "../testing/dm-work.ts";
+import { dmWork, NOTHING_READ } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresDmMoveStore } from "./dm-moves.ts";
@@ -80,6 +81,8 @@ function moves(
     }),
     talkBefore: createPostgresTopicTurnContexts(db, async () => null)
       .talkBefore,
+    talk: createPostgresTalkToldStore(db),
+    channelReads: NOTHING_READ,
     carriedAuthors: async () => [],
   });
 }

@@ -31,12 +31,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAttachments } from "../attachments.ts";
 import {
   ApprovalCard,
   ApprovalRow,
   Composer,
+  filesUnavailable,
   QuestionCard,
   shortSessionId,
+  useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
 import {
@@ -51,6 +54,7 @@ import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
+import { focusLost, listTitle, nextRequest } from "./request-focus.ts";
 import { PermissionRow, QuestionRow } from "./request-row.tsx";
 import { requestTitle, waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
@@ -86,39 +90,6 @@ export interface SessionActionProps {
  * the session's message box.
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
-
-/**
- * Whether focus fell back to the page, as when its element was removed, or
- * sits where nobody sees it, as in a card hidden while its answer goes.
- */
-export function focusLost(node: Element | null): boolean {
-  const page = node?.ownerDocument;
-  return (
-    page !== undefined &&
-    (page.activeElement === page.body ||
-      page.activeElement?.closest("[hidden]") != null)
-  );
-}
-
-// While another answer is on its way the buttons are off; the next card's
-// folded input still takes focus.
-function nextRequest(root: HTMLElement | null) {
-  const shown = (selector: string) =>
-    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).find(
-      (node) => node.closest("[hidden]") === null,
-    );
-  return (
-    shown("li button:not(:disabled), li input:not(:disabled)") ??
-    shown("li summary")
-  );
-}
-
-/** The title of the section the list sits in, made able to take focus. */
-function listTitle(root: HTMLElement | null) {
-  const title = root?.closest("section")?.querySelector<HTMLElement>("h2, h3");
-  if (title && !title.hasAttribute("tabindex")) title.tabIndex = -1;
-  return title ?? undefined;
-}
 
 // The run an answer started is over; "the session continues" no longer holds.
 const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
@@ -1312,6 +1283,7 @@ export function SessionComposer({
   const decide = useRecoveryDecision(session.id);
   const answer = useAnswer(session.id);
   const waits = question?.questions[0];
+  const attaching = useAttaching(useAttachments(`session:${session.id}`));
   const sending = decide.isPending || send.isPending || answer.isPending;
   const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
@@ -1441,9 +1413,16 @@ export function SessionComposer({
         disabledReason={reason}
         pending={sending}
         error={
-          failure && notice?.kind !== "error" ? refused(failure) : undefined
+          failure && notice?.kind !== "error"
+            ? filesUnavailable(failure)
+              ? t("attach.lost")
+              : refused(failure)
+            : undefined
         }
-        onSend={(message) => {
+        attaching={attaching}
+        // An answer to a question is words alone.
+        filesWait={waits === undefined ? undefined : t("attach.wait.question")}
+        onSend={(message, fileIds) => {
           setNotice(null);
           const deliver = async () => {
             if (question !== undefined && waits !== undefined) {
@@ -1469,7 +1448,10 @@ export function SessionComposer({
                 revision: session.revision,
               });
             }
-            await send.mutateAsync({ message });
+            await send.mutateAsync({
+              message,
+              ...(fileIds.length > 0 ? { file_ids: fileIds } : {}),
+            });
             setNotice({ kind: "sent", text: t("session.composer.sent") });
           };
           return keepFocus(deliver());

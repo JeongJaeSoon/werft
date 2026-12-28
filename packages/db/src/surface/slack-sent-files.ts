@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type FileSender,
+  type HandedFileReader,
   type SentFile,
   type SentFilesDue,
   type SentFilesOf,
@@ -18,13 +19,15 @@ import {
   type TurnRecord,
   type WorkerSentFilesStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionSentFiles as f, slackOutbox } from "../schema.ts";
 import {
   attemptChecksFiles,
   checkpointRevisionOfTurn,
+  fromSessions,
   fromTurns,
+  handedFilesOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
@@ -39,8 +42,18 @@ import { ms } from "./slack-shared.ts";
 const PICKED_LOOK_MS = 60_000;
 
 /**
+ * A session no thread is told of, its answers read in the console alone. Work
+ * another agent handed it is none: its result goes back to that agent.
+ */
+const consoleOnly = (sessionId: SQL) => sql`EXISTS (
+  SELECT 1 ${fromSessions("s")}
+  WHERE s.id = ${sessionId} AND s.handed_by_agent_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM session_links l
+      WHERE l.session_id = s.id AND l.closed_at IS NULL))`;
+
+/**
  * The link an answer of the session goes to now, in a thread whose app may
- * post files: null for a session with none, whose picks would go nowhere.
+ * post files: null for a session with none.
  */
 const takesFiles = (sessionId: SQL) => sql`(
   SELECT l.id FROM session_links l
@@ -71,14 +84,19 @@ const fileOf = (row: typeof f.$inferSelect): SentFile => ({
   uploadId: row.slackFileId,
 });
 
-type SentFilesLink = {
-  /** The link whose thread the session's files go to now, if any. */
-  linkOf(call: Parameters<FileSender["pick"]>[0]): Promise<string | null>;
+type SentFilesPlace = {
+  /**
+   * Where the session's files go now: a link's thread, or under the answer in
+   * the console alone (null). Null itself where picks would go nowhere.
+   */
+  goesTo(
+    call: Parameters<FileSender["pick"]>[0],
+  ): Promise<{ linkId: string | null } | null>;
 };
 
 export function createPostgresSentFiles(
   db: Database,
-): FileSender & SentFilesLink & WorkerSentFilesStore & SentFilesStore {
+): FileSender & SentFilesPlace & WorkerSentFilesStore & SentFilesStore {
   /** A file its worker has yet to tell of, of a turn the attempt ran. */
   const unlooked = (turn: SentFilesTurn) =>
     and(filesOf(turn), eq(f.attemptId, turn.attemptId), eq(f.state, "picked"));
@@ -98,6 +116,7 @@ export function createPostgresSentFiles(
     );
     if (first === undefined || turn === undefined) return null;
     const { linkId } = first;
+    if (linkId === null) return null;
     // Work moved to another place since answers under that place's link.
     const [answer] = await db
       .select({
@@ -149,32 +168,42 @@ export function createPostgresSentFiles(
     };
   };
 
-  const linkOf: SentFilesLink["linkOf"] = async ({ sessionId, attemptId }) => {
-    const [row] = rowsOf<{ link: string | null }>(
+  const goesTo: SentFilesPlace["goesTo"] = async ({ sessionId, attemptId }) => {
+    const [row] = rowsOf<{ link: string | null; console: boolean }>(
       await db.execute(sql`
-        SELECT CASE WHEN ${attemptChecksFiles(sql`${attemptId}`)}
-          THEN ${takesFiles(sql`${sessionId}::uuid`)} END AS link`),
+        SELECT ${takesFiles(sql`${sessionId}::uuid`)} AS link,
+          ${consoleOnly(sql`${sessionId}::uuid`)} AS console
+        WHERE ${attemptChecksFiles(sql`${attemptId}`)}`),
     );
-    return row?.link ?? null;
+    return row && (row.link !== null || row.console)
+      ? { linkId: row.link }
+      : null;
   };
 
   return {
-    linkOf,
-    availableTo: async (call) => (await linkOf(call)) !== null,
+    goesTo,
+    availableTo: async (call) => (await goesTo(call)) !== null,
 
     pick({ sessionId, attemptId }, paths) {
       return db.transaction(async (tx) => {
         // Locked, so the turn's end and another pick wait for this one.
-        const [turn] = rowsOf<{ sequence: number; link: string | null }>(
+        const [turn] = rowsOf<{
+          sequence: number;
+          link: string | null;
+          console: boolean;
+        }>(
           await tx.execute(sql`
-            SELECT t.sequence, ${takesFiles(sql`t.session_id`)} AS link
+            SELECT t.sequence, ${takesFiles(sql`t.session_id`)} AS link,
+              ${consoleOnly(sql`t.session_id`)} AS console
             ${fromTurns("t")}
             WHERE t.session_id = ${sessionId}::uuid
               AND t.attempt_id = ${attemptId} AND t.status = 'running'
               AND ${attemptChecksFiles(sql`${attemptId}`)}
             FOR UPDATE OF t`),
         );
-        if (turn === undefined || turn.link === null) return "no_turn";
+        if (turn === undefined || (turn.link === null && !turn.console)) {
+          return "no_turn";
+        }
         const of = { sessionId: sessionId as SessionId, turn: turn.sequence };
         const picked = await tx
           .select({ path: f.path })
@@ -197,10 +226,11 @@ export function createPostgresSentFiles(
             path,
           })),
         );
+        // Nothing is left to do for those the console alone shows.
         await tx
           .update(f)
           .set({ nextAt: sql`now() + ${ms(PICKED_LOOK_MS)}` })
-          .where(filesOf(of));
+          .where(and(filesOf(of), isNotNull(f.linkId)));
         return "picked";
       });
     },
@@ -344,6 +374,66 @@ async function lookNow(tx: Database, of: SentFilesOf): Promise<void> {
     .where(and(filesOf(of), sql`${f.nextAt} IS NOT NULL`));
 }
 
+/** The turns with `handedFilesOf`; none for one whose source was deleted. */
+export async function withSentFiles<T extends TurnRecord>(
+  db: Database,
+  sessionId: string,
+  records: T[],
+): Promise<T[]> {
+  const filesOfTurn = await handedFilesOf(db, [sessionId]);
+  return records.map((turn) => {
+    const sent_files = filesOfTurn(sessionId, Number(turn.turn_id));
+    return sent_files.length === 0 || turn.source_deleted_at !== null
+      ? turn
+      : { ...turn, sent_files };
+  });
+}
+
+export const createPostgresHandedFiles = (
+  db: Database,
+): HandedFileReader & {
+  /** The copies of the files the session's agent ever handed over. */
+  objects(
+    sessionId: string,
+  ): Promise<{ key: string; version: string | null }[]>;
+} => ({
+  async objects(sessionId) {
+    const rows = await db
+      .select({ key: f.objectKey, version: f.objectVersion })
+      .from(f)
+      .where(eq(f.sessionId, sessionId));
+    return rows.flatMap(({ key, version }) =>
+      key === null ? [] : [{ key, version }],
+    );
+  },
+
+  async handed(sessionId, fileId) {
+    const [row] = rowsOf<{
+      path: string;
+      bytes: number;
+      key: string;
+      version: string | null;
+    }>(
+      await db.execute(sql`
+        SELECT f.path, f.bytes::float8 AS bytes, f.object_key AS key,
+          f.object_version AS version
+        FROM session_sent_files f
+        JOIN turns t ON t.session_id = f.session_id
+          AND t.sequence = f.turn_sequence AND t.status = 'completed'
+        WHERE f.session_id = ${sessionId}::uuid
+          AND replace(f.id::text, '-', '') = ${fileId}
+          AND f.object_key IS NOT NULL AND f.bytes IS NOT NULL`),
+    );
+    return row === undefined
+      ? null
+      : {
+          path: row.path,
+          bytes: row.bytes,
+          object: { key: row.key, version: row.version },
+        };
+  },
+});
+
 /** The turns with the files their agent picked that are not in Slack. */
 export async function withUnsentFiles<T extends TurnRecord>(
   db: Database,
@@ -353,7 +443,9 @@ export async function withUnsentFiles<T extends TurnRecord>(
   const rows = await db
     .select({ turn: f.turnSequence, path: f.path, reason: f.kept })
     .from(f)
-    .where(and(eq(f.sessionId, sessionId), eq(f.state, "kept")))
+    .where(
+      and(eq(f.sessionId, sessionId), eq(f.state, "kept"), isNotNull(f.linkId)),
+    )
     .orderBy(asc(f.position));
   if (rows.length === 0) return records;
   return records.map((record) => {

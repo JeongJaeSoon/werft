@@ -8,6 +8,9 @@ import {
 import { timestampSchema } from "../shared/index.ts";
 import { PENDING_REQUEST_KIND_VALUES } from "./session.ts";
 
+/** How long an answer is waited for before the overview tells of it. */
+export const LONG_WAIT_MINUTES = 30;
+
 /** What happened, in the order the timeline breaks a tie on time. */
 export const TIMELINE_EVENT_KIND_VALUES = [
   "conversation_replied",

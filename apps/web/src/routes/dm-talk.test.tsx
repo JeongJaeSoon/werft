@@ -12,6 +12,7 @@ import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { DM_REFETCH_MS } from "./dm-state.ts";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 
@@ -97,7 +98,12 @@ function said(
   return talk.items[0] as Said;
 }
 
-const answered = (from: DmThread, minute: number, text: string): DmTalkItem =>
+const answered = (
+  from: DmThread,
+  minute: number,
+  text: string | null,
+  sent_files?: Extract<DmTalkItem, { kind: "answer" }>["sent_files"],
+): DmTalkItem =>
   readDmTalkResponseSchema.parse({
     ...EMPTY,
     items: [
@@ -110,6 +116,7 @@ const answered = (from: DmThread, minute: number, text: string): DmTalkItem =>
         sent_at: at(minute),
         status: "completed",
         text,
+        ...(sent_files && { sent_files }),
       },
     ],
   }).items[0] as DmTalkItem;
@@ -176,6 +183,60 @@ describe("나와 에이전트의 대화", () => {
     expect(theirs?.textContent).toContain("진행 중");
     // "네, 할게요" stays in the thread.
     expect(list.textContent).not.toContain("작업으로 넘겼습니다");
+  });
+
+  test("일이 만든 파일은 스레드를 열지 않아도 답 아래에서 받고, 준비하는 동안은 다시 읽는다", async () => {
+    const work = thread("매출 정리");
+    const file = (path: string, state: "ready" | "preparing") => ({
+      id: crypto.randomUUID().replaceAll("-", ""),
+      path,
+      bytes: state === "ready" ? 2048 : null,
+      state,
+    });
+    let state: "ready" | "preparing" = "preparing";
+    const { services } = renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer([], [work]),
+      [`GET /v1/agents/${AGENT.id}/dm/talk`]: () =>
+        json(200, {
+          ...EMPTY,
+          items: [
+            said("매출을 정리해 주세요", 1, work),
+            answered(work, 4, "표로 정리했습니다.", [
+              file("out/매출.xlsx", "ready"),
+            ]),
+            answered(work, 5, null, [file("그림.png", state)]),
+          ],
+        }),
+    });
+    const list = await feed();
+    const made = () =>
+      within(list)
+        .getAllByRole("list", { name: "만든 파일" })
+        .map((files) => ({
+          text: files.textContent,
+          downloads: within(files).queryAllByRole("link").length,
+        }));
+    await waitFor(() =>
+      expect(made()).toEqual([
+        { text: expect.stringContaining("매출.xlsx"), downloads: 1 },
+        { text: expect.stringContaining("준비하는 중"), downloads: 0 },
+      ]),
+    );
+    const paced = () => {
+      const query = services.queryClient
+        .getQueryCache()
+        .findAll()
+        .find(({ queryKey }) => queryKey.includes("dm-messages"));
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined)
+        throw new Error("the talk has no pace");
+      return interval(query as never);
+    };
+    expect(paced()).toBe(DM_REFETCH_MS);
+    state = "ready";
+    await services.queryClient.refetchQueries();
+    await waitFor(() => expect(made()[1]?.downloads).toBe(1));
+    expect(paced()).toBe(false);
   });
 
   test("새 글은 언제나 대화로 가고, 대화에 남지 않은 스레드의 말로 이어지지 않는다", async () => {

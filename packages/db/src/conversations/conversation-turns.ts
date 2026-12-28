@@ -16,7 +16,7 @@ import {
   sourceSetOf,
   storedSourceSet,
 } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurns } from "../schema.ts";
@@ -138,6 +138,18 @@ export async function markTurnEndDetail(
     UPDATE conversation_turns SET end_detail = ${detail}
     WHERE id = ${turnId}::uuid AND state = 'no_decision'
       AND end_reason IS NOT NULL`);
+}
+
+/** Keeps the memory folders the turn was handed a file of. */
+export async function recordTurnMemoryFolders(
+  db: Database,
+  turnId: ConversationTurnId,
+  folderIds: readonly string[],
+): Promise<void> {
+  await db
+    .update(conversationTurns)
+    .set({ memoryFolderIds: [...folderIds] })
+    .where(eq(conversationTurns.id, turnId));
 }
 
 type ProposalEffect =

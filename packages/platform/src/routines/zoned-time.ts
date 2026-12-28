@@ -99,15 +99,20 @@ const WEEKDAYS = [
 
 /**
  * What a turn's engine is told of the time, in the zone its days are counted
- * in; in UTC without one. The engine tells its model a date of its own, off
- * the UTC clock of the machine it runs on, which this overrules.
+ * in; without one in UTC, which its answer then says. The engine tells its
+ * model a date of its own, off the UTC clock of the machine it runs on, which
+ * this overrules.
  */
 export function clockNote(at: Date, timeZone: string | null): string {
-  const zone = resolvedTimeZone(timeZone ?? "") ?? "UTC";
+  const known = resolvedTimeZone(timeZone ?? "");
+  const zone = known ?? "UTC";
   const { year, month, day } = localDateTimeAt(zone, at.getTime());
   const weekday =
     WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  return `It is now ${weekday}, ${zonedTimeText(at, zone)}. Go by this for "today", "yesterday", "tomorrow" and every other day or time that names no zone, over any other date you were given: the clock of the machine you run on is in UTC and can be on another day.`;
+  const note = `It is now ${weekday}, ${zonedTimeText(at, zone)}. Go by this for "today", "yesterday", "tomorrow" and every other day or time that names no zone, over any other date you were given: the clock of the machine you run on is in UTC and can be on another day.`;
+  return known === null
+    ? `${note} The time zone of whoever you answer is not known, and their day can be another one: whenever you answer with a day, a date or a time, say that it is in UTC.`
+    : note;
 }
 
 /**

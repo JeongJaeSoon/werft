@@ -1,16 +1,19 @@
-import type {
-  ConversationId,
-  ConversationInputId,
-  ConversationRouteEffect,
-  ConversationTaskEffect,
-  ConversationTopicId,
-  ConversationTurnId,
-  SessionId,
-  SlackNoticeMessage,
-  UserId,
-  WebSessionId,
+import {
+  AGENT_BUDGET_ZERO_REASON,
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationRouteEffect,
+  type ConversationTaskEffect,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type DmTaskRefused,
+  parseSessionId,
+  type SessionId,
+  type SlackNoticeMessage,
+  type UserId,
+  type WebSessionId,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { parseSessionId } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -18,6 +21,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { InputFiles } from "../sessions/ports/session-unit-of-work.ts";
 import type { AskedWords } from "./answer-words.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
 import {
@@ -28,14 +32,28 @@ import {
   type AgentRepositoriesOf,
   type ConversationTaskDraft,
   type ConversationTaskOutcome,
+  draftRepositoryId,
+  fitsSessionMessage,
+  REQUEST_DONE_WHEN,
   RETRYABLE_SESSION_CODES,
   TASK_OPEN_GIVE_UP,
   taskOpening,
+  taskTerms,
 } from "./conversation-tasks.ts";
 import type { DmRequester } from "./direct-message-writes.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
-import type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
+import { type TalkToldStore, talkReading } from "./talk-told.ts";
+import type {
+  AuthorStanding,
+  CarriedAuthors,
+  ReadBefore,
+} from "./text-authors.ts";
+import {
+  type WebTaskDrafted,
+  webTaskCarried,
+  webTaskDraftText,
+} from "./web-task-drafts.ts";
 
 /** A web message's turn whose decision on work has had no effect yet. */
 type PendingWebAsk = {
@@ -50,6 +68,11 @@ type PendingWebAsk = {
   /** That person's sign-in the message was written in; null for none known. */
   webSessionId: WebSessionId | null;
   sources: StoredSourceSet | null;
+  /** The files the work is given; none that another session has. */
+  fileIds: string[];
+  traceContext: string | null;
+  /** As `TakeWebInputRequest.timeZone`, of the message. */
+  timeZone: string | null;
   /** As `PendingConversationTask.stopped`. */
   stopped: boolean;
 };
@@ -57,9 +80,19 @@ type PendingWebAsk = {
 export type PendingWebTask = PendingWebAsk & {
   releaseId: string | null;
   draft: ConversationTaskDraft;
+  /** Of an `unclear` draft alone. */
+  drafted: WebTaskDrafted | null;
 };
 
 export type PendingWebRoute = PendingWebAsk & { sessionId: string };
+
+export type SettledWebTask =
+  | { effect: "opened"; sessionId: SessionId }
+  | {
+      effect: Exclude<ConversationTaskEffect, "opened">;
+      /** What the DM says of it; null when it says nothing. */
+      refused: DmTaskRefused | null;
+    };
 
 /**
  * What a web message's spawn_task or route_to_task reads and writes. An effect
@@ -72,7 +105,9 @@ export interface WebTaskStore {
   /** The turn's route_to_task with no effect yet; null for none. */
   pendingRoute(turnId: ConversationTurnId): Promise<PendingWebRoute | null>;
   /** What the turn read is marked deleted, or an admin hid its topic. */
-  sourceDeleted(ask: PendingWebAsk): Promise<boolean>;
+  sourceDeleted(
+    ask: PendingWebAsk & { drafted?: WebTaskDrafted | null },
+  ): Promise<boolean>;
   /** The message in the person's words; null once it is gone. */
   request(turnId: ConversationTurnId): Promise<AskedWords | null>;
   /** The session made under `webTaskKey`; null for none. */
@@ -81,15 +116,29 @@ export interface WebTaskStore {
   handed(route: PendingWebRoute): Promise<boolean>;
   settleTask(
     task: PendingWebTask,
-    settled:
-      | { effect: "opened"; sessionId: SessionId }
-      | { effect: Exclude<ConversationTaskEffect, "opened"> },
+    settled: SettledWebTask,
     line: SlackNoticeMessage | null,
   ): Promise<boolean>;
   settleRoute(
     route: PendingWebRoute,
     effect: ConversationRouteEffect,
     line: SlackNoticeMessage | null,
+  ): Promise<boolean>;
+  /**
+   * Keeps the draft its person is shown, once, with what it is made of. The
+   * decision has no effect until they start it.
+   */
+  offerDraft(
+    task: PendingWebTask & { drafted: WebTaskDrafted },
+    draft: { body: string; repository: string | null },
+  ): Promise<void>;
+  /**
+   * Whether a session opened now from the draft reads for itself all the
+   * agent's memory that the draft may be made of.
+   */
+  readsItsMemory(
+    task: PendingWebTask & { drafted: WebTaskDrafted },
+    standings: readonly AuthorStanding[],
   ): Promise<boolean>;
   /** As `ConversationTaskStore.giveUp`. */
   giveUp(
@@ -111,6 +160,7 @@ type Deps = {
   channelReads: Pick<ChannelReadGate, "standing">;
   /** What a new thread starts knowing of the DM. */
   talkBefore?: TalkBefore;
+  talk: TalkToldStore;
   carriedAuthors: CarriedAuthors;
   logger: {
     info(message: string, fields?: Record<string, unknown>): void;
@@ -118,8 +168,29 @@ type Deps = {
   };
 };
 
+const REFUSED_BY: Readonly<Record<string, DmTaskRefused>> = {
+  [AGENT_BUDGET_ZERO_REASON]: "budget",
+  [WORKSPACE_STOPPED_REASON]: "stopped",
+};
+
+function refusalOf({ code, why }: { code: string; why: string }) {
+  return (
+    REFUSED_BY[why] ??
+    (code === "FORBIDDEN" || code === "NOT_FOUND" ? "no_right" : "failed")
+  );
+}
+
 const readable = (sources: StoredSourceSet | null) =>
   sources === null || (isStoredSourceSet(sources) && sources.overflow !== true);
+
+/** What the message's own files, clock and trace add to the work's input. */
+const givenOf = (ask: PendingWebAsk) => ({
+  ...(ask.fileIds.length > 0 && {
+    files: { ids: ask.fileIds, ofInputs: true } satisfies InputFiles,
+  }),
+  ...(ask.traceContext !== null && { traceContext: ask.traceContext }),
+  ...(ask.timeZone !== null && { timeZone: ask.timeZone }),
+});
 
 /** The person now, or that they may not ask; what cannot be told is thrown. */
 async function askerOf(
@@ -178,15 +249,17 @@ async function openWebTask(
   const ids = { conversation_turn_id: task.turnId, agent_id: task.agentId };
   const told = async (
     effect: Exclude<ConversationTaskEffect, "opened">,
+    refused: DmTaskRefused | null,
     line: SlackNoticeMessage | null,
     reason: string,
   ) => {
     deps.logger.info("Web task not started", { ...ids, reason });
-    if (!(await deps.store.settleTask(task, { effect }, line))) {
+    if (!(await deps.store.settleTask(task, { effect, refused }, line))) {
       throw new Error("Web task effect not recorded");
     }
     return effect;
   };
+  const { drafted } = task;
   const made = await deps.store.madeSession(task);
   if (made !== null) {
     await deps.store.settleTask(
@@ -197,29 +270,37 @@ async function openWebTask(
     return "opened";
   }
   if (await deps.store.sourceDeleted(task)) {
-    return told("voided", null, "source_deleted");
+    return told(
+      "voided",
+      drafted === null ? null : "unclear",
+      null,
+      "source_deleted",
+    );
   }
-  if (task.stopped) return told("failed", null, "emergency_stopped");
+  if (drafted?.shown && drafted.shown.acceptedBody === null) return "offered";
+  if (task.stopped) return told("failed", "stopped", null, "emergency_stopped");
   if (task.releaseId === null || !readable(task.sources)) {
-    return told("failed", "taskFailed", "turn_unbound");
+    return told("failed", "failed", "taskFailed", "turn_unbound");
   }
   const caller = await askerOf(deps, task);
   if (typeof caller === "string") {
-    return told("refused", "taskNoRight", caller);
+    return told("refused", "no_right", "taskNoRight", caller);
   }
   const refusal = await spawnRefusal(deps, task, caller);
-  if (refusal !== null) return told("refused", "taskNoRight", refusal);
-  const request = await deps.store.request(task.turnId);
-  if (request === null) return told("failed", "taskFailed", "request_gone");
-  const opening = await taskOpening(deps, task, {
-    request,
-    reads: await deps.channelReads.standing(task.turnId),
-    readingLeftOut: () =>
-      deps.logger.info("Web task's reading left out: too long", ids),
-  });
-  if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const { message: asked, repositoryId, ...terms } = opening;
-  const { message, sources } = await toldTalkBefore(deps, task, asked);
+  if (refusal !== null) {
+    return told("refused", "no_right", "taskNoRight", refusal);
+  }
+  const opening =
+    drafted === null
+      ? await talkOpening(deps, task)
+      : await draftOpening(deps, { ...task, drafted });
+  if (opening === "offered") return "offered";
+  if (opening === null) {
+    return drafted === null
+      ? told("failed", "failed", "taskFailed", "nothing_to_ask")
+      : told("refused", "unclear", null, "draft_not_startable");
+  }
+  const { message, repositoryId, ...rest } = opening;
   let sessionId: SessionId;
   try {
     const created = await deps.sessions.createSession(caller, {
@@ -229,10 +310,10 @@ async function openWebTask(
         message,
         ...(repositoryId === undefined ? {} : { repository_id: repositoryId }),
       },
-      ...terms,
+      ...rest,
+      ...givenOf(task),
       shareScope: "private",
       parentConversationId: task.conversationId,
-      readBefore: await readBeforeOf(deps, { ...task, sources }),
     });
     sessionId = parseSessionId(created.session_id);
   } catch (error) {
@@ -240,15 +321,102 @@ async function openWebTask(
     if (reason.code === "SOURCE_DELETED") {
       // Something said before it, not the request: the next try leaves it out.
       if (!(await deps.store.sourceDeleted(task))) throw error;
-      return told("voided", null, "source_deleted");
+      return told("voided", null, null, "source_deleted");
     }
-    return reason.code === "GITHUB_REFUSED"
-      ? told("refused", "taskRepository", reason.why)
-      : told("failed", "taskFailed", reason.why);
+    if (reason.code === "GITHUB_REFUSED") {
+      return told("refused", "failed", "taskRepository", reason.why);
+    }
+    const refused = refusalOf(reason);
+    return told(
+      refused === "no_right" ? "refused" : "failed",
+      refused,
+      refused === "no_right" ? "taskNoRight" : "taskFailed",
+      reason.why,
+    );
   }
   await deps.store.settleTask(task, { effect: "opened", sessionId }, null);
   deps.logger.info("Web task started", { ...ids, session_id: sessionId });
   return "opened";
+}
+
+/** What the work starts with; null when there are no words to start it with. */
+async function talkOpening(deps: Deps, task: PendingWebTask) {
+  const request = await deps.store.request(task.turnId);
+  if (request === null) return null;
+  const { reads, sources, staysPrivate } = await talkReading(deps, task);
+  const opening = await taskOpening(deps, task, {
+    request,
+    reads,
+    readingLeftOut: () =>
+      deps.logger.info("Web task's reading left out: too long", {
+        conversation_turn_id: task.turnId,
+        agent_id: task.agentId,
+      }),
+  });
+  if (opening === null) return null;
+  const told = reads.open
+    ? await toldTalkBefore(deps, { ...task, sources }, opening.message)
+    : { message: opening.message, sources };
+  return {
+    ...opening,
+    message: told.message,
+    readBefore: await readBeforeOf(deps, { ...task, sources: told.sources }),
+    ...(staysPrivate && { staysPrivate: true as const }),
+  };
+}
+
+/**
+ * What the work starts with of a draft its person accepted: that text, whole
+ * and alone. One they were not shown yet is shown them now. Null for one
+ * that may not be shown or started from what it was made of, judged both times.
+ */
+async function draftOpening(
+  deps: Deps,
+  task: PendingWebTask & { drafted: WebTaskDrafted },
+) {
+  const { drafted, draft } = task;
+  const carried = await webTaskCarried(deps, task, drafted, (standings) =>
+    deps.store.readsItsMemory(task, standings),
+  );
+  if (carried === null) return null;
+  const accepted = drafted.shown?.acceptedBody ?? null;
+  if (accepted === null) {
+    const body = webTaskDraftText(draft);
+    if (!fitsSessionMessage(body)) return null;
+    const id = draft.repository;
+    const repo =
+      id === null
+        ? undefined
+        : (await deps.repositoriesOf(task.workspaceId, task.agentId))?.find(
+            (each) => each.id === id,
+          )?.repo;
+    await deps.store.offerDraft(task, {
+      body,
+      repository: repo ? `${repo.owner}/${repo.name}` : id,
+    });
+    return "offered" as const;
+  }
+  return {
+    ...carried,
+    message: accepted,
+    titleFrom: accepted,
+    ...(draft.repository !== null && {
+      repositoryId: await draftRepositoryId(
+        deps.repositoriesOf,
+        task,
+        draft.repository,
+      ),
+    }),
+    readBefore: {
+      ...carried.readBefore,
+      asked: { inputId: task.inputId, topicId: task.topicId },
+    },
+    task: taskTerms(accepted, {
+      ...draft,
+      goal: accepted,
+      doneWhen: REQUEST_DONE_WHEN,
+    }),
+  };
 }
 
 async function spawnRefusal(
@@ -266,7 +434,12 @@ async function spawnRefusal(
     },
     request_id: caller.requestId ?? crypto.randomUUID(),
   });
-  return decision.outcome === "allow" ? null : decision.reason_code;
+  if (decision.outcome === "allow") return null;
+  // Not told now is no refusal: asked again on a later pass.
+  if (decision.reason_code === "error") {
+    throw new Error("Web task's right could not be judged");
+  }
+  return decision.reason_code;
 }
 
 /** Why a session refused for good; one that waiting may clear is thrown. */
@@ -325,6 +498,7 @@ export async function routeWebTurn(
       idempotencyKey: conversationRouteInputKey(turnId),
       conversationTurnId: turnId,
       body: { message: request.text, mode: "enqueue" },
+      ...givenOf(route),
       readBefore: await readBeforeOf(deps, route),
     });
   } catch (error) {
