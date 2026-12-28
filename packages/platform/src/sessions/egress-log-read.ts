@@ -14,11 +14,23 @@ import {
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
+import { PUBLIC_PACKAGE_HOSTS } from "../workers/package-registries.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import { viewerFor } from "./session-viewer.ts";
 
-/** A refused line before what its reader may do is known. */
-export type EgressLogRefusal = Omit<EgressLogDenied, "action">;
+/** A refused line before what would open it is known. */
+export type EgressLogRefusal = Omit<EgressLogDenied, "action" | "notice">;
+
+/** Of one workspace: whether an address is one of a kind. */
+type AddressTest = (host: string, port: number) => boolean;
+
+/** The addresses that go out by a route of Werft's own. */
+export interface EgressLogRoutes {
+  /** Those a credential or the packages route serves. */
+  routed: (workspaceId: string) => Promise<AddressTest>;
+  /** The model endpoints among them, which allowing opens all the same. */
+  modelEndpoints: (workspaceId: string) => Promise<AddressTest>;
+}
 
 export interface EgressLogReadStore {
   /**
@@ -54,6 +66,21 @@ const ENDED_BY_ALLOWING: ReadonlySet<EgressDenialReason | null> = new Set([
   "keyless",
 ]);
 
+/**
+ * Why allowing a refused address would open nothing. A package registry's is
+ * refused whatever its lines say; another route's only while the refusal is
+ * the route's own, since a listed one may be held by the line's rules.
+ */
+export function egressLogNoticeOf(
+  line: Pick<EgressLogRefusal, "host" | "last_reason" | "port">,
+  { routed, model }: { routed: AddressTest; model: AddressTest },
+): EgressLogDenied["notice"] {
+  const { host, port } = line;
+  if (!routed(host, port) || model(host, port)) return null;
+  if (PUBLIC_PACKAGE_HOSTS.includes(host)) return "packages_route";
+  return line.last_reason === "not_listed" ? "credential_route" : null;
+}
+
 /** What the reader may do that would open a refused address. */
 export function egressLogActionOf(
   line: Pick<
@@ -64,14 +91,17 @@ export function egressLogActionOf(
     | "last_reason"
     | "request"
     | "secret_levels"
-  >,
+  > &
+    Pick<EgressLogDenied, "notice">,
   may: { allow: boolean; request: boolean },
 ): EgressLogDenied["action"] {
   const helps =
     line.last_reason === "key_rules"
       ? line.secret_levels.length === 0
       : ENDED_BY_ALLOWING.has(line.last_reason);
-  if (line.blocked || line.allowed || !helps) return null;
+  if (line.notice !== null || line.blocked || line.allowed || !helps) {
+    return null;
+  }
   if (may.allow) return "allow";
   const state = line.request?.state;
   return may.request &&
@@ -86,8 +116,9 @@ export function egressLogActionOf(
 export function createEgressLogReadService(deps: {
   authorization: AuthorizationPolicy;
   store: EgressLogReadStore;
+  routes: EgressLogRoutes;
 }) {
-  const { authorization, store } = deps;
+  const { authorization, routes, store } = deps;
   const read = async (
     caller: Caller,
     agentId: string | undefined,
@@ -115,6 +146,16 @@ export function createEgressLogReadService(deps: {
     });
     // A manager is allowed whatever the id names.
     if (page === null) throw NOT_FOUND();
+    if (!page.items.some((line) => line.result === "denied")) {
+      return {
+        items: page.items as EgressLogReached[],
+        next_cursor: page.nextCursor,
+      };
+    }
+    const [routed, model] = await Promise.all([
+      routes.routed(caller.ownerId),
+      routes.modelEndpoints(caller.ownerId),
+    ]);
     const may = {
       allow: await wouldAllow(authorization, caller, "workspace.manage", {
         kind: "workspace",
@@ -128,11 +169,15 @@ export function createEgressLogReadService(deps: {
       ),
     };
     return {
-      items: page.items.map((line) =>
-        line.result === "reached"
-          ? line
-          : { ...line, action: egressLogActionOf(line, may) },
-      ),
+      items: page.items.map((line) => {
+        if (line.result === "reached") return line;
+        const notice = egressLogNoticeOf(line, { routed, model });
+        return {
+          ...line,
+          notice,
+          action: egressLogActionOf({ ...line, notice }, may),
+        };
+      }),
       next_cursor: page.nextCursor,
     };
   };
@@ -150,8 +195,8 @@ export function createEgressLogReadService(deps: {
       ),
 
     /**
-     * One agent's lines: the workspace's admins, and the agent's admins those
-     * of its present managing team's time.
+     * One agent's lines: the workspace's admins, and the agent's admins and
+     * members those of its present managing team's time.
      */
     listAgentEgressLog(
       caller: Caller,

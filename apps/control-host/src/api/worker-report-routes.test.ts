@@ -90,6 +90,7 @@ beforeEach(async () => {
         agents: createDatabaseAgentAuthority(db),
         decisions: createPostgresDecisionLog(db),
       }),
+      objectStoreUrl: null,
     }),
   });
 });

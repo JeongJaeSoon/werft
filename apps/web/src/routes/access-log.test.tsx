@@ -30,7 +30,9 @@ const common = {
   first_on: "2026-12-08",
   last_on: "2026-12-09",
   turns: 2,
-  sessions: [],
+  sessions: [
+    { id: SESSION_ID, title: null, last_at: "2026-12-09T03:00:00.000Z" },
+  ] satisfies EgressLogReached["sessions"],
 };
 const reached = (
   host: string,
@@ -63,9 +65,18 @@ const denied = (
   allowed: false,
   secret_levels: [],
   request: null,
+  notice: null,
   action: null,
   ...over,
 });
+
+/** The line as it comes to a reader who may view none of its sessions. */
+function unseen<L extends Line>(line: L): L {
+  const kept = { ...line };
+  delete kept.turns;
+  delete kept.sessions;
+  return kept;
+}
 
 const listed = (items: readonly Line[], next_cursor: string | null = null) =>
   json(200, { items, next_cursor });
@@ -174,6 +185,85 @@ describe("에이전트의 접속 기록", () => {
     expect(await rows()).toHaveLength(1);
   });
 
+  test("[보안] 턴과 세션이 없는 줄에는 두 칸이 없고, 까닭도 말하지 않는다", async () => {
+    const rest = unseen(reached("hidden.example.com"));
+    const stopped = unseen(denied("stop.example.com"));
+    renderAt(
+      PAGE,
+      agentLog([
+        rest,
+        { ...rest, host: "raw.example.com", requests: null },
+        stopped,
+      ]),
+    );
+    expect(facts(await opened("hidden.example.com"))).toEqual({
+      요청: "12번",
+      "보낸 양": "1.5kB",
+      "받은 양": "2.4MB",
+      "처음 (UTC)": "12월 8일",
+    });
+    expect(facts(await opened("raw.example.com"))).toMatchObject({
+      요청: "알 수 없음",
+    });
+    expect(Object.keys(facts(await opened("stop.example.com")))).toEqual([
+      "까닭",
+      "처음 (UTC)",
+    ]);
+    expect(document.body.textContent).not.toContain("볼 수 있는 세션");
+  });
+
+  test("허용해도 열리지 않는 주소는 허용했다고 하지 않고, 어디서 여는지 또는 여는 방법이 없다고 말한다", async () => {
+    renderAt(
+      PAGE,
+      agentLog([
+        denied("registry.npmjs.org", {
+          notice: "packages_route",
+          allowed: true,
+        }),
+        denied("pypi.org", { notice: "packages_route", agent_id: null }),
+        denied("npm.pkg.github.com", {
+          notice: "credential_route",
+          hints: ["git_fetch"],
+        }),
+      ]),
+    );
+    expect((await rows())[0]?.textContent).not.toContain("허용됨");
+    for (const [host, says] of [
+      ["registry.npmjs.org", "'공개 레지스트리에서 받기'를 켜야 받습니다."],
+      ["pypi.org", "에이전트 없이 실행한 세션에서는 여는 방법이 없습니다."],
+      ["npm.pkg.github.com", "연결한 저장소, MCP 서버, GitHub Packages로만"],
+    ] as const) {
+      const detail = await opened(host);
+      expect(facts(detail).까닭).toContain("허용해도 열리지 않습니다.");
+      expect(facts(detail).까닭).toContain(says);
+      expect(detail.textContent).not.toContain(GIT_FETCH);
+    }
+    expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
+  });
+
+  test("[보안] 관리자가 아니면 서버가 볼 수 있다고 한 사람에게만 접속 기록 탭이 있다", async () => {
+    for (const [actions, tabs] of [
+      [["egress_access.read"], ["허용 주소", "접속 기록"]],
+      [[], []],
+    ] as const) {
+      renderAt(PAGE, {
+        ...agentLog([reached("api.example.com")]),
+        ...agentServer({ actions: [...actions] }).routes,
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      if (tabs.length > 0) {
+        expect(await rows()).toHaveLength(1);
+      } else {
+        await screen.findByText("에이전트 관리자와 어드민만 볼 수 있습니다.");
+        expect(screen.queryByRole("table", { name: "접속 기록" })).toBeNull();
+      }
+      expect(
+        screen.queryAllByRole("tab").map((tab) => tab.textContent),
+      ).toEqual([...tabs]);
+      cleanup();
+    }
+  });
+
   test("세지 못한 요청과 양은 0이 아니라 알 수 없다고 한다", async () => {
     renderAt(
       PAGE,
@@ -200,13 +290,6 @@ describe("에이전트의 접속 기록", () => {
       "보낸 양": "알 수 없음",
       "받은 양": "알 수 없음",
     });
-  });
-
-  test("[보안] 볼 수 있는 세션이 없는 줄은 그렇다고만 하고, 못 보는 세션을 말하지 않는다", async () => {
-    renderAt(PAGE, agentLog([denied("api.example.com")]));
-    expect(facts(await opened("api.example.com"))["세션"]).toBe(
-      "볼 수 있는 세션이 없습니다.",
-    );
   });
 
   test("막힌 줄을 펼치면 까닭 모두, 막힌 메서드, git 받기 안내, 거절한 이유가 있다", async () => {

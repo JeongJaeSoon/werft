@@ -525,6 +525,10 @@ export type FoldedRefusals = {
 
 export const foldedRefusals = (row: FoldedRefusals) => ({
   denied_turns: Number(row.denied_turns),
+  ...foldedReasons(row),
+});
+
+export const foldedReasons = (row: Omit<FoldedRefusals, "denied_turns">) => ({
   // Ordered here: the database's collation is not this order.
   reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
   last_reason: EGRESS_DENIAL_REASONS.find((one) => one === row.last_reason),

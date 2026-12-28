@@ -27,12 +27,12 @@ import { plainAllow } from "./egress-bundle-match.ts";
 import {
   FOLDED_REFUSALS,
   type FoldedRefusals,
-  foldedRefusals,
+  foldedReasons,
   refusalRows,
   utcDate,
 } from "./egress-denials.ts";
 
-type Seen = { id: string; title: string | null; last_at: string };
+type Named = { id: string; title: string | null; last_at: string };
 
 type LineRow = {
   agent_id: string | null;
@@ -42,14 +42,15 @@ type LineRow = {
   first_on: string;
   last_on: string;
   last_at: Date | string;
-  sessions: Seen[] | null;
+  /** Null, with `sessions`, when the reader may view none of the line's. */
+  turns: number | string | null;
+  sessions: Named[] | null;
   route: string;
   route_ref: string;
 } & (
   | {
       result: "reached";
       detail: {
-        turns: number;
         network: EgressLogReached["network"];
         allowed_by: string[];
         requests: number;
@@ -58,7 +59,7 @@ type LineRow = {
         uncounted: boolean;
       };
     }
-  | { result: "denied"; detail: FoldedRefusals }
+  | { result: "denied"; detail: Omit<FoldedRefusals, "denied_turns"> }
 );
 
 /** A count that is not all of it is no count: `uncounted`, or none came yet. */
@@ -126,7 +127,6 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
                 ${utcDate(sql`max(r.last_at)`)} AS last_on,
                 max(r.last_at) AS last_at,
                 json_build_object(
-                  'turns', count(r.turn_id),
                   'network', max(r.network),
                   'allowed_by', coalesce(json_agg(DISTINCT r.allowed_by) FILTER (WHERE r.allowed_by <> ${ALLOWED_BY_PUBLIC_WEB_READ}), '[]'),
                   'requests', sum(r.connections),
@@ -139,8 +139,7 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
               UNION ALL
               SELECT 'denied', f.agent_id, f.host, f.port, '', '',
                 ${utcDate(sql`f.first_at`)}, ${utcDate(sql`f.last_at`)},
-                f.last_at, json_build_object('denied_turns', f.denied_turns,
-                  'reasons', f.reasons, 'last_reason', f.last_reason,
+                f.last_at, json_build_object('reasons', f.reasons, 'last_reason', f.last_reason,
                   'methods', f.methods, 'hints', f.hints)
               FROM (
                 SELECT r.agent_id, r.host, r.port, min(r.first_at) AS first_at,
@@ -155,40 +154,48 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
             }
             ORDER BY u.last_on DESC, ${named}
             LIMIT ${input.limit + 1}
+          ), line AS MATERIALIZED (
+            SELECT l.*, row_number() OVER (ORDER BY l.last_on DESC, l.host,
+              l.port, l.result, l.route, l.route_ref,
+              coalesce(l.agent_id::text, '')) AS n
+            FROM l
           ), of_line AS MATERIALIZED (
-            -- A refusal has no route, which tells the two results apart.
-            SELECT l.agent_id, l.host, l.port, l.route, l.route_ref,
-              r.session_id, max(r.last_at) AS last_at
-            FROM l JOIN (
-              SELECT agent_id, host, port, route, route_ref, session_id,
-                last_at FROM reached
-              UNION ALL
-              SELECT agent_id, host, port, '', '', session_id, last_at
-              FROM refused
-            ) r ON r.host = l.host AND r.port = l.port
-              AND r.route = l.route AND r.route_ref = l.route_ref
-              AND r.agent_id IS NOT DISTINCT FROM l.agent_id
-            GROUP BY 1, 2, 3, 4, 5, 6
+            SELECT line.n, r.session_id, max(r.last_at) AS last_at,
+              count(r.turn_id) AS turns
+            FROM line JOIN reached r ON line.result = 'reached'
+              AND r.host = line.host AND r.port = line.port
+              AND r.route = line.route AND r.route_ref = line.route_ref
+              AND r.agent_id IS NOT DISTINCT FROM line.agent_id
+            GROUP BY line.n, r.session_id
+            UNION ALL
+            SELECT line.n, r.session_id, max(r.last_at),
+              count(DISTINCT (r.attempt_id, r.turn_id))
+            FROM line JOIN refused r ON line.result = 'denied'
+              AND r.host = line.host AND r.port = line.port
+              AND r.agent_id IS NOT DISTINCT FROM line.agent_id
+            GROUP BY line.n, r.session_id
+          ), shown AS MATERIALIZED (
+            -- Asked once a session, however many of the lines are its.
+            SELECT ${sessions.id} AS id, ${sessions.title} AS title
+            FROM ${sessions}
+            WHERE ${sessions.id} IN (SELECT o.session_id FROM of_line o)
+              AND ${sessionShownTo(db, input.viewer)}
+          ), viewed AS (
+            SELECT v.n, sum(v.turns) AS turns,
+              json_agg(json_build_object('id', v.id, 'title', v.title, 'last_at', v.last_at) ORDER BY v.nth)
+                FILTER (WHERE v.nth <= ${EGRESS_LOG_SESSIONS_MAX}) AS sessions
+            FROM (
+              SELECT o.n, o.turns, o.last_at, shown.id, shown.title,
+                row_number() OVER (PARTITION BY o.n ORDER BY o.last_at DESC, shown.id) AS nth
+              FROM of_line o JOIN shown ON shown.id = o.session_id
+            ) v
+            GROUP BY v.n
           )
-          SELECT l.*, (SELECT ag.name FROM ${agents} ag
-              WHERE ag.id = l.agent_id AND ag.deleted_at IS NULL) AS agent_name,
-            -- The latest sessions of the line, of those the reader may view.
-            (SELECT json_agg(json_build_object('id', s.id, 'title', s.title, 'last_at', s.last_at) ORDER BY s.last_at DESC, s.id)
-              FROM (
-                SELECT ${sessions.id} AS id, ${sessions.title} AS title, x.last_at
-                FROM of_line x
-                JOIN ${sessions} ON ${sessions.id} = x.session_id
-                WHERE x.agent_id IS NOT DISTINCT FROM l.agent_id
-                  AND x.host = l.host AND x.port = l.port
-                  AND x.route = l.route AND x.route_ref = l.route_ref
-                  AND ${sessionShownTo(db, input.viewer)}
-                -- By x alone: whether a session is shown is asked until enough are.
-                ORDER BY x.last_at DESC, x.session_id
-                LIMIT ${EGRESS_LOG_SESSIONS_MAX}
-              ) s) AS sessions
-          FROM l
-          ORDER BY l.last_on DESC, l.host, l.port, l.result, l.route,
-            l.route_ref, coalesce(l.agent_id::text, '')`),
+          SELECT line.*, viewed.turns, viewed.sessions,
+            (SELECT ag.name FROM ${agents} ag
+              WHERE ag.id = line.agent_id AND ag.deleted_at IS NULL) AS agent_name
+          FROM line LEFT JOIN viewed ON viewed.n = line.n
+          ORDER BY line.n`),
       );
       const page = rows.slice(0, input.limit);
       const refusals = page.filter((row) => row.result === "denied");
@@ -203,29 +210,30 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
             port: Number(row.port),
             first_on: row.first_on,
             last_on: row.last_on,
-            sessions: (row.sessions ?? []).map(({ last_at, ...session }) => ({
-              ...session,
-              last_at: new Date(last_at).toISOString(),
-            })),
+            ...(row.sessions === null
+              ? {}
+              : {
+                  turns: Number(row.turns),
+                  sessions: row.sessions.map(({ last_at, ...session }) => ({
+                    ...session,
+                    last_at: new Date(last_at).toISOString(),
+                  })),
+                }),
           };
           if (row.result === "denied") {
-            const { denied_turns, last_reason, ...refusal } = foldedRefusals(
-              row.detail,
-            );
+            const { last_reason, ...refusal } = foldedReasons(row.detail);
             return {
               result: "denied" as const,
               ...line,
-              turns: denied_turns,
               ...refusal,
               last_reason: last_reason ?? null,
               ...now(row),
             };
           }
-          const { turns, network, allowed_by } = row.detail;
+          const { network, allowed_by } = row.detail;
           return {
             result: "reached" as const,
             ...line,
-            turns,
             route: row.route as EgressLogRoute,
             route_ref: row.route_ref || null,
             network,

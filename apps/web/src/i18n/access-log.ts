@@ -19,6 +19,7 @@ export const accessLogKo = {
   "accessLog.route.repository": "Git",
   "accessLog.route.packages": "패키지",
   "accessLog.requests": "요청",
+  "accessLog.requests.all": "{count}번",
   "accessLog.requests.count": "{count}번 (턴 {turns}개)",
   "accessLog.requests.unknown": "알 수 없음 (턴 {turns}개)",
   "accessLog.sent": "보낸 양",
@@ -29,7 +30,12 @@ export const accessLogKo = {
   "accessLog.returned": "거절한 이유",
   "accessLog.first": "처음 (UTC)",
   "accessLog.sessions": "세션",
-  "accessLog.sessions.none": "볼 수 있는 세션이 없습니다.",
+  "accessLog.notice.packages":
+    "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 패키지는 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 켜야 받습니다. 켜도 이 주소를 직접 부르는 도구는 막힙니다.",
+  "accessLog.notice.packagesNoAgent":
+    "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 에이전트 없이 실행한 세션에서는 여는 방법이 없습니다.",
+  "accessLog.notice.credential":
+    "Werft가 키를 붙여 따로 처리하는 주소라서 허용해도 열리지 않습니다. 연결한 저장소, MCP 서버, GitHub Packages로만 나갑니다.",
   "accessLog.elsewhere":
     "모델 호출은 {usage}, MCP 도구 호출은 {audit}에서 봅니다.",
   "accessLog.elsewhere.usageOnly": "모델 호출은 {usage}에서 봅니다.",
@@ -58,6 +64,7 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.route.repository": "Git",
   "accessLog.route.packages": "Package",
   "accessLog.requests": "Requests",
+  "accessLog.requests.all": "{count}",
   "accessLog.requests.count": "{count} (turns: {turns})",
   "accessLog.requests.unknown": "Unknown (turns: {turns})",
   "accessLog.sent": "Sent",
@@ -68,7 +75,12 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.returned": "Declined because",
   "accessLog.first": "First (UTC)",
   "accessLog.sessions": "Sessions",
-  "accessLog.sessions.none": "No session you can view.",
+  "accessLog.notice.packages":
+    "This is a public package registry's address, so allowing it does not open it. Packages come once 'Fetch from public registries' is on under the agent's Website access. Tools that call this address directly are blocked even then.",
+  "accessLog.notice.packagesNoAgent":
+    "This is a public package registry's address, so allowing it does not open it. There is no way to open it for a session run without an agent.",
+  "accessLog.notice.credential":
+    "Werft calls this address separately with a key, so allowing it does not open it. Sessions reach it only through a connected repository, an MCP server or GitHub Packages.",
   "accessLog.elsewhere":
     "Model calls are under {usage}, MCP tool calls in the {audit}.",
   "accessLog.elsewhere.usageOnly": "Model calls are under {usage}.",
@@ -97,6 +109,7 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.route.repository": "Git",
   "accessLog.route.packages": "パッケージ",
   "accessLog.requests": "リクエスト",
+  "accessLog.requests.all": "{count} 回",
   "accessLog.requests.count": "{count} 回 (ターン {turns} 件)",
   "accessLog.requests.unknown": "不明 (ターン {turns} 件)",
   "accessLog.sent": "送信量",
@@ -107,7 +120,12 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.returned": "却下の理由",
   "accessLog.first": "最初 (UTC)",
   "accessLog.sessions": "セッション",
-  "accessLog.sessions.none": "見られるセッションはありません。",
+  "accessLog.notice.packages":
+    "公開パッケージレジストリのアドレスのため、許可しても開きません。パッケージは、エージェントの外部サイトへのアクセスで「公開レジストリから取得」をオンにすると取得できます。オンにしても、このアドレスを直接呼び出すツールはブロックされます。",
+  "accessLog.notice.packagesNoAgent":
+    "公開パッケージレジストリのアドレスのため、許可しても開きません。エージェントなしで実行したセッションでは、開く方法がありません。",
+  "accessLog.notice.credential":
+    "Werft がキーを付けて別に処理するアドレスのため、許可しても開きません。接続したリポジトリ、MCP サーバー、GitHub Packages からのみアクセスします。",
   "accessLog.elsewhere":
     "モデルの呼び出しは{usage}、MCP ツールの呼び出しは{audit}で確認できます。",
   "accessLog.elsewhere.usageOnly": "モデルの呼び出しは{usage}で確認できます。",

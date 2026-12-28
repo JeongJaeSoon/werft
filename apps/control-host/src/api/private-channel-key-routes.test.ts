@@ -277,6 +277,7 @@ function app(reached: Record<string, unknown> = {}) {
         createEgressLogReadService({
           authorization,
           store: store("egressLog"),
+          routes: store("egressRoutes"),
         }),
       );
       registerLaunchRecordRoutes(

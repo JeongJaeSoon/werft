@@ -326,7 +326,9 @@ function howOf(t: Translate, line: EgressLogLine): string {
   }
   const why =
     line.last_reason === null ? line.reasons : ([line.last_reason] as const);
-  const state = line.allowed ? "allowed" : line.request?.state;
+  // An allow that opens nothing is not said to have.
+  const given = line.allowed ? "allowed" : line.request?.state;
+  const state = given === "allowed" && line.notice !== null ? undefined : given;
   return [
     denialReasons(t, why),
     state && Object.hasOwn(REQUEST_STATES, state)
@@ -456,27 +458,26 @@ function LogRow({
               <Fact name={t("accessLog.first")}>
                 {dayText(line.first_on, locale)}
               </Fact>
-              <Fact name={t("accessLog.sessions")}>
-                {/* Never that there are others: only what this reader may
-                    open is told apart from nothing. */}
-                {line.sessions.length === 0
-                  ? t("accessLog.sessions.none")
-                  : line.sessions.map((session) => (
-                      <span key={session.id} className="block">
-                        <Link asChild>
-                          <RouterLink
-                            to="/sessions/$id"
-                            params={{ id: session.id }}
-                          >
-                            {session.title ?? shortSessionId(session.id)}
-                          </RouterLink>
-                        </Link>{" "}
-                        <Text as="span" variant="meta">
-                          {formatTableDateTime(session.last_at, locale)}
-                        </Text>
-                      </span>
-                    ))}
-              </Fact>
+              {/* Left out with none in view, and why is not said. */}
+              {line.sessions ? (
+                <Fact name={t("accessLog.sessions")}>
+                  {line.sessions.map((session) => (
+                    <span key={session.id} className="block">
+                      <Link asChild>
+                        <RouterLink
+                          to="/sessions/$id"
+                          params={{ id: session.id }}
+                        >
+                          {session.title ?? shortSessionId(session.id)}
+                        </RouterLink>
+                      </Link>{" "}
+                      <Text as="span" variant="meta">
+                        {formatTableDateTime(session.last_at, locale)}
+                      </Text>
+                    </span>
+                  ))}
+                </Fact>
+              ) : null}
             </dl>
           </TableCell>
         </TableRow>
@@ -509,16 +510,18 @@ function Bytes({ count }: { readonly count: number | null }) {
 function ReachedFacts({ line }: { readonly line: EgressLogReached }) {
   const { t, locale } = useI18n();
   const count = new Intl.NumberFormat(locale);
-  const turns = count.format(line.turns);
+  const requests = line.requests === null ? null : count.format(line.requests);
+  const turns = line.turns === undefined ? null : count.format(line.turns);
   return (
     <>
       <Fact name={t("accessLog.requests")}>
-        {line.requests === null
-          ? t("accessLog.requests.unknown", { turns })
-          : t("accessLog.requests.count", {
-              count: count.format(line.requests),
-              turns,
-            })}
+        {requests === null
+          ? turns === null
+            ? t("accessLog.unknown")
+            : t("accessLog.requests.unknown", { turns })
+          : turns === null
+            ? t("accessLog.requests.all", { count: requests })
+            : t("accessLog.requests.count", { count: requests, turns })}
       </Fact>
       <Fact name={t("accessLog.sent")}>
         <Bytes count={line.bytes_sent} />
@@ -549,24 +552,32 @@ function fixOf(line: EgressLogDenied): MessageKey | null {
   return others.length > 0 ? fix : KEY_RULES_FIX[level];
 }
 
+/** Where an address is opened that allowing does not open. */
+function noticeOf(line: EgressLogDenied): MessageKey | null {
+  if (line.notice === null) return null;
+  if (line.notice === "credential_route") return "accessLog.notice.credential";
+  return line.agent_id === null
+    ? "accessLog.notice.packagesNoAgent"
+    : "accessLog.notice.packages";
+}
+
 function DeniedFacts({ line }: { readonly line: EgressLogDenied }) {
   const { t, locale } = useI18n();
-  const fix = fixOf(line);
+  const notice = noticeOf(line);
+  const held =
+    notice ?? (line.blocked ? "networkAccess.block.noRequest" : null);
+  const fix = held ?? fixOf(line);
   return (
     <>
       <Fact name={t("networkAccess.table.why")}>
         <RowLines>
           <span>{denialReasons(t, line.reasons)}</span>
-          {line.blocked ? (
-            <Text as="span" variant="sub">
-              {t("networkAccess.block.noRequest")}
-            </Text>
-          ) : fix ? (
+          {fix ? (
             <Text as="span" variant="sub">
               {t(fix)}
             </Text>
           ) : null}
-          <DenialHints line={line} />
+          {notice === null ? <DenialHints line={line} /> : null}
         </RowLines>
       </Fact>
       {line.methods.length > 0 ? (
@@ -577,9 +588,11 @@ function DeniedFacts({ line }: { readonly line: EgressLogDenied }) {
       {line.request?.state === "returned" && line.request.reason !== null ? (
         <Fact name={t("accessLog.returned")}>{line.request.reason}</Fact>
       ) : null}
-      <Fact name={t("networkAccess.table.turns")}>
-        {new Intl.NumberFormat(locale).format(line.turns)}
-      </Fact>
+      {line.turns === undefined ? null : (
+        <Fact name={t("networkAccess.table.turns")}>
+          {new Intl.NumberFormat(locale).format(line.turns)}
+        </Fact>
+      )}
     </>
   );
 }

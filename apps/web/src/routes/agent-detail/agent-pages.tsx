@@ -9,6 +9,7 @@ import {
   TabsTrigger,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { useAgentAction } from "../../components/agent-access.tsx";
 import { TAB_ROW, useActiveTabInView } from "../../components/tab-row.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { AccessLog } from "../access-log.tsx";
@@ -218,19 +219,41 @@ function AgentSecretRequests({ agentId }: { readonly agentId: string }) {
 
 export function NetworkPage({ detail, manages }: PageProps) {
   const { t } = useI18n();
+  const readsLog = useAgentAction("egress_access.read");
   const agentId = detail.agent.id;
   const packages = (
     <TabSection anchor="set-packages">
       <AgentPackages detail={detail} />
     </TabSection>
   );
-  if (!manages)
-    return (
+  const log = {
+    id: "con-log",
+    label: t("accessLog.title"),
+    body: <AccessLog agentId={agentId} />,
+  } as const;
+  if (!manages) {
+    const allowed = (
       <>
         <ManagersOnly />
         {packages}
       </>
     );
+    return readsLog ? (
+      <PageTabs
+        label={t("networkAccess.title")}
+        tabs={[
+          {
+            id: "con-addr",
+            label: t("agentEgress.allowed.title"),
+            body: allowed,
+          },
+          log,
+        ]}
+      />
+    ) : (
+      allowed
+    );
+  }
   return (
     <PageTabs
       label={t("networkAccess.title")}
@@ -245,11 +268,7 @@ export function NetworkPage({ detail, manages }: PageProps) {
             </>
           ),
         },
-        {
-          id: "con-log",
-          label: t("accessLog.title"),
-          body: <AccessLog agentId={agentId} />,
-        },
+        log,
         {
           id: "con-web",
           label: t("networkAccess.tab.web"),

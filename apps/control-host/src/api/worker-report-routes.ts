@@ -11,6 +11,7 @@ import {
   createLaunchRecordReadService,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
+import { egressCredentialRoutesOf } from "./egress/egress-credential-route.ts";
 import { egressDenialRoutes } from "./egress/egress-denial-routes.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerEgressLogRoutes } from "./routes/sessions/egress-log.ts";
@@ -19,7 +20,10 @@ import { registerImagePackageRoutes } from "./routes/workers/image-packages.ts";
 
 /** The console's reads of what the egress proxy and workers reported. */
 export function workerReportRoutes(
-  deps: Parameters<typeof egressDenialRoutes>[0],
+  deps: Parameters<typeof egressDenialRoutes>[0] & {
+    /** Where the object store route sends; null with checkpoints off. */
+    objectStoreUrl: string | null;
+  },
 ): (router: ApiRouter) => void {
   const denials = egressDenialRoutes(deps);
   const accesses = createEgressAccessReadService({
@@ -29,6 +33,7 @@ export function workerReportRoutes(
   const log = createEgressLogReadService({
     authorization: deps.authorization,
     store: createPostgresEgressLogRead(deps.db),
+    routes: egressCredentialRoutesOf(deps.db, deps.objectStoreUrl),
   });
   const imagePackages = createImagePackagesReadService({
     authorization: deps.authorization,

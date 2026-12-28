@@ -4989,7 +4989,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the workspace's sessions reached and were refused
-         * @description What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates, and `turns` and the counts cover every session, those the caller may not view included. `sessions` names at most the latest three the caller may view, each with the time; it is empty when there is none, and nothing says whether there are others. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null. `agent_id` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners and admins (`egress_access.read` and `egress_denial.read` on the workspace; with `result`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice`. `agent_id` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners and admins (`egress_access.read` and `egress_denial.read` on the workspace; with `result`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5011,7 +5011,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the agent's sessions reached and were refused
-         * @description The agent's lines, as GET /v1/workspace/egress-log lists them. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates, and `turns` and the counts cover every session, those the caller may not view included. `sessions` names at most the latest three the caller may view, each with the time; it is empty when there is none, and nothing says whether there are others. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null. Of an agent that changed its managing team, anyone but the workspace's admins reads only what came since the present team has it. Owners, admins and the agent's admins (`egress_access.read` and `egress_denial.read` on the agent; with `result`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The agent's lines, as GET /v1/workspace/egress-log lists them. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice`. Of an agent that changed its managing team, anyone but the workspace's admins reads only what came since the present team has it. Owners, admins, the agent's admins and its teams' members (`egress_access.read` and `egress_denial.read` on the agent; with `result`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -15920,8 +15920,8 @@ export interface components {
                 first_on: string;
                 /** Format: date */
                 last_on: string;
-                turns: number;
-                sessions: {
+                turns?: number;
+                sessions?: {
                     /** Format: uuid */
                     id: string;
                     title: string | null;
@@ -15948,8 +15948,8 @@ export interface components {
                 first_on: string;
                 /** Format: date */
                 last_on: string;
-                turns: number;
-                sessions: {
+                turns?: number;
+                sessions?: {
                     /** Format: uuid */
                     id: string;
                     title: string | null;
@@ -15972,6 +15972,7 @@ export interface components {
                     state: "open" | "allowed" | "returned" | "cancelled";
                     reason: string | null;
                 } | null;
+                notice: ("packages_route" | "credential_route") | null;
                 action: ("allow" | "request") | null;
             })[];
             next_cursor: string | null;
@@ -63269,8 +63270,6 @@ export interface operations {
                      *           "port": 443,
                      *           "first_on": "2026-12-08",
                      *           "last_on": "2026-12-10",
-                     *           "turns": 3,
-                     *           "sessions": [],
                      *           "reasons": [
                      *             "method"
                      *           ],
@@ -63283,6 +63282,7 @@ export interface operations {
                      *           "allowed": false,
                      *           "secret_levels": [],
                      *           "request": null,
+                     *           "notice": null,
                      *           "action": "allow"
                      *         }
                      *       ],
@@ -63433,8 +63433,6 @@ export interface operations {
                      *           "port": 443,
                      *           "first_on": "2026-12-08",
                      *           "last_on": "2026-12-10",
-                     *           "turns": 3,
-                     *           "sessions": [],
                      *           "reasons": [
                      *             "method"
                      *           ],
@@ -63447,6 +63445,7 @@ export interface operations {
                      *           "allowed": false,
                      *           "secret_levels": [],
                      *           "request": null,
+                     *           "notice": null,
                      *           "action": "allow"
                      *         }
                      *       ],

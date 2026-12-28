@@ -1985,8 +1985,6 @@ const EXAMPLE_EGRESS_LOG = [
     port: 443,
     first_on: "2026-12-08",
     last_on: "2026-12-10",
-    turns: 3,
-    sessions: [],
     reasons: ["method"],
     last_reason: "method",
     methods: ["POST"],
@@ -1995,11 +1993,12 @@ const EXAMPLE_EGRESS_LOG = [
     allowed: false,
     secret_levels: [],
     request: null,
+    notice: null,
     action: "allow",
   },
 ];
 const EGRESS_LOG_LINES =
-  "The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates, and `turns` and the counts cover every session, those the caller may not view included. `sessions` names at most the latest three the caller may view, each with the time; it is empty when there is none, and nothing says whether there are others. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null.";
+  "The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later, `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice`.";
 const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
 const EXAMPLE_EGRESS_DESTINATION = {
   id: EXAMPLE_EGRESS_DESTINATION_ID,
@@ -9995,7 +9994,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary:
       "Network access: the addresses the agent's sessions reached and were refused",
-    description: `The agent's lines, as GET /v1/workspace/egress-log lists them. ${EGRESS_LOG_LINES} ${SINCE_PRESENT_TEAM} Owners, admins and the agent's admins (\`egress_access.read\` and \`egress_denial.read\` on the agent; with \`result\`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    description: `The agent's lines, as GET /v1/workspace/egress-log lists them. ${EGRESS_LOG_LINES} ${SINCE_PRESENT_TEAM} Owners, admins, the agent's admins and its teams' members (\`egress_access.read\` and \`egress_denial.read\` on the agent; with \`result\`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
     auth: "session",
     query: "ListAgentEgressLogQuery",
     success: {

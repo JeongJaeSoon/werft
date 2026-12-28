@@ -8,6 +8,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createEgressLogReadService,
   egressLogActionOf,
+  egressLogNoticeOf,
 } from "./egress-log-read.ts";
 
 type Line = Parameters<typeof egressLogActionOf>[0];
@@ -17,6 +18,7 @@ const LINE: Line = {
   allowed: false,
   blocked: false,
   last_reason: "not_listed",
+  notice: null,
   request: null,
   secret_levels: [],
 };
@@ -48,9 +50,29 @@ test("an address a secret's own limits, a block or an allow already settles offe
     { last_reason: "key_rules", secret_levels: ["agent"] },
     { blocked: true },
     { allowed: true },
+    { notice: "packages_route" },
+    { notice: "credential_route" },
   ] satisfies Partial<Line>[]) {
     expect(egressLogActionOf({ ...LINE, ...settled }, ADMIN)).toBeNull();
   }
+});
+
+test("a registry's address says so whatever refused it; another route's only of a refusal of its own", () => {
+  const at = (host: string, last_reason: Line["last_reason"], port = 443) =>
+    egressLogNoticeOf(
+      { host, port, last_reason },
+      {
+        routed: (_, asked) => asked === 443,
+        model: (asked) => asked === "model.example.com",
+      },
+    );
+  for (const reason of ["not_listed", "blocked", null] as const) {
+    expect(at("registry.npmjs.org", reason)).toBe("packages_route");
+  }
+  expect(at("registry.npmjs.org", "not_listed", 8443)).toBeNull();
+  expect(at("git.example.com", "not_listed")).toBe("credential_route");
+  expect(at("git.example.com", "method")).toBeNull();
+  expect(at("model.example.com", "not_listed")).toBeNull();
 });
 
 test("who may only ask is offered to, once more when the last ask was returned or cancelled", () => {
@@ -91,6 +113,11 @@ test("[보안] each kind of line asks its own permission, and both without a fil
           listed.push(result);
           return { items: [], nextCursor: null };
         },
+      },
+      routes: {
+        routed: () => Promise.reject(new Error("no refused line to ask of")),
+        modelEndpoints: () =>
+          Promise.reject(new Error("no refused line to ask of")),
       },
     });
   const caller = testCaller(crypto.randomUUID());

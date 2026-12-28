@@ -13,8 +13,9 @@ import {
 } from "./egress-denials.ts";
 
 // The addresses agents' sessions reached and were refused, in one list: a line
-// per agent, address and way out, with UTC dates. Sessions and times are only
-// of those the reader may view, and no field says that there are others.
+// per agent, address and way out, with UTC dates. The counts are of every
+// session but turns, which with sessions and their times are only of those the
+// reader may view.
 
 export const EGRESS_LOG_RESULTS = ["reached", "denied"] as const;
 
@@ -50,10 +51,17 @@ const lineSchema = z.object({
   /** UTC dates, of the refusals and accesses the query covers. */
   first_on: z.iso.date(),
   last_on: z.iso.date(),
-  /** The turns it was reached or refused in, sessions out of view included. */
-  turns: z.number().int().nonnegative(),
+  /**
+   * The turns it was reached or refused in, of the sessions the reader may
+   * view. Left out, with `sessions`, when they may view none.
+   */
+  turns: z.number().int().nonnegative().optional(),
   /** The latest sessions the reader may view, the latest first. */
-  sessions: z.array(egressLogSessionSchema).max(EGRESS_LOG_SESSIONS_MAX),
+  sessions: z
+    .array(egressLogSessionSchema)
+    .min(1)
+    .max(EGRESS_LOG_SESSIONS_MAX)
+    .optional(),
 });
 
 export const egressLogReachedSchema = lineSchema.extend({
@@ -98,6 +106,13 @@ export const egressLogDeniedSchema = lineSchema.extend({
       reason: z.string().nullable(),
     })
     .nullable(),
+  /**
+   * Why allowing the address opens nothing: `packages_route` for a public
+   * package registry's, which only the agent's public registry switch opens;
+   * `credential_route` for one Werft calls with a key of its own. Null when
+   * allowing opens it, or something else holds it off.
+   */
+  notice: z.enum(["packages_route", "credential_route"]).nullable(),
   /**
    * What the reader may do now that would open the address: `allow` it, or
    * `request` that an admin does. Null when neither would, or neither is
