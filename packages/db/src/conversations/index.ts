@@ -182,6 +182,7 @@ export {
   moveOutOfThread,
   placeTurnMessage,
   talkMessageVersion,
+  talkWordsAnswered,
   threadInSlack,
   threadOfSession,
   threadUnderPost,

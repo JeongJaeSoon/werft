@@ -10,6 +10,7 @@ import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { directSourceDeletedAt } from "./deleted-sources.ts";
 
 /**
  * Whether turn `turn` of `session` answers a message of the talk that is still
@@ -23,6 +24,24 @@ export const answersTalk = (of: { session: SQL; turn: SQL }) => sql`EXISTS (
     AND tm.moved_at IS NULL
     AND tm.session_turn = coalesce(ot.asked_sequence, ot.sequence)
   WHERE ot.session_id = ${of.session} AND ot.sequence = ${of.turn})`;
+
+/**
+ * The person's words of the talk that turn `turn` of `session` answers in a
+ * thread that was there before them. Null for the message that opened the
+ * thread, which stands above it, and for one deleted in Slack.
+ */
+export const talkWordsAnswered = (of: {
+  session: SQL;
+  turn: SQL;
+  workspaceId: SQL;
+}) => sql`(
+  SELECT t.message ${fromTurns("t")}
+  WHERE t.session_id = ${of.session} AND t.sequence > 1
+    AND t.sequence = (SELECT coalesce(ot.asked_sequence, ot.sequence)
+      ${fromTurns("ot")}
+      WHERE ot.session_id = ${of.session} AND ot.sequence = ${of.turn})
+    AND ${answersTalk(of)}
+    AND ${directSourceDeletedAt(sql`t.sources`, of.workspaceId)} IS NULL)`;
 
 /** Where a message of a talk stands in Slack. */
 type PostPlace = { teamId: string; channelId: string; ts: string };

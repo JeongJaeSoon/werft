@@ -364,6 +364,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     progressTs: null,
     unreadFiles: 0,
     opensSession: null,
+    answers: null,
   };
   // The thread's first answer opens the work on the web too, and goes on to.
   const first = { opensSession: sessionId };
@@ -385,6 +386,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     progressTs: null,
     unreadFiles: 0,
     opensSession: null,
+    answers: null,
   };
   expect(await store().postFoot?.(earlier.id)).toEqual({
     ...none,

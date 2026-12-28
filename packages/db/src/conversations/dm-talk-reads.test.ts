@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTopicId,
+  type ListDmThreadsQuery,
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   callerFor,
@@ -92,10 +95,7 @@ const talkOf = async (
       ...query,
     }),
   );
-const threadsOf = async (
-  dm: Dm,
-  query: { limit?: number; cursor?: string } = {},
-) =>
+const threadsOf = async (dm: Dm, query: Partial<ListDmThreadsQuery> = {}) =>
   listDmThreadsResponseSchema.parse(
     await service().listThreads(callerOf(dm), world.agentId, {
       limit: 50,
@@ -288,11 +288,24 @@ describe("[보안] a DM's talk and threads", () => {
     const other = await world.person({ linked: false });
     const asked = await askedFor(other, "my own secret plan");
     await ended(asked.sessionId, 1, "kept to us");
-    await askedFor(mine, "mine");
+    const own = await askedFor(mine, "mine");
     expect(linesOf(await talkOf(mine))).toEqual(["mine"]);
     expect(
       (await threadsOf(mine)).items.map((item) => item.first_message?.preview),
     ).toEqual(["mine"]);
+
+    // Asked for alone, by the thread or by its session.
+    await askedFor(mine, "another");
+    const alone = async (of: { topicId: string; sessionId: string }) => {
+      const topic_id = of.topicId as ConversationTopicId;
+      const session_id = of.sessionId as SessionId;
+      return [
+        ...(await threadsOf(mine, { topic_id })).items,
+        ...(await threadsOf(mine, { session_id })).items,
+      ].map((item) => item.id as string);
+    };
+    expect(await alone(own)).toEqual([own.topicId, own.topicId]);
+    expect(await alone(asked)).toEqual([]);
   });
 
   test("tell nothing of work their person may not see", async () => {

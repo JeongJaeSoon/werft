@@ -263,9 +263,14 @@ async function guardedRow(
     /** The body as it goes out, its line and the text that carries both. */
     words(
       kind: SurfaceOutboxClaim["kind"],
-      body: SurfaceOutboxBody,
+      said: SurfaceOutboxBody,
       aiLabel?: SurfaceAiLabel,
     ) {
+      const quote = said.tells === undefined ? said.foot?.quote : undefined;
+      const body =
+        quote === undefined
+          ? said
+          : { ...said, text: `> ${quote}\n\n${said.text}` };
       const foot = slackOutboxFoot(body, guard);
       const reserve = slackAiLabelSuffix(
         body.locale,

@@ -39,6 +39,19 @@ const askedLine = (asked: SurfacePostFoot["asked"], locale: UserLocale) =>
         server: asked.servers.map(escapeMrkdwn).join(", "),
       });
 
+const QUOTE_LENGTH = 200;
+
+// On one line, and with no backtick: a fence left open would take the answer
+// below it into the quote's code.
+const quoteOf = (words: string | null) => {
+  const line = [
+    ...(words ?? "").replace(/`+/g, "'").replace(/\s+/g, " ").trim(),
+  ];
+  return line.length > QUOTE_LENGTH
+    ? `${line.slice(0, QUOTE_LENGTH).join("")}…`
+    : line.join("");
+};
+
 export type SlackPostFootReader = (
   post: { id: string; channelId: string; locale: UserLocale | undefined },
   botToken: string,
@@ -80,14 +93,16 @@ export function createSlackPostFoot(deps: {
       said.opensSession === null
         ? undefined
         : sessionUrl(deps.consoleOrigin, said.opensSession);
+    const quote = quoteOf(said.answers);
     const line = {
       text,
       ...(web && {
         web: { url: web, label: slackWerftWord(locale, "openWeb") },
       }),
+      ...(quote !== "" && { quote }),
     };
     if (ts === null) {
-      const empty = text === "" && web === undefined;
+      const empty = text === "" && web === undefined && quote === "";
       return { rendered: said.rendered, foot: empty ? null : line };
     }
     // Slack's own link opens the post inside its thread, on a phone too.

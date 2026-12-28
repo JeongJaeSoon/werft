@@ -398,6 +398,8 @@ export function createDirectMessageReads(deps: ReadDeps) {
         conversationId,
         cursor: query.cursor,
         limit: query.limit,
+        topicId: query.topic_id,
+        sessionId: query.session_id,
       });
       return { items: page.items, next_cursor: page.nextCursor };
     },

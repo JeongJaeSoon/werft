@@ -146,7 +146,11 @@ export const dmThreadSchema = dmTopicItemSchema
   })
   .strict();
 
-export const listDmThreadsQuerySchema = paginationQuerySchema;
+export const listDmThreadsQuerySchema = paginationQuerySchema.extend({
+  /** This one thread alone, by its id or by the session its work is in. */
+  topic_id: conversationTopicIdSchema.optional(),
+  session_id: sessionIdSchema.optional(),
+});
 /** Those waiting first, then those worked on, each the latest first. */
 export const listDmThreadsResponseSchema = pageSchema(dmThreadSchema).strict();
 

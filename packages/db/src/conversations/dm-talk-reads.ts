@@ -422,6 +422,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                 AND ct.state = 'running') AS open) at_work
             WHERE ${shownTopic(input)} AND NOT tp.floor
+              ${input.topicId === undefined ? sql`` : sql`AND tp.id = ${input.topicId}::uuid`}
+              ${input.sessionId === undefined ? sql`` : sql`AND standing.session_id = ${input.sessionId}::uuid`}
           ), page AS (
             SELECT l.*, ${microsOf(sql`l.last_at`)} AS us FROM listed l
             ${
