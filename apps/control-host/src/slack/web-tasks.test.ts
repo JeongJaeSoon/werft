@@ -24,6 +24,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
+import { hidingBy } from "../testing/handoffs.ts";
 import {
   REPLY,
   SPAWN,
@@ -258,6 +259,44 @@ test("a message's turn and the session it opens are on the zone its browser sent
   const { topic_id, clocks } = await clocksOf(null, "Asia/Tokyo");
   expect(clocks).toEqual([tokyo, tokyo]);
   expect((await clocksOf(topic_id)).clocks).toEqual([person, person] as never);
+});
+
+test("[보안] what a turn made of Slack's messages stays out of the session it opens: the request goes alone", async () => {
+  await someone();
+  await post("그 채널에서 본 대로 해 줘");
+  const { turnId } = await w.runNext(SPAWN);
+  await w.client.query(
+    "UPDATE conversation_turns SET sources = $2 WHERE id = $1",
+    [
+      turnId,
+      {
+        direct: [{ team_id: "T0TEAM", channel_id: "C0READ", ts: "1700.0001" }],
+        inherited: [],
+      },
+    ],
+  );
+  await w.endings();
+  const [message] = (await dm()).slice(-1);
+  expect((await sessionOf(message?.session_ids[0]))?.message).toBe(
+    "그 채널에서 본 대로 해 줘",
+  );
+});
+
+test("[보안] a message whose topic was hidden before its task opened opens none", async () => {
+  await someone();
+  const { topic_id } = await post("이 파일을 읽어 줘", [
+    await uploaded("hidden.csv"),
+  ]);
+  const { turnId } = await w.runNext(SPAWN);
+  await hidingBy(w.db, w.world.workspaceId, w.admin).hide(topic_id);
+  const before = await sessions();
+  await w.endings();
+  expect(await sessions()).toBe(before);
+  const { rows } = await w.client.query(
+    "SELECT task_effect, task_refused FROM conversation_turns WHERE id = $1",
+    [turnId],
+  );
+  expect(rows).toEqual([{ task_effect: "voided", task_refused: null }]);
 });
 
 test("[보안] a person's files never go with another's message, nor twice with their own", async () => {
