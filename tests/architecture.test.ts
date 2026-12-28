@@ -835,6 +835,7 @@ const SHARED_PLATFORM_PORTS = [
   "setting-section.ts",
   "surface-outbox-said.ts",
   "surface-outbox-store.ts",
+  "surface-post-removal-store.ts",
 ];
 
 async function scriptsIn(directory: string): Promise<string[]> {
