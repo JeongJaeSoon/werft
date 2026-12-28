@@ -399,3 +399,113 @@ test.each(readers)(
     }
   },
 );
+
+describe("the state of a person's own account", () => {
+  const ASKER = "member";
+  const unused = randomUUID();
+  const refused = randomUUID();
+  const TOLD = { server: "mail", reason: "reconnect", account: "own" };
+
+  beforeAll(async () => {
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id)
+       SELECT id, 1, 'hello', 'completed', 'user', created_by_user_id::text
+       FROM sessions WHERE id = $1`,
+      [sessionId],
+    );
+    for (const [id, status, result, error] of [
+      [
+        unused,
+        "accepted",
+        {
+          server_id: "docs",
+          connection_owner: "agent",
+          own_account_unused: "sign_in_again",
+        },
+        null,
+      ],
+      [
+        refused,
+        "failed",
+        {
+          server_id: "mail",
+          connection_owner: "user",
+          reason: "oauth_needs_reauth",
+          told: TOLD,
+        },
+        { code: "CREDENTIAL_UNBOUND", message: "It must be signed in to" },
+      ],
+    ] as const) {
+      await client.query(
+        `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, error)
+         VALUES ($1, $2, 'call_mcp', $3::jsonb, $4, $5::jsonb, $6::jsonb)`,
+        [
+          id,
+          workspaceId,
+          JSON.stringify({
+            session_id: sessionId,
+            turn_id: "1",
+            request_id: null,
+          }),
+          status,
+          JSON.stringify(result),
+          error && JSON.stringify(error),
+        ],
+      );
+    }
+  });
+
+  const readBy = async (who: string) => {
+    const json = async (path: string) => (await read(who, path)).json();
+    return {
+      turns: [
+        await json(`/v1/sessions/${sessionId}/turns/1`),
+        (await json(`/v1/sessions/${sessionId}/turns`)).items[0],
+      ],
+      unused: await json(`/v1/receipts/${unused}`),
+      refused: await json(`/v1/receipts/${refused}`),
+    };
+  };
+
+  test("is told to the person who asked, signed in", async () => {
+    const shown = await readBy(ASKER);
+    for (const turn of shown.turns) {
+      expect(turn).toMatchObject({
+        turn_id: "1",
+        own_accounts_unused: [
+          { server: "docs", reason: "sign_in_again", used: "agent" },
+        ],
+        mcp_refusals: [TOLD],
+      });
+    }
+    expect(shown.unused.result.own_account_unused).toBe("sign_in_again");
+    expect(shown.refused.result).toMatchObject({
+      reason: "oauth_needs_reauth",
+      told: TOLD,
+    });
+  });
+
+  test.each(readers.map(([who]) => who).filter((who) => who !== ASKER))(
+    "is not told to %s",
+    async (who) => {
+      const shown = await readBy(who);
+      for (const turn of shown.turns) {
+        expect(turn.turn_id).toBe("1");
+        expect(turn).not.toHaveProperty("own_accounts_unused");
+        expect(turn).not.toHaveProperty("mcp_refusals");
+      }
+      expect(shown.unused.result).toEqual({
+        server_id: "docs",
+        connection_owner: "agent",
+      });
+      expect(shown.refused.result).toEqual({
+        server_id: "mail",
+        connection_owner: "user",
+      });
+      expect(shown.refused.error).toEqual({
+        code: "CREDENTIAL_UNBOUND",
+        message: "The MCP call was refused",
+      });
+    },
+  );
+});
