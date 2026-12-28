@@ -1,5 +1,5 @@
-import { and, desc, eq } from "drizzle-orm";
-import { DB_NOW, dbNow } from "../db-clock.ts";
+import { and, desc, eq, type SQL } from "drizzle-orm";
+import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
   attemptReadsOnly,
   causeIsLookAround,
@@ -85,11 +85,12 @@ async function limitsOutlastedBy(
 
 /**
  * How long a worker is told the same stop for someone who may not ask any
- * more, from the first time. An answer that never reached it costs it one
- * request timeout and then its budget for asking again (30 s and 60 s,
- * `WORKER_TIMEOUTS`), past which it ends by itself: one that still polls
- * after this has heard the stop, which ends its background work before it
- * saves, and stayed because it could not save.
+ * more, from the first time, unless it is seen to act on it (`stopHeard`).
+ * An answer that never reached it costs it one request timeout and then its
+ * budget for asking again (30 s and 60 s, `WORKER_TIMEOUTS`), past which it
+ * ends by itself: one that still polls after this has heard the stop, which
+ * ends its background work before it saves, and stayed because it could not
+ * save.
  */
 const STOP_REPEATED_MS = 120_000;
 
@@ -101,8 +102,8 @@ type AskedAttempt = Pick<AttemptRow, "id" | "stopAskedTurnId" | "stopAskedAt">;
  * running by someone who may not ask any more. For the limits it is asked
  * once per turn: a worker that polls again could not save its workspace, or
  * stops its background work for no one, and is handed the turn as it is. For
- * that person it is asked until it has heard (`toldToGo`). The turn after it
- * is asked for anew.
+ * that person it is asked until it has heard (`toldToGo`). Once it was handed
+ * a turn, it is asked anew.
  */
 async function asksWorkerChange(
   tx: Database,
@@ -117,42 +118,63 @@ async function asksWorkerChange(
     !asked &&
     (await limitsOutlastedBy(tx, session, attempt.id, turn))
   ) {
-    await markAsked(tx, attempt, turn.id);
+    await markAsked(tx, attempt, turn.id, null);
     return true;
   }
   // Handed over now: what it leaves running is asked about once it has ended.
-  if (asked) await markAsked(tx, attempt, null);
+  if (attempt.stopAskedTurnId !== null) await forgetAsked(tx, attempt);
   return false;
 }
 
+/** `at` is set only for a stop over someone who may not ask any more. */
 const markAsked = (
   tx: Database,
   attempt: AskedAttempt,
   turnRowId: number | null,
+  at: SQL<Date> | null,
 ) =>
   tx
     .update(attempts)
-    .set({
-      stopAskedTurnId: turnRowId,
-      stopAskedAt: turnRowId === null ? null : DB_NOW,
-    })
+    .set({ stopAskedTurnId: turnRowId, stopAskedAt: at })
     .where(eq(attempts.id, attempt.id));
 
-/** Tells the worker to go over this turn, unless it has heard so already. */
+const forgetAsked = (tx: Database, attempt: AskedAttempt) =>
+  markAsked(tx, attempt, null, null);
+
+/**
+ * The attempt asked where its next checkpoint goes, or said why it takes
+ * none. Its worker does one thing at a time, so it is past the poll that was
+ * answered with the stop: told again, it would only save again ahead of the
+ * time it keeps for a save that failed.
+ */
+export async function stopHeard(
+  tx: Database,
+  attempt: AskedAttempt,
+): Promise<void> {
+  if (attempt.stopAskedAt === null) return;
+  await markAsked(
+    tx,
+    attempt,
+    attempt.stopAskedTurnId,
+    fromDbNow(-STOP_REPEATED_MS),
+  );
+}
+
+/**
+ * Tells the worker to go, unless it has heard so since a poll last found that
+ * everyone who asked it still may, and since the last turn it was handed.
+ */
 async function toldToGo(
   tx: Database,
   attempt: AskedAttempt,
   turnRowId: number,
 ): Promise<boolean> {
-  if (attempt.stopAskedTurnId !== turnRowId) {
-    await markAsked(tx, attempt, turnRowId);
+  const since = attempt.stopAskedAt;
+  if (since === null) {
+    await markAsked(tx, attempt, turnRowId, DB_NOW);
     return true;
   }
-  const since = attempt.stopAskedAt;
-  return (
-    since !== null &&
-    (await dbNow(tx)).getTime() - since.getTime() < STOP_REPEATED_MS
-  );
+  return (await dbNow(tx)).getTime() - since.getTime() < STOP_REPEATED_MS;
 }
 
 /**
@@ -160,7 +182,7 @@ async function toldToGo(
  * the stop its poll is answered with because someone who asked it for a turn
  * could not ask now.
  */
-export async function leavesForAskerGone(
+export async function leavesIdle(
   tx: Database,
   session: typeof sessions.$inferSelect,
   attempt: AskedAttempt,
@@ -174,7 +196,11 @@ export async function leavesForAskerGone(
     .orderBy(desc(turns.sequence))
     .limit(1);
   if (last === undefined) return null;
-  if (!(await askerGone(tx, session, attempt.id))) return null;
+  if (!(await askerGone(tx, session, attempt.id))) {
+    // Whoever is gone after this poll is told of anew.
+    if (attempt.stopAskedAt !== null) await forgetAsked(tx, attempt);
+    return null;
+  }
   return (await toldToGo(tx, attempt, last.id)) ? WORKER_CHANGE : null;
 }
 

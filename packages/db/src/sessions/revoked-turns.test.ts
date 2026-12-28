@@ -122,10 +122,21 @@ async function running(by: Caller) {
       .delete(schema.memberTeamMembers)
       .where(eq(schema.memberTeamMembers.userId, idOf(by)));
   }
-  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+  const noStore = async () => {
+    throw new Error("no checkpoint store in these tests");
+  };
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
+    checkpointProtocol: { requestCheckpoint: noStore, getRestorePlan: noStore },
+  });
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
+  saves.set(sessionId, (reason) =>
+    gateway.requestCheckpoint(worker.principal, {
+      ...worker.scope,
+      preparation: { status: "rejected", reason, detail: "refused" },
+    }),
+  );
   ends.set(sessionId, (reason, turn = 1) =>
     gateway.finalize(worker.principal, {
       ...worker.scope,
@@ -152,6 +163,11 @@ const ends = new Map<
 >();
 /** And asks for the next one. */
 const polls = new Map<string, () => Promise<NextInputResponse>>();
+/** And says why it could not save. */
+const saves = new Map<
+  string,
+  (reason: "publish_failed" | "workspace_too_large") => Promise<unknown>
+>();
 
 /** Puts someone else in the place of whoever started the session. */
 async function madeByAnother(sessionId: string) {
@@ -336,6 +352,65 @@ describe("a worker whose asker may not ask any more", () => {
     await followUp(sessionId, admin);
     expect((await poll(sessionId)).input?.turn_id).toBe("2");
   });
+
+  test.each([
+    ["at once", 0],
+    ["long after it was first told", 180],
+  ])(
+    "is told anew, %s, of whoever may not ask any more after a poll that found everyone may",
+    async (_when, seconds) => {
+      const sessionId = await running(member);
+      await ends.get(sessionId)?.(null);
+      await use("private");
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      await use("workspace");
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+      await passes(sessionId, seconds);
+
+      await use("private");
+
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    },
+  );
+
+  test("told to go for a turn with fewer limits, is told anew of whoever may not ask any more after it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await followUp(sessionId, admin);
+    // As a stop for the attempt's limits leaves it: no time to tell it until.
+    const [next] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    await db
+      .update(schema.attempts)
+      .set({ stopAskedTurnId: next?.id ?? null, stopAskedAt: null })
+      .where(eq(schema.attempts.sessionId, sessionId));
+    await use("private");
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  test.each(["publish_failed", "workspace_too_large"] as const)(
+    "that tried to save and could not (%s) is not told again, and takes the next person's turn at once",
+    async (reason) => {
+      const sessionId = await running(member);
+      await ends.get(sessionId)?.(null);
+      await use("private");
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+
+      await saves.get(sessionId)?.(reason);
+
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+      await followUp(sessionId, admin);
+      expect((await poll(sessionId)).input?.turn_id).toBe("2");
+      // What that turn leaves running is told of once it has ended.
+      await saves.get(sessionId)?.(reason);
+      await ends.get(sessionId)?.(null, 2);
+      expect(await poll(sessionId)).toMatchObject(STOP);
+    },
+  );
 
   test("keeps going for as long as everyone who asked it may", async () => {
     const sessionId = await running(member);
