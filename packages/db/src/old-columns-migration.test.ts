@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const OLD_COLUMNS = "20261228011712_old_columns_go";
+const OLD_COLUMNS = "20261228033000_old_columns_go";
 
 // The rows are as v0.6.21 left them, written by the columns it knows.
 let client: PGlite;
