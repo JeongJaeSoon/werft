@@ -653,31 +653,39 @@ describe("asking the workspace admins to allow a refused address", () => {
     ).toEqual([{ host: "api.other.com", port: 8443, note: "release notes" }]);
   });
 
-  test("asking again what the agent already asked says so; an address already allowed or never refused says why in the dialog", async () => {
+  test("asking again what the agent already asked says so, and so does an address allowed meanwhile, whose line then reads as allowed; one never refused says why in the dialog", async () => {
+    let allowed: ReturnType<typeof destination>[] = [];
     const answers = [
       () =>
         json(200, {
           outcome: "already_requested",
           request: asked("api.other.com", 8443, "open"),
         }),
-      () =>
-        apiError(409, "REVISION_CONFLICT", "allowed", false, {
+      () => {
+        allowed = [
+          {
+            ...destination("docs.example.com", null),
+            created_at: "2026-12-10T09:00:00.000Z",
+          },
+        ];
+        return apiError(409, "REVISION_CONFLICT", "allowed", false, {
           reason_code: "already_allowed",
-        }),
+        });
+      },
       () =>
         apiError(400, "BAD_REQUEST", "no", false, {
           reason_code: "not_denied",
         }),
     ];
     let at = 0;
-    renderAt(
-      ACCESS,
-      refusedRoutes([], () => {
+    renderAt(ACCESS, {
+      ...refusedRoutes([], () => {
         const answer = answers[at] ?? answers[0];
         at += 1;
         return (answer as () => Response)();
       }),
-    );
+      [`GET ${ALLOWED}`]: () => json(200, { items: allowed }),
+    });
     await askFor("api.other.com:8443");
     expect(
       await screen.findByText(
@@ -686,11 +694,20 @@ describe("asking the workspace admins to allow a refused address", () => {
     ).toBeDefined();
 
     const known = await askFor("docs.example.com:443");
-    expect((await refusalNote()).textContent).toBe(
-      "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
-    );
-    const user = await setupUser();
-    await user.click(within(known).getByRole("button", { name: "취소" }));
+    expect(
+      await screen.findByText(
+        "이미 허용됨: 워크스페이스 전체나 이 에이전트에 docs.example.com:443 주소가 이미 허용되어 있습니다.",
+      ),
+    ).toBeDefined();
+    expect(known.isConnected).toBe(false);
+    const refused = await section("막힌 주소");
+    // In its column, and in the line that stands for it on a phone.
+    expect(await within(refused).findAllByText("허용됨")).toHaveLength(2);
+    expect(
+      within(refused).queryByRole("button", {
+        name: "docs.example.com:443 허용 요청",
+      }) === null,
+    ).toBe(true);
 
     const never = await askFor("old.example.com:443");
     expect((await refusalNote()).textContent).toBe(

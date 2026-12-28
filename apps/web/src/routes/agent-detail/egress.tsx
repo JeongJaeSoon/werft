@@ -55,6 +55,7 @@ import {
   AllowedBadge,
   AllowRefused,
   AskToAllow,
+  agentDestinationsKey,
   RequestState,
   useAgentRequests,
 } from "./egress-request.tsx";
@@ -76,7 +77,7 @@ export function AgentAddresses({ agentId }: { readonly agentId: string }) {
 export function useAgentDestinations(agentId: string) {
   const { client } = useWerft();
   return useQuery({
-    queryKey: scopedKey(client, "agent-egress-destinations", agentId),
+    queryKey: agentDestinationsKey(client, agentId),
     queryFn: () =>
       unwrap(
         client.GET("/v1/agents/{id}/egress-destinations", {

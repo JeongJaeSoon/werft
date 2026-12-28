@@ -18,7 +18,7 @@ import {
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import type { Outcome } from "../../components/outcome.tsx";
-import { reasonRefusal } from "../../components/refusal.ts";
+import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { useScreenWrite } from "../../components/screen-write.ts";
 import type { MessageKey } from "../../i18n/i18n.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -26,9 +26,8 @@ import { addressOf } from "../egress-allow-requests-data.ts";
 import { AllowDialog, decideAllow } from "../network-access-requests.tsx";
 import { FormDialog } from "../settings-entries.tsx";
 
-/** One sentence for each reason the server refuses an ask. */
+/** One sentence for each reason the server refuses an ask, said in its window. */
 const REFUSALS = {
-  already_allowed: "agentEgress.error.already_allowed",
   not_denied: "agentEgress.error.not_denied",
   host_invalid: "networkAccess.error.host_invalid",
   agent_not_found: "networkAccess.error.agent_not_found",
@@ -48,6 +47,11 @@ const agentRequestsKey = (
   client: Parameters<typeof scopedKey>[0],
   agentId: string,
 ) => scopedKey(client, "agent-egress-allow-requests", agentId);
+
+export const agentDestinationsKey = (
+  client: Parameters<typeof scopedKey>[0],
+  agentId: string,
+) => scopedKey(client, "agent-egress-destinations", agentId);
 
 /**
  * The agent's latest request for each host:port, from every page, so an
@@ -218,6 +222,11 @@ export function AskToAllow({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const address = addressOf(host, port);
+  /** Nothing is left to ask for: said over the list, with the window closed. */
+  const settle = (key: MessageKey) => {
+    setOpen(false);
+    onOutcome({ kind: "notice", text: t(key, { address }) });
+  };
   const ask = useScreenWrite(
     (client, note: string) =>
       unwrap(
@@ -229,23 +238,23 @@ export function AskToAllow({
     {
       refusal: (translate, refusal, role) =>
         reasonRefusal(translate, refusal, REFUSALS, "agent.manage", role),
-      reread: (client) => [agentRequestsKey(client, agentId)],
+      reread: (client) => [
+        agentRequestsKey(client, agentId),
+        agentDestinationsKey(client, agentId),
+      ],
       after: "settled",
     },
     {
-      onDone: (answer) => {
-        setOpen(false);
-        onOutcome({
-          kind: "notice",
-          text: t(
-            answer.outcome === "already_requested"
-              ? "agentEgress.request.alreadyRequested"
-              : "agentEgress.request.sent",
-            { address },
-          ),
-        });
-      },
-      onRefused: (text) => setError(text),
+      onDone: (answer) =>
+        settle(
+          answer.outcome === "already_requested"
+            ? "agentEgress.request.alreadyRequested"
+            : "agentEgress.request.sent",
+        ),
+      onRefused: (text, refusal) =>
+        reasonCode(refusal) === "already_allowed"
+          ? settle("agentEgress.request.alreadyAllowed")
+          : setError(text),
     },
   );
   if (request?.state === "open" || request?.state === "allowed") return null;
