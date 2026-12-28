@@ -11,7 +11,7 @@ import { join, relative } from "node:path";
 import { typescriptFiles } from "./typescript-files.ts";
 
 const root = join(import.meta.dir, "..");
-const ALERTS = /<FormError\b|\brole="alert"/g;
+const ALERTS = /<(?:FormError|ErrorState)\b|\brole="alert"/g;
 
 const READ = "a read that failed, or that is out of date";
 const IN_PLACE = "what it was about has changed, and needs more than a line";
@@ -21,7 +21,7 @@ const ARRIVAL = "coming back from another site: there was no press here";
 const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/components/agent-ownerless.tsx": { count: 1, why: READ },
   "apps/web/src/components/change-managing-team.tsx": { count: 1, why: READ },
-  "apps/web/src/components/load-failure.tsx": { count: 1, why: READ },
+  "apps/web/src/components/load-failure.tsx": { count: 2, why: READ },
   "apps/web/src/components/paged-list-footer.tsx": { count: 1, why: READ },
   "apps/web/src/components/toast.tsx": {
     count: 1,
@@ -74,7 +74,12 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "saved, with the Apps that could not be told and a way to tell them",
   },
+  "apps/web/src/routes/workspace-slack.tsx": { count: 1, why: READ },
   "packages/react/src/blocks/session-detail.tsx": { count: 1, why: READ },
+  "packages/react/src/components/feedback/api-error-state.tsx": {
+    count: 1,
+    why: READ,
+  },
   "packages/react/src/components/feedback/outcome-line.tsx": {
     count: 2,
     why: "FormError itself and ResultLine",

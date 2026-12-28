@@ -700,6 +700,10 @@ describe("[보안] the requests that used the workspace's secrets", () => {
   test("a line says who, whose value, where to and how it ended, and nothing after the path's ?", async () => {
     renderAt(LOG, { ...routes([]), [`GET ${WORKSPACE_LOG}`]: log });
     const table = await screen.findByRole("table", { name: "요청 기록" });
+    // The same head as the list's, so the tabs stay under the finger.
+    expect(
+      screen.queryByRole("button", { name: "비밀 값 추가" }) === null,
+    ).toBe(false);
     const [first, second] = within(table).getAllByRole("row").slice(1);
     const cells = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)

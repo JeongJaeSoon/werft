@@ -135,7 +135,6 @@ export const homeKo = {
   "home.day.records": "판단 기록 보기",
   "home.day.turnedOff":
     "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
-  "home.day.turnOffFailed": "먼저 제안하기를 끄지 못했습니다",
 } as const;
 
 export const homeEn: Record<keyof typeof homeKo, string> = {
@@ -282,7 +281,6 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.day.records": "View judgment records",
   "home.day.turnedOff":
     "Offering first is off. You can turn it back on in the agent's Slack tab.",
-  "home.day.turnOffFailed": "Could not turn off offering first",
 };
 
 export const homeJa: Record<keyof typeof homeKo, string> = {
@@ -430,5 +428,4 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.day.records": "判断の記録を見る",
   "home.day.turnedOff":
     "先に提案するのをオフにしました。エージェントの Slack タブでまたオンにできます。",
-  "home.day.turnOffFailed": "先に提案するのをオフにできませんでした",
 };
