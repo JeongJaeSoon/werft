@@ -64,6 +64,7 @@ import {
   type CutTurnSession,
   retryCutTurn,
 } from "./cut-turn-retry.ts";
+import { sessionRests } from "./denial-rest.ts";
 import { CLOSE, openDrainReceipt, PAUSE } from "./drain.ts";
 import type { SessionRow } from "./fence.ts";
 import type { OutsideStop, OutsideStopParticipation } from "./outside-stop.ts";
@@ -856,7 +857,7 @@ export async function judgeExitSettlement(
   const lostInto =
     waiting === undefined
       ? null
-      : waiting.queued > 0
+      : waiting.queued > 0 && !(await sessionRests(tx, session.id))
         ? ("queued" as const)
         : ("idle" as const);
   return {
@@ -1398,6 +1399,16 @@ export async function signalNextWorker(
     .from(turns)
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")));
   const queued = queuedRow?.queued ?? 0;
+  if (
+    session.admissionState !== "resuming" &&
+    (await sessionRests(tx, session.id))
+  ) {
+    // Listed for an input that came before the denial.
+    await tx
+      .delete(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, session.id));
+    return;
+  }
   if (
     settlement.unresolvedCount === 0 &&
     ((queued > 0 &&

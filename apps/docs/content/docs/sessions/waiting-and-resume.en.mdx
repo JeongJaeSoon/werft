@@ -51,6 +51,7 @@ When a person denies a tool permission, the running turn stops at once (turn `in
 
 - **Requests waiting beside it**: The turn's other requests close as "Cancelled · a request waiting beside it was denied". If they are still needed once the work goes on, you are asked again.
 - **Going on**: When a person sends a message, the work goes on from what it says. A message sent before the denial is what the work goes on with once it has stopped. The agent is told what was denied, and if you ask it for the same thing again, you are asked again.
+- **Any other input**: Input no person sent, such as the CI result it waited for, the answer to work it handed on, a scheduled second look or a message sent with a service key, starts no turn, whether it came before the denial or after. It is kept, and goes to the agent with what a person says next. The denied turn does not run again by itself, whether its worker ends or is replaced. A denial does not hold back a routine's runs.
 - **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and **Stop** are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
 
 A `reason` on a `deny` answer is kept in the record only and is not passed to the agent. Write why, or what to do next, in a message.

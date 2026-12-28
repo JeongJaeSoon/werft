@@ -39,6 +39,7 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
+import { enqueueWithin } from "./sessions/enqueue.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
 import { deniedLine } from "./sessions/request-denial.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
@@ -187,6 +188,17 @@ const shown = (worker: Worker, requestId: string) =>
     worker.sessionId,
     requestId,
   );
+
+/** As a wait, a bot or a notice sends one: signed in as no one. */
+const noOneSends = (worker: Worker, message: string) => {
+  const { webSessionId: _, ...actor } = owner.actor ?? { userId: "" };
+  return sendInput(
+    db,
+    { ...owner, actor } as Caller,
+    worker.sessionId,
+    message,
+  );
+};
 
 /** The turn's worker went, its open requests parked over a save. */
 async function park(worker: Worker, requestIds: string[]) {
@@ -404,6 +416,87 @@ test("what a person sent while the worker was away runs once the wait is given u
   const accepted = await answers(worker, requestId, "deny");
   expect(accepted.resumed).toBe(true);
   expect((await sessionOf(worker.sessionId)).admissionState).toBe("resuming");
+});
+
+describe("a denial after the worker left, by what waits with the session", () => {
+  const onSlack = { method: "slack_link" } as const;
+  const BY_ROUTINE = {
+    requesterKind: "routine",
+    requesterAuth: { method: "routine" },
+    sentByPerson: false,
+  } as const;
+  /** An input queued behind the wait, stored as `values` say who sent it. */
+  const waits = (worker: Worker, values: Partial<typeof turns.$inferInsert>) =>
+    db.transaction(async (tx) => {
+      const message = "what waits";
+      const [turn] = await tx
+        .insert(turns)
+        .values({
+          sessionId: worker.sessionId,
+          sequence: 2,
+          message,
+          status: "queued",
+          ...values,
+        })
+        .returning({ id: turns.id });
+      if (!turn) throw new Error("no turn");
+      await enqueueWithin(tx, {
+        sessionId: worker.sessionId as SessionId,
+        turnId: turn.id,
+        payload: { message },
+      });
+    });
+  const HANDED_ON = {
+    requesterKind: "user",
+    requesterAuth: onSlack,
+    fromPersonMessage: true,
+  } as const;
+
+  test.each([
+    ["a person's words in the thread, handed on to it", HANDED_ON, "resuming"],
+    [
+      "what another agent passed on for the person",
+      {
+        ...HANDED_ON,
+        requesterAuth: { ...onSlack, via: [{ agent_id: randomUUID() }] },
+      },
+      "paused",
+    ],
+    ["what a wait brought", { requesterKind: "agent" }, "paused"],
+    ["a routine's run", BY_ROUTINE, "resuming"],
+  ] as const)("%s", async (_, sender, admission) => {
+    const values = sender as Partial<typeof turns.$inferInsert>;
+    const before = await running();
+    const asked = await asks(before);
+    await park(before, [asked]);
+    await waits(before, values);
+    await answers(before, asked, "deny");
+    expect((await sessionOf(before.sessionId)).admissionState).toBe(admission);
+
+    // The same when it comes after the denial.
+    const after = await running();
+    const refused = await asks(after);
+    await park(after, [refused]);
+    await answers(after, refused, "deny");
+    expect((await sessionOf(after.sessionId)).admissionState).toBe("paused");
+    await waits(after, values);
+    await noOneSends(after, "checks finished");
+    expect((await sessionOf(after.sessionId)).admissionState).toBe(admission);
+  });
+
+  test("a routine's own run rests on none: what waits goes on", async () => {
+    const worker = await running();
+    const requestId = await asks(worker);
+    await park(worker, [requestId]);
+    await db
+      .update(turns)
+      .set(BY_ROUTINE)
+      .where(eq(turns.sessionId, worker.sessionId));
+    await answers(worker, requestId, "deny");
+    expect((await sessionOf(worker.sessionId)).admissionState).toBe("paused");
+    await noOneSends(worker, "checks finished");
+    expect((await sessionOf(worker.sessionId)).admissionState).toBe("resuming");
+  });
 });
 
 describe("a denial while the worker saves to leave", () => {

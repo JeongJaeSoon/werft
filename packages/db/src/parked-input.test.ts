@@ -388,6 +388,22 @@ async function queueRows(sessionId: string) {
   return rows.map((row) => row.sequence);
 }
 
+async function resume(sessionId: string) {
+  const [paused] = await db
+    .select({ revision: sessions.revision })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!paused) throw new Error("no session");
+  return createPostgresSessionControl(db).resumeAtomic({
+    principal: owner,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    now: new Date(),
+    sessionId,
+    expectedRevision: paused.revision,
+  });
+}
+
 /** The worker a resume launches, restored. */
 async function resumedWorker(sessionId: string) {
   const launch = await launchSession(db, { sessionId });
@@ -845,22 +861,22 @@ describe("what the turn that carries a park on is told stays refused", () => {
     });
   }
 
-  test("a call auto mode refused that a person then denied, in that turn and in those after it, until a person's own message starts one", async () => {
+  test("a call auto mode refused that a person then denied, in the input that waited with it, until a person's own message starts a turn", async () => {
     const turn = await parked({ classifier });
     await send(turn.sessionId, "a script's");
     await sendAs(await person(), turn.sessionId, "and one more thing");
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
 
-    for (const message of ["carries it on", "a script's"]) {
-      const next = await nextOf(worker);
-      expect([message, next.refused_calls]).toEqual([
-        message,
-        [{ input_hash: HASH_A, outcome: "denied" }],
-      ]);
-      await finish(worker, next.turn_id);
-    }
-    expect((await nextOf(worker)).refused_calls).toBeUndefined();
+    const waited = await nextOf(worker);
+    expect(waited.message).toEndWith("a script's");
+    expect(waited.refused_calls).toEqual([
+      { input_hash: HASH_A, outcome: "denied" },
+    ]);
+    await finish(worker, waited.turn_id);
+    const own = await nextOf(worker);
+    expect(own.message).toEndWith("and one more thing");
+    expect(own.refused_calls).toBeUndefined();
   });
 
   test("one that expired unanswered", async () => {
@@ -888,6 +904,8 @@ describe("what the turn that carries a park on is told stays refused", () => {
     ["an ordinary card's denial", {}, "deny"],
   ] as const)("not %s", async (_, call, decision) => {
     const turn = await parked(call);
+    await send(turn.sessionId, "a script's");
+    await sendAs(await person(), turn.sessionId, "and one more thing");
     await answerCode(turn.sessionId, turn.requestId, decision);
     const worker = await resumedWorker(turn.sessionId);
     expect((await nextOf(worker)).refused_calls).toBeUndefined();
@@ -895,7 +913,9 @@ describe("what the turn that carries a park on is told stays refused", () => {
 
   test("the carrying turn parked again: the refusals of both, whichever park they came from", async () => {
     const turn = await parked({ classifier });
-    await answerCode(turn.sessionId, turn.requestId, "deny");
+    await lapse(turn.requestId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    await resume(turn.sessionId);
     const worker = await resumedWorker(turn.sessionId);
     const again = await ask(worker, 1, { classifier, command: "pwd" });
     await parkDueRequests(db, PASS);
@@ -903,14 +923,16 @@ describe("what the turn that carries a park on is told stays refused", () => {
       executionId: worker.executionId,
       now: new Date(),
     });
-    await answerCode(turn.sessionId, again.requestId, "deny");
+    await lapse(again.requestId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    await resume(turn.sessionId);
 
     expect(
       (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
     ).toEqual(
       [HASH_A, HASH_B]
         .sort()
-        .map((input_hash) => ({ input_hash, outcome: "denied" })),
+        .map((input_hash) => ({ input_hash, outcome: "expired" })),
     );
   });
 });
@@ -924,22 +946,6 @@ describe("a park every request of which expired unanswered", () => {
     await lapse(turn.requestId);
     expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([turn.sessionId]);
     return { ...turn, turnRowId: await parkedTurnOf(turn.requestId) };
-  }
-
-  async function resume(sessionId: string) {
-    const [paused] = await db
-      .select({ revision: sessions.revision })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!paused) throw new Error("no session");
-    return createPostgresSessionControl(db).resumeAtomic({
-      principal: owner,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      now: new Date(),
-      sessionId,
-      expectedRevision: paused.revision,
-    });
   }
 
   test("stays paused: nothing is carried on, no slot is held or asked for, and its request is listed as expired yet answerable", async () => {
@@ -1252,17 +1258,22 @@ describe("a park every request of which expired unanswered", () => {
     expect(stored).toEqual({ settledOutcome: null, settledAt: null });
   });
 
-  test("a denial after its expiry carries the turn on with it", async () => {
+  test("a denial after its expiry leaves the session at rest, and a person's input goes on without the parked turn", async () => {
     const turn = await expiredPark();
 
     expect(await answerCode(turn.sessionId, turn.requestId, "deny")).toBe(
       "accepted",
     );
 
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    expect(await slotsOf(turn.sessionId)).toBe(0);
+
+    await sendAs(await person(), turn.sessionId, "go on");
     expect((await admission(turn.sessionId))?.admission).toBe("resuming");
-    expect(await carriedOn(turn.turnRowId)).toEqual([
-      expect.stringContaining('Bash call: denied. Reason: "not this one"'),
-    ]);
+    expect(await carriedOn(turn.turnRowId)).toEqual([]);
   });
 
   test("an expired request is REQUEST_EXPIRED once the park no longer holds the session: after a person's input carried it on, or after a person took the pause over", async () => {

@@ -3,7 +3,11 @@ import {
   type PostSessionMessageResponse,
   requesterAuthSchema,
 } from "@werft-ai/contracts";
-import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
+import {
+  launchRetryDelayMs,
+  payloadHash,
+  REQUEST_DENIED,
+} from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
   guestTurnClosed,
@@ -13,7 +17,13 @@ import {
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  pendingRequests,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import {
   routineTurnClosed,
@@ -52,6 +62,7 @@ export type CutTurnRetry = "again" | "gave_up";
 
 /** Why a cut-off turn's input was not run again: the first check it failed. */
 export type CutTurnPassedOver =
+  | "request_denied"
   | "runs_used"
   | "not_active"
   | "turn_behind"
@@ -91,7 +102,8 @@ export type CutTurnSession = Pick<
  * Runs a cut-off turn's input again by itself when nothing says a run of that
  * request reached outside (cutRequestTrace: no mark of a call let out on the
  * turn or its attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
- * Not when a turn already waits behind it, which goes on from it
+ * Not when a person denied a call of it, which stopped it however its worker
+ * went; not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
  * or attempt that began before every control-host marked what a turn let
@@ -141,7 +153,8 @@ export async function retryCutTurn(
     requesters: input.requesters,
   });
   if (passedOver !== null) {
-    return { retry: runs > 1 ? "gave_up" : null, passedOver };
+    const gaveUp = runs > 1 && passedOver !== "request_denied";
+    return { retry: gaveUp ? "gave_up" : null, passedOver };
   }
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
@@ -231,6 +244,7 @@ async function passOver(
   },
 ): Promise<CutTurnPassedOver | null> {
   const { session, cut } = input;
+  if (await callDenied(tx, cut.id)) return "request_denied";
   if (input.runs >= CUT_TURN_RUNS) return "runs_used";
   if (session.admissionState !== "active") return "not_active";
   if (await turnBehind(tx, cut)) return "turn_behind";
@@ -247,6 +261,21 @@ async function passOver(
     return "requester_gone";
   }
   return null;
+}
+
+/** Whether a person denied a call of the turn. */
+async function callDenied(tx: Database, turnRowId: number): Promise<boolean> {
+  const [denied] = await tx
+    .select({ id: pendingRequests.requestId })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.turnId, turnRowId),
+        eq(pendingRequests.settledReason, REQUEST_DENIED),
+      ),
+    )
+    .limit(1);
+  return denied !== undefined;
 }
 
 /** How many runs of one input the cut-off turn ends: it and the runs before it. */

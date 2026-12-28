@@ -6,6 +6,7 @@ import {
   type PendingRememberRule,
   type RegisterPendingRequest,
   type ToolDecisionReport,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -81,7 +82,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await askingWorld(db);
-  member = await toldPerson(db, world, "member");
+  const { actor, ...told } = await toldPerson(db, world, "member");
+  if (!actor) throw new Error("no member");
+  // Signed in, so what they send counts as a person's.
+  const webSessionId = webSessionIdSchema.parse(randomUUID());
+  member = { ...told, actor: { ...actor, webSessionId } };
   releaseId = await makeFixtureRelease(db, {
     workspaceId: world.workspaceId,
     model: ASKING_MODEL,

@@ -57,12 +57,13 @@ export const personStopMark = (session: Expression) => sql`(
   FROM (${personStop(session)}) ps)`;
 
 /**
- * `session`'s last turn once none is unfinished: idle:<turn>, and `:cut` after
- * it for one that did not complete. Null with no turn.
+ * `session`'s last turn that left the queue, once none is unfinished:
+ * idle:<turn>, and `:cut` after it for one that did not complete. Null with
+ * no turn.
  */
 export const endedTurnMark = (session: Expression) => sql`(
   SELECT 'idle:' || et.sequence || CASE et.status WHEN 'completed' THEN '' ELSE ':cut' END
-  FROM turns et WHERE et.session_id = ${session}
+  FROM turns et WHERE et.session_id = ${session} AND et.status <> 'queued'
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**

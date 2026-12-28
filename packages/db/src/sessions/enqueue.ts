@@ -7,6 +7,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
+import { sessionRests } from "./denial-rest.ts";
 import { wakeDormant } from "./dormant.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { settleStatus } from "./session-events.ts";
@@ -65,7 +66,10 @@ export async function enqueueWithin(
   if (input.turnId !== undefined && session.dormantSince !== null) {
     await wakeDormant(tx, session.id);
   }
-  if (session.podId === null) {
+  // It waits for a person's word with the session: no worker is asked for.
+  const held =
+    input.turnId !== undefined && (await sessionRests(tx, session.id));
+  if (session.podId === null && !held) {
     await tx
       .insert(unassignedSessions)
       .values({ sessionId: input.sessionId, partition: session.partition })

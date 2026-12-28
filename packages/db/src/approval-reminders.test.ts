@@ -4,8 +4,10 @@ import {
   DEFAULT_USER_LOCALE,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
+  scopesForRole,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { callerFor, createPendingRequestService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -48,6 +50,7 @@ import { closeWithoutSurface } from "./sessions/close-participation.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,
@@ -1241,62 +1244,87 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
 });
 
 describe("once one person has answered, the calls to the others", () => {
-  test("the thread's call and each sent DM are taken up to be closed, and not before", async () => {
-    for (const thread of [true, false]) {
-      const w = await world({
-        channel: thread ? "slack" : "web",
-        ...(thread && { conversation: "public" }),
-        thread,
-      });
-      await w.parkedAgo(30 * HOUR);
-      await remindParkedGroups(db, ON);
-      await db
-        .update(slackOutbox)
-        .set({ status: "sent", slackTs: THREAD })
-        .where(eq(slackOutbox.sessionId, w.sessionId));
-      const { cards } = createPostgresSlackOutboxStore(db);
-      if (!cards) throw new Error("no cards");
-      const take = async () => {
-        await cards.markDue();
-        return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
-      };
-      expect(await take()).toEqual([]);
-      const pausedBy = (pauseReason: "awaiting_input" | null) =>
-        db
-          .update(sessions)
-          .set({ pauseReason })
-          .where(eq(sessions.id, w.sessionId));
-      await pausedBy(null);
-      expect(await take()).toEqual([]);
-      await pausedBy("awaiting_input");
-      await db
-        .update(pendingRequests)
-        .set({ expiresAt: sql`now() - interval '1 minute'` })
-        .where(eq(pendingRequests.sessionId, w.sessionId));
-      expect(await take()).toEqual([]);
-      await expireParkedGroups(db, ON);
-      expect(await take()).toEqual([]);
-      await db
-        .update(pendingRequests)
-        .set({ resolvedAt: new Date(), answeredAt: new Date() })
-        .where(eq(pendingRequests.sessionId, w.sessionId));
-      const taken = await take();
-      expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
-        (thread
-          ? [w.keyOf("day_1", w.linkId ?? "", true)]
-          : [
-              w.keyOf("parked", w.requester),
-              w.keyOf("day_1", w.requester),
-              w.keyOf("day_1", w.admin),
-            ]
-        ).sort(),
-      );
-      for (const claim of taken) {
-        expect(claim.body.called).toBe(true);
-        expect(await cards.turnWaits(claim)).toBe(false);
+  test.each(["deny", "allow"] as const)(
+    "with %s: the thread's call and each sent DM are taken up to be closed, and not before",
+    async (decision) => {
+      for (const thread of [true, false]) {
+        const w = await world({
+          channel: thread ? "slack" : "web",
+          ...(thread && { conversation: "public" }),
+          thread,
+        });
+        await w.parkedAgo(30 * HOUR);
+        await remindParkedGroups(db, ON);
+        await db
+          .update(slackOutbox)
+          .set({ status: "sent", slackTs: THREAD })
+          .where(eq(slackOutbox.sessionId, w.sessionId));
+        const { cards } = createPostgresSlackOutboxStore(db);
+        if (!cards) throw new Error("no cards");
+        const take = async () => {
+          await cards.markDue();
+          return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
+        };
+        expect(await take()).toEqual([]);
+        const pausedBy = (pauseReason: "awaiting_input" | null) =>
+          db
+            .update(sessions)
+            .set({ pauseReason })
+            .where(eq(sessions.id, w.sessionId));
+        await pausedBy(null);
+        expect(await take()).toEqual([]);
+        await pausedBy("awaiting_input");
+        await db
+          .update(pendingRequests)
+          .set({ expiresAt: sql`now() - interval '1 minute'` })
+          .where(eq(pendingRequests.sessionId, w.sessionId));
+        expect(await take()).toEqual([]);
+        await expireParkedGroups(db, ON);
+        expect(await take()).toEqual([]);
+        const { answer } = createPendingRequestService({
+          authorization: databasePolicy(db),
+          store: createPostgresPendingRequests(db),
+        });
+        await answer(
+          callerFor(
+            {
+              kind: "user",
+              id: w.owner,
+              workspace_id: w.workspaceId,
+              role: "admin",
+              scopes: [...scopesForRole("admin")],
+            },
+            { kind: "web" },
+            crypto.randomUUID(),
+          ),
+          w.sessionId,
+          {
+            idempotencyKey: crypto.randomUUID(),
+            body: {
+              request_id: w.requestIds[0] ?? "",
+              kind: "permission",
+              decision,
+            },
+          },
+        );
+        const taken = await take();
+        expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
+          (thread
+            ? [w.keyOf("day_1", w.linkId ?? "", true)]
+            : [
+                w.keyOf("parked", w.requester),
+                w.keyOf("day_1", w.requester),
+                w.keyOf("day_1", w.admin),
+              ]
+          ).sort(),
+        );
+        for (const claim of taken) {
+          expect(claim.body.called).toBe(true);
+          expect(await cards.turnWaits(claim)).toBe(false);
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("slack_outbox_channel_check", () => {
