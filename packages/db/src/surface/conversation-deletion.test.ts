@@ -608,6 +608,35 @@ describe("[보안] an owner books the deletion of what is in their list", () => 
     expect(await stateOf(id)).toBe("delete_scheduled");
   });
 
+  test("one they may see whose only session they may not: named by its topic, as one with none is", async () => {
+    const { sessionId, topicId } = await hidingThread(db, world, thread());
+    const alone = {
+      sessionId,
+      ownerId: world.workspaceId,
+      workspaceId: world.workspaceId,
+      scope: "private",
+    } as const;
+    await db
+      .insert(schema.sessionShares)
+      .values(alone)
+      .onConflictDoUpdate({
+        target: schema.sessionShares.sessionId,
+        set: { scope: alone.scope },
+      });
+    const id = await hidden(sessionId);
+    const listed = await hidingOf().find({
+      ...actIn(world, world.admin),
+      hiddenId: id,
+    });
+    expect(listed).toMatchObject({
+      nameId: topicId,
+      conversation: { sessionId: null, sessions: [], unsettled: false },
+    });
+    expect(JSON.stringify(listed)).not.toContain(sessionId);
+    expect(await sessionsWith(id)).toBe(1);
+    expect(await bookAs(world.admin, id, 0)).toBe("done");
+  });
+
   test("one they hid without seeing it, by its id alone", async () => {
     const dm = await hidingDm(db, world);
     const done = await hidingOf().hide({

@@ -488,7 +488,8 @@ export function createPostgresConversationHiding(
     }
     const id = randomUUID();
     const now = await dbNow(tx);
-    const { sessionId, topicId } = found.conversation;
+    const { sessionId } = found;
+    const { topicId } = found.conversation;
     const held = await withdraw(
       tx,
       { id, place, now, attempt },
