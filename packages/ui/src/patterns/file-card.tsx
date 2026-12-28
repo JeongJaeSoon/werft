@@ -42,7 +42,7 @@ export function FileCard({
       data-slot="file-card"
       data-failed={failed || undefined}
       className={cn(
-        "relative flex w-59 max-w-full items-center gap-2.5 overflow-hidden rounded-xl border bg-card p-1.75 text-control leading-5",
+        "relative flex w-59 max-w-full items-center gap-2.5 overflow-hidden rounded-xl border bg-card p-1.75 text-control text-foreground leading-5",
         className,
       )}
       {...props}
