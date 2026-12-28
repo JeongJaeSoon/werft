@@ -80,7 +80,7 @@ import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
-import { readStartingRoutines } from "./routines/index.ts";
+import { readStartingRoutines, withPersonRoutine } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { stoppedRoutines } from "./routines/stopped-routines.ts";
 import {
@@ -399,6 +399,7 @@ export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
 export * from "./queries.ts";
+export { createPostgresAssistantRoutineCalls } from "./routines/assistant-routine-calls.ts";
 export {
   createPostgresLookAroundStops,
   createPostgresRoutineProposalStarts,
@@ -704,10 +705,14 @@ export const createPostgresSessionReader = (
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);
+    const asked = seen.map((turn) => ({
+      ...turn,
+      message: named(turn.message),
+    }));
     return withStartingRoutines(
       db,
       ownerId,
-      seen.map((turn) => ({ ...turn, message: named(turn.message) })),
+      await withPersonRoutine(db, ownerId, sessionId, asked),
       sources,
     );
   };

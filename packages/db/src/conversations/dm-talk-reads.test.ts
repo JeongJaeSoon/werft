@@ -110,7 +110,7 @@ const linesOf = (read: Awaited<ReturnType<typeof talkOf>>) =>
       ? item.body
       : item.kind === "answer"
         ? `> ${item.text}`
-        : `? ${item.asks}`,
+        : `? ${item.kind === "request" ? item.asks : item.kind}`,
   );
 
 describe("a DM read as one talk", () => {

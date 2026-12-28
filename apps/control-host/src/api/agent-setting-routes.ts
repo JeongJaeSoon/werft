@@ -14,6 +14,7 @@ import {
   createPostgresMemoryAccessStore,
   createPostgresMemoryFileStore,
   createPostgresMemoryRefusalListStore,
+  createPostgresPersonRoutineStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
   createPostgresSharedChannelReader,
@@ -43,6 +44,7 @@ import {
   createMemoryAccessService,
   createMemoryFileService,
   createMemoryRefusalListService,
+  createPersonRoutineService,
   createRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
@@ -69,6 +71,7 @@ import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
@@ -78,7 +81,7 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
  * conversations, its web search, its search of public channels, its public web
  * read, its routines, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
- * the workspace's one assistant;
+ * the workspace's one assistant, and the caller's own routines with it;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -193,14 +196,21 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresShadowDayResultStore(db),
   });
+  const assistants = createPostgresAssistantStore(db);
   const assistant = createAssistantService({
     authorization,
-    store: createPostgresAssistantStore(db),
+    store: assistants,
     agents,
     saveSettings: deps.saveAgentSettings,
   });
+  const personRoutines = createPersonRoutineService({
+    authorization,
+    assistants,
+    store: createPostgresPersonRoutineStore(db),
+  });
   return (router) => {
     registerAssistantRoutes(router, assistant);
+    registerPersonRoutineRoutes(router, personRoutines);
     registerAgentProactiveRoutes(router, proactive);
     registerShadowDayResultRoutes(router, shadowDayResults);
     registerWorkspaceEmergencyStopRoutes(router, {

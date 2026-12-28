@@ -1,5 +1,6 @@
 import {
   createPostgresAccountNeedStore,
+  createPostgresAssistantRoutineCalls,
   createPostgresCodeChannelAsker,
   createPostgresProgressNoteStore,
   createPostgresRepositoryCommandStore,
@@ -10,6 +11,7 @@ import {
   type Database,
   sessionResponseLanguage,
 } from "@werft-ai/db";
+import { createAssistantRoutines } from "@werft-ai/platform";
 
 export function wireWerftMcpStores(db: Database) {
   return {
@@ -21,6 +23,9 @@ export function wireWerftMcpStores(db: Database) {
     waitArms: createPostgresWaitArmStore(db),
     threadPosts: createPostgresThreadPostStore(db),
     accountNeeds: createPostgresAccountNeedStore(db),
+    ownRoutines: createAssistantRoutines({
+      calls: createPostgresAssistantRoutineCalls(db),
+    }),
     responseLanguageOf: (sessionId: string) =>
       sessionResponseLanguage(db, sessionId),
   };

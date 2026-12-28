@@ -94,6 +94,7 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
     reads: [
       "get_status",
       "list_handoff_agents",
+      "list_routines",
       "people_in_thread",
       "read_handoffs",
       "read_skill",
@@ -104,9 +105,13 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
     writes: [
       // Refused to it, as below.
       "answer_handoff",
+      // The person's own, as the two below that end the same.
+      "draft_routine",
       "hand_off_work",
       // Into the session's own folder.
       "open_thread_file",
+      "pause_routine",
+      "reschedule_routine",
       // Under its answer, in the DM.
       "send_files",
       "update_progress",

@@ -224,6 +224,13 @@ beforeEach(async () => {
         readsFor: async () => false,
         read: async () => ({ outcome: "unavailable" }),
       },
+      ownRoutines: {
+        availableTo: async () => false,
+        list: async () => [],
+        draft: async () => ({ outcome: "not_asked" }),
+        reschedule: async () => ({ outcome: "not_asked" }),
+        pause: async () => ({ outcome: "not_asked" }),
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -1495,7 +1502,9 @@ describe("the built-in werft MCP server on stored rows", () => {
           name !== "needs_own_account" &&
           name !== WERFT_CODE_CHANNEL_TOOL &&
           // The assistant's alone.
-          name !== "read_web_page",
+          name !== "read_web_page" &&
+          !name.endsWith("_routine") &&
+          name !== "list_routines",
       ),
     );
     const called = await relay(

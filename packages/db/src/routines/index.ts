@@ -13,6 +13,12 @@ export { recordChannelFindings } from "./look-around-channels.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
 export { UNREAD_TOLD_WITHIN } from "./look-around-reads.ts";
 export {
+  type NamedPersonRun,
+  namedPersonRuns,
+  openedByPersonRoutine,
+  withPersonRoutine,
+} from "./person-routine-names.ts";
+export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,
   openRoutineProposal,

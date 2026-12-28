@@ -411,6 +411,8 @@ export type SessionRecord = Omit<
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
   agentId?: string | null;
   startingRoutine?: StartingRoutine | null;
+  /** The routine of the session's own person that opened it, if one did. */
+  personRoutine?: { routineId: string; name: string; deleted: boolean };
   slackPlace?: StartPlace | null;
   slackBot?: AskingBot | null;
   askedByUserId?: string | null;

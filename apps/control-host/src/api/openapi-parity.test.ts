@@ -67,6 +67,7 @@ import type {
   ModelCallService,
   OverviewService,
   PendingRequestService,
+  PersonRoutineService,
   PullRequestService,
   RoutineService,
   SessionAchievementService,
@@ -172,6 +173,7 @@ import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -339,6 +341,7 @@ function apiApp() {
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
       registerAssistantRoutes(router, {} as AssistantService);
+      registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);

@@ -35,6 +35,7 @@ export {
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  runningTurnAskedInPersonBy,
   turnRequesterKindOf,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";

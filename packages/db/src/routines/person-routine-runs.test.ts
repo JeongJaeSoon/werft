@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationId, SessionId } from "@werft-ai/contracts";
 import {
   type PersonRoutinePassDeps,
   runPersonRoutinePass,
@@ -16,9 +17,11 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import {
   createPostgresConversationStore,
   createPostgresPersonRunLines,
+  createPostgresSessionReader,
   threadOfRoutineRun,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -33,6 +36,7 @@ import { dmWork } from "../testing/dm-work.ts";
 import { finishTurn } from "../testing/gateway.ts";
 import { personRoutines, ROUTINE_WORDS } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
+import { namedPersonRuns } from "./person-routine-names.ts";
 
 let client: PGlite;
 let db: Database;
@@ -308,6 +312,89 @@ describe("[보안] a person who may not use the assistant any more", () => {
       { state: "failed", sessionId: null },
     ]);
     expect(await stateOf(dm)).toEqual([["paused", "unable"]]);
+  });
+});
+
+describe("what a run's person reads", () => {
+  const talkOf = async (dm: Dm) => {
+    const [conversation] = rowsOf<{ id: ConversationId }>(
+      await db.execute(sql`
+        SELECT id FROM conversations WHERE kind = 'dm'
+          AND workspace_id = ${world.workspaceId}::uuid
+          AND person_user_id = ${dm.userId}::uuid`),
+    );
+    if (conversation === undefined) throw new Error("no DM");
+    const from = {
+      workspaceId: world.workspaceId,
+      conversationId: conversation.id,
+      cursor: undefined,
+      limit: 50,
+    };
+    const talks = createPostgresDmTalkReadStore(db);
+    const [talk, threads] = [await talks.talk(from), await talks.threads(from)];
+    return { items: talk.items, threads: threads.items };
+  };
+  const firstTurn = (sessionId: string) =>
+    createPostgresSessionReader(db)
+      .listTurns(world.workspaceId, sessionId, { limit: 10 })
+      .then((page) => page?.items[0]);
+
+  test.each([true, false])(
+    "is the routine's name, and no message of theirs (in Slack: %p)",
+    async (linked) => {
+      const dm = await person({ linked });
+      const routine = await routines.made(dm);
+      await pass();
+      if (linked) {
+        await delivered();
+        await pass();
+      }
+      const sessionId = (await runs(routine.id))[0]?.sessionId as SessionId;
+      const line = {
+        kind: "routine",
+        session_id: sessionId,
+        name: ROUTINE_WORDS.name,
+      } as const;
+      const first = await talkOf(dm);
+      expect(first.items).toEqual([expect.objectContaining(line)]);
+      expect(first.threads).toEqual([
+        expect.objectContaining({
+          id: first.items[0]?.topic_id,
+          first_message: null,
+        }),
+      ]);
+      expect((await firstTurn(sessionId))?.personRoutine).toMatchObject({
+        routineId: routine.id,
+        name: ROUTINE_WORDS.name,
+      });
+
+      // What they say in its thread stays there.
+      await work.saidInThread(dm, sessionId, "shorter please");
+      expect((await talkOf(dm)).items).toEqual([expect.objectContaining(line)]);
+
+      const removed = await routines.store.remove(
+        routines.personOf(dm),
+        routine.id,
+        routines.auditOf(dm),
+      );
+      expect(removed).not.toHaveProperty("refused");
+      expect((await talkOf(dm)).items).toMatchObject([{ ...line, name: null }]);
+      expect((await firstTurn(sessionId))?.personRoutine).toMatchObject({
+        name: "",
+        deleted: true,
+      });
+    },
+  );
+
+  test("[보안] is named to nobody else, even of a session that is theirs", async () => {
+    const dm = await person({ linked: false });
+    const other = await person({ linked: false });
+    const { sessionId } = await opened(dm);
+    const named = (userId: string, workspaceId = world.workspaceId) =>
+      namedPersonRuns(db, { workspaceId, userId }, [sessionId]);
+    expect(await named(dm.userId)).toHaveLength(1);
+    expect(await named(other.userId)).toEqual([]);
+    expect(await named(dm.userId, randomUUID())).toEqual([]);
   });
 });
 

@@ -15,7 +15,6 @@ import type {
   RoutineReceiptResponse,
   RoutineRun,
   RoutineSchedule,
-  RoutineScheduleInput,
   RoutineTimeZone,
   RunRoutineResponse,
   SaveRoutineInstructionsRequest,
@@ -60,18 +59,10 @@ import type {
   RoutineTurnOn,
 } from "./ports/routine-store.ts";
 import type { RoutinePassDeps } from "./routine-pass.ts";
-import {
-  nextRunAt,
-  readRoutineSchedule,
-  routineCounts,
-} from "./routine-schedule.ts";
+import { routineCounts } from "./routine-schedule.ts";
 import { runTokensUsed } from "./routine-stop.ts";
+import { badRequest, nextRunOf, scheduleOf } from "./routine-times.ts";
 import { instantOf, localDateTimeAt } from "./zoned-time.ts";
-
-const badRequest = (reason: string, message: string) =>
-  new SessionServiceError("BAD_REQUEST", message, undefined, {
-    reason_code: reason,
-  });
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
 const personOf = (caller: Caller): string | null =>
@@ -91,22 +82,6 @@ const resumerOf = (caller: Caller): string | null =>
   caller.subject.linked_account !== undefined
     ? (caller.subject.actor_user_id ?? null)
     : null);
-
-function scheduleOf(
-  input: RoutineScheduleInput,
-  rawTimeZone: string,
-): { schedule: RoutineSchedule; timeZone: RoutineTimeZone } {
-  const read = readRoutineSchedule(input, rawTimeZone);
-  if (!("problem" in read)) return read;
-  switch (read.problem) {
-    case "bad_time_zone":
-      throw badRequest(read.problem, "The time zone is not one known here");
-    case "bad_date":
-      throw badRequest(read.problem, "The date is not a day of the calendar");
-    default:
-      throw badRequest(read.problem, "The schedule can never run as written");
-  }
-}
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -913,10 +888,7 @@ export function createRoutineService(deps: {
         }
       }
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
-      const first = nextRunAt(schedule, timeZone, now());
-      if (first === null) {
-        throw badRequest("no_run_left", "The schedule's one run is past");
-      }
+      const first = nextRunOf({ schedule, timeZone }, now());
       const sources = await sourcesOf(caller.ownerId, agentId, body, {
         ...place.binding,
         channelId: place.channelId,
@@ -1073,10 +1045,7 @@ export function createRoutineService(deps: {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
       const judged = await requireToResume(caller, routine);
-      const next = nextRunAt(routine.schedule, routine.timeZone, now());
-      if (next === null) {
-        throw badRequest("no_run_left", "The schedule's one run is past");
-      }
+      const next = nextRunOf(routine, now());
       return moved(caller, routine, { to: "on", nextRunAt: next, ...judged });
     },
 
@@ -1172,10 +1141,7 @@ export function createRoutineService(deps: {
         timeZone !== routine.timeZone ||
         !isDeepStrictEqual(schedule, routine.schedule)
       ) {
-        const next = nextRunAt(schedule, timeZone, now());
-        if (next === null) {
-          throw badRequest("no_run_left", "The schedule's one run is past");
-        }
+        const next = nextRunOf({ schedule, timeZone }, now());
         changes.times = { schedule, timeZone, nextRunAt: next };
       }
       return save(caller, judged, changes, "edit_routine");

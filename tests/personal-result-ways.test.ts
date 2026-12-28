@@ -100,7 +100,11 @@ const TOOL_WAYS: Record<string, string> = {
   needs_own_account: "a turn answering in a channel alone has it",
   move_to_code_channel: "a session answering in a channel alone has it",
   send_files: "a session with a link to a thread alone has it",
+  draft_routine: "the person's own routines, which nobody else reads",
+  reschedule_routine: "the person's own routines, which nobody else reads",
+  pause_routine: "the person's own routines, which nobody else reads",
   // Only what the call answers the session itself.
+  list_routines: "reads",
   search_docs: "reads",
   get_status: "reads",
   read_skill: "reads",

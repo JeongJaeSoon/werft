@@ -910,6 +910,36 @@ export async function attemptAskedOnlyBy(
   return linked?.theirs === true;
 }
 
+/**
+ * Whether the attempt's running turn is this person's own message, in the
+ * console or in Slack: not a turn that came later of something they asked,
+ * such as a routine's run or a wait's end.
+ */
+export async function runningTurnAskedInPersonBy(
+  db: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+  userId: string,
+): Promise<boolean> {
+  const [turn] = await db
+    .select({
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.attemptId, attemptId),
+        eq(turns.status, "running"),
+      ),
+    );
+  return (
+    turn?.requesterKind === "user" &&
+    askedInPersonBy(turn, userId.toLowerCase())
+  );
+}
+
 /** That a turn, or its `root`, is what this person asked for themselves. */
 function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);

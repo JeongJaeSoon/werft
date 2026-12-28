@@ -10,7 +10,9 @@ import {
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  type OwnRoutines,
   ownAccountPart,
+  ownRoutinesPart,
   type ProgressNoteStore,
   progressPart,
   type RepositoryCommandStore,
@@ -60,6 +62,7 @@ export type WerftMcpPartDeps = {
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
   webPages: WebPageReader;
+  ownRoutines: OwnRoutines;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
@@ -127,7 +130,8 @@ export function werftMcpParts(
     // Posts of a personal session to the thread it is attached to.
     threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
 
-    // The web, for the assistant alone.
+    // The web and its person's routines, for the assistant alone.
     webReadPart(deps.webPages),
+    ownRoutinesPart(deps.ownRoutines),
   ];
 }

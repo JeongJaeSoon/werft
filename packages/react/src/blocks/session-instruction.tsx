@@ -37,8 +37,10 @@ export function askerOf(
   opensForRoutine = false,
 ): Asker {
   const kind = turn.requester?.kind;
-  if (turn.requester?.carried || kind === "agent" || isByAgent(turn))
-    return "platform";
+  if (turn.requester?.carried) return "platform";
+  // The assistant's own turn, on a routine its person set.
+  if (turn.routine && kind === "agent") return "routine";
+  if (kind === "agent" || isByAgent(turn)) return "platform";
   if (turn.routine || kind === "routine") return "routine";
   if (turn.created_by || kind === "user") return "person";
   // A server from before a turn's own routine: the session's opened it.
