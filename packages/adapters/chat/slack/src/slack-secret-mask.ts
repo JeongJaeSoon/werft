@@ -2,6 +2,7 @@ import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
 import {
   checkedAside,
   inOneLimit,
+  maskAnswer,
   maskForReader,
   type TextLanguage,
 } from "@werft-ai/system";
@@ -65,7 +66,7 @@ export function slackMaskedBody(body: SurfaceOutboxBody): SurfaceOutboxBody {
   // The link is Werft's own, and its blocks hold what their buttons send back.
   const { link_url, blocks, ...words } = body;
   return inOneLimit(() => ({
-    ...maskForReader(words, body.locale),
+    ...maskAnswer(words, body.locale),
     ...(link_url === undefined ? {} : { link_url }),
     ...(blocks === undefined
       ? {}

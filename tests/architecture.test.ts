@@ -5428,6 +5428,7 @@ describe("architecture", () => {
     ).toEqual([
       "countSecretShapes",
       "inOneLimit",
+      "maskAnswer",
       "maskForReader",
       "maskOrWithhold",
       "redactWhole",

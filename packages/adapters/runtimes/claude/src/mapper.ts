@@ -9,6 +9,7 @@ import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
 import {
   countSecretShapes,
   inOneLimit,
+  maskAnswer,
   maskForReader,
   maskOrWithhold,
   redactWhole,
@@ -250,7 +251,7 @@ export function approvalView(
       }
     : {
         kind: "question",
-        questions: inOneLimit(() => maskForReader(questions), CHECK_LIMIT_MS),
+        questions: inOneLimit(() => maskAnswer(questions), CHECK_LIMIT_MS),
       };
 }
 

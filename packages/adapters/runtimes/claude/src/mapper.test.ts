@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sessionEventSchema } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 import {
   fakeSecret,
   whileChecksFail,
@@ -314,6 +315,18 @@ describe("native SDK message mapping", () => {
         { question_id: "q0", selected_option_ids: ["q0o1", "q0o0"] },
       ]),
     ).toEqual({ [`Use ${secret}?`]: `rotate ${secret}, yes` });
+  });
+
+  test("a mark the agent repeats is the reader's in a question, and stays in what is approved", () => {
+    expect(
+      approvalView("AskUserQuestion", {
+        questions: [{ question: `키 ${REDACTED}를 쓸까요?`, options: [] }],
+      }),
+    ).toMatchObject({ questions: [{ prompt: "키 [가린 값]를 쓸까요?" }] });
+    const command = `echo ${REDACTED}`;
+    expect(approvalView("Bash", { command })).toMatchObject({
+      display: { command },
+    });
   });
 
   test("answers only the questions an answer names, free text last", () => {

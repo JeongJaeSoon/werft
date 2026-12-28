@@ -6,7 +6,7 @@ import type {
   SurfaceOutboxKind,
   SurfacePromptCard,
 } from "@werft-ai/platform";
-import { SecretFilterError } from "@werft-ai/system";
+import { REDACTED, SecretFilterError } from "@werft-ai/system";
 import {
   fakeSecret,
   unsaid,
@@ -100,10 +100,11 @@ describe("what the outbox posts", () => {
       const { calls } = await deliver(
         rowOf("reply", {
           locale,
-          text: `token ${pat} and password=${password}`,
+          text: `token ${pat} and password=${password}, ${REDACTED}`,
         }),
       );
       const said = JSON.stringify(calls);
+      expect(said).not.toContain(REDACTED);
       expect(said.includes(pat)).toBe(false);
       expect(said.includes(password)).toBe(false);
       expect(said).toContain(key);
