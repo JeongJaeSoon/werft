@@ -10,7 +10,7 @@ import type {
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { mcpCallSha256, sha256Hex } from "@werft-ai/system/mcp-confirm";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresMcpConfirmStore,
@@ -315,6 +315,29 @@ describe("an answer to a server's confirmation", () => {
     ).toBe(NOT_GIVEN);
     expect(await sent(run, { args })).toBe("sent");
   });
+});
+
+test("one nobody answered in time ends neither the turn nor the requests beside it", async () => {
+  const run = await started();
+  const late = await ask(run);
+  const beside = `req_${randomUUID()}`;
+  await gateway.registerPending(run.worker.principal, {
+    ...run.worker.scope,
+    turn_id: run.turnId,
+    request_id: beside,
+    input_hash: sha256Hex(beside),
+    request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+  });
+  await db.update(pendingRequests).set({
+    createdAt: sql`now() - interval '1 hour'`,
+  });
+  await db
+    .update(pendingRequests)
+    .set({ expiresAt: sql`now() - interval '1 second'` })
+    .where(eq(pendingRequests.requestId, late));
+  expect(await answer(run, late, "ALLOW_ONCE")).not.toBe("ok");
+  expect(await sent(run)).toBe(NOT_GIVEN);
+  expect(await answer(run, beside, undefined)).toBe("ok");
 });
 
 describe("the choice", () => {
