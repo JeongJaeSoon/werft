@@ -670,7 +670,6 @@ export function createFakeSlackWebApi(
           is_im: channel.isIm ?? false,
           is_private: channel.isPrivate ?? false,
           is_mpim: channel.isMpim ?? false,
-          is_archived: hidden?.isArchived ?? false,
           is_ext_shared: channel.isExtShared ?? false,
           is_pending_ext_shared: channel.isPendingExtShared ?? false,
           is_org_shared: channel.isOrgShared ?? false,

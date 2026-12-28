@@ -678,6 +678,7 @@ export function SlackChannels({
     manages && !channels.isPending,
   );
   const home = rows.find((row) => row.home);
+  const homeId = home?.external_surface_id;
   const homeInfo = useSlackHome(agentId, home, manages);
   const listed = [
     ...new Map(
@@ -1232,7 +1233,7 @@ export function SlackChannels({
             className="max-h-80 overflow-y-auto"
             aria-busy={channels.isFetching || input.trim() !== query}
           >
-            {pickHome && home?.external_surface_id ? (
+            {pickHome && homeId ? (
               <RowList variant="joined" className="mb-2">
                 <SettingRow
                   title={t("slack.noHome")}
@@ -1243,10 +1244,7 @@ export function SlackChannels({
                       onClick={() =>
                         update.mutate({
                           kind: "no_home",
-                          edit: {
-                            channel_id: home.external_surface_id,
-                            home: false,
-                          },
+                          edit: { channel_id: homeId, home: false },
                         })
                       }
                     >

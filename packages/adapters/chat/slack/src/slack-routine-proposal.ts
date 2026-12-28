@@ -269,7 +269,8 @@ const COPY: Readonly<
     placeThread: "This thread, each run",
     noAskAgain:
       "Once started, it runs each time without asking again until it is paused",
-    counts: "This agent would have {on} routines on, about {runs} runs a day",
+    counts:
+      "Routines on for this agent: {on}. Expected runs a day: {runs} (once this one is started)",
     runTokenMax:
       "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
     onlyOnce: {

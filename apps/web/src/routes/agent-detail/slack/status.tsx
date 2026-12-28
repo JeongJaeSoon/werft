@@ -85,7 +85,7 @@ export function SlackHeader({
   const item = (label: string, value: ReactNode, first = false) => (
     <span className="inline-flex items-center gap-1.5">
       {first ? null : <span aria-hidden="true">·</span>}
-      <span>{label}</span>
+      <span className="whitespace-nowrap">{label}</span>
       <span>{value}</span>
     </span>
   );
