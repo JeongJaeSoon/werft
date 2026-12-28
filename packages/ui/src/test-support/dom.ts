@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import type { UserEvent } from "@testing-library/user-event";
 
-import { forgetPresses } from "../foundations/pressed.ts";
+import { forgetPresses, refusedPress } from "../foundations/pressed.ts";
 
 /*
  * Three constraints shape this helper.
@@ -165,6 +165,10 @@ export async function refusalNote(): Promise<HTMLElement> {
     return note;
   });
 }
+
+/** The button the open note stands by, whatever was pressed since. */
+export const refusedFrom = (): HTMLElement | null =>
+  refusedPress()?.[0] ?? null;
 
 /** Presses a button that cannot be used yet, and reads why. */
 export async function whyNot(

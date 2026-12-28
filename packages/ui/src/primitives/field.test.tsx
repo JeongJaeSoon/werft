@@ -131,7 +131,17 @@ describe("Field", () => {
       expect(describedBy(address)).toEqual(["address is short"]);
       expect(address.getAttribute("aria-invalid")).toBe("true");
 
-      await user.type(name, "ab");
+      // Marked wrong only while it is said why; asked again on sending.
+      await user.type(name, "a");
+      expect(note() === null).toBe(true);
+      expect(describedBy(name)).toEqual([]);
+      expect(name.getAttribute("aria-invalid")).toBe(null);
+      await user.click(save);
+      await waitFor(() => expect(note()?.textContent).toBe("name is short"));
+      expect(describedBy(name)).toEqual(["name is short"]);
+      expect(name.getAttribute("aria-invalid")).toBe("true");
+
+      await user.type(name, "b");
       expect(note() === null).toBe(true);
       expect(lines()).toHaveLength(0);
       expect(describedBy(address)).toEqual(["address is short"]);

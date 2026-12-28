@@ -73,12 +73,22 @@ export function useFieldControl<P extends FieldControlProps>(props: P): P {
   };
 }
 
-/** The id a part renders with, registered with its Field under that id. */
-function usePartId(part: FieldPart, id: string | undefined): string {
+/**
+ * The id a part renders with, registered with its Field under that id while
+ * it has something to say.
+ */
+function usePartId(
+  part: FieldPart,
+  id: string | undefined,
+  says = true,
+): string {
   const generated = useId();
   const ownId = id ?? generated;
   const register = useContext(FieldContext)?.register;
-  useLayoutEffect(() => register?.(part, ownId), [register, part, ownId]);
+  useLayoutEffect(
+    () => (says ? register?.(part, ownId) : undefined),
+    [register, part, ownId, says],
+  );
   return ownId;
 }
 
@@ -271,9 +281,10 @@ type FieldErrorProps = ComponentProps<"div"> & {
  * form can always place it and only fill it when there is an error; only a
  * rendered error marks the control invalid.
  *
- * An error that comes of sending the form is said beside the button pressed:
- * a line here would move the button away from under the pointer. With several,
- * the first is said, and each control still carries its own.
+ * An error that comes of sending the form is said in a note over its control,
+ * or beside the button pressed while the control is out of sight: a line here
+ * would move the button away from under the pointer. With several, the first
+ * is said, and each control still carries its own.
  */
 export function FieldError({
   className,
@@ -295,6 +306,9 @@ export function FieldError({
   );
 }
 
+/** Finds the control a part belongs to. */
+const describedBy = (partId: string) => `[aria-describedby~="${partId}"]`;
+
 /** The sending whose first error is said already. */
 let saidOf = -1;
 
@@ -305,8 +319,13 @@ function FieldErrorMessage({
   ...props
 }: FieldErrorProps): JSX.Element {
   hearPresses();
-  const partId = usePartId("error", id);
+  // The note goes with an edit, and the mark on the control with it: marked
+  // alone, it would not say what is wrong. Sending asks again.
+  const [edited, setEdited] = useState(false);
+  const partId = usePartId("error", id, !edited);
   const line = useRef<HTMLDivElement>(null);
+  /** The control edited, which is linked again only after the note opens. */
+  const control = useRef<HTMLElement>(null);
   const [sent, setSent] = useState<HTMLFormElement | null>(null);
   const [note, setNote] = useState<number | null>(null);
   // Settled as it comes up: a line that is on screen stays one, or it would
@@ -322,6 +341,17 @@ function FieldErrorMessage({
       const first = saidOf !== press;
       saidOf = press;
       setNote((now) => (first || now === press ? press : null));
+      setEdited(false);
+    };
+    const edit = ({ target }: Event) => {
+      if (
+        target instanceof HTMLElement &&
+        target.matches(describedBy(partId))
+      ) {
+        control.current = target;
+        setNote(null);
+        setEdited(true);
+      }
     };
     say();
     // Sent again with the same thing wrong; by then what is right is gone.
@@ -331,11 +361,13 @@ function FieldErrorMessage({
       again = setTimeout(say);
     };
     sent.addEventListener("submit", resent);
+    sent.addEventListener("input", edit);
     return () => {
       clearTimeout(again);
       sent.removeEventListener("submit", resent);
+      sent.removeEventListener("input", edit);
     };
-  }, [sent]);
+  }, [sent, partId]);
   if (sent)
     return (
       <>
@@ -343,7 +375,15 @@ function FieldErrorMessage({
           {props.children}
         </span>
         {note === null ? null : (
-          <RefusalNote key={note}>{props.children}</RefusalNote>
+          <RefusalNote
+            key={note}
+            over={() =>
+              document.querySelector<HTMLElement>(describedBy(partId)) ??
+              control.current
+            }
+          >
+            {props.children}
+          </RefusalNote>
         )}
       </>
     );

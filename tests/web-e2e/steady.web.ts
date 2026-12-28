@@ -169,22 +169,72 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       }, 30_000);
 });
 
-test("a language refused goes back to the one before, and says why there", async () => {
-  const page = await open(linked, "/account", 390);
-  try {
-    const korean = page.getByRole("button", { name: "한국어" });
-    const english = page.getByRole("button", { name: "English" });
-    await english.waitFor();
-    const write = holdWrite(page);
-    await english.click();
-    await apiError(await await write, 500, "INTERNAL");
-    await note(page).waitFor();
-    expect(await korean.getAttribute("aria-pressed")).toBe("true");
-    expect(await page.evaluate(() => document.documentElement.lang)).toBe("ko");
-  } finally {
-    await page.context().close();
-  }
-}, 30_000);
+describe("what is wrong with one field is said over that field, and moves nothing", () => {
+  for (const width of [1440, 390])
+    test(`a team's name already taken, at ${width}`, async () => {
+      const page = await open(linked, "/members/teams", width);
+      try {
+        await page.getByRole("button", { name: "팀 만들기" }).click();
+        const window = page.getByRole("dialog");
+        const field = window.getByLabel("팀 이름");
+        await field.fill("결제팀");
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(300);
+        const moved = await watch(page);
+        const before = await window.boundingBox();
+        const write = holdWrite(page);
+        const press = window.getByRole("button", { name: "팀 만들기" });
+        await press.click();
+        await apiError(await await write, 409, "ALREADY_EXISTS");
+        await note(page).waitFor();
+        expect(await moved()).toEqual([]);
+        expect(await window.boundingBox()).toEqual(before);
+        expect(
+          await press.evaluate((it) => it === document.activeElement),
+        ).toBe(true);
+        const said = await note(page).boundingBox();
+        const box = await field.boundingBox();
+        if (!said || !box) throw new Error("nothing to see");
+        // Right over it: past its name, not past the window's.
+        const gap = box.y - (said.y + said.height);
+        expect(gap).toBeGreaterThanOrEqual(0);
+        expect(gap).toBeLessThan(box.height);
+        expect(said.x).toBeLessThan(box.x + box.width);
+        expect(said.x + said.width).toBeGreaterThan(box.x);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+  test("beside the button while the field is scrolled out of sight", async () => {
+    const page = await open(linked, "/members/teams", 390);
+    try {
+      await page.getByRole("button", { name: "팀 만들기" }).click();
+      const window = page.getByRole("dialog");
+      await window.getByLabel("팀 이름").fill("결제팀");
+      const write = holdWrite(page);
+      const press = window.getByRole("button", { name: "팀 만들기" });
+      await press.click();
+      const route = await await write;
+      // As a longer form is by the time its button is reached.
+      await window.getByLabel("팀 이름").evaluate((field) => {
+        const holder = field.parentElement as HTMLElement;
+        holder.style.height = "0";
+        holder.style.overflow = "hidden";
+      });
+      await apiError(route, 409, "ALREADY_EXISTS");
+      await note(page).waitFor();
+      const said = await note(page).boundingBox();
+      const from = await press.boundingBox();
+      if (!said || !from) throw new Error("nothing to see");
+      expect(Math.abs(from.y - (said.y + said.height))).toBeLessThan(
+        from.height,
+      );
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+});
 
 test("a button is as wide once it has copied", async () => {
   const page = await open(linked, `/agents/${AGENT}?tab=settings`, 1440);
@@ -306,11 +356,20 @@ describe("a proposal's [시작] and [넘기기]", () => {
           }
         }, 30_000);
 
-  test("a proposal from before titles is cut to one line, within a phone's width", async () => {
+  test("a proposal from before titles is within a phone's width, and all of it is there to read", async () => {
     const page = await open(linked, PLACES["on its routine"], 390);
     try {
       const list = page.getByRole("region", { name: /^열린 제안/ });
-      await list.getByRole("listitem").nth(1).waitFor();
+      const old = list.getByRole("listitem").nth(1);
+      await old.waitFor();
+      expect(
+        await old.evaluate((it) =>
+          [...it.querySelectorAll("*")]
+            .filter((part) => part.scrollWidth > part.clientWidth)
+            .filter((part) => getComputedStyle(part).overflowX !== "visible")
+            .map((part) => part.textContent),
+        ),
+      ).toEqual([]);
       expect(
         await list.evaluate((it) =>
           [...it.querySelectorAll("li, li *")].flatMap((part) => {

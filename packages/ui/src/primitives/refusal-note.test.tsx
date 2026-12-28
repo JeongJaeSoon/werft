@@ -253,6 +253,42 @@ describe("RefusalNote", () => {
     expect(alone.getByRole("alert").textContent).toBe("Save was refused");
   });
 
+  for (const [how, away, kept] of [
+    ["by itself is handed on", () => {}, ["error"]],
+    [
+      "after it was closed is not",
+      () => fireEvent.keyDown(document.body, { key: "Escape" }),
+      [],
+    ],
+    [
+      "by another press is not",
+      () => press(document.body.appendChild(document.createElement("button"))),
+      [],
+    ],
+  ] as const)
+    test(`one gone with its button ${how}`, async () => {
+      const said: string[] = [];
+      const row = (shown: boolean) => (
+        <SayAsideContext.Provider
+          value={(_, kind) => {
+            said.push(kind);
+            return () => {};
+          }}
+        >
+          {shown ? <Screen /> : null}
+        </SayAsideContext.Provider>
+      );
+      const view = render(row(true));
+      press(view.getByRole("button", { name: "Save" }));
+      await later();
+      expect(note()?.textContent).toBe("Save was refused");
+      away();
+      await later();
+      view.rerender(row(false));
+      await later();
+      expect(said).toEqual([...kept]);
+    });
+
   test("in a window Escape takes the note first, and Tab stays in the window", async () => {
     let open = true;
     const view = render(
@@ -271,6 +307,15 @@ describe("RefusalNote", () => {
     const last = view.getByRole("button", { name: "Delete" });
     press(last);
     await later();
+    // The window's hold on scrolling, kept on the document, is not asked.
+    let held = 0;
+    const hold = () => {
+      held += 1;
+    };
+    document.addEventListener("wheel", hold);
+    fireEvent.wheel(note() as HTMLElement);
+    document.removeEventListener("wheel", hold);
+    expect(held).toBe(0);
     fireEvent.keyDown(last, { key: "Tab" });
     const field = view.getByRole("textbox", { name: "Name" });
     expect(document.activeElement === field).toBe(true);

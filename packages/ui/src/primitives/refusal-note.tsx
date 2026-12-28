@@ -17,6 +17,7 @@ import {
   hearPresses,
   lostKeyboard,
   type Press,
+  pressCount,
   refusalCount,
   refusedPress,
   standing,
@@ -39,6 +40,8 @@ type Place =
   | {
       readonly at: "button";
       readonly button: HTMLElement;
+      /** What it is drawn beside: the field to put right, else the button. */
+      readonly by: HTMLElement;
       /** A new one each time it opens, so it is read out each time. */
       readonly turn: number;
     }
@@ -56,12 +59,17 @@ export interface RefusalNoteProps {
   readonly link?: ReactNode;
   /** The words of the service outside that refused it, under ours. */
   readonly detail?: ReactNode;
+  /**
+   * The one field the reason is about, asked for as the note opens: it stands
+   * over that field while all of it is in sight, else beside the button.
+   */
+  readonly over?: (() => HTMLElement | null) | undefined;
 }
 
 /**
- * Why a press was refused, in a note beside the button that was pressed. It
- * takes no room, so nothing on the page moves. Put it anywhere on the screen
- * that owns the write.
+ * Why a press was refused, in a note beside the button that was pressed, or
+ * over the one field it is about. It takes no room, so nothing on the page
+ * moves. Put it anywhere on the screen that owns the write.
  *
  * It stays until the next press, Escape or an edit of what was sent. A button
  * gone from the page hands its reason to `SayAsideContext`; a refusal no
@@ -82,30 +90,49 @@ export function RefusalNote({
   return <Note {...rest}>{children}</Note>;
 }
 
-function Note({ id, children, link, detail }: RefusalNoteProps): JSX.Element {
+/** A note of a few lines, with what it keeps from its field and the edge. */
+const ROOM = 96;
+
+/** All of it is on screen with nothing over it, and room above or below. */
+function inSight(field: HTMLElement): boolean {
+  const { x, top, bottom, width, height } = field.getBoundingClientRect();
+  if (!width || !height || (top < ROOM && innerHeight - bottom < ROOM))
+    return false;
+  // A field at rest while its answer is awaited lets the pointer through to
+  // what holds it.
+  const holder = field.parentElement ?? field;
+  return [top + 1, bottom - 1].every((y) =>
+    holder.contains(document.elementFromPoint(x + width / 2, y)),
+  );
+}
+
+function Note({
+  id,
+  children,
+  link,
+  detail,
+  over,
+}: RefusalNoteProps): JSX.Element {
   const aside = useContext(SayAsideContext);
   const [place, setPlace] = useState<Place>({ at: "closed" });
   const pressed = useRef<Press | null>(null);
-  const told = useRef({ children, link, detail, aside });
-  told.current = { children, link, detail, aside };
+  const told = useRef({ children, link, detail, aside, over });
+  told.current = { children, link, detail, aside, over };
+  /** The note as it stands open, until the person closes it. */
+  const open = useRef<{
+    readonly button: HTMLElement;
+    readonly presses: number;
+    readonly page: string;
+  } | null>(null);
   const refusal = useSyncExternalStore(
     followRefusals,
     refusalCount,
     refusalCount,
   );
 
-  const show = useRef(() => {
-    const press = pressed.current;
-    const button = press && standing(press);
-    if (button)
-      return setPlace((was) => ({
-        at: "button",
-        button,
-        turn: was.at === "button" ? was.turn + 1 : 0,
-      }));
+  const sayAside = useRef(() => {
     const said = told.current;
-    if (!press || !said.aside) return setPlace({ at: "here" });
-    said.aside(
+    said.aside?.(
       <>
         {said.children}
         {said.detail ? <span className="block">{said.detail}</span> : null}
@@ -113,8 +140,42 @@ function Note({ id, children, link, detail }: RefusalNoteProps): JSX.Element {
       </>,
       "error",
     );
+  }).current;
+  const show = useRef(() => {
+    const press = pressed.current;
+    const button = press && standing(press);
+    const said = told.current;
+    open.current = button
+      ? { button, presses: pressCount(), page: location.href }
+      : null;
+    if (button) {
+      const field = said.over?.();
+      return setPlace((was) => ({
+        at: "button",
+        button,
+        by: field && inSight(field) ? field : button,
+        turn: was.at === "button" ? was.turn + 1 : 0,
+      }));
+    }
+    if (!press || !said.aside) return setPlace({ at: "here" });
+    sayAside();
     setPlace({ at: "aside" });
   }).current;
+  // The row it was in went with its button, as a list read again after the
+  // refusal has it, and not by anything the person did.
+  useEffect(
+    () => () => {
+      const was = open.current;
+      if (
+        was &&
+        !was.button.isConnected &&
+        was.presses === pressCount() &&
+        was.page === location.href
+      )
+        sayAside();
+    },
+    [sayAside],
+  );
 
   const words = typeof children === "string" ? children : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: other words are another refusal
@@ -149,9 +210,13 @@ function Note({ id, children, link, detail }: RefusalNoteProps): JSX.Element {
       key={place.turn}
       id={id}
       button={place.button}
+      by={place.by}
       link={link}
       detail={detail}
-      onClose={() => setPlace({ at: "closed" })}
+      onClose={() => {
+        open.current = null;
+        setPlace({ at: "closed" });
+      }}
       onAgain={show}
       onGone={show}
     >
@@ -175,12 +240,12 @@ function barOf(button: HTMLElement): HTMLElement | null {
 }
 
 /** What floating-ui measures; the element inside tells it what scrolls. */
-function measure(button: HTMLElement) {
-  const bar = barOf(button);
+function measure(by: HTMLElement) {
+  const bar = barOf(by);
   return {
-    contextElement: button,
+    contextElement: by,
     getBoundingClientRect: () => {
-      const box = button.getBoundingClientRect();
+      const box = by.getBoundingClientRect();
       if (!bar) return box;
       const { top, height } = bar.getBoundingClientRect();
       return new DOMRect(box.x, top, box.width, height);
@@ -195,21 +260,23 @@ const TABBABLE =
 function Beside({
   id,
   button,
+  by,
   children,
   link,
   detail,
   onClose,
   onAgain,
   onGone,
-}: RefusalNoteProps & {
+}: Omit<RefusalNoteProps, "over"> & {
   readonly button: HTMLElement;
+  readonly by: HTMLElement;
   readonly onClose: () => void;
   /** Pressed again and refused again, without a word of it changing. */
   readonly onAgain: () => void;
   readonly onGone: () => void;
 }): JSX.Element {
-  const [drawn] = useState(() => button.getBoundingClientRect().width > 0);
-  const anchor = useRef(measure(button));
+  const [drawn] = useState(() => by.getBoundingClientRect().width > 0);
+  const anchor = useRef(measure(by));
   const linkRow = useRef<HTMLDivElement>(null);
   const on = useRef({ onClose, onAgain, onGone });
   on.current = { onClose, onAgain, onGone };
@@ -260,7 +327,7 @@ function Beside({
       });
     };
     const gone = new MutationObserver(() => {
-      if (!button.isConnected) on.current.onGone();
+      if (!button.isConnected || !by.isConnected) on.current.onGone();
     });
     document.addEventListener("input", edited);
     document.addEventListener("keydown", tab, true);
@@ -273,7 +340,7 @@ function Beside({
       document.removeEventListener("click", again, true);
       gone.disconnect();
     };
-  }, [button]);
+  }, [button, by]);
 
   // From the link the keyboard goes on from the button, as if the link stood
   // right after it.
@@ -297,9 +364,12 @@ function Beside({
         {...(id ? { id } : {})}
         data-refusal-note=""
         side="top"
-        // Out of sight with its button, but not for want of a layout.
+        // Out of sight with what it is beside, but not for want of a layout.
         hideWhenDetached={drawn}
         className="flex max-h-[40dvh] gap-1.5 overflow-y-auto"
+        // A window under it holds what scrolls outside of it still.
+        onWheel={(event) => event.stopPropagation()}
+        onTouchMove={(event) => event.stopPropagation()}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onFocusOutside={(event) => event.preventDefault()}
