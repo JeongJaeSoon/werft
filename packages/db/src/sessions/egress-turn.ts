@@ -110,14 +110,20 @@ export function egressTurnStopped(
 }
 
 /**
- * Whether a call of the attempt is refused: its last turn was stopped, or
- * the session is, for good, with a source that was deleted. The second holds
- * with no turn running, for work a turn left behind. `forward` is a call to
- * an address the workspace allows.
+ * Whether a call of the attempt is refused: its last turn was stopped, the
+ * session is, for good, with a source that was deleted, or the worker was
+ * told to save and go (`attempts.stop_asked_at`). The last two hold with no
+ * turn running, for work a turn left behind; the object store is what a save
+ * goes out on. `forward` is a call to an address the workspace allows.
  */
 export const egressStopped = (
   purpose: EgressPurpose | "forward",
-  of: { lastTurn: LastHandedTurn; sourceDeletedAt: Date | null },
+  of: {
+    lastTurn: LastHandedTurn;
+    sourceDeletedAt: Date | null;
+    stopAskedAt: Date | null;
+  },
 ): boolean =>
-  (purpose !== "object_store" && of.sourceDeletedAt !== null) ||
+  (purpose !== "object_store" &&
+    (of.sourceDeletedAt !== null || of.stopAskedAt !== null)) ||
   egressTurnStopped(purpose, of.lastTurn);
