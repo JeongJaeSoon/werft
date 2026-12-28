@@ -9,7 +9,7 @@ const fileTools = (files: unknown) =>
   werftMcpParts(
     { version: "test" },
     werftMcpStores(
-      { access: {} } as never,
+      { access: {}, db: {} } as never,
       {} as never,
       {} as never,
       {} as never,

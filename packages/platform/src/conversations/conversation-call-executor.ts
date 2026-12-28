@@ -1,9 +1,15 @@
-import type {
-  BudgetAccountId,
-  BudgetRootKind,
-  ConversationCallId,
+import {
+  type BudgetAccountId,
+  type BudgetRootKind,
+  type ConversationCallId,
+  isRecord,
 } from "@werft-ai/contracts";
-import { checkedAside, maskAnswer, SecretFilterError } from "@werft-ai/system";
+import {
+  type CheckedForWorkspace,
+  checkedAside,
+  checkedByWerft,
+  maskAnswer,
+} from "@werft-ai/system";
 import {
   type SmallCallAnswerSchema,
   smallCallBody,
@@ -135,7 +141,9 @@ export function createConversationCallExecutor(deps: {
   logger: Logger;
   timeoutMs?: number;
   now?: () => number;
+  checked?: CheckedForWorkspace;
 }) {
+  const { checked = checkedByWerft } = deps;
   const url = smallCallUrl(deps.egressUrl);
   const timeoutMs = deps.timeoutMs ?? CONVERSATION_CALL_TIMEOUT_MS;
   const now = deps.now ?? Date.now;
@@ -267,10 +275,12 @@ export function createConversationCallExecutor(deps: {
       const answer = value;
       try {
         // Before it is kept: the web, Slack and a task's card all read it.
-        const shown = await checkedAside(() => maskAnswer(answer));
+        const byWerft = await checkedAside(() => maskAnswer(answer));
+        const shown = await checked({ workspaceId: input.workspaceId }, () =>
+          withChoicesOf(byWerft, maskAnswer(byWerft)),
+        );
         return { outcome: "answered", callId, value: shown };
       } catch (error) {
-        if (!(error instanceof SecretFilterError)) throw error;
         // It may hold a secret, so nobody gets it; the call is made again.
         deps.logger.warn("Conversation answer not checked for secrets", {
           call_id: callId,
@@ -366,6 +376,19 @@ function resetAfterMs(headers: Headers): number | null {
     soonest = soonest === null ? at - now : Math.min(soonest, at - now);
   }
   return soonest;
+}
+
+/** Of an answer, the fields it chooses by: no words anybody reads. */
+const CHOICES = ["decision", "reason", "reply_to", "kind"];
+
+/** `shown` with the choices of `answer`, which a wide rule may match. */
+function withChoicesOf<T>(answer: T, shown: T): T {
+  if (!isRecord(answer)) return shown;
+  const chosen = CHOICES.filter((field) => field in answer);
+  return {
+    ...shown,
+    ...Object.fromEntries(chosen.map((field) => [field, answer[field]])),
+  };
 }
 
 /** The text blocks of a Messages answer, joined; null for anything else. */

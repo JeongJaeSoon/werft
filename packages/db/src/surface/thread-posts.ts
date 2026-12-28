@@ -403,7 +403,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         }
         // What a person is shown of a call is this redacted copy: with a part
         // of it hidden, nobody can read all that would be posted.
-        if (maskForReader(input.text) !== input.text) {
+        if (input.hidden || maskForReader(input.text) !== input.text) {
           await refuse(
             "post_masked",
             "Part of the text is hidden from the people it is shown to",

@@ -167,7 +167,8 @@ const post = (
   of: { sessionId: string; attemptId: string },
   text: string,
   requestId = REQUEST,
-) => posts().post({ ...of, requestId, text });
+  hidden = false,
+) => posts().post({ ...of, requestId, text, hidden });
 
 /**
  * `by` allows a call that posts `text`, once, as the attempt's turn asked, on
@@ -520,6 +521,16 @@ describe("a post of a session attached to a thread", () => {
         ["sent", null],
       ]);
     });
+  });
+
+  test("[보안] a text its workspace's rules hide part of is not posted, approved or not", async () => {
+    const of = await session();
+    expect(await post(of, "The summary.", REQUEST, true)).toBe("masked");
+    await reviewAll(true);
+    await approve(of, "The summary.");
+    expect(await post(of, "The summary.", REQUEST, true)).toBe("masked");
+    expect(await outboxRows()).toEqual([]);
+    await reviewAll(false);
   });
 
   test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {

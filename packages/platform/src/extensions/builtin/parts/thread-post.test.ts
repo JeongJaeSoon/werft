@@ -238,6 +238,7 @@ describe("the post tool of the werft server", () => {
         attemptId: "att_1",
         requestId: "req-1",
         text: "  The **summary**.\n",
+        hidden: false,
       },
     ]);
     // A channel Slack lately said is not shared is not asked about again.

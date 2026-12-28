@@ -247,6 +247,7 @@ const post = (worker: TestWorker, text: string) =>
     ...callOf(worker),
     requestId: "req_01HZX3J8K9M2N4P6Q8R0S2T4V6",
     text,
+    hidden: false,
   });
 
 /** The session's person allows this very text, asked in its running turn. */

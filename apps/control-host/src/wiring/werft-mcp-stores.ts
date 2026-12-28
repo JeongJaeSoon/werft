@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import type { wireSlackFiles } from "./session-files.ts";
 import {
   type SlackTimeZoneDeps,
@@ -72,6 +73,7 @@ export function werftMcpStores(
       apps: (workspaceId) => workspaceGitHubApps(db, workspaceId),
       timeoutMs: LOOK_AROUND_TARGET_READ_MS,
     }),
+    checked: wireCompanyMasking(db).checked,
     logger,
   };
 }

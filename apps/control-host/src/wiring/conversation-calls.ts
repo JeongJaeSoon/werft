@@ -6,6 +6,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { oneHostOutbound } from "../api/outbound-http.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 
 /**
  * The conversation call executor over PostgreSQL, sending through the egress
@@ -25,5 +26,6 @@ export function wireConversationCallExecutor(deps: {
     egressUrl: deps.egressUrl,
     http: oneHostOutbound(deps.egressUrl, { private: true }),
     logger: deps.logger,
+    checked: wireCompanyMasking(deps.db).checked,
   });
 }

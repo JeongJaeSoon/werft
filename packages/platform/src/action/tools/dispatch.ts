@@ -20,6 +20,7 @@ import {
   MCP_TOOL_PREFIX,
   type ReceiptActor,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import { z } from "zod";
 import {
   type AuthorizationPolicy,
@@ -320,6 +321,8 @@ export function createToolDispatcher(deps: {
     error: unknown,
     context: { sessionId: string; requestId: string },
   ) => void;
+  /** What an approval card shows is worked out by (`callApproved`). */
+  checked?: CheckedForWorkspace | undefined;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
 }) {

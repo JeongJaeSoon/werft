@@ -1480,6 +1480,7 @@ const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   tools,
   authorization,
+  checked: companyMasking.checked,
   ...githubMcpLogs(logger),
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
@@ -2112,6 +2113,7 @@ const app = createApiApp({
     registerSessionHandoffRoutes(router, {
       authorization,
       handoffs: handoffs.reader,
+      company: companyMasking,
     });
     registerSessionShareRoutes(router, shares, sessions);
     registerOverviewRoutesOn(

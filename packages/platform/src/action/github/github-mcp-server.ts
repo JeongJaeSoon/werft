@@ -6,6 +6,7 @@ import {
   githubMcpTools,
   isRecord,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import { z } from "zod";
 import type {
   AuthorizationPolicy,
@@ -128,8 +129,10 @@ export function createGitHubMcpServer(deps: {
     error: unknown,
     context: { sessionId: string; requestId: string },
   ) => void;
+  checked?: CheckedForWorkspace;
 }) {
   const dispatchTool = createToolDispatcher({
+    checked: deps.checked,
     handlers: GITHUB_TOOL_HANDLERS,
     store: deps.store,
     authorization: deps.authorization,

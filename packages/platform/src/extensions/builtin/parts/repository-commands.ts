@@ -1,3 +1,8 @@
+import {
+  type CheckedForWorkspace,
+  checkedByWerft,
+  maskForReader,
+} from "@werft-ai/system";
 import { z } from "zod";
 import type { WerftMcpCall, WerftMcpPart } from "../part.ts";
 
@@ -22,7 +27,20 @@ export interface RepositoryCommandStore {
 
 export function repositoryCommandsPart(
   store: RepositoryCommandStore,
+  checked: CheckedForWorkspace = checkedByWerft,
 ): WerftMcpPart {
+  const masked = async (
+    said: Report,
+    { sessionId }: Grant,
+  ): Promise<Report> => {
+    const { reason } = said;
+    return reason === undefined
+      ? said
+      : {
+          ...said,
+          reason: await checked({ sessionId }, () => maskForReader(reason)),
+        };
+  };
   return {
     tools: [
       {
@@ -36,7 +54,7 @@ export function repositoryCommandsPart(
           // An unrecognized field name can itself contain output. Never echo it.
           const parsed = report.safeParse(args);
           const result = parsed.success
-            ? await store.record(grant, parsed.data)
+            ? await store.record(grant, await masked(parsed.data, grant))
             : null;
           if (result === null)
             return {

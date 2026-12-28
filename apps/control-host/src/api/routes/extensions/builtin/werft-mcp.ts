@@ -33,6 +33,7 @@ import {
   type WerftStatusStore,
   waitPart,
 } from "@werft-ai/platform";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import { installedWerftDocs } from "../../../werft-docs.ts";
 
 /** What a part may read beyond the context. */
@@ -59,6 +60,8 @@ export type WerftMcpPartDeps = {
   threadPosts: ThreadPostStore;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
+  /** Checks what the agent writes by its workspace's masking rules. */
+  checked: CheckedForWorkspace;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -84,11 +87,11 @@ export function werftMcpParts(
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.
     guidePart(context),
-    repositoryCommandsPart(deps.repositoryCommands),
+    repositoryCommandsPart(deps.repositoryCommands, deps.checked),
 
     // Where the session's work stands, for its thread and the web, and whom
     // that thread has to ask.
-    progressPart(deps.progressNotes),
+    progressPart(deps.progressNotes, deps.checked),
     threadPeoplePart(deps.threadPeople),
     // Where a person had the work moved to.
     codeChannelPart(deps.codeChannels),
@@ -121,6 +124,10 @@ export function werftMcpParts(
     ownAccountPart({ needs: deps.accountNeeds }),
 
     // Posts of a personal session to the thread it is attached to.
-    threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
+    threadPostPart({
+      posts: deps.threadPosts,
+      channels: deps.channels,
+      checked: deps.checked,
+    }),
   ];
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { SecretFilterError } from "@werft-ai/system";
+import { type CheckedForWorkspace, SecretFilterError } from "@werft-ai/system";
 import { whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import {
   cleanBody,
@@ -27,17 +27,24 @@ test("an answer of the built-in server that could not be checked is not given", 
 
 test("a progress note that could not be checked is not written", async () => {
   const written: unknown[] = [];
-  const { tools } = progressPart({
-    write: async (_call, note) => {
-      written.push(note);
-      return true;
-    },
+  const noting = (checked?: CheckedForWorkspace) => async () =>
+    progressPart(
+      {
+        write: async (_call, note) => {
+          written.push(note);
+          return true;
+        },
+      },
+      checked,
+    ).tools?.[0]?.call({ now: "Reading" }, {} as never);
+  const unchecked = noting(async () => {
+    throw new SecretFilterError("CRASH", "made to fail by a test");
   });
-  const note = async () => tools?.[0]?.call({ now: "Reading" }, {} as never);
-  await expect(whileChecksFail(note)).rejects.toThrow(SecretFilterError);
+  await expect(unchecked()).rejects.toThrow(SecretFilterError);
   expect(written).toEqual([]);
-  await note();
-  expect(written).toHaveLength(1);
+  // One there was only no time for here is checked elsewhere.
+  await whileChecksFail(noting());
+  expect(written).toMatchObject([{ now: "Reading" }]);
 });
 
 test("a text to another agent that could not be checked is neither sent nor asked about", async () => {

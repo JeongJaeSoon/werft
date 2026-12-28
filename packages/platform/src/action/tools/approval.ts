@@ -4,6 +4,7 @@ import {
   givenSubjectSchema,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
+import { type CheckedForWorkspace, checkedByWerft } from "@werft-ai/system";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { trustedGitHubTools } from "../../catalog/index.ts";
 import type {
@@ -113,6 +114,7 @@ export async function callApproved(
       error: unknown,
       context: { sessionId: string; requestId: string },
     ) => void;
+    checked?: CheckedForWorkspace | undefined;
   },
   call: {
     grant: { sessionId: string; attemptId: string };
@@ -130,7 +132,13 @@ export async function callApproved(
   } catch {
     return { reason_code: "approval_missing" };
   }
-  const shown = shownInput(call.args);
+  const { checked = checkedByWerft } = deps;
+  const shown = await checked(
+    { sessionId: call.grant.sessionId },
+    () => shownInput(call.args),
+    // A card shows what the other rules find until it is decided.
+    { pushBlockingOnly: true },
+  );
   const masked = hiddenFields(
     name,
     call.args,

@@ -1,3 +1,8 @@
+import {
+  type CheckedForWorkspace,
+  checkedByWerft,
+  maskForReader,
+} from "@werft-ai/system";
 import { z } from "zod";
 import type {
   ThreadPostChannels,
@@ -73,7 +78,9 @@ const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
 export function threadPostPart(deps: {
   posts: ThreadPostStore;
   channels: ThreadPostChannels;
+  checked?: CheckedForWorkspace;
 }): WerftMcpPart {
+  const { checked = checkedByWerft } = deps;
   // Guests are asked about before the way a post goes is worked out, sharing
   // only once Slack's word on it is old or never came. An answer that does
   // not come leaves what is kept, and too old a word is no word.
@@ -106,7 +113,15 @@ export function threadPostPart(deps: {
             const target = await deps.posts.target(call.sessionId);
             if (target === null) return said("not_attached");
             await askSlack(target);
-            return said(await deps.posts.post({ ...call, text }));
+            // What any other rule finds goes through: the post hides it.
+            const shown = await checked(
+              { sessionId: call.sessionId },
+              () => maskForReader(text),
+              { pushBlockingOnly: true },
+            );
+            return said(
+              await deps.posts.post({ ...call, text, hidden: shown !== text }),
+            );
           },
         }),
         writes: true,

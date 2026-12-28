@@ -3,7 +3,11 @@ import {
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
 } from "@werft-ai/contracts";
-import { maskAnswer } from "@werft-ai/system";
+import {
+  type CheckedForWorkspace,
+  checkedByWerft,
+  maskAnswer,
+} from "@werft-ai/system";
 import { z } from "zod";
 import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
 
@@ -66,7 +70,10 @@ const DESCRIPTION = [
   "It is not your answer. Say the result in your reply when the turn ends.",
 ].join(" ");
 
-export function progressPart(store: ProgressNoteStore): WerftMcpPart {
+export function progressPart(
+  store: ProgressNoteStore,
+  checked: CheckedForWorkspace = checkedByWerft,
+): WerftMcpPart {
   return {
     tools: [
       {
@@ -77,13 +84,15 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
           async call(args, call) {
             const written = await store.write(
               call,
-              maskAnswer({
-                plan: args.plan ?? null,
-                now: args.now ?? null,
-                changed: args.changed ?? null,
-                learned: args.learned ?? null,
-                blockedOn: args.blocked_on ?? null,
-              }),
+              await checked({ sessionId: call.sessionId }, () =>
+                maskAnswer({
+                  plan: args.plan ?? null,
+                  now: args.now ?? null,
+                  changed: args.changed ?? null,
+                  learned: args.learned ?? null,
+                  blockedOn: args.blocked_on ?? null,
+                }),
+              ),
             );
             return written
               ? { content: [{ type: "text", text: "The note is updated." }] }

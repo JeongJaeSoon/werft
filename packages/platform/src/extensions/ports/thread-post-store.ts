@@ -100,5 +100,11 @@ export type ThreadPostStore = {
    * as it goes. A text part of which is hidden from people, or not seen by
    * them, is never posted, and its receipt does not say which part.
    */
-  post(input: ThreadPostCall & { text: string }): Promise<ThreadPostOutcome>;
+  post(
+    input: ThreadPostCall & {
+      text: string;
+      /** The rules of the session's workspace hide part of the text. */
+      hidden: boolean;
+    },
+  ): Promise<ThreadPostOutcome>;
 };

@@ -87,7 +87,12 @@ import {
 } from "@werft-ai/platform/testing/pull-request-world";
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { maskForReader, REDACTED, sanitizeText } from "@werft-ai/system";
+import {
+  checkedByWerft,
+  maskForReader,
+  REDACTED,
+  sanitizeText,
+} from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -216,6 +221,7 @@ beforeEach(async () => {
       },
       waitEndTextOf: async (_asker, at) => at.toISOString(),
       logger: { warn() {} },
+      checked: checkedByWerft,
       channels: {
         sharing: { sharingOf: async () => null },
         guests: { guestsIn: async () => "unknown" },
