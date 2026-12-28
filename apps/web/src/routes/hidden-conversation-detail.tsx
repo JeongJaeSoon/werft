@@ -40,7 +40,7 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { Clock } from "lucide-react";
+import { Clock, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
@@ -62,6 +62,8 @@ import {
   staysRows,
   UndoDeletionButton,
   useConversationNames,
+  useIsPrimaryOwner,
+  useMayUndo,
   useRereadHidden,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -79,11 +81,12 @@ import {
 
 type Shown = {
   readonly row: HiddenConversationView;
-  readonly conversation: HidingConversationView;
+  /** Null for one the owner cannot see. */
+  readonly conversation: HidingConversationView | null;
   readonly names: ConversationNames;
 };
 
-/** Reads the hidden conversation the address names, for the primary owner alone. */
+/** Reads the hidden conversation the address names, for an owner alone. */
 function OneHidden({
   children,
 }: {
@@ -92,7 +95,7 @@ function OneHidden({
   const { t } = useI18n();
   const { client } = useWerft();
   const { id = "" } = useParams({ strict: false });
-  const primary = useHasPermission("conversation.delete");
+  const mayDelete = useHasPermission("conversation.delete");
   const read = useQuery({
     queryKey: [...hiddenConversationsKey(client), "one", id],
     queryFn: async () =>
@@ -101,23 +104,22 @@ function OneHidden({
           params: { path: { id } },
         }),
       )) as HiddenConversationView,
-    enabled: primary,
+    enabled: mayDelete,
     retry: false,
   });
   const row = read.data;
   const conversation = row?.conversation ?? null;
   const names = useConversationNames(
     [conversation],
-    [row?.hidden_by_user_id ?? null],
+    [row?.hidden_by_user_id ?? null, row?.delete_by_user_id ?? null],
   );
-  if (!primary || (read.error as ApiError | null)?.code === "NOT_FOUND")
+  if (!mayDelete || (read.error as ApiError | null)?.code === "NOT_FOUND")
     return <StatusScreen kind="not-found" />;
   if (read.error)
     return (
       <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
     );
   if (!row) return <StatusScreen kind="loading" />;
-  if (!conversation) return <StatusScreen kind="not-found" />;
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       {children({ row, conversation, names })}
@@ -136,13 +138,8 @@ function ListCrumb() {
   );
 }
 
-function Stays({
-  conversation,
-}: {
-  readonly conversation: HidingConversationView;
-}) {
+function Stays({ rows }: { readonly rows: readonly ReactNode[] }) {
   const { t } = useI18n();
-  const rows = staysRows(t, conversation);
   return rows.length === 0 ? null : (
     <Section title={t("hiddenConversations.stays")}>
       <RowList variant="joined">{rows}</RowList>
@@ -184,15 +181,18 @@ function Detail({ row, conversation, names }: Shown) {
   const readable = row.state !== "deleting" && row.state !== "deleted";
   const at = (iso: string) =>
     formatTableDateTime(iso, locale, { now: Date.now() });
-  const opened = conversation.sessions.filter(
-    ({ relation }) => relation !== "copy",
-  );
-  const copies = conversation.sessions.filter(
-    ({ relation }) => relation === "copy",
-  );
+  const primary = useIsPrimaryOwner();
+  const mayUndo = useMayUndo()(row);
+  const sessions = conversation?.sessions ?? [];
+  const opened = sessions.filter(({ relation }) => relation !== "copy");
+  const copies = sessions.filter(({ relation }) => relation === "copy");
   return (
     <Page
-      title={placeText(t, conversation.place)}
+      title={
+        conversation
+          ? placeText(t, conversation.place)
+          : t("hiddenConversations.unseen")
+      }
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <ListCrumb />
@@ -200,7 +200,7 @@ function Detail({ row, conversation, names }: Shown) {
       }
       actions={
         <>
-          {readable ? (
+          {readable && primary && conversation ? (
             <Button asChild variant="outline">
               <Link to="/audit-log/view" search={auditSearch(conversation)}>
                 {t("hiddenConversations.audit")}
@@ -231,13 +231,17 @@ function Detail({ row, conversation, names }: Shown) {
               {t("hiddenConversations.booked", { at: at(row.delete_after) })}
             </AlertTitle>
             <AlertDescription>
-              {t("hiddenConversations.bookedHint", {
-                at: at(row.delete_after),
-              })}
+              {mayUndo
+                ? t("hiddenConversations.bookedHint", {
+                    at: at(row.delete_after),
+                  })
+                : t("hiddenConversations.bookedOnly")}
             </AlertDescription>
-            <AlertActions>
-              <UndoDeletionButton row={row} />
-            </AlertActions>
+            {mayUndo ? (
+              <AlertActions>
+                <UndoDeletionButton row={row} />
+              </AlertActions>
+            ) : null}
           </Alert>
         ) : row.state === "deleting" ? (
           <Alert variant="red">
@@ -271,18 +275,22 @@ function Detail({ row, conversation, names }: Shown) {
           <KeyValueList
             variant="grid"
             items={[
-              {
-                label: t("hiddenConversations.column.agent"),
-                value: names.agent(conversation.agent_id),
-              },
-              {
-                label: t("hiddenConversations.column.requester"),
-                value: names.person(conversation.requested_by_user_id),
-              },
-              {
-                label: t("hiddenConversations.last"),
-                value: at(conversation.last_at),
-              },
+              ...(conversation
+                ? [
+                    {
+                      label: t("hiddenConversations.column.agent"),
+                      value: names.agent(conversation.agent_id),
+                    },
+                    {
+                      label: t("hiddenConversations.column.requester"),
+                      value: names.person(conversation.requested_by_user_id),
+                    },
+                    {
+                      label: t("hiddenConversations.last"),
+                      value: at(conversation.last_at),
+                    },
+                  ]
+                : []),
               {
                 label: t("hiddenConversations.sessionId"),
                 value: (
@@ -293,17 +301,48 @@ function Detail({ row, conversation, names }: Shown) {
                 label: t("hiddenConversations.column.by"),
                 value: `${hiddenByText(t, row, names)} · ${at(row.hidden_at)}`,
               },
-              {
-                label: t("hiddenConversations.reason"),
-                value: reasonText(t, row.reason),
-              },
+              ...(conversation
+                ? [
+                    {
+                      label: t("hiddenConversations.reason"),
+                      value: reasonText(t, row.reason),
+                    },
+                  ]
+                : []),
+              ...(row.state === "delete_scheduled" &&
+              row.delete_after &&
+              row.delete_reason &&
+              row.delete_by_user_id
+                ? [
+                    {
+                      label: t("hiddenConversations.bookedBy"),
+                      value: `${names.person(row.delete_by_user_id)} · ${at(
+                        new Date(
+                          Date.parse(row.delete_after) - DELETE_AFTER_MS,
+                        ).toISOString(),
+                      )}`,
+                    },
+                    {
+                      label: t("hiddenConversations.bookedWhy"),
+                      value: t(DELETE_REASON[row.delete_reason]),
+                    },
+                  ]
+                : []),
             ]}
           />
           {readable ? (
-            <Text variant="meta">{t("hiddenConversations.oneHint")}</Text>
+            <Text variant="meta">
+              {t(
+                primary
+                  ? "hiddenConversations.oneHint"
+                  : conversation
+                    ? "hiddenConversations.seenOne"
+                    : "hiddenConversations.unseenOne",
+              )}
+            </Text>
           ) : null}
         </div>
-        {conversation.sessions.length > 0 ? (
+        {sessions.length > 0 ? (
           <Section title={t("hiddenConversations.together")}>
             <RowList variant="joined">
               {opened.length > 0 ? (
@@ -337,7 +376,7 @@ function Detail({ row, conversation, names }: Shown) {
             </RowList>
           </Section>
         ) : null}
-        <Stays conversation={conversation} />
+        <Stays rows={conversation ? staysRows(t, conversation) : []} />
         {row.state === "hidden" ? (
           <DangerZone title={t("workspace.danger")}>
             <DangerZoneRow
@@ -384,8 +423,9 @@ const DELETE_REASONS = Object.entries(DELETE_REASON) as [
   MessageKey,
 ][];
 const DELETE_AFTER_DAYS: typeof CONVERSATION_DELETE_AFTER_DAYS = 7;
+const DELETE_AFTER_MS = DELETE_AFTER_DAYS * 86_400_000;
 
-/** What deleting one takes, and proving it is the primary owner who asks. */
+/** What deleting one takes, and proving who asks. */
 export function DeleteConversationScreen() {
   return (
     <OneHidden>
@@ -413,7 +453,8 @@ function Deletion({ row, conversation, names }: Shown) {
   const { client } = useWerft();
   const reread = useRereadHidden();
   const [held, leaveFor] = useLeave();
-  const { sessions } = conversation;
+  const primary = useIsPrimaryOwner();
+  const sessions = conversation?.sessions ?? [];
   const refused = useLocation({
     select: ({ state }) => state.hiddenConversations?.refused,
   });
@@ -513,7 +554,7 @@ function Deletion({ row, conversation, names }: Shown) {
   // Whether deletions leave a record a restored backup is told by.
   const archive = useQuery(installationConfigQuery(client)).data
     ?.session_archive;
-  const deleteAfter = new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000);
+  const deleteAfter = new Date(Date.now() + DELETE_AFTER_MS);
   return (
     <Page
       title={t("hiddenConversations.delete")}
@@ -557,11 +598,25 @@ function Deletion({ row, conversation, names }: Shown) {
             </AlertDescription>
           </Alert>
         ) : null}
-        {/* Once hidden it goes by its place, even to those who may see it. */}
-        <ConversationHead
-          conversation={{ ...conversation, title: null }}
-          names={names}
-        />
+        {conversation ? (
+          // Once hidden it goes by its place, even to those who may see it.
+          <ConversationHead
+            conversation={{ ...conversation, title: null }}
+            names={names}
+          />
+        ) : (
+          <div className="flex flex-col gap-4">
+            <Alert icon={<Lock strokeWidth={1.5} />}>
+              <AlertDescription>
+                {t("hiddenConversations.unseenDelete")}
+              </AlertDescription>
+            </Alert>
+            <div className="flex flex-col gap-1">
+              <Text variant="meta">{t("hiddenConversations.sessionId")}</Text>
+              <Code title={row.name_id}>{shortSessionId(row.name_id)}</Code>
+            </div>
+          </div>
+        )}
         <Section title={t("hiddenConversations.reason")}>
           <ReasonChoice
             ref={reasons}
@@ -597,14 +652,43 @@ function Deletion({ row, conversation, names }: Shown) {
                       </SessionLine>
                     ))}
                     <span>{t("hiddenConversations.lostSessionsHint")}</span>
+                    {primary ? null : (
+                      <span>{t("hiddenConversations.lostSessionsToo")}</span>
+                    )}
                   </span>
                 }
               />
-            ) : null}
+            ) : primary ? null : (
+              <SettingRow
+                title={t("hiddenConversations.lostSessionsUnseen")}
+                description={t(
+                  conversation
+                    ? "hiddenConversations.lostSessionsToo"
+                    : "hiddenConversations.lostSessionsHint",
+                )}
+              />
+            )}
           </RowList>
         </Section>
         <div className="flex flex-col gap-3">
-          <Stays conversation={conversation} />
+          <Stays
+            rows={[
+              ...(conversation
+                ? staysRows(t, conversation)
+                : [
+                    <SettingRow
+                      key="unseen"
+                      title={t("hiddenConversations.staysUnseen")}
+                      description={t("hiddenConversations.staysUnseenHint")}
+                    />,
+                  ]),
+              <SettingRow
+                key="copied"
+                title={t("hiddenConversations.copied")}
+                description={t("hiddenConversations.copiedHint")}
+              />,
+            ]}
+          />
           <Text variant="meta">
             {t("hiddenConversations.lostKeeps")}{" "}
             {t("hiddenConversations.outside")}{" "}
@@ -618,7 +702,7 @@ function Deletion({ row, conversation, names }: Shown) {
             </TextLink>
           </Text>
         </div>
-        {conversation.unsettled_work ? (
+        {conversation?.unsettled_work ? (
           <Alert variant="red">
             <AlertTitle>{t("hiddenConversations.unsettled")}</AlertTitle>
             <AlertDescription>
@@ -639,6 +723,11 @@ function Deletion({ row, conversation, names }: Shown) {
                 : "hiddenConversations.backupReturns",
             )}
           </AlertDescription>
+          {primary ? null : (
+            <AlertDescription>
+              {t("hiddenConversations.tellPrimary")}
+            </AlertDescription>
+          )}
         </Alert>
         {byPassword === undefined ? null : (
           <Section title={t("hiddenConversations.identity")}>

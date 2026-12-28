@@ -49,6 +49,7 @@ import {
   StepActions,
   staysRows,
   useConversationNames,
+  useIsPrimaryOwner,
   useRereadHidden,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -144,7 +145,7 @@ function Hiding({
   const navigate = useNavigate();
   const notify = useNotify();
   const reread = useRereadHidden();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const names = useConversationNames([conversation]);
   const reasons = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState<HideReason | null>(null);
