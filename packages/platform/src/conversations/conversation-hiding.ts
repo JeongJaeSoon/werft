@@ -119,6 +119,8 @@ function hiddenView(
     hidden_by_user_id:
       row.hiddenByUserId as HiddenConversationView["hidden_by_user_id"],
     delete_reason: row.deleteReason,
+    delete_by_user_id:
+      row.deleteByUserId as HiddenConversationView["delete_by_user_id"],
     delete_after: row.deleteAfter?.toISOString() ?? null,
     deleted_at: row.deletedAt?.toISOString() ?? null,
     deletion_released_at: row.deletionReleasedAt?.toISOString() ?? null,
@@ -148,6 +150,20 @@ function settled(change: HiddenChange): void {
         "Only the primary owner does this",
         undefined,
         { reason_code: "primary_owner_only" },
+      );
+    case "owner_only":
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an owner of the workspace does this",
+        undefined,
+        { reason_code: "role" },
+      );
+    case "scheduled_by_another":
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only the person who scheduled the deletion and the primary owner can cancel it",
+        undefined,
+        { reason_code: change.outcome },
       );
     case "wrong_state":
       throw new SessionServiceError(
@@ -233,13 +249,8 @@ export function createConversationHidingService(deps: {
   }
 
   async function admin(caller: Caller): Promise<HidingReader> {
-    return {
-      ...(await person(caller, "conversation.hide")),
-      all: await wouldAllow(authorization, caller, "conversation.delete", {
-        kind: "workspace",
-        id: caller.ownerId,
-      }),
-    };
+    const who = await person(caller, "conversation.hide");
+    return { ...who, all: await store.isPrimaryOwner(who) };
   }
 
   const act = async (caller: Caller): Promise<HidingAct> => ({
@@ -321,9 +332,9 @@ export function createConversationHidingService(deps: {
     },
 
     /**
-     * Books the deletion for the primary owner, who the caller has checked
-     * may do it and just proved who they are; answers why the proof no
-     * longer holds, null once it is booked.
+     * Books the deletion for an owner, who the caller has checked may do it
+     * and just proved who they are; answers why the proof no longer holds,
+     * null once it is booked.
      */
     async scheduleDeletion(
       caller: Caller,
@@ -339,6 +350,7 @@ export function createConversationHidingService(deps: {
       const change = await store.scheduleDeletion({
         workspaceId: caller.ownerId,
         userId,
+        ...(await viewerFor(authorization, caller)),
         principal: caller,
         ...input,
       });
@@ -362,14 +374,9 @@ export function createConversationHidingService(deps: {
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {
-      const { workspaceId, userId } = await person(
-        caller,
-        "conversation.delete",
-      );
       settled(
         await store.cancelDeletion({
-          workspaceId,
-          userId,
+          ...(await person(caller, "conversation.delete")),
           hiddenId,
           principal: caller,
           receiptId: newId(),

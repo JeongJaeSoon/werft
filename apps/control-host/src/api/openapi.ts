@@ -1764,6 +1764,7 @@ const EXAMPLE_HIDDEN_CONVERSATION = {
   hidden_at: "2026-12-24T10:00:00Z",
   hidden_by_user_id: EXAMPLE_USER_ID,
   delete_reason: null,
+  delete_by_user_id: null,
   delete_after: null,
   deleted_at: null,
   deletion_released_at: null,
@@ -3106,7 +3107,7 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).",
       REQUEST_STALE:
-        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.",
+        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.",
     },
     errorCodes: {
       409: [
@@ -6821,7 +6822,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Book the deletion of a hidden conversation, seven days from now",
     description:
-      "The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. `session_count` is how many sessions you saw listed with it: nothing is booked when another was hidden with it since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
+      "Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
     auth: "session",
     body: "ScheduleConversationDeletionRequest",
     requestExample: {
@@ -6834,9 +6835,9 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["REQUEST_STALE"] },
     errorNotes: {
       FORBIDDEN:
-        "You are not the workspace's primary owner, or the current password is wrong.",
+        "You are not an owner of the workspace, or the current password is wrong.",
       REQUEST_STALE:
-        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than `session_count` (`sessions_changed`).",
+        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or you are shown another number of sessions with it than `session_count` (`sessions_changed`).",
     },
     idempotent: false,
   },
@@ -6847,7 +6848,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Call off the deletion of a hidden conversation",
     description:
-      "The primary owner, signed in, until its `delete_after`. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
+      "The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
     auth: "session",
     success: { status: 204, description: "The deletion is called off." },
     errors: [401, 403, 404, 409, 503],

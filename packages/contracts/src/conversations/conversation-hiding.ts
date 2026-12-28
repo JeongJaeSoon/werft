@@ -98,6 +98,8 @@ export const hiddenConversationSchema = z
     /** Null for one hidden again after a restore from a backup. */
     hidden_by_user_id: userIdSchema.nullable(),
     delete_reason: z.enum(CONVERSATION_DELETE_REASON_VALUES).nullable(),
+    /** The owner who booked its deletion; absent from an older server. */
+    delete_by_user_id: userIdSchema.nullable().optional(),
     delete_after: timestampSchema.nullable(),
     deleted_at: timestampSchema.nullable(),
     /**

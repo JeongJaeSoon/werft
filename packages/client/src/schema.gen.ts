@@ -2752,14 +2752,14 @@ export interface paths {
         put?: never;
         /**
          * Book the deletion of a hidden conversation, seven days from now
-         * @description The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. `session_count` is how many sessions you saw listed with it: nothing is booked when another was hidden with it since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.
+         * @description Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["scheduleConversationDeletion"];
         /**
          * Call off the deletion of a hidden conversation
-         * @description The primary owner, signed in, until its `delete_after`. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
+         * @description The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -15285,6 +15285,7 @@ export interface components {
             hidden_at: string;
             hidden_by_user_id: string | null;
             delete_reason: ("personal_data" | "secret" | "requested" | "other") | null;
+            delete_by_user_id?: string | null;
             delete_after: string | null;
             deleted_at: string | null;
             deletion_released_at: string | null;
@@ -30278,7 +30279,7 @@ export interface operations {
              * @description - `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.
              *     - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).
-             *     - `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.
+             *     - `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.
              */
             409: {
                 headers: {
@@ -48329,6 +48330,7 @@ export interface operations {
                      *           "hidden_at": "2026-12-24T10:00:00Z",
                      *           "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "delete_reason": null,
+                     *           "delete_by_user_id": null,
                      *           "delete_after": null,
                      *           "deleted_at": null,
                      *           "deletion_released_at": null,
@@ -48445,6 +48447,7 @@ export interface operations {
                      *       "hidden_at": "2026-12-24T10:00:00Z",
                      *       "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *       "delete_reason": null,
+                     *       "delete_by_user_id": null,
                      *       "delete_after": null,
                      *       "deleted_at": null,
                      *       "deletion_released_at": null,
@@ -48606,6 +48609,7 @@ export interface operations {
                      *       "hidden_at": "2026-12-24T10:00:00Z",
                      *       "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *       "delete_reason": null,
+                     *       "delete_by_user_id": null,
                      *       "delete_after": null,
                      *       "deleted_at": null,
                      *       "deletion_released_at": null,
@@ -48860,7 +48864,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. You are not the workspace's primary owner, or the current password is wrong. */
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. You are not an owner of the workspace, or the current password is wrong. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -48905,7 +48909,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REQUEST_STALE`: The request was made against state that has since moved on. A deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than `session_count` (`sessions_changed`). */
+            /** @description - `REQUEST_STALE`: The request was made against state that has since moved on. A deletion is already booked or under way (`details.reason_code: wrong_state`), or you are shown another number of sessions with it than `session_count` (`sessions_changed`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

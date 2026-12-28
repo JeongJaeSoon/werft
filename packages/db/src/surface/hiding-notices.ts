@@ -1,4 +1,5 @@
 import type {
+  ConversationDeleteReason,
   ConversationHideReason,
   HiddenConversationReason,
   HiddenSessionRelation,
@@ -93,6 +94,120 @@ async function talksIn(
   );
 }
 
+/** The primary owner, and the conversation as they are told of it. */
+async function primaryOwnerTold(
+  tx: Database,
+  at: {
+    workspaceId: string;
+    /** The owner whose act it is. */
+    byId: string;
+    place: HidingPlace;
+    found: SeenPlace;
+  },
+) {
+  const { agentId, requestedByUserId } = at.found.conversation;
+  const [names] = rowsOf<{
+    owner: string | null;
+    by_name: string;
+    requester_name: string | null;
+    agent_id: string;
+    agent_name: string;
+  }>(
+    await tx.execute(sql`
+      SELECT w.primary_owner_user_id::text AS owner,
+        h.display_name AS by_name, a.id::text AS agent_id,
+        a.name AS agent_name,
+        (SELECT r.display_name FROM users r
+          WHERE r.id = ${requestedByUserId}::uuid) AS requester_name
+      FROM workspaces w JOIN users h ON h.id = ${at.byId}::uuid
+      JOIN agents a ON a.id = ${agentId}::uuid
+      WHERE w.id = ${at.workspaceId}::uuid`),
+  );
+  if (names === undefined) return null;
+  const { owner, by_name, ...conversation } = names;
+  return {
+    owner,
+    byName: by_name,
+    facts: {
+      ...conversation,
+      place: placeWord(at.place),
+      short_id: at.found.nameId.slice(0, 8),
+    } as const,
+  };
+}
+
+/** Tells the primary owner that another owner booked a deletion. */
+export async function tellOfBooking(
+  tx: Database,
+  booking: {
+    workspaceId: string;
+    hiddenId: string;
+    bookerId: string;
+    reason: ConversationDeleteReason;
+    after: Date;
+    place: HidingPlace;
+    /** As the primary owner is shown it; null when nothing is there. */
+    found: SeenPlace | null;
+  },
+): Promise<void> {
+  const { workspaceId, hiddenId, bookerId, found } = booking;
+  if (found === null) return;
+  const told = await primaryOwnerTold(tx, {
+    ...booking,
+    byId: bookerId,
+    found,
+  });
+  if (!told?.owner) return;
+  const after = booking.after.toISOString();
+  await enqueueMemberNotice(tx, {
+    workspaceId,
+    userId: told.owner,
+    // Each booking of it is told.
+    sourceKey: `conversation_deletion:${hiddenId}:${after}`,
+    kind: "conversation_deletion_scheduled",
+    facts: {
+      ...told.facts,
+      hidden_id: hiddenId,
+      booker_name: told.byName,
+      reason: booking.reason,
+      delete_after: after,
+    },
+  });
+}
+
+/** Tells the owner who booked a deletion that the primary owner called it off. */
+export async function tellOfCancelling(
+  tx: Database,
+  cancelled: {
+    workspaceId: string;
+    hiddenId: string;
+    bookerId: string;
+    receiptId: string;
+    /** What names it when its booking left no name. */
+    nameId: string;
+  },
+): Promise<void> {
+  const { workspaceId, hiddenId, bookerId, receiptId } = cancelled;
+  const [booked] = rowsOf<{ name_id: string | null }>(
+    await tx.execute(sql`
+      SELECT r.result ->> 'name_id' AS name_id FROM receipts r
+      WHERE r.owner_id = ${workspaceId}
+        AND r.operation = 'schedule_conversation_deletion'
+        AND r.result ->> 'hidden_id' = ${hiddenId}
+      ORDER BY r.created_at DESC LIMIT 1`),
+  );
+  await enqueueMemberNotice(tx, {
+    workspaceId,
+    userId: bookerId,
+    sourceKey: `receipt:${receiptId}`,
+    kind: "conversation_deletion_cancelled",
+    facts: {
+      hidden_id: hiddenId,
+      short_id: (booked?.name_id ?? cancelled.nameId).slice(0, 8),
+    },
+  });
+}
+
 /** Tells the primary owner of a hiding, and the people who spoke there. */
 export async function tellOfHiding(
   tx: Database,
@@ -110,38 +225,17 @@ export async function tellOfHiding(
 ): Promise<void> {
   const { hiddenId, workspaceId, hiderId, place, found } = hiding;
   const event = { workspaceId, sourceKey: `hidden_conversation:${hiddenId}` };
-  const { agentId, requestedByUserId } = found.conversation;
-  const [names] = rowsOf<{
-    owner: string | null;
-    hider_name: string;
-    requester_name: string | null;
-    agent_id: string;
-    agent_name: string;
-  }>(
-    await tx.execute(sql`
-      SELECT w.primary_owner_user_id::text AS owner,
-        h.display_name AS hider_name, a.id::text AS agent_id,
-        a.name AS agent_name,
-        (SELECT r.display_name FROM users r
-          WHERE r.id = ${requestedByUserId}::uuid) AS requester_name
-      FROM workspaces w JOIN users h ON h.id = ${hiderId}::uuid
-      JOIN agents a ON a.id = ${agentId}::uuid
-      WHERE w.id = ${workspaceId}::uuid`),
-  );
-  const owner = names?.owner ?? null;
-  if (names !== undefined && owner !== null && owner !== hiderId) {
+  const told = await primaryOwnerTold(tx, { ...hiding, byId: hiderId });
+  const owner = told?.owner ?? null;
+  if (told && owner !== null && owner !== hiderId) {
     await enqueueMemberNotice(tx, {
       ...event,
       userId: owner,
       kind: "conversation_hidden",
       facts: {
-        agent_id: names.agent_id,
-        agent_name: names.agent_name,
-        place: placeWord(place),
-        short_id: found.nameId.slice(0, 8),
+        ...told.facts,
         hidden_id: hiddenId,
-        hider_name: names.hider_name,
-        requester_name: names.requester_name,
+        hider_name: told.byName,
         reason: hiding.reason,
       },
     });

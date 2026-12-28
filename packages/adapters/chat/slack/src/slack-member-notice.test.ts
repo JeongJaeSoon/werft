@@ -41,6 +41,17 @@ const HIDDEN: MemberNotice = {
     reason: "sensitive",
   },
 };
+const SCHEDULED: MemberNotice = {
+  kind: "conversation_deletion_scheduled",
+  facts: {
+    ...HAD,
+    hidden_id: "h1",
+    booker_name: "Park",
+    requester_name: "Kim",
+    reason: "personal_data",
+    delete_after: "2026-12-25T00:00:00.000Z",
+  },
+};
 const LINKED: MemberNotice = {
   kind: "login_method_linked",
   facts: { method: "Google" },
@@ -220,6 +231,44 @@ describe("what a notice says", () => {
       {
         kind: "conversation_hide_refused",
         facts: { ...HAD, agent_name: null },
+      },
+      locale,
+      text,
+    ]),
+    [
+      SCHEDULED,
+      "ko",
+      "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
+    ],
+    [
+      SCHEDULED,
+      "en",
+      "A conversation is set to be deleted\nPark scheduled the deletion of a conversation: thread with 문서, requested by Kim, session ID 0a1b2c3d. Reason: Holds personal data. You can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>.",
+    ],
+    [
+      SCHEDULED,
+      "ja",
+      "会話の削除が予約されました\nPark さんが会話の削除を予約しました。문서 とのスレッド、依頼者 Kim、セッション ID 0a1b2c3d。理由: 個人情報が含まれている。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まで取り消せます。",
+    ],
+    ...(
+      [
+        [
+          "ko",
+          "예약한 대화 삭제가 취소됐습니다\n예약하신 대화 삭제를 프라이머리 오너가 취소했습니다(세션 ID 0a1b2c3d). 대화는 삭제되지 않았고 숨긴 채로 있습니다.",
+        ],
+        [
+          "en",
+          "Scheduled deletion cancelled\nThe primary owner cancelled the conversation deletion you scheduled (session ID 0a1b2c3d). The conversation was not deleted and stays hidden.",
+        ],
+        [
+          "ja",
+          "予約した会話の削除が取り消されました\n予約された会話の削除を、プライマリーオーナーが取り消しました（セッション ID 0a1b2c3d）。会話は削除されず、非表示のままです。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_deletion_cancelled",
+        facts: { hidden_id: "h1", short_id: "0a1b2c3d" },
       },
       locale,
       text,
@@ -412,6 +461,12 @@ describe("what a notice says", () => {
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
     ]);
+  });
+
+  test("a time is shown in the reader's own zone", () => {
+    expect(JSON.stringify(message(SCHEDULED).blocks)).toContain(
+      '{"type":"date","timestamp":1798156800,"format":"{date_short_pretty} {time}","fallback":"2026-12-25T00:00:00.000Z"},{"type":"text","text":"."}',
+    );
   });
 
   test("a name is shown as it was typed, never read as Slack markup", () => {

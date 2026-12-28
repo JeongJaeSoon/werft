@@ -12,6 +12,7 @@ import {
 } from "./slack-config-api.ts";
 import { HIDING_WORDS } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
   classifySlackSendResult,
@@ -27,6 +28,8 @@ const APPROVALS_PATH = "/agents/slack-approvals";
 export type NoticeWords = {
   title: string;
   body: string;
+  /** A time right after `body`, in the reader's own zone, and what follows it. */
+  until?: { at: string; after: string };
   link: string;
   path: string;
 };
@@ -375,19 +378,35 @@ export function slackMemberNoticeMessage(
   consoleOrigin: string | null,
 ): { text: string; blocks: unknown[] } {
   const { about, words } = COPY[notice.locale];
-  const { title, body, link, path } = words(notice, notice.workspaceName);
+  const { title, body, until, link, path } = words(
+    notice,
+    notice.workspaceName,
+  );
   const part = (...elements: unknown[]) => ({
     type: "rich_text_section",
     elements,
   });
   return {
-    text: escapeMrkdwn(`${title}\n${body}`),
+    text: `${escapeMrkdwn(`${title}\n${body}`)}${until ? `${slackDate(until.at)}${until.after}` : ""}`,
     blocks: [
       {
         type: "rich_text",
         elements: [
           part({ type: "text", text: `${title}\n`, style: { bold: true } }),
-          part({ type: "text", text: body }),
+          part(
+            { type: "text", text: body },
+            ...(until
+              ? [
+                  {
+                    type: "date",
+                    timestamp: Math.floor(Date.parse(until.at) / 1000),
+                    format: "{date_short_pretty} {time}",
+                    fallback: until.at,
+                  },
+                  { type: "text", text: until.after },
+                ]
+              : []),
+          ),
           ...(consoleOrigin === null
             ? []
             : [

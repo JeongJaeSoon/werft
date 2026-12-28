@@ -74,7 +74,7 @@ describe("the tables read off the action rules", () => {
       ["session.cleanup_restore", { workspace: "owner" }],
       ["conversation.hide", { workspace: "owner" }],
       ["conversation.hide_request", { workspace: "member" }],
-      ["conversation.delete", { workspace: "primary_owner" }],
+      ["conversation.delete", { workspace: "owner" }],
       ["session.execution_revoke", { workspace: "owner" }],
       ["session.close_pull_requests", { workspace: "owner" }],
       ["usage.installation_read", { workspace: "owner" }],

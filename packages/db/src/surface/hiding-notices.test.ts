@@ -412,6 +412,69 @@ test("handed work whose conversation is gone is still hidden by its own session"
   expect(hidden.outcome).toBe("hidden");
 });
 
+test("[보안] a deletion another owner books is told to the primary owner, and one the primary owner calls off to who booked it, by its id alone", async () => {
+  const dm = await hidingDm(db, world);
+  const hidden = await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: dm.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+  const { hiddenId } = hidden;
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  const book = (by: Caller, sessionCount: number) =>
+    store.scheduleDeletion({
+      ...actIn(world, by),
+      hiddenId,
+      reason: "requested",
+      sessionCount,
+      proof: { kind: "password", passwordHash: "argon2id$placeholder" },
+    });
+  const cancel = (by: Caller) =>
+    store.cancelDeletion({ ...actIn(world, by), hiddenId });
+  const nobody = async () => {
+    expect(await told()).toEqual({});
+  };
+
+  // The primary owner's own, from booking to cancelling, tells nobody.
+  expect(await book(world.primaryOwner, 1)).toEqual({ outcome: "done" });
+  expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
+  await nobody();
+
+  const scheduled = [
+    "conversation_deletion_scheduled",
+    {
+      agent_id: world.agentId,
+      agent_name: await agentName(world.agentId),
+      place: "dm",
+      short_id: dm.sessionId.slice(0, 8),
+      hidden_id: hiddenId,
+      booker_name: "Hider",
+      requester_name: "Asker",
+      reason: "requested",
+      delete_after: expect.any(String),
+    },
+  ];
+  expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({ Owner: [scheduled] });
+  // Their own second thoughts are no news to them.
+  expect(await cancel(world.admin)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({ Owner: [scheduled] });
+
+  expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
+  expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
+  expect(await told()).toEqual({
+    Owner: [scheduled, scheduled],
+    Hider: [
+      [
+        "conversation_deletion_cancelled",
+        { hidden_id: hiddenId, short_id: dm.sessionId.slice(0, 8) },
+      ],
+    ],
+  });
+});
+
 test("the primary owner alone is told once of the booked deletions let go", async () => {
   for (let one = 0; one < 2; one += 1) {
     const { sessionId } = await hidingThread(db, world, ts());

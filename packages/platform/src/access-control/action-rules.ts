@@ -134,7 +134,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.cleanup_restore": { needs: { workspace: "owner" } },
   "conversation.hide": { needs: { workspace: "owner" } },
   "conversation.hide_request": { needs: { workspace: "member" } },
-  "conversation.delete": { needs: { workspace: "primary_owner" } },
+  "conversation.delete": { needs: { workspace: "owner" } },
   "session.execution_revoke": { needs: { workspace: "owner" } },
   "session.close_pull_requests": {
     needs: { workspace: "owner" },

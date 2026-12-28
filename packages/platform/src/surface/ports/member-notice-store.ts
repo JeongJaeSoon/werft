@@ -1,4 +1,5 @@
 import type {
+  ConversationDeleteReason,
   ConversationHideReason,
   HiddenConversationReason,
   UserLocale,
@@ -55,6 +56,25 @@ export type MemberNotice =
       kind: "conversation_hide_asked";
       facts: { requester_name: string; reason: ConversationHideReason | null };
     }
+  /** To the primary owner: another owner booked a conversation's deletion. */
+  | {
+      kind: "conversation_deletion_scheduled";
+      facts: NoticedConversation & {
+        hidden_id: string;
+        booker_name: string;
+        requester_name: string | null;
+        reason: ConversationDeleteReason;
+        delete_after: string;
+      };
+    }
+  /**
+   * To the owner who booked it: the primary owner called it off. They may not
+   * see the conversation, so its id alone names it.
+   */
+  | {
+      kind: "conversation_deletion_cancelled";
+      facts: { hidden_id: string; short_id: string };
+    }
   /** To the primary owner: booked deletions were let go, all told at once. */
   | { kind: "conversation_deletions_released"; facts: { count: number } }
   /**
@@ -88,6 +108,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_hide_done: true,
   conversation_hide_refused: true,
   conversation_hide_asked: true,
+  conversation_deletion_scheduled: true,
+  conversation_deletion_cancelled: true,
   conversation_deletions_released: true,
   slack_apps_to_approve: true,
   test: true,
