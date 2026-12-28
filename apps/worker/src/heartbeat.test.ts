@@ -10,6 +10,7 @@ import {
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 
+import { EngineNotes } from "./engine-notes.ts";
 import {
   Heartbeat,
   type HeartbeatOptions,
@@ -403,6 +404,35 @@ describe("Heartbeat", () => {
       setSystemTime();
       await beat.stop();
     }
+  });
+
+  test("what a beat has for the engine is handed over once, however often it comes", async () => {
+    const notes = new EngineNotes();
+    const says = [["one"], ["one", "two"], undefined, ["two"]];
+    const beat = new Heartbeat({
+      gateway: {
+        heartbeat: async () => {
+          const next = says.shift();
+          return { ...answer(60_000), ...(next && { notes: next }) };
+        },
+      },
+      scope: () => scope,
+      attemptState: () => "running",
+      intervalMs: 10_000,
+      lease: { remainingMs: 30_000, sentAt: timer.now() },
+      safetyMarginMs: 1_000,
+      onLost: () => {},
+      onNotes: (heard) => notes.hear(heard),
+      monotonicNow: timer.now,
+      scheduleTimer: timer.schedule,
+    });
+    await beat.beatOnce();
+    expect(notes.take()).toEqual(["one"]);
+    await beat.beatOnce();
+    await beat.beatOnce();
+    await beat.beatOnce();
+    expect(notes.take()).toEqual(["two"]);
+    expect(notes.take()).toEqual([]);
   });
 
   test("reports the attempt alive and carries the lease forward", async () => {

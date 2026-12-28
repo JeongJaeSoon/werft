@@ -488,6 +488,7 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
   };
 }
 

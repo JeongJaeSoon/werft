@@ -2,12 +2,17 @@ import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import type {
   HeartbeatInput,
   HeartbeatResult,
+  PackageNotice,
   TokenRefusal,
   WorkerFence,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseDbNow } from "../db-clock.ts";
+import {
+  packageNoticesOf,
+  takePackageNotices,
+} from "../package-security/index.ts";
 import {
   HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
@@ -59,6 +64,7 @@ type BeatRow = {
   beats: number | string;
   transcripts: number | string;
   control_pending: boolean;
+  package_notices: PackageNotice[] | null;
 };
 
 /** Whether the beat may come back ok, judged on what its statement wrote. */
@@ -305,6 +311,9 @@ export async function heartbeatBatch(
         AND ${wrote}
         AND ${workerCredentials.expiresAt} < j.beat_at + ${ms(sql`j.credential_ttl_ms / 2`)}
       RETURNING ${workerCredentials.attemptId} AS attempt_id
+    ),
+    told AS (
+      ${takePackageNotices(sql`SELECT j.session_id, j.attempt_id FROM beat_judged AS j WHERE ${wrote}`)}
     )
     SELECT
       b.n,
@@ -324,6 +333,7 @@ export async function heartbeatBatch(
         WHERE observed.execution_id = j."a_execution_id") AS observed,
       (SELECT count(*) FROM renewed
         WHERE renewed.attempt_id = j.attempt_id) AS renewed,
+      (${packageNoticesOf(sql`j.session_id`)}) AS package_notices,
       CASE WHEN j.verdict IS DISTINCT FROM 'ok' THEN false ELSE
         ${controlPending(j, sql`j."s_admission_state"`)}
       END AS control_pending
@@ -387,5 +397,6 @@ function answered(
     leaseRemainingMs: leaseRemainingMs(leaseExpiresAt, at),
     authRevision: Number(row.s_auth_revision),
     controlPending: row.control_pending === true,
+    ...(row.package_notices && { packageNotices: row.package_notices }),
   };
 }

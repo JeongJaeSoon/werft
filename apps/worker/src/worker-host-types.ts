@@ -121,6 +121,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
   repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
+  takeNotes?: RuntimeStart["takeNotes"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };

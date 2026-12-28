@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
+import type { PackageNotice } from "../package-security/ports/package-records.ts";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
   FenceRejection,
@@ -140,6 +141,9 @@ export function tokenRefused(refusal: TokenRefusal): never {
   throw new WorkerGatewayError(status, code, message);
 }
 
+const packageNote = (of: PackageNotice): string =>
+  `${of.name} ${of.version}, added in this session, has a known ${of.severity} vulnerability (${of.advisoryId}). It is fixed in ${of.fixed}, which can be installed now.`;
+
 /**
  * A heartbeat. Its token is judged in the statement that writes it, so the
  * beat takes no connection before then. One that will not be written (no
@@ -196,6 +200,9 @@ export function heartbeatCall(deps: {
       lease_expires_at: result.leaseExpiresAt.toISOString(),
       lease_remaining_ms: result.leaseRemainingMs,
       control_pending: result.controlPending,
+      ...(result.packageNotices === undefined
+        ? {}
+        : { notes: result.packageNotices.map(packageNote) }),
     };
   };
 }

@@ -477,35 +477,27 @@ export function buildSdkOptions(
     if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
-    const preflight =
-      input.hook_event_name === "PostToolUseFailure" &&
-      isWebFetchPreflightFailure(input.tool_name, input.error)
-        ? WEB_FETCH_PREFLIGHT_NOTE
-        : undefined;
-    if (note === undefined) {
-      if (preflight === undefined) return {};
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PostToolUseFailure" as const,
-          additionalContext: preflight,
-        },
-      };
-    }
     if (
       input.hook_event_name !== "PostToolUse" &&
       input.hook_event_name !== "PostToolUseFailure"
     ) {
-      hooks.noteSettled?.(input.tool_use_id, false);
+      if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, false);
       return {};
     }
-    hooks.noteSettled?.(input.tool_use_id, true);
+    if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, true);
+    const said = [
+      ...(note === undefined ? [] : [approverNote(note)]),
+      ...(input.hook_event_name === "PostToolUseFailure" &&
+      isWebFetchPreflightFailure(input.tool_name, input.error)
+        ? [WEB_FETCH_PREFLIGHT_NOTE]
+        : []),
+      ...(hooks.takeNotes?.() ?? []),
+    ];
+    if (said.length === 0) return {};
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name,
-        additionalContext:
-          preflight === undefined
-            ? approverNote(note)
-            : `${approverNote(note)}\n\n${preflight}`,
+        additionalContext: said.join("\n\n"),
       },
     };
   };

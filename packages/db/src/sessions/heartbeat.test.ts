@@ -22,6 +22,7 @@ import * as schema from "../schema.ts";
 import {
   attempts,
   executions,
+  sessionPackageNotices,
   sessions,
   turns,
   workerCredentials,
@@ -650,6 +651,60 @@ for (const [path, send] of Object.entries(paths)) {
       });
       expect(requested.outcome).toBe("requested");
       expect(await beat(w)).toMatchObject({ controlPending: true });
+    });
+  });
+
+  describe(`${path}: what a session's agent is told of its packages`, () => {
+    const notice = {
+      registry: "npm" as const,
+      name: "foo-utils",
+      version: "1.0.6",
+      severity: "high" as const,
+      advisoryId: "GHSA-xxxx-xxxx-xxxx",
+      fixed: "1.0.8",
+    };
+    const { registry: _registry, ...told } = notice;
+    const noticed = (w: Worker) =>
+      db
+        .insert(sessionPackageNotices)
+        .values({ ...notice, sessionId: w.fence.sessionId });
+    const heard = async (w: Worker, extra?: Partial<HeartbeatInput>) => {
+      const answer = await beat(w, extra);
+      return "packageNotices" in answer ? answer.packageNotices : undefined;
+    };
+
+    test("goes to its own worker, again for a minute as an answer may be lost, and never after", async () => {
+      const w = await worker();
+      const other = await worker();
+      await noticed(w);
+      expect(await heard(other)).toBeUndefined();
+      expect(await heard(w)).toEqual([told]);
+      expect(await heard(w)).toEqual([told]);
+      await db.update(sessionPackageNotices).set({
+        toldAt: sql`clock_timestamp() - interval '61 seconds'`,
+      });
+      expect(await heard(w)).toBeUndefined();
+    });
+
+    test("a session's next worker is not told again", async () => {
+      const w = await worker();
+      await noticed(w);
+      await db
+        .update(sessionPackageNotices)
+        .set({ toldAttemptId: crypto.randomUUID(), toldAt: new Date() });
+      expect(await heard(w)).toBeUndefined();
+    });
+
+    test("a refused beat takes nothing", async () => {
+      const w = await worker();
+      await noticed(w);
+      await db
+        .update(sessions)
+        .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+        .where(eq(sessions.id, w.fence.sessionId));
+      expect(await heard(w)).toBeUndefined();
+      const [row] = await db.select().from(sessionPackageNotices);
+      expect(row?.toldAt).toBeNull();
     });
   });
 }
