@@ -182,7 +182,7 @@ helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", 
 - **`images.worker.runtime` の必須条件**: 初回設置や runtime・直前イメージなしで同一 digest を維持する upgrade では省略できますが、worker digest 初回変更時および runtime・`workerPrevious` 設定後は必須です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 - **gateway URL 変更（`worker_ends`）**: `WORKER_GATEWAY_URL` が変わると claim 済み worker が heartbeat 拒否で終了するため、worker イメージ不変でも該当セッションが `worker_ends` に載ります（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
 - **エンジン除外（`no_engine_image`）**: 対象一覧から特定エンジンのイメージをすべて除くと未終了セッションが `no_engine_image` となり、slot 保有 launch が残っていると承認不可の `refused` です。
-- **検査が見ない範囲**: `upgrade-check` Job は chart の `lookup` が渡す `UPGRADE_APPROVED_SESSIONS`・`UPGRADE_DEPLOYED_STATE`（`absent`・`unpinned`）とポインターの runtime 組み合わせ・`restorableRuntimes` 宣言を信頼し、対象イメージを実行しません。`helm template` と `--dry-run` はクラスター `lookup`・hook を走らせないため実検査の代わりになりません。
+- **検査が見ない範囲**: `upgrade-check` Job は chart の `lookup` が渡す `UPGRADE_APPROVED_SESSIONS`・`UPGRADE_DEPLOYED_STATE`（`absent`・`unpinned`）とポインターの runtime 組み合わせ・`restorableRuntimes` 宣言を信頼し、対象イメージを実行しません。DB だけを読み、保存済みのセッションを 1 つずつ開かないため、[単一サーバーのインストール](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)のようにセッションの数だけ長く止まる段階はありません。`helm template` と `--dry-run` はクラスター `lookup`・hook を走らせないため実検査の代わりになりません。
 
 `helm rollback` は hook を実行しないため、戻す前に `api` Pod 内で対象 revision の値（`helm get manifest --revision <revision>`）を使って `upgrade-check.ts` を直接実行します。
 
@@ -309,7 +309,7 @@ migrate Job は、もう使わない古いトークン予算の値を DB から�
 
 ### migration の記録を 1 つのファイルにまとめたリリース [#migration-기록을-파일-하나로-합친-릴리스]
 
-`v0.6.21` より後の版の migrate Job は、`v0.6.21` まで上げた DB だけを受け付けます。**`v0.6.20` 以前からは先に `v0.6.21` へ上げます。** 飛ばすと Job は `Refusing to migrate, nothing was changed` を出して失敗し、DB と動いている release はそのままです。`v0.6.21` から上げたインストールは `v0.6.21` に戻せますが、この版で新しくインストールした DB では `v0.6.21` 以前の Pod が準備完了になりません。止まった理由ごとの対処は[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)を見てください。
+`v0.6.21` より後の版の migrate Job は、`v0.6.21` まで上げた DB だけを受け付けます。**`v0.6.20` 以前からは先に `v0.6.21` へ上げます。** 飛ばすと Job は `Refusing to migrate, nothing was changed` を出して失敗し、DB と動いている release はそのままです。こうして拒否されたら、`helm rollback werft --namespace werft` で戻してから `v0.6.21` へ上げます。`v0.6.21` から上げたインストールは `v0.6.21` に戻せますが、この版で新しくインストールした DB では `v0.6.21` 以前の Pod が準備完了になりません。止まった理由ごとの対処は[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)を見てください。
 
 ### 古い push 承認と Slack 連携の設定を整理するリリース [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
 

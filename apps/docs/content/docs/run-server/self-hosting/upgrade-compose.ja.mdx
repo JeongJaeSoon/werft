@@ -60,13 +60,15 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
+セッションが多いインストールは、worker を上げる段階で保存済みのセッションを 1 つずつ検査するため、長く止まります。テスト用サーバーでは 52 個で 4 分、269 個で 24 分かかりました。S3 を使うインストールでは測っていません。時間に余裕を見て上げます。
+
 api が予告して止まるとき（`compose stop`、upgrade）、進行中のターンは api がない間も約 65 秒まで続きます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
 
 - **その間に新しく出るリクエストは egress proxy が留めておきます。** モデル呼び出し、MCP、git、パッケージの取得、`curl` のような外部へのリクエストがすべて対象です。api が再び答えると、その時点で認可を確認し直してから送り、拒否ならすぐに拒否します。確認するまでは何も外へ出ません。
 - **待つのは一度の不在で合わせて 75 秒までです。** その間に確認できなければ 503 で答え、ターンはその理由とともにエラーで終わります。人がターンを止めると、待っているリクエストもすぐに終わります。
 - **api は外部へのリクエストを判定できるようになってから ready になります。** インストール自身のアドレスと object store の場所がわかるまで、`/readyz` は 503（`config`）です。20 秒以内にわからなければ、コンソールで直せるようにそのまま ready になり、api のログの `Ready without being able to judge every outbound request` と `/readyz` の `detail.authorization_pending` に理由が残ります。この場合は ready の後でも、判定できないリクエストが 503 を受けることがあります。
 
-新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
+新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。`pending.json` がないときにアップグレードをやめるには、対象の checkout ではなく、今のインストールを起動したフォルダーで `start` を実行します。
 
 ### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
 
@@ -361,6 +363,7 @@ scripts/test-ops.sh upgrade release-v0.6.21.json
 - **`v0.6.21` から上げたインストールは `v0.6.21` に戻せます。** 前の版の migrate も、することがないまま終わります。
 - **この版で新しくインストールした DB では `v0.6.21` 以前を起動できません。** 前の版の migrate は `the database is missing migration 0000_gifted_morg, though it has later ones` を出して止まり、`/readyz` も同じ理由で準備完了になりません。DB は変わらないので、この版で起動し直します。
 - `v0.6.21` で取ったバックアップは `v0.6.21` で[復元](/run-server/self-hosting/backup-and-restore)してから、この版へ上げます。それより前の版のバックアップは、その版で復元してから `v0.6.21` を経由して上げます。
+- `v0.7.0` から `v0.6.21` に戻した後に取ったバックアップは、`v0.7.0` で復元します。`v0.6.21` の `restore-drill` と `restore.sh` は終了コード `3` で拒否します。`v0.7.0` で復元して起動した後は、`v0.6.21` で起動し直せます。
 - postgres のコンテナは、最初に上げるときに一度作り直されます。初回起動時に SQL を入れていた mount がなくなったためです。データの volume はそのまま使います。
 
 #### 古い push 承認と Slack 連携の設定を整理するリリース [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
