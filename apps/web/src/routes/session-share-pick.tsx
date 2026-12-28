@@ -37,7 +37,7 @@ export interface ManagingTeam {
   readonly name: string;
 }
 
-interface Person {
+export interface Person {
   readonly id: string;
   readonly name: string;
   readonly photo: string | null;
@@ -295,6 +295,8 @@ const Face = ({
 export function PeoplePicks({
   starterId,
   named,
+  added,
+  onAdd,
   chosen,
   onChange,
   access,
@@ -305,6 +307,9 @@ export function PeoplePicks({
   readonly starterId: string;
   /** Those the session is shared with now, read by name once. */
   readonly named: readonly string[];
+  /** Those found and chosen here: the search that found them is gone. */
+  readonly added: readonly Person[];
+  readonly onAdd: (person: Person) => void;
   readonly chosen: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
   readonly access: SessionShareAccess | undefined;
@@ -315,8 +320,6 @@ export function PeoplePicks({
   const errorId = useId();
   const search = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState("");
-  // The search that found them is gone once they are chosen.
-  const [added, setAdded] = useState<readonly Person[]>([]);
   const q = useSearchTerm(typed);
   const { found, known } = usePeople(q, named);
   const byId = new Map([...known, ...added].map((one) => [one.id, one]));
@@ -392,7 +395,7 @@ export function PeoplePicks({
                 aria-label={t("session.shareChange.add", { name: person.name })}
                 className="flex min-h-10 w-full min-w-0 items-center gap-2 rounded-control border-0 bg-transparent px-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-md:min-h-11"
                 onClick={() => {
-                  setAdded((now) => [...now, person]);
+                  onAdd(person);
                   setTyped("");
                   change([...chosen, person.id]);
                 }}

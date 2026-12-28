@@ -36,6 +36,7 @@ import { CarryToTeam, useAgentHere } from "./session-carry.tsx";
 import {
   type ManagingTeam,
   PeoplePicks,
+  type Person,
   ShareNotes,
   TeamPicks,
   useShareAccess,
@@ -133,6 +134,7 @@ function ShareChange({
   // Each kept while another choice is looked at.
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
   const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
+  const [added, setAdded] = useState<readonly Person[]>([]);
   const [missing, setMissing] = useState(false);
   const { access, failed } = useShareAccess(
     sessionId,
@@ -288,6 +290,8 @@ function ShareChange({
                     <PeoplePicks
                       starterId={starterId}
                       named={share.user_ids}
+                      added={added}
+                      onAdd={(person) => setAdded((now) => [...now, person])}
                       chosen={userIds}
                       onChange={(next) => {
                         setUserIds(next);

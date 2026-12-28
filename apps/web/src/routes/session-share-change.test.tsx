@@ -443,6 +443,10 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       }),
     );
     expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
+    // Another choice looked at leaves those chosen as they were, by name.
+    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "고른 사람"));
+    expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(sharePosts(api)).toEqual([
