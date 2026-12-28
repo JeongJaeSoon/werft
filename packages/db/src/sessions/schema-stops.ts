@@ -1,6 +1,7 @@
 import {
   boolean,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -18,8 +19,9 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
-    // What the row replays: a key of one is a conflict for the other.
-    kind: text({ enum: ["stop", "restart"] })
+    // What the row replays: a key of one is a conflict for the others. An
+    // `interrupt` is a stop of one turn, whose replay its receipt is.
+    kind: text({ enum: ["stop", "restart", "interrupt"] })
       .notNull()
       .default("stop"),
     cancelled: integer().notNull(),
@@ -40,6 +42,10 @@ export const sessionStops = pgTable(
     waits: integer().notNull().default(0),
     // The person who asked; null for a key's stop, and in rows from before.
     askedBy: uuid("asked_by"),
+    // Whose word the session waits for since (`receiptActorSchema`): a
+    // person's, or the key that stopped it. Null where the stop holds nothing,
+    // and in rows from before it did.
+    heldBy: jsonb("held_by"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,0 +1,1 @@
+ALTER TABLE "session_stops" ADD COLUMN "held_by" jsonb;
