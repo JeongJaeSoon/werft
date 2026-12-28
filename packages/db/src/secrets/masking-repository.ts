@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { changedRules, type MaskingRepositoryStore } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
+import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { maskingRuleSets } from "../schema.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
@@ -55,25 +55,39 @@ export function createPostgresMaskingRepositoryStore(
     },
 
     async begin(workspaceId) {
-      const startedAt = await dbNow(db);
+      // Not as a Date, which would drop the microseconds two reads differ by.
+      const [now] = rowsOf<{ at: string }>(
+        await db.execute(sql`SELECT ${DB_NOW}::text AS at`),
+      );
+      if (now === undefined) throw new Error("clock_timestamp() unreadable");
       const [row] = await db
         .select()
         .from(maskingRuleSets)
         .where(eq(maskingRuleSets.workspaceId, workspaceId));
-      return { startedAt, followed: repositoryOf(row) };
+      return { startedAt: now.at, followed: repositoryOf(row) };
     },
 
     record: (workspaceId, startedAt, read) =>
       db.transaction(async (tx) => {
         const set = await lockedSet(tx, workspaceId);
-        if (set.checkedAt !== null && set.checkedAt > startedAt) return;
+        const checkedAt = sql`${startedAt}::timestamptz`;
+        const [later] = await tx
+          .select({ workspaceId: maskingRuleSets.workspaceId })
+          .from(maskingRuleSets)
+          .where(
+            and(
+              eq(maskingRuleSets.workspaceId, workspaceId),
+              gt(maskingRuleSets.checkedAt, checkedAt),
+            ),
+          );
+        if (later !== undefined) return;
         const write = (values: PgUpdateSetSource<typeof maskingRuleSets>) =>
           tx
             .update(maskingRuleSets)
             .set(values)
             .where(eq(maskingRuleSets.workspaceId, workspaceId));
         if (read.kind === "none") {
-          await write({ checkedAt: startedAt });
+          await write({ checkedAt });
           return;
         }
         if (read.kind === "unreachable") {
@@ -89,7 +103,7 @@ export function createPostgresMaskingRepositoryStore(
           branch: repository.branch,
           state: file.state,
           issues: file.state === "invalid" ? file.issues : [],
-          checkedAt: startedAt,
+          checkedAt,
         });
         const told = {
           workspaceId,

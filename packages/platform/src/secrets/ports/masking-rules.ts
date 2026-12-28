@@ -111,10 +111,13 @@ export interface MaskingRepositoryStore {
    * could not be the last time, held for `claimMs` so one replica reads each.
    */
   due(intervalMs: number, limit: number, claimMs: number): Promise<string[]>;
-  /** Now by the database, and the repository followed; null while none was found. */
+  /**
+   * Now as the database writes it, for `record` alone, and the repository
+   * followed; null while none was found.
+   */
   begin(
     workspaceId: string,
-  ): Promise<{ startedAt: Date; followed: MaskingRepositoryRecord | null }>;
+  ): Promise<{ startedAt: string; followed: MaskingRepositoryRecord | null }>;
   /**
    * Writes what a read begun at `startedAt` found; one begun before the last
    * one written changes nothing. Only `ok` and `absent` change the rules in
@@ -123,7 +126,7 @@ export interface MaskingRepositoryStore {
    */
   record(
     workspaceId: string,
-    startedAt: Date,
+    startedAt: string,
     read:
       | {
           kind: "found";

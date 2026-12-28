@@ -365,6 +365,8 @@ test("a read begun before the last one written changes nothing", async () => {
   at.during = async () => {
     if (raced) return;
     raced = true;
+    // PGlite's clock counts milliseconds, so the two reads need one between.
+    await Bun.sleep(2);
     at.file = fileWith("HB", "EMP");
     await check(ws);
     at.file = fileWith("HB");
