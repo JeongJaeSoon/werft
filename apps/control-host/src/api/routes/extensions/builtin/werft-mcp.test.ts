@@ -59,6 +59,7 @@ test("a session has only these tools of Werft's own", () => {
     "report_repository_commands",
     "search_docs",
     "send_files",
+    "set_follow_up",
     "thread_files",
     "update_progress",
     "wait_for",
