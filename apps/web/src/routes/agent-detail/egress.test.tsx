@@ -522,8 +522,8 @@ describe("asking the workspace admins to allow a refused address", () => {
       .slice(1);
     await waitForText(rows[0], "요청함");
     expect(rows[1]?.textContent).toContain("허용됨");
-    expect(rows[2]?.textContent).toContain("돌려보냄");
-    expect(rows[2]?.textContent).toContain("돌려보낸 이유: Use the mirror");
+    expect(rows[2]?.textContent).toContain("거절함");
+    expect(rows[2]?.textContent).toContain("거절한 이유: Use the mirror");
     expect(
       within(refused)
         .getAllByRole("button", { name: /허용 요청$/ })
@@ -839,7 +839,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
       [`POST ${DESTINATIONS}`]: () =>
         json(201, destination("api.other.com", AGENT_ID)),
     });
-    await screen.findAllByText("돌려보냄");
+    await screen.findAllByText("거절함");
     await allow("api.other.com:8443");
     await waitForText(document.body, "허용했습니다");
     expect(posts(api)).toEqual([

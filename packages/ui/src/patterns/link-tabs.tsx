@@ -4,6 +4,8 @@ import {
   isValidElement,
   type JSX,
   type ReactNode,
+  useEffect,
+  useRef,
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
@@ -31,7 +33,8 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * the scroll clip: padding given back by margin above, below and on the left,
  * and the list's own padding on the right, so the nav never grows past its
  * parent's right edge. On a phone the line runs to both edges of the page,
- * past its 16px.
+ * past its 16px. The tab one is on is brought into view, again once the words
+ * or counts of the tabs change their widths.
  */
 export function LinkTabs({
   className,
@@ -39,13 +42,24 @@ export function LinkTabs({
   variant = "line",
   ...props
 }: LinkTabsProps): JSX.Element {
+  const nav = useRef<HTMLElement>(null);
+  const shown = useRef("");
+  useEffect(() => {
+    const current = nav.current?.querySelector('[aria-current="page"]');
+    const now = `${current?.textContent} of ${nav.current?.textContent}`;
+    if (!current || shown.current === now) return;
+    shown.current = now;
+    // Missing in a test's DOM.
+    current.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
   return (
     <nav
+      ref={nav}
       data-slot="link-tabs"
       data-orientation="horizontal"
       className={cn(
         "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-        variant === "line" && "max-md:-mx-4 max-md:pl-0",
+        variant === "line" && "max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
         className,
       )}
       {...props}
