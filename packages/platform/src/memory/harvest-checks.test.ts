@@ -1,7 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import { MEMORY_BODY_MAX_BYTES } from "@werft-ai/contracts";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { checkMemoryFile } from "./harvest-checks.ts";
+import { checkMemoryFile, checkMemoryFileBy } from "./harvest-checks.ts";
+
+describe("[보안] a memory file by its workspace's rules", () => {
+  const rules = companyRules(
+    { name: "사번", regex: /사번-\d{4}/g },
+    { name: "고객 번호", regex: /고객-\d{4}/g, blocksPush: false },
+  );
+  const by = (body: string, of: typeof rules | null = rules) =>
+    checkMemoryFileBy(of, { path: "notes.md", body });
+
+  test("is refused for a rule that blocks a push alone, beside what Werft's refuse", async () => {
+    const refused = { kind: "refused", reason: "secret", byWorkspace: true };
+    expect(await by("담당 사번-1234\n")).toEqual(refused as never);
+    expect(await by(`${token} 사번-1234\n`)).toEqual(refused as never);
+    expect(await by("담당 고객-1234\n")).toEqual({ kind: "clean" });
+    expect(await by(`${token}\n`)).toEqual({
+      kind: "refused",
+      reason: "secret",
+    });
+    expect(await by("담당 사번-1234\n", null)).toEqual({ kind: "clean" });
+  });
+
+  test("is refused while they cannot check it", async () => {
+    const find = () => Promise.reject(new Error("no search"));
+    expect(await by("글\n", { ...rules, find })).toEqual({
+      kind: "refused",
+      reason: "check_failed",
+      byWorkspace: true,
+    });
+  });
+});
 
 const token = fakeSecret("github-pat");
 const check = (body: string, path = "notes/deploys.md") =>

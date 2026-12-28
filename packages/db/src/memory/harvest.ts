@@ -544,7 +544,8 @@ async function harvestBody(
     });
     if (memoryLineTexts(body).size === 0)
       return refuseFile(db, turn, path, file.body, "source_deleted");
-    verdict = checkMemoryFile({ path, body });
+    if (verdict.kind !== "refused" || !verdict.byWorkspace)
+      verdict = checkMemoryFile({ path, body });
     base = { body: "", erased: false };
   }
   let unmerged: string[] = [];

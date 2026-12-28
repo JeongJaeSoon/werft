@@ -11,6 +11,7 @@ import {
   type MemoryService,
   type SessionPlaceReaders,
 } from "@werft-ai/platform";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 
 /**
  * The agents' memory. Behind it what is left of deleted agents' goes, and
@@ -52,5 +53,9 @@ export function startAgentMemory(
           error,
         }),
     );
-  return createMemoryService(createPostgresMemoryStore(db, deletions), readers);
+  return createMemoryService(
+    createPostgresMemoryStore(db, deletions),
+    readers,
+    wireCompanyMasking(db).rulesOf,
+  );
 }

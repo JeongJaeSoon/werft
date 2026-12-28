@@ -25,6 +25,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -35,7 +36,7 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import { checkMemoryFile } from "./harvest-checks.ts";
+import { checkMemoryFileBy } from "./harvest-checks.ts";
 import type { MemoryHeldReader } from "./memory-refusal-list.ts";
 import type { MemoryReaders } from "./ports/memory-readers.ts";
 
@@ -165,6 +166,7 @@ export function createMemoryFileService(deps: {
   agents: Pick<AgentStore, "get">;
   store: MemoryFileStore;
   readers: MemoryReaders;
+  rulesOf?: WorkspaceRulesOf;
 }) {
   const { authorization, store } = deps;
   const readerOf = async (
@@ -310,7 +312,11 @@ export function createMemoryFileService(deps: {
       const input = await body();
       // What reads as an instruction is held back when a session wrote it; a
       // person who writes it has read it.
-      const verdict = checkMemoryFile({ path: "file.md", body: input.body });
+      const { workspaceId } = reader;
+      const verdict = await checkMemoryFileBy(
+        await deps.rulesOf?.({ workspaceId }),
+        { path: "file.md", body: input.body },
+      );
       if (verdict.kind === "refused") {
         throw REFUSED(
           verdict.reason === "secret" || verdict.reason === "size"

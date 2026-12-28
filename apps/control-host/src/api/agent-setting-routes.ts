@@ -50,6 +50,7 @@ import {
   viewerFor,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -108,6 +109,7 @@ export function agentSettingRoutes(deps: {
     authorization,
     agents,
     store: createPostgresMemoryFileStore(db, deps.deletionRecords),
+    rulesOf: wireCompanyMasking(db).rulesOf,
     readers: {
       viewerFor: (caller) => viewerFor(authorization, caller),
       dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,

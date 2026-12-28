@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  createMemoryService,
   type DeletionRecords,
   MEMORY_FOLDER_TABLE,
   type MemoryDeletionRecord,
@@ -17,6 +18,7 @@ import {
   type MemoryFolderKey,
   type Principal,
 } from "@werft-ai/platform";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -590,6 +592,27 @@ describe("a memory file a person changed while sessions have it", () => {
     ).toMatchObject({
       files: [{ outcome: "refused", reason: "source_deleted" }],
     });
+  });
+
+  test("[보안] a file its workspace's rules refuse stays refused without the lines deleted meanwhile", async () => {
+    const s = await scene();
+    const turn = await s.mine.turn();
+    await s.store.deleteLines(s.reader, s.id, { revision: 1, lines: [2] });
+    const byRules = createMemoryService(
+      createPostgresMemoryStore(db, "disabled"),
+      undefined,
+      async () => companyRules({ name: "own", regex: /own/g }),
+    );
+    expect(
+      await byRules.harvest(turn, [
+        {
+          path: `team/${path}`,
+          body: "- one\n- two\n- my own\n",
+          baseRevision: 1,
+        },
+      ]),
+    ).toMatchObject({ files: [{ outcome: "refused", reason: "secret" }] });
+    expect((await s.fileNow(path))?.body).toBe("- one\n- three\n");
   });
 
   test("a session that is handed the file after a line was deleted may write that line anew", async () => {

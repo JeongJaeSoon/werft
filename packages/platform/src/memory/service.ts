@@ -5,11 +5,11 @@ import type {
   MemoryDropped,
   SessionId,
 } from "@werft-ai/contracts";
-import { breathe } from "@werft-ai/system";
+import { breathe, type WorkspaceRulesOf } from "@werft-ai/system";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
 import { maskFileSecrets } from "../text-checks.ts";
 import { memoryIndexOf } from "./folder-index.ts";
-import { checkMemoryFile } from "./harvest-checks.ts";
+import { checkMemoryFileBy } from "./harvest-checks.ts";
 import {
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
@@ -59,6 +59,7 @@ const placed = (named: string) => {
 export function createMemoryService(
   store: MemoryStore,
   readers?: SessionPlaceReaders,
+  rulesOf?: WorkspaceRulesOf,
 ) {
   async function settleReaders(sessionId: SessionId) {
     const agent = await store.sessionAgent(sessionId);
@@ -84,7 +85,11 @@ export function createMemoryService(
       input.revision,
     );
     if (read === null) return { outcome: "not_found" };
-    const verdict = checkMemoryFile({ path: read.path, body: read.body });
+    const rules = await rulesOf?.({ workspaceId: input.workspaceId });
+    const verdict = await checkMemoryFileBy(rules, {
+      path: read.path,
+      body: read.body,
+    });
     if (verdict.kind === "refused") {
       return { outcome: "refused", reason: verdict.reason };
     }
@@ -132,6 +137,7 @@ export function createMemoryService(
     files: readonly MemoryHandedFile[],
     unread: readonly MemoryHandedUnread[] = [],
   ): Promise<MemoryHarvestResult> {
+    const rules = await rulesOf?.({ sessionId: turn.sessionId });
     const checked: CheckedMemoryFile[] = [];
     for (const file of files) {
       const at = placed(file.path);
@@ -141,7 +147,10 @@ export function createMemoryService(
         verdict:
           file.body === null
             ? null
-            : checkMemoryFile({ path: at.path, body: file.body }),
+            : await checkMemoryFileBy(rules, {
+                path: at.path,
+                body: file.body,
+              }),
       });
       await breathe();
     }

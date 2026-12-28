@@ -9,6 +9,8 @@ import {
   type SessionId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
+import type { WorkspaceRulesOf } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { MASKED } from "../text-checks.ts";
 import type { HeldMemoryFolder } from "./memory-folders.ts";
@@ -53,7 +55,10 @@ const FOLDERS: HeldMemoryFolder[] = [
 ];
 
 /** A store whose one agent's memory is at `access`, under the ceiling. */
-function fakeStore(access: MemoryAccess = "read_write") {
+function fakeStore(
+  access: MemoryAccess = "read_write",
+  rulesOf?: WorkspaceRulesOf,
+) {
   const asked: string[] = [];
   let handed: readonly CheckedMemoryFile[] = [];
   let handedUnread: readonly MemoryUnreadFile[] = [];
@@ -106,7 +111,7 @@ function fakeStore(access: MemoryAccess = "read_write") {
     },
   };
   return {
-    service: createMemoryService(store),
+    service: createMemoryService(store, undefined, rulesOf),
     asked,
     handed: () => handed,
     handedUnread: () => handedUnread,
@@ -134,6 +139,22 @@ describe("the memory service", () => {
       { kind: "refused", reason: "size" },
       null,
     ]);
+  });
+
+  test("[보안] a handed file and one brought back are checked by the rules of their workspace", async () => {
+    const asked: unknown[] = [];
+    const { service, handed } = fakeStore("read_write", async (owner) => {
+      asked.push(owner);
+      return companyRules({ name: "all", regex: /\S+/g });
+    });
+    await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [
+      { path: "team/a.md", baseRevision: null, body: "a note\n" },
+    ]);
+    expect(handed()[0]?.verdict).toMatchObject({ byWorkspace: true });
+    const refused = { outcome: "refused", reason: "secret" } as const;
+    expect(await service.revertFile(action(1))).toEqual(refused);
+    expect(await service.releaseFile(action(1))).toEqual(refused);
+    expect(asked).toEqual([{ sessionId }, { workspaceId }, { workspaceId }]);
   });
 
   test("a handed file is checked by its path in its folder; one named under no folder says so", async () => {

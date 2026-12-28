@@ -3,13 +3,23 @@ import {
   type MemoryHarvestRefusalReason,
   memoryPathSchema,
 } from "@werft-ai/contracts";
-import { HIDDEN } from "@werft-ai/system";
+import {
+  type CompanyRules,
+  checkedAside,
+  checkedWith,
+  HIDDEN,
+} from "@werft-ai/system";
 import { INSTRUCTION_PATTERNS, maskSecrets, nfkc } from "../text-checks.ts";
 
 export type MemoryFileVerdict =
   | { kind: "clean" }
   | { kind: "quarantined"; findings: string[] }
-  | { kind: "refused"; reason: MemoryHarvestRefusalReason };
+  | {
+      kind: "refused";
+      reason: MemoryHarvestRefusalReason;
+      /** By the workspace's rules, which a check by Werft's alone cannot lift. */
+      byWorkspace?: true;
+    };
 
 const encoder = new TextEncoder();
 
@@ -52,6 +62,27 @@ export function checkMemoryFile(input: {
       : { kind: "clean" };
   } catch {
     return { kind: "refused", reason: "check_failed" };
+  }
+}
+
+/**
+ * `checkMemoryFile` by the workspace's rules too: of them, those that block a
+ * push refuse a file, as a secret's shape does.
+ */
+export async function checkMemoryFileBy(
+  rules: CompanyRules | null | undefined,
+  input: { path: string; body: string },
+): Promise<MemoryFileVerdict> {
+  if (!rules) return checkMemoryFile(input);
+  try {
+    const byBoth = await checkedWith({ rules, pushBlockingOnly: true }, () =>
+      maskSecrets(input.body),
+    );
+    return byBoth === (await checkedAside(() => maskSecrets(input.body)))
+      ? checkMemoryFile(input)
+      : { kind: "refused", reason: "secret", byWorkspace: true };
+  } catch {
+    return { kind: "refused", reason: "check_failed", byWorkspace: true };
   }
 }
 

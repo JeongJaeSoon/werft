@@ -39,6 +39,7 @@ import {
   SessionServiceError,
   viewerFor,
 } from "@werft-ai/platform";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -46,6 +47,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   let pool: PGlite;
   let refusals: ReturnType<typeof createMemoryRefusalListService>;
   let memory: MemoryFileService;
+  let ownRules: ReturnType<typeof companyRules> | null = null;
   const workspaceId = crypto.randomUUID();
   const agents = { a: crypto.randomUUID(), b: crypto.randomUUID() };
   const ids = {
@@ -173,6 +175,10 @@ describe("an agent's memory refusals over the real policy and store", () => {
     memory = createMemoryFileService({
       ...deps,
       store: createPostgresMemoryFileStore(db, "disabled"),
+      rulesOf: async (owner) => {
+        expect(owner).toEqual({ workspaceId });
+        return ownRules;
+      },
       readers: {
         viewerFor: (caller) => viewerFor(deps.authorization, caller),
         dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
@@ -640,7 +646,9 @@ describe("an agent's memory refusals over the real policy and store", () => {
       })),
     ).toEqual({ document_id: mine, revision: 2 });
     const key = generateKeyPairSync("ed25519").privateKey;
+    ownRules = companyRules({ name: "own", regex: /staff-\d+/g });
     for (const [body, reason_code] of [
+      ["- staff-17\n", "secret"],
       [key.export({ type: "pkcs8", format: "pem" }).toString(), "secret"],
       ["", "size"],
     ] as const) {
