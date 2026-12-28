@@ -451,6 +451,7 @@ integration("API checkpoint composition on LocalStack and PostgreSQL", () => {
       manifest_ref: mintedRef(sessionId, 1, claimed.attempt_id),
       checkpoint_workspace_limit_bytes: 10_737_418_240,
       leave_out_remote: true,
+      takes_cause: true,
     });
 
     const runtime = {
