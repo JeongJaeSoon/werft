@@ -1674,10 +1674,7 @@ const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-const foldTalk = wireTalkFolding(
-  { ...judging, ...slackLookups.postTexts },
-  judgeEgressUrl,
-);
+const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackLookups,
   ...slackLookups.postTexts,
@@ -1702,7 +1699,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore, foldTalk),
+  ...turnHandOut(db, conversationCallStore, fold),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });

@@ -57,10 +57,8 @@ type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];
  */
 export function wireTalkFolding(
   deps: Omit<ExecutorDeps, "egressUrl" | "logger"> &
-    Parameters<typeof activeM1Release>[0] & {
-      logger: StructuredLogger;
-      postTexts: ThreadPostTexts;
-    },
+    Parameters<typeof activeM1Release>[0] & { logger: StructuredLogger },
+  { postTexts }: { postTexts: ThreadPostTexts },
   egressUrl: string | null,
 ): (topicId: ConversationTopicId) => void {
   const { logger } = deps;
@@ -68,7 +66,7 @@ export function wireTalkFolding(
   return foldingBeside(
     createTalkFolder({
       store: createPostgresTalkFoldStore(deps.db),
-      postTexts: deps.postTexts,
+      postTexts,
       release: activeM1Release(deps),
       executor: wireConversationCallExecutor({ ...deps, egressUrl }),
     }),

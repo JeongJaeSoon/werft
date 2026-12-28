@@ -371,8 +371,7 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
-        // As a fork that never was, to someone who no longer sees its source,
-        // or who would show others one that stays its person's.
+        // As a fork that never was, to one who may not see or show its source.
         if (
           forkSource !== undefined &&
           ((forkSource.staysPrivate && input.shareScope !== "private") ||
