@@ -8,6 +8,7 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import { EventPublisher } from "./event-publisher.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
@@ -42,6 +43,7 @@ function publisher(
     },
     scrubber,
     scope: () => ({ ...scope, turn_id: turnId }),
+    eventCodec: () => installedRuntimes[0]?.eventCodec,
     retryDelayMs: 1,
   });
   return { batches, publisher: instance };

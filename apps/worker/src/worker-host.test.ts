@@ -26,6 +26,7 @@ import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -144,6 +145,7 @@ function harness(
   };
   const host = new WorkerHost({
     checkpoints: overrides.checkpoints ?? unwiredCheckpoints,
+    eventCodecFor: () => installedRuntimes[0]?.eventCodec,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     logger: overrides.logger ?? silent,

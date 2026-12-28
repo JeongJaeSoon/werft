@@ -1,4 +1,5 @@
-import type { WorkerEvent } from "@werft-ai/contracts";
+import { eventText, type WorkerEvent } from "@werft-ai/contracts";
+import type { EventCodec } from "@werft-ai/runtime-core";
 
 /** Longer than any id or name an event is read by. */
 const LEAST_KEPT_BYTES = 256;
@@ -11,20 +12,22 @@ export const jsonBytes = (value: unknown): number =>
  * readers join again (`continues`): nothing of an answer is left out. As for
  * `fittedEvent`, only once its secrets are masked.
  */
-export function answerParts(event: WorkerEvent, maxBytes: number) {
+export function answerParts(
+  event: WorkerEvent,
+  maxBytes: number,
+  codec: EventCodec | undefined,
+): WorkerEvent[] {
   if (event.event !== "assistant" || jsonBytes(event) <= maxBytes) {
     return [event];
   }
-  const message = event.data.message as { content?: unknown } | undefined;
-  const [block] = Array.isArray(message?.content) ? message.content : [];
-  if (block?.type !== "text" || typeof block.text !== "string") return [event];
+  const answer = eventText(codec?.withNeutralFields(event).data);
+  if (answer === null) return [event];
   const { masked_secrets, ...rest } = event;
   const part = (text: string, first: boolean): WorkerEvent => ({
     ...rest,
     ...(first && masked_secrets !== undefined ? { masked_secrets } : {}),
     data: {
-      ...event.data,
-      message: { ...message, content: [{ ...block, text }] },
+      ...(saying(event.data, answer, text) as typeof event.data),
       ...(first ? {} : { continues: true as const }),
     },
   });
@@ -32,12 +35,27 @@ export function answerParts(event: WorkerEvent, maxBytes: number) {
   // Too much beside the text to be cut into parts.
   if (room < LEAST_KEPT_BYTES) return [event];
   const parts: WorkerEvent[] = [];
-  for (let left: string = block.text; left !== ""; ) {
+  for (let left = answer; left !== ""; ) {
     const text = left.slice(0, startWithin(left, room));
     parts.push(part(text, parts.length === 0));
     left = left.slice(text.length);
   }
   return parts;
+}
+
+/** `value` with `text` in place of `answer`, wherever the engine's event has it. */
+function saying(value: unknown, answer: string, text: string): unknown {
+  if (value === answer) return text;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => saying(item, answer, text));
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      saying(item, answer, text),
+    ]),
+  );
 }
 
 /** How much of `text` one part of `room` bytes takes. */

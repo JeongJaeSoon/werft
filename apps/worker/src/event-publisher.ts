@@ -7,7 +7,11 @@ import {
   type WorkerScope,
   workerEventSchema,
 } from "@werft-ai/contracts";
-import { isRetryable, type WorkerGatewayClient } from "@werft-ai/runtime-core";
+import {
+  type EventCodec,
+  isRetryable,
+  type WorkerGatewayClient,
+} from "@werft-ai/runtime-core";
 
 import { answerParts, fittedEvent, jsonBytes } from "./event-size.ts";
 import type { SecretScrubber } from "./secret-scrubber.ts";
@@ -26,6 +30,8 @@ export type EventPublisherOptions = {
   scrubber: Pick<SecretScrubber, "forReader">;
   /** The fence as it stands now; the turn id moves with the turn loop. */
   scope: () => WorkerScope;
+  /** Tells an answer's text; without it an answer too large to send is cut. */
+  eventCodec?: () => EventCodec | undefined;
   /**
    * Told the moment a write is refused for good, so the host stops the engine
    * then instead of at the end of the turn — an owner-loss refusal especially.
@@ -68,6 +74,7 @@ export class EventPublisher {
   private readonly gateway: Pick<WorkerGatewayClient, "appendEvents">;
   private readonly scrubber: Pick<SecretScrubber, "forReader">;
   private readonly scope: () => WorkerScope;
+  private readonly eventCodec: () => EventCodec | undefined;
   private readonly onFailed: (error: unknown) => void;
   private readonly onAuditsDropped: (count: number) => void;
   private readonly maxBatchSize: number;
@@ -92,6 +99,7 @@ export class EventPublisher {
     this.gateway = options.gateway;
     this.scrubber = options.scrubber;
     this.scope = options.scope;
+    this.eventCodec = options.eventCodec ?? (() => undefined);
     this.onFailed = options.onFailed ?? (() => {});
     this.onAuditsDropped = options.onAuditsDropped ?? (() => {});
     this.maxBatchSize = options.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE;
@@ -133,7 +141,11 @@ export class EventPublisher {
       });
       // Masked before it is cut: half a value would not be found.
       const masked = this.scrubber.forReader(whole);
-      for (const part of answerParts(masked, EVENTS_MAX_BYTES)) {
+      for (const part of answerParts(
+        masked,
+        EVENTS_MAX_BYTES,
+        this.eventCodec(),
+      )) {
         const fitted = fittedEvent(
           { ...part, source_sequence: this.nextSequence },
           EVENTS_MAX_BYTES,
