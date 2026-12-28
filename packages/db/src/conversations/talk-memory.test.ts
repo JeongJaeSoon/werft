@@ -234,6 +234,27 @@ describe("what a run of a DM's talk that starts anew is told", () => {
     }
   });
 
+  test("[보안] a thread whose work's memory is not known is named, without its result", async () => {
+    const dm = await world.person();
+    const work = dmWork(db, world);
+    const { sessionId } = await work.askedFor(dm, "look into it");
+    await work.ended(sessionId, 1, "what it came to");
+    await client.query("UPDATE sessions SET title = $2 WHERE id = $1", [
+      sessionId,
+      "the look into it",
+    ]);
+    const now = await dm.writeOnWeb("how is it going?");
+    const known = await told(dm, now.receipt.topicId, now.turnId);
+    expect(known).toContain("what it came to");
+    await client.query(
+      "UPDATE turns SET memory_folder_ids = NULL WHERE session_id = $1",
+      [sessionId],
+    );
+    const text = await told(dm, now.receipt.topicId, now.turnId);
+    expect(text).toContain("the look into it");
+    expect(text).not.toContain("what it came to");
+  });
+
   test("the notes in place of the messages they are of", async () => {
     const dm = await world.person();
     const { topicId } = await onWeb(dm, "the long story", "I see.");

@@ -187,7 +187,10 @@ export function dmWork(db: Database, world: World) {
       };
     },
 
-    /** The work's turn came to its end, with `result` as its answer. */
+    /**
+     * The work's turn came to its end, with `result` as its answer. It was
+     * handed no folder of memory.
+     */
     async ended(
       sessionId: string,
       turn: number,
@@ -196,7 +199,7 @@ export function dmWork(db: Database, world: World) {
     ) {
       await db.execute(sql`
         UPDATE turns SET status = ${status}, started_at = now(),
-          ended_at = now(),
+          ended_at = now(), memory_folder_ids = '{}',
           result_json = ${JSON.stringify(result === null ? {} : { result })}::jsonb
         WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
       await db.execute(sql`

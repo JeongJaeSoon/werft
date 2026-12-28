@@ -144,6 +144,23 @@ export async function webTaskDrafted(
   };
 }
 
+/** The draft its person's DM shows; the first one written stands. */
+export async function recordTaskDraft(
+  tx: Database,
+  turnId: ConversationTurnId,
+  draft: {
+    readonly body: string;
+    readonly repository: string | null;
+    readonly sources: StoredSourceSet;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO web_task_drafts (turn_id, body, repository, sources)
+    VALUES (${turnId}::uuid, ${draft.body}, ${draft.repository},
+      ${JSON.stringify(draft.sources)}::jsonb)
+    ON CONFLICT (turn_id) DO NOTHING`);
+}
+
 /**
  * `WebTaskStore.readsItsMemory`, the one place it is judged: the folders whose
  * files those turns, and the DM's sessions they are told of, were handed must
