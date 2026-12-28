@@ -265,8 +265,39 @@ export const conversationTopics = pgTable(
       .defaultNow(),
     /** Since when `!mute` keeps the agent's answers out of its thread; null: they go. */
     mutedAt: timestamp("muted_at", { withTimezone: true }),
+    /**
+     * The conversation's own continuing talk, which every message written
+     * outside a thread is in. A conversation has one at a time; every other
+     * topic is a thread. In Slack it is the DM itself: a team and a channel,
+     * and no thread.
+     */
+    floor: boolean().notNull().default(false),
+    /** When Slack last showed the talk to be in that channel. */
+    slackPlacedAt: timestamp("slack_placed_at", { withTimezone: true }),
+    /**
+     * The session that is the work of a thread opened from the talk, in Slack
+     * or not; the turn that opened it is the talk's. Null in any other topic.
+     */
+    sessionId: uuid("session_id").$type<SessionId>(),
+    /** Until when one pass sums the talk up, so that no other does. */
+    summaryHeldUntil: timestamp("summary_held_until", { withTimezone: true }),
   },
   (table) => [
+    uniqueIndex("conversation_topics_floor_uniq")
+      .on(table.conversationId)
+      .where(sql`${table.floor}`),
+    uniqueIndex("conversation_topics_session_uniq")
+      .on(table.sessionId)
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    foreignKey({
+      name: "conversation_topics_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("set null"),
+    check(
+      "conversation_topics_floor_check",
+      sql`(NOT ${table.floor} OR (${table.slackThreadTs} IS NULL AND ${table.sessionId} IS NULL)) AND (${table.slackPlacedAt} IS NOT NULL) = (${table.floor} AND ${table.slackChannelId} IS NOT NULL)`,
+    ),
     foreignKey({
       name: "conversation_topics_conversation_fk",
       columns: [
@@ -307,7 +338,7 @@ export const conversationTopics = pgTable(
     // A NULL operand makes "~" NULL, which a CHECK passes; hence IS NOT NULL.
     check(
       "conversation_topics_slack_check",
-      sql`(${table.slackTeamId} IS NULL AND ${table.slackChannelId} IS NULL AND ${table.slackThreadTs} IS NULL) OR (${table.slackTeamId} IS NOT NULL AND ${table.slackChannelId} IS NOT NULL AND ${table.slackThreadTs} IS NOT NULL AND ${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
+      sql`(${table.slackTeamId} IS NULL AND ${table.slackChannelId} IS NULL AND ${table.slackThreadTs} IS NULL) OR (${table.slackTeamId} IS NOT NULL AND ${table.slackChannelId} IS NOT NULL AND (${table.floor} OR ${table.slackThreadTs} IS NOT NULL) AND ${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND (${table.slackThreadTs} IS NULL OR ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'))`,
     ),
   ],
 );

@@ -42,6 +42,16 @@ export type ChannelSummaryLineId = z.infer<typeof channelSummaryLineIdSchema>;
 /** Most characters one channel summary line holds; the DB checks the same. */
 export const CHANNEL_SUMMARY_LINE_TEXT_MAX = 2000;
 
+/** One stretch of a continuing talk, summed up. */
+export const topicSummaryIdSchema = z.uuid().brand<"TopicSummaryId">();
+export type TopicSummaryId = z.infer<typeof topicSummaryIdSchema>;
+/** Most characters one stretch's summary holds; the DB checks the same. */
+export const TOPIC_SUMMARY_TEXT_MAX = 6000;
+
+/** Who sent a message of a continuing talk to a thread. */
+export const MESSAGE_THREAD_PLACER_VALUES = ["agent", "person"] as const;
+export type MessageThreadPlacer = (typeof MESSAGE_THREAD_PLACER_VALUES)[number];
+
 /**
  * The key a web client gives an input so a retry finds it again: unique per
  * agent and person, with no expiry. The DB checks the same pattern.

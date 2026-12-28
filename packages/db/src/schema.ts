@@ -10,6 +10,7 @@ export * from "./checkpoints/schema.ts";
 export * from "./conversations/schema.ts";
 export * from "./conversations/schema-follow-ups.ts";
 export * from "./conversations/schema-hidden-conversations.ts";
+export * from "./conversations/schema-message-threads.ts";
 export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./conversations/schema-task-proposal-skips.ts";
 export * from "./conversations/schema-task-proposals.ts";

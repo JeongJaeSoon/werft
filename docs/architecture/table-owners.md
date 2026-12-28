@@ -73,7 +73,10 @@
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
-| `conversation_topics` | `conversations` | Wache |
+| `conversation_message_threads` | `conversations` | Wache. 이어지는 대화에 쓴 말 하나가 어느 스레드로 갔는지. 그 스레드가 하고 있는 일인지는 보지 않는다. 옮긴 말은 떠난 스레드의 줄에 때가 남는다. 글은 없다 |
+| `conversation_topic_summaries` | `conversations` | Wache. 이어지는 대화의 한 토막을 에이전트의 말로 줄인 글. 그 대화의 턴에만 준다 |
+| `conversation_topic_summary_sources` | `conversations` | Wache. 요약 한 토막이 어느 말과 어느 Slack 글에서 나왔는지. 그 글이 지워지면 토막을 지운다 |
+| `conversation_topics` | `conversations` | Wache. `floor`인 줄은 대화마다 하나인 이어지는 대화이고, 나머지는 스레드이다 |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
