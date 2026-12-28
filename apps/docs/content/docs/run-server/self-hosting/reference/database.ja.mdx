@@ -112,7 +112,7 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 | `statement_timeout` | 10秒 | 300秒 | サーバーがSQLを取り消します。ロック待ちも含みます |
 | 応答読み取り（`query_timeout`） | 20秒 | 330秒 | 応答しないソケットをクライアントが破棄します |
 | `idle_in_transaction_session_timeout` | 30秒 | 30秒 | transactionを開いたまま30秒SQLを送らない接続を切り、保持ロックも解放します |
-| `application_name` | `werft:<role>` | `werft:migrate` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあればその値を使います |
+| `application_name` | `werft:<role>+moved-calls` | `werft:migrate+moved-calls` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあれば、`werft:<role>`の代わりにその値を使います。末尾の`+moved-calls`は、[bucketへ移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)を読めるリリースの印です。このページのほかの箇所では印を省いて書きます。LISTEN接続には、通知が届くことを確かめた後に印を付けます |
 
 プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、順番を待ちます。列は、すでに動いている作業を終わらせるリクエスト（`finishing`）、人が待っているリクエスト（`person`）、その他（`other`）の順に通し、同じ等級の中では来た順に通します。`other` のリクエストが5秒を超えて待つと `person` の等級に上がり、その等級の中では最初に来た時刻の順に並びます。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を、`line_rank` にそのリクエストの等級を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
 
