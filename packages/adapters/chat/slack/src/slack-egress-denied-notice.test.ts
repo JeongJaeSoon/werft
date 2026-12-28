@@ -74,7 +74,7 @@ test("[보안] a channel's thread never has the addresses, the row for whoever a
 });
 
 const ACCESS =
-  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=connect#con-addr";
+  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=network#con-log";
 
 test("a turn the egress refused addresses in says so under its answer, and which to whoever asked, once, with the agent's access page, in the thread's language", async () => {
   expect(
@@ -157,9 +157,9 @@ test("where someone outside the company may read it, the line names no address a
   expect(JSON.stringify(said)).not.toContain("db.internal.example");
   expect(said.filter(({ kind }) => kind === "notice")).toEqual(
     [
-      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
-      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
+      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
+      "Some outside addresses were blocked. An agent admin can see them in the console under Access log.",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     ].map((text) => ({ kind: "notice", text })),
   );
 });

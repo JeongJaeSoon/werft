@@ -252,7 +252,7 @@ describe("a line to an agent's admin", () => {
     expect(blocks).toContain('"action_id":"docker.block"');
     expect(blocks).toContain(`"value":"{\\"a\\":\\"${agentId}\\"}"`);
     expect(blocks).toContain(
-      `https://console.example/agents/${agentId}?tab=settings`,
+      `https://console.example/agents/${agentId}?tab=runtime`,
     );
   });
 

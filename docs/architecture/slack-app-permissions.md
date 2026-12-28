@@ -41,7 +41,7 @@
 - 기능을 꺼도 이미 받은 권한은 돌려주지 않습니다. 묻는 권한보다 많이 가진 앱은 승인이 필요하지 않습니다.
 - 기능은 허락된 권한이 모두 있을 때만 켜집니다(`slackAppCan`, SQL에서는 `slackAppCanSql`). 앱 설정에 권한을 적은 것만으로는 켜지지 않습니다.
 
-콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
+콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 쪽은 모두 `missingSlackFeatures`의 답을 씁니다.
 
 워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write` 하나만 묻고, `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. `chat:write.customize`까지 허락받은 설치는 그대로 쓰고 다시 승인받지 않습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
 

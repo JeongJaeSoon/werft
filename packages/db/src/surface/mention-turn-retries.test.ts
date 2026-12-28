@@ -662,7 +662,7 @@ test("the budget page's link is in the line of a workspace admin who reads it al
   };
 
   expect(await linkOf(false, "owner")).toBe(
-    `https://console.example/agents/${AGENT}?tab=settings`,
+    `https://console.example/agents/${AGENT}?tab=budget`,
   );
   expect(await linkOf(false, "member")).toBeNull();
   // The used-up line of a channel thread is read by others too.
@@ -670,7 +670,7 @@ test("the budget page's link is in the line of a workspace admin who reads it al
   // In a DM the admin reads it alone.
   await client.query("UPDATE conversation_topics SET slack_channel_id = 'D1'");
   expect(await linkOf(true, "owner")).toBe(
-    `https://console.example/agents/${AGENT}?tab=settings`,
+    `https://console.example/agents/${AGENT}?tab=budget`,
   );
   expect(await linkOf(true, "member")).toBeNull();
 });

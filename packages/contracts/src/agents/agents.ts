@@ -530,7 +530,7 @@ export const agentSummarySchema = z
         "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
     }),
     /**
-     * The first thing the agent's Slack tab asks a person to do, or null
+     * The first thing the agent's Slack page asks a person to do, or null
      * when it asks nothing (no app, or one that is set up). Not installed:
      * the app was made but never installed, or its bot was disconnected or
      * uninstalled. Installed, in order: Slack has not checked the events

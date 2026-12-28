@@ -27,13 +27,13 @@ const ownAccountsUrl = (consoleOrigin: string | null) =>
     ? undefined
     : new URL("/account#linked-accounts", consoleOrigin).toString();
 
-// The agent's connections tab, where its admin sees blocked addresses and
-// asks for them.
+// The agent's access log, where its admin sees blocked addresses and asks for
+// them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
   consoleOrigin === null
     ? undefined
     : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=connect#con-addr`,
+        `/agents/${encodeURIComponent(agentId)}?tab=network#con-log`,
         consoleOrigin,
       ).toString();
 

@@ -441,7 +441,7 @@ test("a failed turn no budget account refused keeps its notice", async () => {
 });
 
 test("the budget page's link is given to a workspace admin alone, on a line no one else reads", async () => {
-  const page = "https://console.example/agents/agent-1?tab=settings";
+  const page = "https://console.example/agents/agent-1?tab=budget";
   const reader = (role: "owner" | "agent_manager" | "member") => ({
     role,
     owners: ["Admin"],

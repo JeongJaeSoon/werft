@@ -166,7 +166,7 @@ export const agentBudgetUrl = (
 ): string | undefined =>
   consoleOrigin === null
     ? undefined
-    : `${consoleOrigin}/agents/${agentId}?tab=settings`;
+    : `${consoleOrigin}/agents/${agentId}?tab=budget`;
 
 /**
  * What the person who called an agent with a budget of 0 is told; `null` is
