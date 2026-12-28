@@ -235,7 +235,12 @@ import {
   createPostgresSlackThreadStatusStore,
   touchSlackThreadStatus,
 } from "./slack-thread-status.ts";
-import { rowStands } from "./standing-rows.ts";
+import {
+  rowStands,
+  saysAnew,
+  saysForGood,
+  standingReadsOf,
+} from "./standing-rows.ts";
 
 const t = slackOutbox;
 
@@ -385,7 +390,10 @@ const CHOICES = sql.raw(
   "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
 );
 
-const SHOWS_CHOICE = sql`coalesce(o.settle_rendered, 'open') IN ${CHOICES}`;
+// The post still waits on its thing, a notice said anew (`saidMark`) too.
+const showsChoice = (rendered: SQL) =>
+  sql`(coalesce(${rendered}, 'open') IN ${CHOICES} OR ${rendered} LIKE 'said:%')`;
+const SHOWS_CHOICE = showsChoice(sql`o.settle_rendered`);
 
 const cardFenced = (fence: SurfaceCardFence) =>
   sql`id = ${fence.id} AND settle_claim_token = ${fence.claimToken}`;
@@ -397,7 +405,7 @@ const CARD_RELEASED = sql`
 // What a drawn card leaves the row: open or reject-only waits for the next
 // change, an end state is final.
 const settledAs = (rendered: SQL) =>
-  sql`CASE WHEN coalesce(${rendered}, 'open') IN ${CHOICES} THEN NULL ELSE 'settled' END`;
+  sql`CASE WHEN ${showsChoice(rendered)} THEN NULL ELSE 'settled' END`;
 
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
@@ -423,9 +431,15 @@ function createPostgresSlackCardSettleStore(
 
   return {
     async markDue() {
+      // Off the index of what is still up, so no pass reads them again.
+      await db.execute(sql`
+        UPDATE slack_outbox SET settle_state = 'settled' WHERE id IN (
+          SELECT o.id FROM slack_outbox o
+          WHERE ${SENT_CARD} AND o.settle_state IS NULL AND ${saysForGood}
+          LIMIT 1000)`);
       const cards = await markDueWhere(
-        sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND (NOT ${rowStands(db, "o")} OR ${stopUntold})`,
+        sql`o.settle_state IS NULL AND ${SHOWS_CHOICE} AND NOT ${saysForGood}
+          AND (NOT ${rowStands(db, "o")} OR ${stopUntold} OR ${saysAnew})`,
       );
       return cards + (await markFeetDue(db));
     },
@@ -504,7 +518,7 @@ function createPostgresSlackCardSettleStore(
           ) pick
           WHERE st.id = pick.id
           RETURNING st.id, st.settle_claim_token, st.workspace_id, st.slack_app_id,
-            st.session_id, st.channel_id, st.slack_ts, st.kind = 'reply' AS reply,
+            st.session_id, st.channel_id, st.slack_ts, st.kind, st.slack_user_id,
             json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
@@ -525,7 +539,8 @@ function createPostgresSlackCardSettleStore(
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
           rendered: (row.settle_rendered as SurfaceCardRendered | null) ?? null,
-          reply: Boolean(row.reply),
+          kind: row.kind as SurfaceCardClaim["kind"],
+          surfaceUserId: (row.slack_user_id as string | null) ?? null,
           uncertainRev: Number(row.settle_uncertain_rev),
           uncertain: Boolean(row.uncertain),
           inherited: Boolean(row.inherited),
@@ -574,14 +589,7 @@ function createPostgresSlackCardSettleStore(
       });
     },
 
-    async turnWaits(claim) {
-      const [row] = await rowsOf<Raw>(
-        await db.execute(sql`SELECT ${rowStands(db, "o")} AS waits
-          FROM slack_outbox o WHERE o.id = ${claim.id}`),
-      );
-      return Boolean(row?.waits);
-    },
-
+    ...standingReadsOf(db),
     ...cardReadsOf(db),
 
     async beginSend(fence, minLeaseLeftMs) {

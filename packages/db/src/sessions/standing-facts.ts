@@ -29,6 +29,17 @@ export const laterTurnBegan = (
     AND CASE WHEN ${turn} IS NULL THEN lt.started_at > ${at}
       ELSE lt.sequence > ${turn} END)`;
 
+/**
+ * Whether a turn after `turn` goes on from it, still queued or not, so that a
+ * [Continue] of it makes none (`continuedTurn`).
+ */
+export const goneOnFrom = (
+  session: Expression,
+  turn: Expression,
+) => sql`EXISTS (
+  SELECT 1 FROM turns gt WHERE gt.session_id = ${session}
+    AND gt.sequence > ${turn} AND gt.status <> 'cancelled')`;
+
 /** Whether the work of `session` was saved after `at`. */
 export const sessionSavedAfter = (session: Expression, at: Expression) =>
   sql`EXISTS (

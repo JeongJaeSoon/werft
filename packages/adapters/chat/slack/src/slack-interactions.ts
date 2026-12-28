@@ -353,9 +353,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   /**
    * Redraws a card from its request as stored, in the language it was
    * posted in, so whoever pressed and whatever the message held, the
-   * settled card is the same. With the card store, the press marks the row
-   * due and runs the drain's writer on it now, under the same lease and
-   * fence; a lease it cannot take leaves the row to the next pass.
+   * settled card is the same. The press marks the row due and runs the
+   * drain's writer on it now, under the same lease and fence; a lease it
+   * cannot take leaves the row to the next pass.
    */
   async function settle(
     pressed: Pressed,
@@ -364,9 +364,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ) {
     try {
       const cards = deps.outbox.cards;
-      if (cards !== undefined) {
-        const only = { channelId: pressed.channelId, messageTs: ts };
-        if (!(await cards.markDueAt(only))) return;
+      const only = { channelId: pressed.channelId, messageTs: ts };
+      if (cards !== undefined && (await cards.markDueAt(only))) {
         await settleSlackCards({
           store: cards,
           slack: deps.slack,
@@ -383,30 +382,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
           only,
         });
-        return;
       }
-      const posted = await deps.outbox.promptCard({
-        sessionId: value.s,
-        requestId: value.r,
-        channelId: pressed.channelId,
-        messageTs: ts,
-      });
-      if (posted === null) {
-        deps.logger.warn("Slack card to update not found", {
-          agent_id: pressed.agentId,
-          session_id: value.s,
-          request_id: value.r,
-        });
-        return;
-      }
-      const guard = cardGuard(pressed, posted.conversationScope);
-      const card = await checkedAside(() => slackSettledCard(posted, guard));
-      if (card === null) return;
-      await deps.slack.updateMessage(pressed.botToken, {
-        channelId: pressed.channelId,
-        ts,
-        ...card,
-      });
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
         agent_id: pressed.agentId,
@@ -1203,36 +1179,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       await notice(pressed, went);
       return `refused:${went}`;
     }
-    try {
-      // The console is where a person links their Slack account, too.
-      const linkUrl = sessionUrl(new URL(deps.connectUrl).origin, value.s);
-      const redrawn = slackOwnershipLostNotice({
-        locale: pressed.locale,
-        sessionId: value.s,
-        turnId,
-        reason: value.o,
-        continued: true,
-        ...(linkUrl === undefined ? {} : { linkUrl }),
-      });
-      const label = slackWerftCardLabel(
-        await deps.outbox.aiLabelFor({
-          agentId: pressed.agentId,
-          sessionId: value.s,
-          turnId,
-        }),
-      );
-      await deps.slack.updateMessage(pressed.botToken, {
-        channelId: pressed.channelId,
-        ts,
-        text: redrawn.text + slackAiLabelSuffix(pressed.locale, label),
-        blocks: withSlackAiLabel(redrawn.blocks, pressed.locale, label),
-      });
-    } catch (error) {
-      deps.logger.warn("Slack notice update failed", {
-        agent_id: pressed.agentId,
-        error,
-      });
-    }
+    await settle(pressed, ts);
     return went;
   }
 

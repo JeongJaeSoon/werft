@@ -13,6 +13,8 @@ export type StandingFact =
    * session, its thread's work or conversation did.
    */
   | "later_turn"
+  /** A turn goes on from its own, or waits to: a [Continue] would make none. */
+  | "gone_on"
   /** Its session is not stopped, paused or held for a person any more. */
   | "session_goes_on"
   /** No request of its turn takes an answer. */
@@ -35,6 +37,10 @@ export type StandingFact =
   | "routine_on"
   /** Its routine is deleted or ended. */
   | "routine_over"
+  /** Its look back is done, stopped or let go. */
+  | "look_back_over"
+  /** Its channel does not answer to mentions alone any more. */
+  | "listen_changed"
   /** Its question about a person's account is answered or expired. */
   | "ask_over"
   /** Its channel's agent account is no longer paused for guests. */
@@ -59,6 +65,8 @@ const WORK = [
   ["session_over", "over"],
   ["later_turn", "went_on"],
 ] as const satisfies Rule;
+/** A cut-off turn's, with its [Continue]. */
+const CUT = [...WORK, ["gone_on", "went_on"]] as const satisfies Rule;
 const HELD = [
   ["session_over", "over"],
   ["session_goes_on", "went_on"],
@@ -79,10 +87,7 @@ const ROUTINE = [
   ["routine_over", "over"],
 ] as const satisfies Rule;
 const ASK = [["ask_over", "over"]] as const satisfies Rule;
-const CLEANUP = [
-  ["session_over", "over"],
-  ["cleanup_over", "went_on"],
-] as const satisfies Rule;
+const CLEANUP = [["cleanup_over", "over"]] as const satisfies Rule;
 const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
 
 /**
@@ -92,15 +97,15 @@ const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
  * here does not compile.
  */
 export const STANDING_RULES = {
-  workerGone: WORK,
-  ownershipLost: WORK,
-  storageUnavailable: WORK,
+  workerGone: CUT,
+  ownershipLost: CUT,
+  storageUnavailable: CUT,
   cutTurnRetrying: [
     ["session_over", "over"],
     ["thread_muted", "muted"],
     ["later_turn", "went_on"],
   ],
-  cutTurnGaveUp: WORK,
+  cutTurnGaveUp: CUT,
   cutRoutineOfGuest: WORK,
   cutRoutineUnconfirmed: WORK,
   startFresh: WORK,
@@ -168,8 +173,8 @@ export const STANDING_RULES = {
   hideAsk: ASK,
   "emoji.pick": ASK,
 
-  agentAccountGuestPaused: [["guest_pause_over", "went_on"]],
-  agentAccountGuestsLeftAdmin: [["guest_pause_over", "went_on"]],
+  agentAccountGuestPaused: [["guest_pause_over", "over"]],
+  agentAccountGuestsLeftAdmin: [["guest_pause_over", "over"]],
   channelSharedAdmin: [["channel_unshared", "over"]],
 
   routineLabel: RUN,
@@ -185,7 +190,9 @@ export const STANDING_RULES = {
   routineRunInterrupted: WORK,
   routineRunTokenMax: WORK,
   "schedule.resume_asked": ROUTINE,
-  "schedule.stop_asked": [["routine_over", "over"]],
+  "schedule.routine_stopped": ROUTINE,
+  "schedule.stop_asked": [["look_back_over", "over"]],
+  listenChanged: [["listen_changed", "over"]],
 
   "wait.armed": WAIT,
   "wait.held": [

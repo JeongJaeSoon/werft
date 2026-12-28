@@ -27,7 +27,7 @@ import {
 } from "./ports/mentions-waiting.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
-import { released } from "./slack-shared.ts";
+import { released, saidMark } from "./slack-shared.ts";
 import { WAIT_TOLD_KEY_PREFIX } from "./wait-notices.ts";
 
 /** The dedupe key prefix of the edit that ends a muted thread's progress message. */
@@ -187,7 +187,9 @@ export async function changeMentionLine(
     .update(t)
     .set({
       ...to,
-      settleState: sql`CASE WHEN ${t.status} = 'pending' AND ${t.claimToken} IS NULL THEN ${t.settleState} ELSE 'due' END`,
+      // What its post shows, or is about to.
+      settleRendered: sql`CASE WHEN ${t.status} = 'pending' AND ${t.claimToken} IS NULL THEN ${t.settleRendered}
+        ELSE coalesce(${t.settleRendered}, ${saidMark(sql.raw('"slack_outbox"'))}) END`,
     })
     .where(
       and(

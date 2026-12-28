@@ -381,6 +381,7 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export {
+  goneOnFrom,
   laterTurnBegan,
   sessionOver,
   sessionSavedAfter,

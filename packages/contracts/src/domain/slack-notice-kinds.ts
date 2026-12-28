@@ -307,7 +307,8 @@ export const SLACK_NOTICE_KINDS = {
   channelSharedAdmin: dm("turn", "stopped"),
   listenMentionOnly: part,
   listenUndo: part,
-  listenChanged: log("note"),
+  // It has an [Undo], so it says so once there is nothing to undo.
+  listenChanged: { ...log("note"), later: "result" },
   listenUndone: log("note"),
   listenUndoneAgentOff: log("note"),
   listenNoRight: own("not_done"),
@@ -376,7 +377,8 @@ export const SLACK_NOTICE_KINDS = {
   routineResumeUnavailable: own("not_done"),
   "schedule.resume_asked": turn("your_turn"),
   "schedule.stop_asked": turn("your_turn"),
-  "schedule.routine_stopped": log("stopped"),
+  // It has a [Turn back on].
+  "schedule.routine_stopped": { ...log("stopped"), later: "result" },
   "schedule.look_back": log("note"),
   followUpServerDown: log("not_done"),
   followUpCancelled: log("note"),
@@ -589,14 +591,12 @@ export type SlackNoticeName = {
 
 /** A notice that is up only while what it says still holds. */
 export type SlackStandingName = {
-  [N in SlackNoticeName]: Kinds[N] extends { kind: "turn" | "going" }
+  [N in SlackNoticeName]: Kinds[N] extends
+    | { kind: "turn" | "going" }
+    | { later: "result" }
     ? N
     : never;
 }[SlackNoticeName];
-
-export const slackNoticeStands = (
-  name: SlackNoticeName,
-): name is SlackStandingName => slackNoticeShown(name).later !== "stays";
 
 /** The words that are a notice of their own, not a part of one. */
 export type SlackNoticeMessage = Extract<SlackNoticeWord, SlackNoticeName>;

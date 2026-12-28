@@ -290,29 +290,33 @@ async function guardedRow(
   };
 }
 
-/** A sent reply as it is drawn again, with the line it should carry now. */
-export async function slackReplyAgain(
-  row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
+/** A sent post as it is drawn again, with the line it should carry now. */
+export async function slackPostAgain(
+  row: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
   foot: SurfaceOutboxBody["foot"] | null,
   aiLabel: SurfaceAiLabel | undefined,
-): Promise<{ text: string; blocks: unknown[] }> {
-  const guarded = await guardedRow({ ...row, kind: "reply" });
+): Promise<{ text: string; blocks: unknown[]; guard: SlackTextGuard }> {
+  const guarded = await guardedRow(row);
   const { foot: _, link_url, ...said } = guarded.body;
   const linked =
     foot?.link || link_url === undefined ? said : { ...said, link_url };
   const { shown, label, text } = guarded.words(
-    "reply",
+    row.kind,
     foot == null ? linked : { ...linked, foot },
     aiLabel,
   );
   const drawn = slackOutboxPresentation(
-    { kind: "reply", body: shown },
+    { kind: row.kind, body: shown },
     guarded.guard,
     label,
   );
-  return { text, blocks: drawn.kind === "blocks" ? drawn.blocks : [] };
+  return {
+    text,
+    blocks: drawn.kind === "blocks" ? drawn.blocks : [],
+    guard: guarded.guard,
+  };
 }
 
 export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {

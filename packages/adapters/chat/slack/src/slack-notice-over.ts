@@ -1,0 +1,149 @@
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+  type SlackNoticeMessage,
+  type SlackNoticeName,
+  slackClock,
+  slackNoticeShown,
+  slackWerftWord,
+} from "@werft-ai/contracts";
+import type {
+  SurfaceCardClaim,
+  SurfaceCardRendered,
+  SurfaceCardStanding,
+  SurfaceOutboxBody,
+} from "@werft-ai/platform";
+import { slackPostAgain } from "./outbox-delivery.ts";
+import { type SlackTextGuard, slackOutboxText } from "./slack-outbox-render.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
+
+const RUN_LINES = {
+  ended: "routineRunEnded",
+  stopped: "routineRunStopped",
+  failed: "routineRunFailed",
+  skipped: "routineRunSkipped",
+} as const satisfies Record<
+  NonNullable<SurfaceCardStanding["run"]>,
+  SlackNoticeMessage
+>;
+
+/** How the thing came out, and the notice its post is from then on, if other. */
+function resultOf(
+  body: SurfaceOutboxBody,
+  { standing, run }: SurfaceCardStanding,
+  at: number,
+): {
+  tells?: SlackNoticeName;
+  words: string | ((guard: SlackTextGuard) => string);
+} {
+  const { tells, over, locale = DEFAULT_USER_LOCALE } = body;
+  if (run !== undefined) {
+    const line = RUN_LINES[run];
+    return { tells: line, words: SLACK_NOTICE_MESSAGES[locale][line] };
+  }
+  if (over !== undefined) {
+    const { mention_user_ids = [] } = body;
+    return {
+      words: (guard) =>
+        slackOutboxText({ text: over, locale, mention_user_ids }, guard),
+    };
+  }
+  if (
+    standing === "went_on" &&
+    (body.resume_routine_id !== undefined ||
+      tells?.startsWith("routinePaused") === true)
+  ) {
+    // Whoever turned it on may not be in the channel, so they are not named.
+    const words = slackWerftWord(locale, "resumed", { at: slackClock(at) });
+    return { tells: "routineResumed", words };
+  }
+  if (tells === "listenChanged") {
+    return { words: slackWerftWord(locale, "changedAgain") };
+  }
+  return {
+    words: slackWerftWord(locale, standing === "went_on" ? "wentOn" : "over"),
+  };
+}
+
+const hasButtons = (block: unknown) =>
+  (block as { type?: unknown }).type === "actions";
+
+/**
+ * What the post of a notice that stands shows now, by the one standard
+ * (`SLACK_NOTICE_STANDARD`): as its row says while its thing holds; once it
+ * does not, a person's turn keeps its words and says how it came out where its
+ * buttons were, and a line on what was under way, or one its person alone was
+ * told, goes. A muted thread's line on progress says that it stopped.
+ */
+export async function slackNoticeNow(
+  claim: SurfaceCardClaim,
+  tells: SlackNoticeName,
+  now: SurfaceCardStanding,
+  at: number,
+): Promise<
+  | "keep"
+  | {
+      rendered: SurfaceCardRendered;
+      text: string;
+      blocks: unknown[];
+      whole: true;
+      removed?: true;
+    }
+> {
+  const { standing } = now;
+  if (standing === "up") {
+    // Drawn again only where it may show other words than its row's.
+    const says = `said:${tells}` as const;
+    const { rendered, uncertain, inherited } = claim;
+    if (!uncertain && !inherited && (rendered ?? says) === says) return "keep";
+    const { text, blocks } = await slackPostAgain(claim, null, claim.aiLabel);
+    return { rendered: says, text, blocks, whole: true };
+  }
+  if (standing === "muted") {
+    const { mentionMuted } =
+      SLACK_NOTICE_MESSAGES[claim.body.locale ?? DEFAULT_USER_LOCALE];
+    return {
+      rendered: "muted",
+      text: mentionMuted,
+      blocks: slackWerftSaid("mentionMuted", mentionMuted) ?? [],
+      whole: true,
+    };
+  }
+  const { later, to } = slackNoticeShown(tells);
+  if (later === "gone" || to === "one") {
+    return {
+      rendered: standing,
+      text: "",
+      blocks: [],
+      whole: true,
+      removed: true,
+    };
+  }
+  const result = resultOf(claim.body, now, at);
+  const { link_url: _, ...body } = claim.body;
+  const again = await slackPostAgain(
+    { ...claim, body: { ...body, tells: result.tells ?? tells } },
+    null,
+    claim.aiLabel,
+  );
+  const words =
+    typeof result.words === "string" ? result.words : result.words(again.guard);
+  const under = [slackContextLine(words)];
+  // No longer its thread's to read: how it came out, and no more.
+  if (claim.detached) {
+    return { rendered: standing, text: words, blocks: under, whole: true };
+  }
+  const said =
+    again.blocks.length === 0 ? slackTextSections(again.text) : again.blocks;
+  return {
+    rendered: standing,
+    text: `${again.text}\n${words}`,
+    // Too long for blocks, its text carries both.
+    blocks:
+      said === null
+        ? []
+        : [...said.filter((block) => !hasButtons(block)), ...under],
+    whole: true,
+  };
+}

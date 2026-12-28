@@ -1,11 +1,14 @@
 // Whether a notice in the outbox still holds: the rule of its name
 // (`STANDING_RULES`), asked of what is stored now. The one reading of it for a
 // row still to go and for one that is up.
-import type { SlackStandingName } from "@werft-ai/contracts";
+import type { SlackStandingName, TurnStatus } from "@werft-ai/contracts";
 import {
+  routineRunOutcome,
   STANDING_RULES,
   type Standing,
   type StandingFact,
+  type SurfaceCardSettleStore,
+  type SurfaceCardStanding,
   standingRule,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -18,16 +21,20 @@ import {
   answerableTurnAt,
   expression,
   firstAnswerableTurn,
+  goneOnFrom,
   laterTurnBegan,
+  routineTurnStatuses,
   sessionOver,
   sessionSavedAfter,
   sessionTakesWork,
   stillToStart,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { approvalRowHolds } from "./approval-wait-notices.ts";
 import { lineMuted } from "./muted-lines.ts";
 import { noWaitEnded } from "./slack-prompt-card.ts";
+import { saidMark } from "./slack-shared.ts";
 
 /** The name an outbox row goes by in the statement that reads it. */
 export type StandingAlias = "o" | "c" | '"slack_outbox"';
@@ -66,10 +73,8 @@ const routineOf = (row: SQL) => sql`coalesce(
   (${row}.body ->> 'resume_routine_id')::uuid,
   (SELECT rr.routine_id FROM routine_runs rr WHERE rr.id = ${idAt(row, 2)}))`;
 
-/** Each fact, of outbox row `row`. One a row cannot say of holds for none. */
-const FACTS = {
-  session_over: (_db, row) => sessionOver(expression(sql`${row}.session_id`)),
-  later_turn: (_db, row) => sql`CASE WHEN ${row}.session_id IS NOT NULL THEN
+/** Whether the work, or with no session the thread's talk, went on after it. */
+const laterTurn = (row: SQL) => sql`CASE WHEN ${row}.session_id IS NOT NULL THEN
     ${laterTurnBegan(
       expression(sql`${row}.session_id`),
       expression(turnOf(row)),
@@ -90,7 +95,14 @@ const FACTS = {
       WHERE tp.agent_id = ${row}.agent_id
         AND tp.slack_channel_id = ${row}.channel_id
         AND tp.slack_thread_ts = ${row}.thread_ts
-        AND tt.created_at > ${row}.created_at) END`,
+        AND tt.created_at > ${row}.created_at) END`;
+
+/** Each fact, of outbox row `row`. One a row cannot say of holds for none. */
+const FACTS = {
+  session_over: (_db, row) => sessionOver(expression(sql`${row}.session_id`)),
+  later_turn: (_db, row) => laterTurn(row),
+  gone_on: (_db, row) =>
+    goneOnFrom(expression(sql`${row}.session_id`), expression(turnOf(row))),
   session_goes_on: (_db, row) =>
     sessionTakesWork(expression(sql`${row}.session_id`)),
   request_settled: (db, row) =>
@@ -123,15 +135,24 @@ const FACTS = {
       expression(sql`${row}.session_id`),
       expression(sql`${row}.created_at`),
     ),
-  run_over: (_db, row) => sql`EXISTS (
+  run_over: (_db, row) => sql`NOT EXISTS (
     SELECT 1 FROM routine_runs rr
-    WHERE rr.id = ${idAt(row, 2)} AND rr.state <> 'open')`,
+    WHERE rr.id = ${idAt(row, 2)} AND rr.state = 'open')`,
   routine_on: (_db, row) => sql`EXISTS (
     SELECT 1 FROM routines r WHERE r.id = ${routineOf(row)} AND r.state = 'on')`,
   routine_over: (_db, row) => sql`EXISTS (
     SELECT 1 FROM routines r
     WHERE r.id = ${routineOf(row)} AND r.state IN ('ended', 'deleted'))`,
-  // An account's question by its own id; an emoji's by the ask it became.
+  look_back_over: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM conversation_follow_ups lb
+    WHERE lb.id = (${row}.body ->> 'stop_follow_up_id')::uuid
+      AND lb.ended_at IS NULL)`,
+  listen_changed: (_db, row) => sql`NOT EXISTS (
+    SELECT 1 FROM surface_bindings lb
+    WHERE lb.id = (${row}.body ->> 'binding_id')::uuid
+      AND lb.listen = 'mention')`,
+  // An account's question by its own id; an emoji's by the ask it became; one
+  // that a turn left as it ended by the next turn.
   ask_over: (_db, row) => sql`CASE
     WHEN ${row}.dedupe_key ~ '^(everyone:)?mcp_ask:' THEN EXISTS (
       SELECT 1 FROM mcp_account_asks ma
@@ -144,7 +165,8 @@ const FACTS = {
         AND ea.post_ts = split_part(${row}.dedupe_key, ':', 6)
         AND ea.ask = split_part(${row}.dedupe_key, ':', 7)
         AND ea.ts = split_part(${row}.dedupe_key, ':', 8))
-    ELSE false END`,
+    ELSE ${sessionOver(expression(sql`${row}.session_id`))}
+      OR ${laterTurn(row)} END`,
   guest_pause_over: (_db, row) => sql`NOT EXISTS (
     SELECT 1 FROM surface_bindings gb
     WHERE gb.id = CASE WHEN ${row}.kind = 'agent_admin_dm'
@@ -228,3 +250,70 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   ELSE ${standingOfRow(db, row)} = 'up' END
 )`;
 };
+
+// What a run's first line says, by its run's own turns.
+const runOfRow = (row: SQL) => sql`(
+  SELECT json_build_object('state', rr.state, 'reason', rr.reason,
+    'turns', ${routineTurnStatuses(
+      sql`rr.session_id`,
+      sql`rr.routine_id`,
+      sql`rr.turn_sequence`,
+    )})
+  FROM routine_runs rr
+  WHERE ${row}.dedupe_key LIKE 'routine-run:%' AND rr.id = ${idAt(row, 2)}
+    AND rr.state <> 'open')`;
+
+/** Whether sent row `o` was written again since its post was last drawn. */
+export const saysAnew = sql`(o.settle_rendered LIKE 'said:%'
+  AND o.settle_rendered <> ${saidMark(sql.raw("o"))})`;
+
+/** Whether sent row `o`'s post says what nothing ends: it is never redrawn. */
+export const saysForGood = sql`(o.kind NOT IN ('input_notice', 'task_proposal',
+    'routine_proposal', 'channel_introduction', 'look_around_proposal')
+  AND o.body ->> 'wait_id' IS NULL AND o.body ->> 'called' IS NULL
+  AND NOT ${standsForAWhile(sql.raw("o"))} AND NOT ${saysAnew})`;
+
+export const standingReadsOf = (
+  db: Database,
+): Pick<SurfaceCardSettleStore, "turnWaits" | "standing"> => ({
+  turnWaits: async (claim) =>
+    (await standingNow(db, claim.id)).standing === "up",
+  standing: (claim) => standingNow(db, claim.id),
+});
+
+/**
+ * How outbox row `id`'s thing stands, for its post's redraw: up exactly while
+ * `rowStands` says so. Of a row that is gone nothing waits.
+ */
+async function standingNow(
+  db: Database,
+  id: string,
+): Promise<SurfaceCardStanding> {
+  const o = sql.raw("o");
+  const [row] = rowsOf<{
+    stands: boolean;
+    standing: Standing;
+    run: {
+      state: Parameters<typeof routineRunOutcome>[0];
+      reason: string | null;
+      turns: TurnStatus[];
+    } | null;
+  }>(
+    await db.execute(sql`
+      SELECT ${rowStands(db, "o")} AS stands,
+        ${standingOfRow(db, o)} AS standing, ${runOfRow(o)} AS run
+      FROM slack_outbox o WHERE o.id = ${id}::uuid`),
+  );
+  if (row === undefined) return { standing: "over" };
+  if (row.stands) return { standing: "up" };
+  const standing = row.standing === "up" ? "over" : row.standing;
+  if (row.run === null) return { standing };
+  const { state, reason, turns } = row.run;
+  return {
+    standing,
+    run:
+      reason === "source_deleted"
+        ? "stopped"
+        : routineRunOutcome(state, turns.at(-1)),
+  };
+}
