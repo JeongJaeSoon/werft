@@ -87,6 +87,7 @@ const endOf = async (id: string) =>
 /** The tools the API answers the woken turn with. */
 const toolsOf = () =>
   wireConversationReads({
+    status: { version: "test" },
     db: w.db,
     catalog: w.catalog,
     store: createPostgresConversationReadToolStore(w.db),
