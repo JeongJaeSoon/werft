@@ -391,7 +391,7 @@ describe("the Werft app in the Slack settings", () => {
         api.calls.filter((call) => call.method === "DELETE").length;
       const dialog = within(await screen.findByRole("dialog"));
       expect(deletes()).toBe(0);
-      await user.click(dialog.getByRole("button", { name: "해제" }));
+      await user.click(dialog.getByRole("button", { name: "연결 해제" }));
       expect(await screen.findByText(said)).toBeTruthy();
       expect(deletes()).toBe(1);
       expect(await (await section()).findByText("설치 전")).toBeTruthy();

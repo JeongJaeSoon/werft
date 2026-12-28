@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ErrorComponentProps,
   Link,
@@ -81,6 +81,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import { routineRunsQuery } from "./agent-detail/routines.tsx";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -202,6 +203,7 @@ function LocaleSwitch() {
 
 // The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
+const ROUTINE_PATH = /^\/agents\/([^/]+)\/routines\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
   const me = useMe();
@@ -328,6 +330,8 @@ interface PhoneHead {
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
   readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
+  /** Leads back to this agent's routines instead. */
+  readonly routinesOf?: string;
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -360,8 +364,18 @@ function usePhoneHead(
     ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
     enabled: false,
   });
+  const [, routinesOf, routineId] = ROUTINE_PATH.exec(pathname) ?? [];
+  const routine = useInfiniteQuery({
+    ...routineRunsQuery(client, routineId ?? ""),
+    enabled: false,
+  });
   if (managed.data && !managed.isError)
     return { title: managed.data.agent.name, own: true, back: "/agents" };
+  if (managedId === "new")
+    return { title: t("agents.newTitle"), own: true, back: "/agents" };
+  const routineName = routine.data?.pages[0]?.routine.name;
+  if (routinesOf && routineName && !routine.isError)
+    return { title: routineName, own: true, routinesOf };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that
@@ -449,17 +463,24 @@ function ShellPhoneHeader({
   readonly slotRef: (element: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
+  const to = head.routinesOf
+    ? ({
+        to: "/agents/$id",
+        params: { id: head.routinesOf },
+        search: { tab: "routines" },
+      } as const)
+    : head.back && { to: head.back };
   return (
     <PhoneHeader
       back={
-        head.back ? (
+        to ? (
           <PhoneHeaderButton
             asChild={true}
             aria-label={t("shell.back")}
             title={t("shell.back")}
           >
             {/* The list above is not the page shown. */}
-            <Link to={head.back} activeOptions={{ exact: true }}>
+            <Link {...to} activeOptions={{ exact: true }}>
               <ChevronLeft aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>

@@ -476,7 +476,7 @@ describe("팀 화면", () => {
     expect(row.textContent).toContain("결제팀");
     // The tab carries no form of its own.
     expect(screen.queryByLabelText("팀 이름")).toBeNull();
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -755,7 +755,7 @@ describe("팀 화면", () => {
       1,
     );
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
   });
 
   test("어드민의 팀 상세에도 월 예산 한도 구역이 없고 팀 예산을 묻지 않는다", async () => {

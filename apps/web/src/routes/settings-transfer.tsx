@@ -359,6 +359,7 @@ function ExportSection() {
       <div className="flex flex-wrap items-center gap-3 border-t pt-4">
         <Button
           type="button"
+          className="max-md:w-full"
           aria-disabled={download.isPending || undefined}
           onClick={() => {
             if (!download.isPending) download.mutate();

@@ -87,8 +87,9 @@ import {
   makerName,
   placeText,
   type Routine,
-  RUN_PAGE_SIZE,
+  type RoutineDetail,
   routineRefusal,
+  routineRunsQuery,
   routinesKey,
   runsKey,
   StateText,
@@ -100,11 +101,8 @@ import { useSlackBindings } from "./slack/queries.ts";
 import { SECTION } from "./slack/shared.ts";
 import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
-type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
 type Act = "pause" | "resume" | "delete" | "run";
-
-const OPEN_RUN_REFETCH_MS = 5_000;
 
 const RUN_STATE = {
   open: { label: "agent.routines.run.state.open", dot: "run" },
@@ -174,29 +172,7 @@ function RoutinePage({
   const { t } = useI18n();
   const { client } = useWerft();
   const agent = useQuery(agentQuery(client, agentId));
-  const pages = useInfiniteQuery({
-    queryKey: runsKey(client, routineId),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/routines/{id}", {
-          params: {
-            path: { id: routineId },
-            query: {
-              limit: RUN_PAGE_SIZE,
-              ...(pageParam ? { cursor: pageParam } : {}),
-            },
-          },
-        }),
-      ) as Promise<RoutineDetail>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    // A run started here gets its session, and ends, while the page is open.
-    refetchInterval: (query) =>
-      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
-        ? OPEN_RUN_REFETCH_MS
-        : false,
-    retry: false,
-  });
+  const pages = useInfiniteQuery(routineRunsQuery(client, routineId));
   const first = pages.data?.pages[0]?.routine;
   const gone = (error: unknown) =>
     isApiError(error, "NOT_FOUND") || isApiError(error, "FORBIDDEN");

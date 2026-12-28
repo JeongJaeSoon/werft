@@ -206,7 +206,6 @@ export const slackJa = {
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
   "slack.channels": "チャンネル",
-  "slack.sectionNav": "Slack セクション",
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",

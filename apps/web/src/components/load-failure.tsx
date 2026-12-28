@@ -1,15 +1,12 @@
 import { ApiError } from "@werft-ai/client";
-import {
-  ApiErrorState,
-  ERROR_GUIDANCE,
-  guidanceFor,
-} from "@werft-ai/react/components";
+import { ERROR_GUIDANCE, guidanceFor } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
   AlertDescription,
   AlertTitle,
   Button,
+  ErrorState,
 } from "@werft-ai/ui";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -27,10 +24,10 @@ export function failedRead(read: {
 }
 
 /**
- * A read that failed, with a button that asks again. A first read shows
- * `ApiErrorState` in the reader's language; a read that failed while an
- * earlier answer is still on screen (`kept`) is an alert above it. A 403 is
- * not this; each screen says who may see it instead.
+ * A read that failed: what to do about it, never the API's error code, with a
+ * button that asks again. A read that failed while an earlier answer is still
+ * on screen (`kept`) is an alert above it. A 403 is not this; each screen says
+ * who may see it instead.
  */
 export function LoadFailure({
   error,
@@ -54,14 +51,14 @@ export function LoadFailure({
     guidance ??
     (code && !Object.hasOwn(ERROR_GUIDANCE, code)
       ? t(errorKey(code))
-      : undefined);
+      : undefined) ??
+    guidanceFor(code, locale) ??
+    t("error.UNKNOWN");
   if (kept) {
     return (
       <Alert variant="red" role="alert">
         <AlertTitle>{t("status.loadFailed")}</AlertTitle>
-        <AlertDescription>
-          {said ?? guidanceFor(code, locale) ?? t("error.UNKNOWN")}
-        </AlertDescription>
+        <AlertDescription>{said}</AlertDescription>
         {stale ? <AlertDescription>{stale}</AlertDescription> : null}
         <AlertActions>
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
@@ -72,13 +69,9 @@ export function LoadFailure({
     );
   }
   return (
-    <ApiErrorState
-      locale={locale}
+    <ErrorState
       title={t("status.loadFailed")}
-      code={code}
       guidance={said}
-      // Without a code there is no guidance to lead with.
-      message={code || said ? undefined : t("error.UNKNOWN")}
       retry={onRetry}
       retryLabel={t("common.retry")}
     />

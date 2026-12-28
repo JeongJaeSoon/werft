@@ -390,13 +390,11 @@ function format(
         : `${Math.round(n / 1048576)} MB`,
     clock: (iso, timeZone) =>
       new Intl.DateTimeFormat(locale, {
-        hour: "numeric",
+        hour: "2-digit",
         minute: "2-digit",
+        hourCycle: "h23",
         timeZone,
-      })
-        .format(new Date(iso))
-        // ICU puts a narrow no-break space before "PM" and after "오후".
-        .replace(/ /g, " "),
+      }).format(new Date(iso)),
   };
 }
 

@@ -207,7 +207,6 @@ export const slackEn = {
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
   "slack.channels": "Channels",
-  "slack.sectionNav": "Slack sections",
   "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",

@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
@@ -44,12 +48,41 @@ import { useSlackChannelNames } from "./slack/queries.ts";
 type ListRoutines = components["schemas"]["ListRoutinesResponse"];
 export type Routine = ListRoutines["items"][number];
 
-export const RUN_PAGE_SIZE = 20;
+export type RoutineDetail = components["schemas"]["RoutineDetail"];
+
+const RUN_PAGE_SIZE = 20;
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 export const routinesKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-routines", agentId);
 export const runsKey = (client: ApiClient, routineId: string) =>
   scopedKey(client, "routine-runs", routineId);
+
+/** A routine with its runs, newest first. */
+export const routineRunsQuery = (client: ApiClient, routineId: string) =>
+  infiniteQueryOptions({
+    queryKey: runsKey(client, routineId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/routines/{id}", {
+          params: {
+            path: { id: routineId },
+            query: {
+              limit: RUN_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<RoutineDetail>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
+    retry: false,
+  });
 
 export interface StateView {
   readonly label: MessageKey;

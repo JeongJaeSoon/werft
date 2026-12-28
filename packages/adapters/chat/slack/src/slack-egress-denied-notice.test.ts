@@ -157,9 +157,9 @@ test("where someone outside the company may read it, the line names no address a
   expect(JSON.stringify(said)).not.toContain("db.internal.example");
   expect(said.filter(({ kind }) => kind === "notice")).toEqual(
     [
-      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 기록에서 볼 수 있어요.",
-      "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
+      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
+      "Some outside addresses were blocked. An agent admin can see them in the console under Blocked addresses.",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
     ].map((text) => ({ kind: "notice", text })),
   );
 });

@@ -110,7 +110,7 @@ describe("초대 탭", () => {
         .getByRole("link", { name: "초대 기다리는 초대 2개" })
         .getAttribute("aria-current"),
     ).toBe("page");
-    expect(screen.getByRole("button", { name: "구성원 초대" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "초대" })).toBeDefined();
   });
 
   test("확인받고 거두며, 취소하면 아무것도 보내지 않는다", async () => {
@@ -214,13 +214,11 @@ describe("초대 탭", () => {
     });
     const user = await setupUser();
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "초대" })).toBeNull();
     fail = false;
     await user.click(retry);
     await withdrawOf(waiting);
-    expect(
-      await screen.findByRole("button", { name: "구성원 초대" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("button", { name: "초대" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
