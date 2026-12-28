@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timestampSchema } from "../shared/index.ts";
 import { photoUrlSchema } from "../shared/named-person.ts";
 import {
   MEMORY_FOLDER_KIND_VALUES,
@@ -33,8 +34,8 @@ export const memoryFileSchema = z
     /** The `name` and `description` of its front matter; null for none. */
     name: z.string().nullable(),
     description: z.string().nullable(),
-    first_written_at: z.iso.datetime(),
-    written_at: z.iso.datetime(),
+    first_written_at: timestampSchema,
+    written_at: timestampSchema,
   })
   .strict();
 
@@ -107,7 +108,7 @@ export const MEMORY_CHANGE_VALUES = [
 export const memoryChangeSchema = z
   .object({
     change: z.enum(MEMORY_CHANGE_VALUES),
-    at: z.iso.datetime(),
+    at: timestampSchema,
     /** The revision the change made; null for a move. */
     revision: z.number().int().min(1).nullable(),
     /** The person who made it; null for a session's or Werft's own. */

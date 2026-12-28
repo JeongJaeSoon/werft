@@ -74,10 +74,10 @@ const targetAccessSchema = z.enum(["continue", "view"]);
 export const sessionShareAccessSchema = z
   .object({
     users: z.array(
-      z.strictObject({ user_id: userIdSchema, access: targetAccessSchema }),
+      z.object({ user_id: userIdSchema, access: targetAccessSchema }).strict(),
     ),
     teams: z.array(
-      z.strictObject({ team_id: teamIdSchema, access: targetAccessSchema }),
+      z.object({ team_id: teamIdSchema, access: targetAccessSchema }).strict(),
     ),
     memory_team_ids: z.array(teamIdSchema).meta({
       description:
