@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { Page, Request, Route } from "playwright-core";
+import type { Locator, Page, Request, Route } from "playwright-core";
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
+import { agentOverviewEn } from "../../apps/web/src/i18n/agent-overview.ts";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
@@ -11,6 +12,7 @@ import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import { MODEL_CALLS_MESSAGES } from "../../packages/react/src/components/operations/model-calls/messages.ts";
+import { sessionFilesEn } from "../../packages/react/src/messages/session-files.ts";
 import axeBaseline from "./axe-baseline.json" with { type: "json" };
 import {
   apiError,
@@ -25,7 +27,8 @@ import {
  * a real browser: the later of two tabs is told someone changed it first, a
  * 401 sends the reader to sign in, a 500 and a dropped connection say so and
  * a retry recovers, a confirm pressed twice sends one request, and an invite's
- * token stays out of every request address. Also what only a laid-out page
+ * token stays out of every request address. Files go with a message by the
+ * real file window, a drop and a paste. Also what only a laid-out page
  * shows: a long conversation and a long description stay in their boxes.
  * Messages are the i18n tables' own entries, in English.
  */
@@ -326,6 +329,148 @@ scene("a phone's new conversation keeps each agent's state", async (open) => {
   });
   expect(past).toEqual({ sideways: false, dotInside: true });
 });
+
+const SESSION = "3a17c2d0-0000-4000-8000-000000000000";
+const SESSION_AT = `/v1/sessions/${SESSION}` as const;
+
+/** Each place a message is written: how to come to it, and where it goes. */
+const MESSAGE_BOXES: Record<
+  string,
+  { readonly sent: string; open(page: Page): Promise<Locator> }
+> = {
+  "a one-to-one conversation": {
+    sent: `/v1/agents/${reviewer.id}/dm/messages`,
+    async open(page) {
+      await page.goto(`${site.url}/dm/${reviewer.id}`);
+      return page.getByRole("main");
+    },
+  },
+  "a session": {
+    sent: `${SESSION_AT}/messages`,
+    async open(page) {
+      await page.route(`**${SESSION_AT}`, (route) =>
+        fulfil(route, {
+          ...fixtures.responses[SESSION_AT].json,
+          status: "idle",
+          current_turn_id: null,
+          available_actions: ["message", "terminate"],
+        }),
+      );
+      await page.goto(`${site.url}/sessions/${SESSION}`);
+      return page.getByRole("main");
+    },
+  },
+  "a new conversation": {
+    sent: "/v1/sessions",
+    async open(page) {
+      await page.goto(`${site.url}/my-sessions`);
+      await page
+        .getByRole("button", { name: shellEn["shell.newChat"] })
+        .filter({ visible: true })
+        .first()
+        .click();
+      return page.getByRole("dialog");
+    },
+  },
+  "a new session": {
+    sent: "/v1/sessions",
+    async open(page) {
+      await page.goto(`${site.url}/agents/${reviewer.id}`);
+      await page
+        .getByRole("button", { name: agentOverviewEn["agent.newSession"] })
+        .click();
+      return page.getByRole("dialog");
+    },
+  },
+};
+
+/** Hands the element files the way a drop or a paste does. */
+const give = (target: Locator, how: "drop" | "paste", name: string) =>
+  target.evaluate(
+    (element, { how, name }) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["1"], name));
+      const init = { bubbles: true, cancelable: true };
+      if (how === "paste")
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { ...init, clipboardData: data }),
+        );
+      else
+        for (const type of ["dragover", "drop"])
+          element.dispatchEvent(
+            new DragEvent(type, { ...init, dataTransfer: data }),
+          );
+    },
+    { how, name },
+  );
+
+for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
+  for (const width of [1440, 390]) {
+    scene(
+      `files picked, dropped and pasted go with a message of ${place} at ${width}, one taken out from the keyboard`,
+      async (open) => {
+        const page = await open({ width });
+        await page.route("**/v1/files", (route) => {
+          const name = decodeURIComponent(
+            route.request().headers()["x-file-name"] ?? "",
+          );
+          return fulfil(route, { id: name, name, bytes: 1 });
+        });
+        const messages: unknown[] = [];
+        await page.route(`**${sent}`, (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          messages.push(route.request().postDataJSON());
+          return apiError(route, 503, "STORE_UNAVAILABLE");
+        });
+        const root = await come(page);
+        const box = root.locator("[data-slot=attach-box]");
+        const words = box.getByRole("textbox");
+
+        const picking = page.waitForEvent("filechooser");
+        await box
+          .getByRole("button", { name: sessionFilesEn["attach.add"] })
+          .click();
+        await (await picking).setFiles([
+          { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("1") },
+          { name: "b.csv", mimeType: "text/csv", buffer: Buffer.from("1") },
+        ]);
+        await give(box, "drop", "c.svg");
+        await give(words, "paste", "d.png");
+        const cards = box.getByRole("listitem");
+        await cards.filter({ hasText: "d.png" }).waitFor();
+        await cards
+          .filter({ hasText: /%/ })
+          .first()
+          .waitFor({ state: "detached" });
+
+        const take = box.getByRole("button", {
+          name: sessionFilesEn["attach.remove"].replace("{name}", "b.csv"),
+        });
+        await take.press("Enter");
+        await take.waitFor({ state: "detached" });
+        // Where the focus was is gone: it goes on to the words.
+        expect(
+          await words.evaluate((field) => field === document.activeElement),
+        ).toBe(true);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+
+        // With no words: the files alone are a message.
+        const refused = page.waitForResponse(
+          (response) => response.status() === 503,
+        );
+        await root.locator("button[type=submit]").click();
+        await refused;
+        expect(messages[0]).toMatchObject({
+          file_ids: ["a.csv", "c.svg", "d.png"],
+        });
+      },
+    );
+  }
+}
 
 const PROVIDER = {
   id: "0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d",
