@@ -18,10 +18,20 @@ export async function fixtureAgent(
   // Only the columns given are named, so a test on the schema of a migration
   // before a newer agents column still makes its agent.
   const columns = getTableColumns(agents);
-  const given = Object.entries(values).flatMap(([key, value]) => {
-    const column = columns[key as keyof typeof columns];
-    return value === undefined || !column ? [] : [{ column, value }];
-  });
+  const closed =
+    values.kind === "assistant"
+      ? ({
+          githubEnabled: false,
+          packagesEnabled: false,
+          dockerPolicy: "blocked",
+        } as const)
+      : {};
+  const given = Object.entries({ ...closed, ...values }).flatMap(
+    ([key, value]) => {
+      const column = columns[key as keyof typeof columns];
+      return value === undefined || !column ? [] : [{ column, value }];
+    },
+  );
   return db.transaction(async (tx) => {
     const [inserted] = rowsOf<{ id: string; workspace_id: string }>(
       await tx.execute(sql`

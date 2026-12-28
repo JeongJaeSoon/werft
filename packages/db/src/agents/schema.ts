@@ -252,6 +252,11 @@ export const agents = pgTable(
       "agents_managing_team_check",
       sql`(${table.kind} = 'assistant') = (${table.managingTeamId} IS NULL)`,
     ),
+    // It works with its person's own accounts and hands the rest to an agent.
+    check(
+      "agents_assistant_closed_check",
+      sql`${table.kind} <> 'assistant' OR (NOT ${table.githubEnabled} AND NOT ${table.packagesEnabled} AND ${table.dockerPolicy} = 'blocked')`,
+    ),
     foreignKey({
       name: "agents_managing_team_fk",
       columns: [table.workspaceId, table.managingTeamId],

@@ -43,10 +43,11 @@ CREATE TRIGGER conversations_not_of_assistant BEFORE INSERT OR UPDATE OF agent_i
 FOR EACH ROW WHEN (NEW.kind <> 'dm') EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
 CREATE TRIGGER memory_folders_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, kind ON memory_folders
 FOR EACH ROW WHEN (NEW.kind <> 'person') EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
+-- A subject that names no uuid is left to its column's check.
 CREATE TRIGGER workspace_mcp_connections_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON workspace_mcp_connections
-FOR EACH ROW WHEN (NEW.subject LIKE 'agent:%') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
+FOR EACH ROW WHEN (NEW.subject ~ '^agent:[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
 CREATE TRIGGER api_connection_keys_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON api_connection_keys
-FOR EACH ROW WHEN (NEW.subject LIKE 'agent:%') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
+FOR EACH ROW WHEN (NEW.subject ~ '^agent:[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') EXECUTE FUNCTION assistant_refuses_row('subject');--> statement-breakpoint
 CREATE TRIGGER agent_github_settings_not_of_assistant BEFORE INSERT ON agent_github_settings
 FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id');--> statement-breakpoint
 CREATE FUNCTION session_shares_keep_assistant_private() RETURNS trigger
