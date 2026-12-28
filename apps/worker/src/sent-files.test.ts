@@ -81,6 +81,13 @@ test("[보안] a path with a secret value is refused before the server hears of 
   expect(pathRefusal(send, {}, scrubber)).toBeNull();
 });
 
+test("a path that could not be checked is refused", () => {
+  const paths = ["a ".repeat(17 * 1024 * 1024)];
+  expect(
+    pathRefusal("mcp__werft__send_files", { paths }, scrubber),
+  ).toStartWith("Refused");
+});
+
 describe("the check of the files a turn's agent picked", () => {
   test("tells what each file is, and never the value", async () => {
     const { asked, warned, run } = stage({

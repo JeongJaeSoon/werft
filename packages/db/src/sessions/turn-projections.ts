@@ -28,6 +28,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { restsOnDenial } from "./denial-rest.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import {
   type Expression,
@@ -437,13 +438,15 @@ export const firstTurnFrom = (session: Expression, since: Expression) =>
 
 /**
  * `session`'s first turn not ended, as queued:<turn> or running:<turn>. A
- * stored needs_input from before reads like running.
+ * stored needs_input from before reads like running. One a rest on a denial
+ * holds back is not on its way.
  */
 export const unfinishedTurnMark = (session: Expression) =>
   sql`(SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
      FROM turns ot
      WHERE ot.session_id = ${session}
        AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
+       AND NOT (ot.status = 'queued' AND ${restsOnDenial(session)})
      ORDER BY ot.sequence
      LIMIT 1)`;
 

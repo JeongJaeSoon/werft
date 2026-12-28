@@ -134,16 +134,19 @@ export const DECIDED_LAST_FIRST = [
   desc(pendingRequests.requestId),
 ];
 
-/** Who decided each of one workspace's requests, by name. */
+/**
+ * Who decided each of one workspace's requests, by name. A session from
+ * before workspaces has no one to name.
+ */
 export async function decidersOf(
   db: Database,
   rows: readonly (AnsweredRow & { workspaceId: string | null })[],
 ): Promise<(row: AnsweredRow) => SettledRequest["decided_by"]> {
   const [first] = rows;
-  if (first === undefined) return () => null;
+  if (first === undefined || first.workspaceId === null) return () => null;
   const named = await namedPeople(
     db,
-    first.workspaceId ?? "",
+    first.workspaceId,
     rows.map((row) => deciderOf(row)),
   );
   const people = new Map(

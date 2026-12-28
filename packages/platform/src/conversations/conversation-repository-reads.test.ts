@@ -12,6 +12,7 @@ import {
   type ConversationRepositoryReadRefusal,
   type RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
@@ -643,11 +644,11 @@ describe("the agent's own turn reads a repository it may read", () => {
       tool: "read_pull_request",
       args: { repository: "web", number: 7 },
     });
+    expect(JSON.stringify(shown).includes(secret)).toBe(false);
     expect(shown).toMatchObject({
       title: "Rotate [REDACTED]",
       body_lines: readablePullRequestText(body).split("\n"),
     });
-    expect(JSON.stringify(shown)).not.toContain(secret);
   });
 
   test("a pull request's CI status reads its head as a pull request read, then the runs as a CI read", async () => {
@@ -816,7 +817,7 @@ describe("the agent's own turn reads a repository it may read", () => {
       args: { repository: "web", commit_sha: sha() },
     });
     if (answered.outcome !== "read") throw new Error(answered.outcome);
-    expect(answered.text).not.toContain(secret);
+    expect(answered.text.includes(secret)).toBe(false);
     expect(
       (JSON.parse(answered.text) as { runs: { name: string }[] }).runs.map(
         (run) => run.name,
@@ -1765,8 +1766,8 @@ describe("a CI run's log", () => {
 
   test("secret shapes are masked, and every line of a private key's block, even on a page that ends inside it", async () => {
     const s = setup();
-    const begin = ["-----BEGIN", "RSA PRIVATE", "KEY-----"].join(" ");
-    const end = ["-----END", "RSA PRIVATE", "KEY-----"].join(" ");
+    const key = fakeSecret("private-key").trimEnd().split("\n");
+    const [begin, end] = [key[0], key.at(-1)];
     const body = Array.from({ length: 3 }, () =>
       Buffer.from(crypto.getRandomValues(new Uint8Array(48))).toString(
         "base64",

@@ -21,13 +21,10 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { pendingRequests, receipts, sessions, turns } from "../schema.ts";
+import { goesOnFromDenial } from "./denial-rest.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
-import {
-  type ContinuationSources,
-  closeParkedGroup,
-  personsInputWaits,
-} from "./parked-group.ts";
+import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 
 /** What a denial needs of the other domains: what a stop of the turn does. */
@@ -190,9 +187,9 @@ export async function stopOnDenial(
 }
 
 /**
- * What a person sent while the park held the session runs now that nothing
- * holds it: with no answer to carry the parked turn on, nothing else would
- * wake it.
+ * What came while the park held the session, and goes on from a denial, runs
+ * now that nothing holds it: with no answer to carry the parked turn on,
+ * nothing else would wake it.
  */
 async function goesOnWithWaiting(
   tx: Database,
@@ -200,7 +197,7 @@ async function goesOnWithWaiting(
   by: { at: Date; actor: ReceiptActor | null; requestId: string | null },
   sources: ContinuationSources,
 ): Promise<boolean> {
-  if (!(await personsInputWaits(tx, before.id))) return false;
+  if (!(await goesOnFromDenial(tx, before.id))) return false;
   // The interrupt may have resumed it for another group's answer.
   const [session] = await tx
     .select()

@@ -21,6 +21,7 @@ import {
   type CutTurnRequesterParticipation,
   requesterStands,
 } from "./cut-turn-retry.ts";
+import { heldInputLine } from "./denial-rest.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import {
   handedOther,
@@ -196,6 +197,7 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
+    await heldInputLine(tx, turn),
     await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;

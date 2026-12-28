@@ -32,14 +32,8 @@ import { createKubernetesEnrollment } from "../../kubernetes-enrollment.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
-const ENV_BEARER = [
-  "runtime",
-  "bearer",
-  "from",
-  "env",
-  crypto.randomUUID(),
-].join("-");
-const WORKER_BEARER = ["wsc", crypto.randomUUID()].join("_");
+const ENV_BEARER = `runtime-${crypto.randomUUID()}`;
+const WORKER_BEARER = `wsc_${crypto.randomUUID()}`;
 const ENROLL = "/conversation-runtime/enroll";
 const START = Date.parse("2026-12-16T09:00:00.000Z");
 
@@ -161,7 +155,7 @@ function harness(options: { keysUnavailable?: boolean } = {}) {
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
-          auth: { kind: "egress_token", token: ["wec", "one-call"].join("_") },
+          auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
         },
         call: { max_tokens: 1_024 },
         input: { id: crypto.randomUUID(), text: "hello" },

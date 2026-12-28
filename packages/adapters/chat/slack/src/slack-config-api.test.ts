@@ -7,8 +7,8 @@ import {
 
 const INPUT = {
   clientId: "9000.1",
-  clientSecret: ["fixture", "client", "value"].join("-"),
-  code: ["fixture", "grant", "code"].join("-"),
+  clientSecret: crypto.randomUUID(),
+  code: crypto.randomUUID(),
   redirectUri: "https://console.example.ts.net/agents/a/slack/callback",
 };
 
@@ -28,8 +28,7 @@ async function failureOf(
   );
   if (!(error instanceof SlackApiError)) throw new Error("no SlackApiError");
   for (const value of [INPUT.clientSecret, INPUT.code]) {
-    expect(error.message).not.toContain(value);
-    expect(error.code).not.toContain(value);
+    expect(`${error.message} ${error.code}`.includes(value)).toBe(false);
   }
   return {
     method: error.method,
@@ -405,7 +404,7 @@ describe("how an oauth.v2.access call failed", () => {
   });
 
   test("invalid_manifest keeps Slack's errors array as message and pointer lines, nothing else of the body", async () => {
-    const leaked = ["fixture", "leaked", "value"].join("-");
+    const leaked = crypto.randomUUID();
     const api = createSlackConfigApi({
       apiUrl: "http://slack.invalid/api",
       fetch: (async () =>
@@ -423,7 +422,7 @@ describe("how an oauth.v2.access call failed", () => {
           credentials: { client_secret: leaked },
         })) as unknown as typeof fetch,
     });
-    const error = await api.createApp(["fixture", "token"].join("-"), {}).then(
+    const error = await api.createApp(crypto.randomUUID(), {}).then(
       () => null,
       (caught: unknown) => caught,
     );

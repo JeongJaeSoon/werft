@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
 import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
 import {
   type AgentService,
@@ -36,13 +35,10 @@ import {
   createPostgresManagingTeamStore,
   createPostgresMemberStore,
 } from "./index.ts";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import { agents, receipts } from "./schema.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "./testing/people.ts";
 import {
   TEST_CONNECTION_ID,
@@ -80,225 +76,6 @@ async function codeOf(work: Promise<unknown>): Promise<string> {
   }
   return "ok";
 }
-
-integration("team roles and the managing team, expand", () => {
-  test("rows from before keep their meaning, and the image from before still writes", async () => {
-    const database = await createTempDatabase({
-      migrate: false,
-      prefix: "managing_team_expand_it",
-    });
-    const pool = new Pool({ connectionString: database.url, max: 2 });
-    const db = drizzle(pool, { schema });
-    const before = await migrationsThrough("0222_push_continuations");
-    try {
-      await migrate(db, { migrationsFolder: before });
-      const ws = randomUUID();
-      const user = randomUUID();
-      const team = randomUUID();
-      const agent = randomUUID();
-      await pool.query(
-        "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
-        [ws, `ws-${ws.slice(0, 8)}`],
-      );
-      await pool.query(
-        "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'u')",
-        [user, `${user}@example.invalid`],
-      );
-      await pool.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
-        [ws, user],
-      );
-      await pool.query(
-        "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 't')",
-        [team, ws],
-      );
-      await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
-        [randomUUID(), ws, team, user],
-      );
-      await pool.query(
-        "INSERT INTO agents (id, workspace_id, slug, name) VALUES ($1, $2, 'a', 'a')",
-        [agent, ws],
-      );
-
-      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-      expect(
-        (await pool.query("SELECT role FROM member_team_members")).rows,
-      ).toEqual([{ role: "member" }]);
-      // 0243 gave the agent a managing team, so none is null any more.
-      expect(
-        (
-          await pool.query(
-            "SELECT t.name FROM agents a JOIN member_teams t ON t.id = a.managing_team_id",
-          )
-        ).rows,
-      ).toEqual([{ name: "Unassigned agents" }]);
-
-      // The previous image names neither column.
-      await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at) VALUES ($1, $2, $3, $4, now())",
-        [randomUUID(), ws, team, user],
-      );
-      expect(
-        (await pool.query("SELECT DISTINCT role FROM member_team_members"))
-          .rows,
-      ).toEqual([{ role: "member" }]);
-
-      let refused = "accepted";
-      await pool
-        .query("UPDATE member_team_members SET role = 'owner'")
-        .catch((error: Error) => {
-          refused = error.message;
-        });
-      expect(refused).toContain("member_team_members_role_check");
-      refused = "accepted";
-      await pool
-        .query("UPDATE agents SET managing_team_id = $1", [randomUUID()])
-        .catch((error: Error) => {
-          refused = error.message;
-        });
-      expect(refused).toContain("agents_managing_team_fk");
-    } finally {
-      await pool.end();
-      await database.drop();
-      await rm(before, { recursive: true, force: true });
-    }
-  }, 120_000);
-});
-
-integration("0243 gives every agent a managing team", () => {
-  test("agents without one go to a memberless holding team per workspace, and nothing is lost", async () => {
-    const database = await createTempDatabase({
-      migrate: false,
-      prefix: "managing_team_backfill_it",
-    });
-    const pool = new Pool({ connectionString: database.url, max: 2 });
-    const db = drizzle(pool, { schema });
-    const before = await migrationsThrough("0242_agent_mcp_settings");
-    const query = async (text: string, values: unknown[] = []) =>
-      (await pool.query(text, values)).rows;
-    const workspace = async (slug: string) => {
-      const id = randomUUID();
-      await query(
-        "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, $2)",
-        [id, slug],
-      );
-      return id;
-    };
-    const team = async (ws: string, name: string, archived = false) => {
-      const id = randomUUID();
-      await query(
-        `INSERT INTO member_teams (id, workspace_id, name, archived_at)
-         VALUES ($1, $2, $3, CASE WHEN $4 THEN now() ELSE NULL END)`,
-        [id, ws, name, archived],
-      );
-      return id;
-    };
-    const agent = async (ws: string, slug: string, managing: string | null) => {
-      const id = randomUUID();
-      await query(
-        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, $4)",
-        [id, ws, slug, managing],
-      );
-      return id;
-    };
-    const adminTeam = (
-      ws: string,
-      agentId: string,
-      teamId: string,
-      at: string,
-    ) =>
-      query(
-        "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id, created_at) VALUES ($1, $2, $3, $4)",
-        [ws, agentId, teamId, at],
-      );
-    try {
-      await migrate(db, { migrationsFolder: before });
-      const ws = await workspace("backfill-a");
-      const clean = await workspace("backfill-b");
-      const older = await team(ws, "older");
-      const newer = await team(ws, "newer");
-      const gone = await team(ws, "gone", true);
-      // A name that a holding team would take.
-      await team(ws, "Unassigned agents");
-      const kept = await agent(ws, "kept", newer);
-      const viaAdminTeams = await agent(ws, "via", null);
-      const onlyArchived = await agent(ws, "archived", null);
-      const bare = await agent(ws, "bare", null);
-      await adminTeam(ws, viaAdminTeams, newer, "2026-01-02T00:00:00Z");
-      await adminTeam(ws, viaAdminTeams, older, "2026-01-01T00:00:00Z");
-      await adminTeam(ws, onlyArchived, gone, "2026-01-01T00:00:00Z");
-      const tidy = await agent(clean, "tidy", await team(clean, "t"));
-
-      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-
-      const teamOf = async (id: string) =>
-        (
-          await query(
-            "SELECT a.managing_team_id AS id, t.name, t.created_by, t.archived_at FROM agents a JOIN member_teams t ON t.id = a.managing_team_id WHERE a.id = $1",
-            [id],
-          )
-        )[0];
-      expect((await teamOf(kept))?.id).toBe(newer);
-      // An admin team is no evidence of which team owns the agent.
-      const holding = await teamOf(bare);
-      expect((await teamOf(viaAdminTeams))?.id).toBe(holding?.id);
-      expect(older).not.toBe(holding?.id);
-      expect(holding?.name).toStartWith("Unassigned agents (");
-      expect(holding?.created_by).toBeNull();
-      expect(holding?.archived_at).toBeNull();
-      expect((await teamOf(onlyArchived))?.id).toBe(holding?.id);
-      expect((await teamOf(tidy))?.name).toBe("t");
-      // One holding team per workspace that needed it, with no members, and
-      // none where every agent already had a team.
-      expect(
-        await query(
-          "SELECT workspace_id FROM member_teams WHERE name LIKE 'Unassigned agents (%'",
-        ),
-      ).toEqual([{ workspace_id: ws }]);
-      expect(
-        await query(
-          "SELECT count(*)::int AS n FROM member_team_members WHERE team_id = $1",
-          [holding?.id],
-        ),
-      ).toEqual([{ n: 0 }]);
-      // Only the holding team is flagged, so only its agents keep their
-      // workspace sessions visible past axis B.
-      expect(
-        await query(
-          "SELECT id FROM member_teams WHERE holds_unassigned = true",
-        ),
-      ).toEqual([{ id: holding?.id }]);
-      // Admin links stay: nothing about who administers an agent changed.
-      expect(
-        await query(
-          "SELECT agent_id, team_id FROM agent_admin_teams ORDER BY agent_id, team_id",
-        ),
-      ).toEqual(
-        [
-          { agent_id: viaAdminTeams, team_id: newer },
-          { agent_id: viaAdminTeams, team_id: older },
-          { agent_id: onlyArchived, team_id: gone },
-        ].sort((a, b) =>
-          a.agent_id === b.agent_id
-            ? a.team_id.localeCompare(b.team_id)
-            : a.agent_id.localeCompare(b.agent_id),
-        ),
-      );
-      // No agent was deleted, and the column refuses null from here on.
-      expect(await query("SELECT count(*)::int AS n FROM agents")).toEqual([
-        { n: 5 },
-      ]);
-      await expect(
-        query("UPDATE agents SET managing_team_id = NULL"),
-      ).rejects.toThrow("managing_team_id");
-    } finally {
-      await pool.end();
-      await database.drop();
-      await rm(before, { recursive: true, force: true });
-    }
-  }, 120_000);
-});
 
 integration("the managing team on PostgreSQL", () => {
   let database: TempDatabase;
@@ -881,7 +658,7 @@ integration("the managing team on PostgreSQL", () => {
     ]);
   });
 
-  test("the holding team of 0243 is no destination for a new agent or a move, but an agent already in it may stay", async () => {
+  test("the holding team is no destination for a new agent or a move, but an agent already in it may stay", async () => {
     const { workspaceId, owner, agentId } = await cast();
     const holding = randomUUID();
     await db.insert(schema.memberTeams).values({

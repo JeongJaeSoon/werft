@@ -3531,7 +3531,7 @@ describe("architecture", () => {
     ],
     [dockerBackend, backendAllows],
     [kubernetesBackend, backendAllows],
-    [system, onlyOf()],
+    [system, onlyOf("@94soon/secret-filter")],
   ])(
     "%s declares and imports only what its row allows",
     async (path, refused) => {
@@ -5425,7 +5425,13 @@ describe("architecture", () => {
       ).toContain("logRecord");
     expect(
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
-    ).toEqual(["countSecretShapes", "redactValue"]);
+    ).toEqual([
+      "countSecretShapes",
+      "inOneLimit",
+      "maskForReader",
+      "maskOrWithhold",
+      "redactWhole",
+    ]);
     expect(
       await namesImported(join(root, platform, "src/text-checks.ts"), system),
     ).toEqual(expect.arrayContaining(["maskSecretShapes"]));

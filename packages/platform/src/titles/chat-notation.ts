@@ -53,6 +53,13 @@ export async function readableChatText(
   return (await Promise.all(parts)).join("");
 }
 
+/**
+ * Any other text, which may quote a Slack post: as it is, but for the labels
+ * of channels, whose names are told to their members alone.
+ */
+export const withoutChannelLabels = (text: string): string =>
+  text.replace(/<#([CGD][A-Z0-9]+)\|[^>]*>/g, "<#$1>");
+
 /** Whether a text holds notation `readableChatText` would change. */
 export const hasChatNotation = (text: string): boolean =>
   text.search(NOTATION) !== -1;

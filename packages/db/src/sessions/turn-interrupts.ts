@@ -2,6 +2,7 @@ import {
   type InterruptReceiptResult,
   type TerminalTurnStatus,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_REQUEST_DENIED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { FinalizeInput } from "@werft-ai/platform";
@@ -253,7 +254,10 @@ export function openInterruptWhere(input: {
   );
 }
 
-/** Whether an interrupt a person asked of an open turn of the session waits. */
+/**
+ * Whether an interrupt a person asked of an open turn of the session waits. A
+ * denial is none: its turn stood waiting on the call, which never ran.
+ */
 export async function openTurnInterruptAsked(
   tx: Database,
   sessionId: string,
@@ -262,12 +266,14 @@ export async function openTurnInterruptAsked(
     .select({ one: sql<number>`1` })
     .from(controlIntents)
     .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
+    .innerJoin(receipts, eq(receipts.id, controlIntents.receiptId))
     .where(
       and(
         eq(controlIntents.sessionId, sessionId),
         eq(controlIntents.kind, INTERRUPT),
         isNull(controlIntents.settledAt),
         inArray(turns.status, OPEN_TURN_STATUSES),
+        sql`${receipts.result}->>'reason' IS DISTINCT FROM ${TURN_REQUEST_DENIED_REASON}`,
       ),
     )
     .limit(1);

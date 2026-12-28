@@ -7,7 +7,6 @@ import type {
   ListConnectionOptionsResponse,
   SaveAgentResponse,
 } from "@werft-ai/contracts";
-import { agentsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
@@ -53,11 +52,12 @@ import {
 } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { published } from "../../components/agent-state.tsx";
+import { CharacterPicker } from "../../components/character-picker.tsx";
+import { sameCharacter } from "../../components/character-value.ts";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import { DmSetting } from "./dm-setting.tsx";
 import { HeldSettings, savedOutcome } from "./held-settings.tsx";
-import { nextCharacter } from "./next-character.ts";
 import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
@@ -401,7 +401,7 @@ export function AgentBasics({
   );
 }
 
-/** The picture beside the agent's name, and the button that brings another. */
+/** The picture beside the agent's name, and the board that changes it. */
 function CharacterRow({
   agent,
   save,
@@ -413,8 +413,6 @@ function CharacterRow({
   readonly said: ReactNode;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const agents = useQuery(agentsQuery(client)).data?.items ?? [];
   const pending =
     save?.isPending && save.variables.setting === "character"
       ? save.variables.value
@@ -432,28 +430,15 @@ function CharacterRow({
             size="lg"
           />
           {save ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-disabled={save.isPending || undefined}
-              onClick={() => {
-                if (save.isPending) return;
-                save.mutate({
-                  setting: "character",
-                  value: nextCharacter(
-                    agent.character,
-                    agents.flatMap((other) =>
-                      other.id === agent.id || !other.character
-                        ? []
-                        : [other.character],
-                    ),
-                  ),
-                });
+            <CharacterPicker
+              label={t("agent.basic.characterNext")}
+              value={agent.character}
+              busy={save.isPending}
+              onPick={(value) => {
+                if (!sameCharacter(value, agent.character))
+                  save.mutate({ setting: "character", value });
               }}
-            >
-              {t("agent.basic.characterNext")}
-            </Button>
+            />
           ) : null}
         </>
       }

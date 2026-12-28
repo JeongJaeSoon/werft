@@ -1,1 +1,0 @@
-ALTER TABLE "login_methods" ADD COLUMN "confirmed" boolean;

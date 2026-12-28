@@ -35,6 +35,7 @@ import {
   type ThreadScope,
 } from "./close-participation.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { restsOnDenial } from "./denial-rest.ts";
 import {
   activeRestorable,
   type TimeRuleFacts,
@@ -153,7 +154,7 @@ const TIME_RULE_STATES = sql`s.admission_state IN
  * days of its closing rules, or for the quiet days once its turns or their
  * working hours reached its limits; only the idle days for one waiting on a
  * recovery decision. Never while a turn is queued or running, but for input
- * that waits on that decision.
+ * that waits on that decision, or for a person's word after their denial.
  * A session without closing rules is no task and is never due.
  */
 const TIME_RULE_DUE = sql`
@@ -162,7 +163,8 @@ const TIME_RULE_DUE = sql`
   AND NOT EXISTS (
     SELECT 1 FROM turns q
     WHERE q.session_id = s.id AND (q.status = 'running'
-      OR (q.status = 'queued' AND s.admission_state <> 'recovery_required')))
+      OR (q.status = 'queued' AND s.admission_state <> 'recovery_required'
+        AND NOT ${restsOnDenial(sql.raw("s.id"))})))
   AND (a.at <= now() - ${IDLE_DAYS}
     OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}
       AND ${QUIET_RULE_STATES}))`;
@@ -355,7 +357,8 @@ async function setAside(
           CASE WHEN EXISTS (SELECT 1 FROM turns q
               WHERE q.session_id = s.id AND q.status = 'running') THEN 'running'
             WHEN EXISTS (SELECT 1 FROM turns q
-              WHERE q.session_id = s.id AND q.status = 'queued') THEN 'queued'
+              WHERE q.session_id = s.id AND q.status = 'queued')
+              AND NOT ${restsOnDenial(sql.raw("s.id"))} THEN 'queued'
             ELSE 'none' END AS turn
         FROM ${sessions} s ${turnClock(close, "open")}
         WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),

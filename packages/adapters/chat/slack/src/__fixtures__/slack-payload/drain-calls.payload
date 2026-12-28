@@ -141,6 +141,7 @@
           },
           "event_type": "werft_input_mirror"
         },
+        "personsWords": true,
         "text": "Add a test",
         "threadTs": "",
         "username": "Owner (Web console)"
@@ -273,6 +274,7 @@
       {
         "channelId": "C0OPS",
         "iconUrl": "https://images.example/owner.png",
+        "personsWords": true,
         "text": "Add a test",
         "threadTs": "100.000100",
         "username": "Owner (Web console)"
@@ -292,6 +294,7 @@
       {
         "channelId": "C0OPS",
         "iconUrl": "https://images.example/owner.png",
+        "personsWords": true,
         "text": "Add a test",
         "threadTs": "100.000100",
         "username": "Owner (Web console)"
@@ -301,6 +304,7 @@
       "postMessage",
       {
         "channelId": "C0OPS",
+        "personsWords": true,
         "text": "Owner (Web console)\nAdd a test",
         "threadTs": "100.000100"
       }

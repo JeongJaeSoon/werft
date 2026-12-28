@@ -5,7 +5,11 @@ import type {
   ConversationChannels,
   SearchedChannels,
 } from "../access-control/index.ts";
-import { type ChatNamer, readableChatText } from "../titles/index.ts";
+import {
+  type ChatNamer,
+  readableChatText,
+  withoutChannelLabels,
+} from "../titles/index.ts";
 import type {
   SearchedStartChannels,
   SessionStartChannels,
@@ -165,20 +169,25 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
 
   /**
    * What people wrote in Slack, as they read it there. A name the caller is
-   * not told stays its id, with no label, for the screen to put in words.
+   * not told stays its id, with no label, for the screen to put in words. A
+   * turn that runs a Slack message again has no message of its own there; any
+   * other may quote one, and keeps all but the labels.
    */
   async function wordsOf(actor: Caller, turns: readonly TurnRecord[]) {
     const namers = new Map<string, ChatNamer>();
     return Promise.all(
-      turns.map(async ({ slackPlace, message, person_message, brief }) => {
-        if (!slackPlace) return {};
-        const { agentId } = slackPlace;
-        const names =
-          namers.get(agentId) ??
-          textNamer(actor.ownerId, agentId, nameViewerOf(actor));
-        namers.set(agentId, names);
-        const read = (text: string) =>
-          readableChatText(text, names, (sign, id) => `<${sign}${id}>`);
+      turns.map(async (turn) => {
+        const { message, person_message, brief } = turn;
+        const agentId = turn.slackPlace?.agentId ?? turn.agentId;
+        let read = async (text: string) => withoutChannelLabels(text);
+        if (agentId && (turn.slackPlace || turn.channel === "slack")) {
+          const names =
+            namers.get(agentId) ??
+            textNamer(actor.ownerId, agentId, nameViewerOf(actor));
+          namers.set(agentId, names);
+          read = (text) =>
+            readableChatText(text, names, (sign, id) => `<${sign}${id}>`);
+        }
         return {
           message: await read(message),
           ...(person_message == null
@@ -214,7 +223,10 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
       wordsOf(actor, turns),
     ]);
     return turns.map(
-      ({ slackPlace: _place, slackBot: _bot, ...turn }, index) => {
+      (
+        { agentId: _agent, slackPlace: _place, slackBot: _bot, ...turn },
+        index,
+      ) => {
         const name = bots[index];
         return {
           ...turn,
