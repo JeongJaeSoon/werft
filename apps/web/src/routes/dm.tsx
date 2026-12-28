@@ -140,7 +140,8 @@ function AgentTalk({
   return (
     <PageFrame className={CHAT_FRAME}>
       {phone ? null : head}
-      {phoneHeaderSlot
+      {/* The threads cover the talk on a phone, and its line is theirs. */}
+      {phoneHeaderSlot && openThread === null && !listOpen
         ? createPortal(
             <>
               <span className="me-1 md:hidden">{standing}</span>

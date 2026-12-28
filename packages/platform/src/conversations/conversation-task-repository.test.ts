@@ -13,6 +13,7 @@ import {
 } from "./conversation-tasks.ts";
 import { readMessageOrigin } from "./message-origin.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
+import type { TalkTold } from "./talk-told.ts";
 import type { AuthorStanding } from "./text-authors.ts";
 import type { ThreadOpening } from "./thread-sessions.ts";
 import { turnWordsOf } from "./turn-words.ts";
@@ -46,6 +47,8 @@ describe("a spawn_task's task", () => {
     wokenBy: PendingConversationTask["wokenBy"] = null,
     stopped = false,
     askedBack?: string,
+    /** Of a message of a DM: what its turn held. */
+    talk?: TalkTold,
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -67,7 +70,7 @@ describe("a spawn_task's task", () => {
       openedByTs: "1761300000.000100",
       wokenBy,
       shareScope: null,
-      dm: false,
+      dm: talk !== undefined,
       releaseId: crypto.randomUUID(),
       requesterUserId: crypto.randomUUID(),
       draft: {
@@ -111,6 +114,7 @@ describe("a spawn_task's task", () => {
       authorization: { authorize: async () => ({ outcome: "allow" }) },
       repositoriesOf: async () => [sandbox],
       channelReads: { standing: async () => reads },
+      talk: { told: async () => talk, readsItsMemory: async () => true },
       carriedAuthors: async (_agent: unknown, sources: unknown) =>
         sources === SOURCES ? STANDINGS : [],
       logger: { info: (message: string) => logged.push(message), warn() {} },
@@ -242,6 +246,33 @@ describe("a spawn_task's task", () => {
         },
       );
       expect(turn?.personMessage).toBe(open ? words : undefined);
+    },
+  );
+
+  test.each([
+    ["were read for it", true, true],
+    ["were not", false, undefined],
+  ])(
+    "[보안] asked in a DM, it stays its person's own where the agent's notes of the talk %s",
+    async (_name, notes, staysPrivate) => {
+      const opening = await openingOf(
+        "the build is red",
+        "it passes",
+        "fix the build",
+        [],
+        undefined,
+        "opened",
+        null,
+        false,
+        undefined,
+        {
+          sources: { direct: [], inherited: [], overflow: false },
+          notes,
+          readIn: [],
+        },
+      );
+      expect(opening?.message).toContain("| Goal: fix the build");
+      expect(opening?.staysPrivate).toBe(staysPrivate as true);
     },
   );
 

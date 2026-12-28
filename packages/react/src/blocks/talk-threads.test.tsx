@@ -69,6 +69,19 @@ describe("스레드 목록", () => {
     expect(link.textContent).toContain("허용을 기다림");
   });
 
+  test("아직 읽지 않은 스레드가 있으면 마지막 묶음의 수를 적지 않는다", () => {
+    const view = draw(
+      <ThreadList
+        threads={[row("a", "waiting"), row("b", "resting")]}
+        renderLink={to}
+        more={<button type="button">더 보기</button>}
+      />,
+    );
+    expect(
+      view.getAllByRole("heading").map((heading) => heading.textContent),
+    ).toEqual(["내 답을 기다림 1", "쉬는 중"]);
+  });
+
   test("[스레드] 단추는 기다리는 수를 말로도 읽는다", () => {
     const view = draw(
       <ThreadsButton waiting={2} renderLink={(link) => to("list", link)} />,

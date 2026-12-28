@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   type DmTalkItem,
   type DmThread,
@@ -8,6 +8,7 @@ import {
   type ReadDmTalkResponse,
   readDmTalkResponseSchema,
 } from "@werft-ai/contracts";
+import { setViewport } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
@@ -350,5 +351,61 @@ describe("나와 에이전트의 대화", () => {
     fireEvent.click(row as HTMLElement);
     const back = await screen.findByRole("link", { name: "스레드 목록으로" });
     expect(back.getAttribute("href")).toBe(`/dm/${AGENT.id}?threads=true`);
+  });
+});
+
+describe("휴대폰의 머리글", () => {
+  afterEach(() => setViewport({ width: 1440, height: 900 }));
+
+  const line = () =>
+    waitFor(() => {
+      const header = document.querySelector<HTMLElement>(
+        "[data-slot=phone-header]",
+      );
+      if (!header) throw new Error("no phone header");
+      return header;
+    });
+  const title = async () =>
+    (await line()).querySelector("[data-slot=phone-header-title]")?.textContent;
+
+  test("열어 둔 스레드의 이름을 말하고, 목록에서 열었으면 목록을 거쳐 대화로 돌아간다", async () => {
+    setViewport({ width: 390, height: 844 });
+    const work = thread("결제 테스트 고치기");
+    const { history } = renderAt(
+      `/dm/${AGENT.id}?topic=${work.id}&threads=true`,
+      talkServer([said("고쳐 주세요", 2, work)], [work]),
+    );
+    await waitFor(async () => expect(await title()).toBe("결제 테스트 고치기"));
+    const details = await within(await line()).findByRole("link", {
+      name: dmTalkKo["dm.talk.session"],
+    });
+    expect(details.getAttribute("href")).toBe(
+      `/sessions/${work.session?.id}?tab=activity`,
+    );
+    expect(within(await line()).queryAllByRole("button")).toHaveLength(0);
+
+    const back = async () =>
+      fireEvent.click(within(await line()).getByRole("link", { name: "뒤로" }));
+    await back();
+    await waitFor(async () => expect(await title()).toBe("스레드"));
+    expect(history.location.search).toBe("?threads=true");
+    await back();
+    await waitFor(async () => expect(await title()).toBe(AGENT.name));
+    expect(history.location.search).toBe("");
+  });
+
+  test("대화의 줄에서 연 스레드는 바로 대화로 돌아간다", async () => {
+    setViewport({ width: 390, height: 844 });
+    const work = thread("결제 테스트 고치기");
+    renderAt(
+      `/dm/${AGENT.id}?topic=${work.id}`,
+      talkServer([said("고쳐 주세요", 2, work)], [work]),
+    );
+    await waitFor(async () => expect(await title()).toBe("결제 테스트 고치기"));
+    expect(
+      within(await line())
+        .getByRole("link", { name: "뒤로" })
+        .getAttribute("href"),
+    ).toBe(`/dm/${AGENT.id}`);
   });
 });

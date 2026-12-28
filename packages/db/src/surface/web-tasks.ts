@@ -31,6 +31,7 @@ import {
   placeTurnMessage,
   recordOpenedSession,
   recordRouteEffect,
+  recordTaskDraft,
   recordTaskEffect,
   releaseKeptTurnRequest,
   type StoppedScope,
@@ -284,7 +285,12 @@ export function createPostgresWebTasks(
         const { effect } = settled;
         // Before the turn, as an emergency stop takes the two.
         if (effect === "opened") await holdSessionKey(tx, settled.sessionId);
-        const [written] = await recordTaskEffect(tx, task.turnId, effect);
+        const [written] = await recordTaskEffect(
+          tx,
+          task.turnId,
+          effect,
+          effect === "opened" ? null : settled.refused,
+        );
         await releaseKeptTurnRequest(tx, task.turnId);
         if (written === undefined) return false;
         if (effect === "opened") {
@@ -292,10 +298,6 @@ export function createPostgresWebTasks(
           await recordOpenedSession(tx, task.turnId, sessionId);
           const topicId = await threadOfWebWork(tx, { ...task, sessionId });
           await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
-        } else if (settled.refused !== null) {
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_refused = ${settled.refused}
-            WHERE id = ${task.turnId}::uuid`);
         }
         await tell(tx, task, effect, written.stopped_by, line);
         return true;
@@ -326,13 +328,9 @@ export function createPostgresWebTasks(
         return true;
       }),
 
-    offerDraft: ({ turnId, drafted }, { body, repository }) =>
+    offerDraft: ({ turnId, drafted }, draft) =>
       db.transaction(async (tx) => {
-        await tx.execute(sql`
-          INSERT INTO web_task_drafts (turn_id, body, repository, sources)
-          VALUES (${turnId}::uuid, ${body}, ${repository},
-            ${JSON.stringify(drafted.sources)}::jsonb)
-          ON CONFLICT (turn_id) DO NOTHING`);
+        await recordTaskDraft(tx, turnId, { ...draft, ...drafted });
         await releaseKeptTurnRequest(tx, turnId);
       }),
 

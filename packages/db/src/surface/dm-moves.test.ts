@@ -10,14 +10,17 @@ import {
   createDmMoves,
   createInterruptService,
   type DmMoveStore,
+  messageFilesAgain,
   SessionServiceError,
   type ThreadPostText,
 } from "@werft-ai/platform";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import {
+  createPostgresMessageFiles,
   createPostgresSessionStops,
   createPostgresTalkToldStore,
   createPostgresTurnInterrupts,
@@ -44,6 +47,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(() => client.close());
+
+const uploads = createMemoryCheckpointObjectStore({ versioned: true });
 
 type Dm = Awaited<ReturnType<typeof world.person>>;
 
@@ -84,6 +89,12 @@ function moves(
     talk: createPostgresTalkToldStore(db),
     channelReads: NOTHING_READ,
     carriedAuthors: async () => [],
+    filesAgain: (owner, ids) =>
+      messageFilesAgain(
+        { store: createPostgresMessageFiles(db), objects: uploads },
+        owner,
+        ids,
+      ),
   });
 }
 
@@ -225,6 +236,59 @@ describe("moving a message of the talk", () => {
       },
     ]);
   });
+
+  test("[보안] to a new thread, which stays its person's own where the agent's notes of the talk were read for it", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "check the invoice");
+    await createPostgresTalkToldStore(db).keepTold(report.turnId, {
+      sources: { direct: [], inherited: [], overflow: false },
+      notes: true,
+    });
+    const { topic_id } = await move(dm, report.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { rows } = await client.query(
+      `SELECT s.stays_private FROM sessions s
+       JOIN conversation_topics th ON th.session_id = s.id WHERE th.id = $1`,
+      [topic_id],
+    );
+    expect(rows).toEqual([{ stays_private: true }]);
+  });
+
+  test.each(["another thread", "a new thread"])(
+    "to %s with its files, which the first thread keeps",
+    async (where) => {
+      const dm = await world.person({ linked: false });
+      const notes = await work.askedFor(dm, "write the notes");
+      const text = new TextEncoder().encode("rows");
+      const id = await work.uploaded(dm, "march.csv", text);
+      await uploads.putImmutable(`uploads/${world.workspaceId}/${id}`, text);
+      const report = await work.askedFor(dm, "read this", [id]);
+
+      const { topic_id } = await move(
+        dm,
+        report.messageId,
+        report.topicId,
+        where === "a new thread"
+          ? { kind: "new_thread" }
+          : { kind: "thread", topic_id: notes.topicId },
+      );
+
+      const { rows } = await client.query<{ id: string; topic: string }>(
+        `SELECT f.id, th.id AS topic FROM message_files f
+       JOIN conversation_topics th ON th.session_id = f.session_id
+       WHERE f.user_id = $1 AND f.name = 'march.csv'`,
+        [dm.userId],
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows).toContainEqual({ id, topic: report.topicId });
+      const copy = rows.find((file) => file.id !== id);
+      expect(copy?.topic).toBe(topic_id as string);
+      expect(uploads.keys()).toContain(
+        `uploads/${world.workspaceId}/${copy?.id}`,
+      );
+    },
+  );
 
   test("out of a thread that worked on it: the agent is asked there to undo it, and its answers are told in the talk no more", async () => {
     const dm = await world.person({ linked: false });

@@ -7,6 +7,7 @@ import type {
   ConversationTaskEffect,
   ConversationTopicId,
   ConversationTurnId,
+  DmTaskRefused,
   EngagementKind,
 } from "@werft-ai/contracts";
 import {
@@ -196,10 +197,12 @@ export async function recordTaskEffect(
   tx: Database,
   turnId: ConversationTurnId,
   effect: ConversationTaskEffect,
+  refused: DmTaskRefused | null = null,
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns SET task_effect = ${effect}
+      UPDATE conversation_turns
+      SET task_effect = ${effect}, task_refused = ${refused}
       WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
         AND task_effect IS NULL
       RETURNING id, given_up_by AS stopped_by`),

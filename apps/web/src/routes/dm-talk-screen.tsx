@@ -123,7 +123,8 @@ function TalkBar({ agentId }: { readonly agentId: string }) {
   return (
     <div
       data-slot="talk-bar"
-      className="flex min-h-10 flex-none items-center justify-between gap-3 border-b py-1.5"
+      // The pixel at the end keeps the button's edge inside the scroller.
+      className="flex min-h-10 flex-none items-center justify-between gap-3 border-b py-1.5 pr-px"
     >
       <span className="inline-flex items-center gap-1.5 font-medium text-control">
         <Lock
@@ -224,7 +225,7 @@ function Talk({
       }
       foot={
         <DmComposer
-          agentId={agentId}
+          agent={agent}
           topicId={null}
           over={requests}
           off={!dmOn(newest)}

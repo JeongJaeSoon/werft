@@ -68,6 +68,7 @@ export function DmScroll({
   const seek = useEffectEvent(async (messageId: string) => {
     const line = list?.ownerDocument.getElementById(talkLineId(messageId));
     if (line) {
+      follow.leaveEnd();
       line.scrollIntoView({ block: "center" });
       line.focus({ preventScroll: true });
       onSought?.();

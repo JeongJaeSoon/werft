@@ -437,7 +437,7 @@ reply_spec() {
     + (if $before == "" then {} else {probe: ("answer-\($before)." | @base64)} end)
     | "GATE-SPEC " + (tojson | sub("@"; "\\u0061"))'
 }
-# send_dm <topic, or null for a new one> <body as JSON>: prints the topic.
+# send_dm <topic, or null for the talk> <body as JSON>: prints the topic.
 send_dm() {
   local sent
   sent="$(kind_console "$PORT_A" POST "/v1/agents/${agent}/dm/messages" "$(jq -nc --arg t "$1" --argjson b "$2" --arg key "replicas-$(openssl rand -hex 8)" \
@@ -535,7 +535,7 @@ victim="$(runs_on "$topic")"
 # it, so new topics are opened until one lands there.
 silent=""
 for n in 1 2 3 4 5 6 7 8; do
-  other="$(send_dm null "$(jq -nc --arg id "silent-${n}" '"GATE-SPEC " + ({id: $id, steps: [], final: "nothing decided", finalDelayMs: 8000} | tojson)')")" ||
+  other="$(send_dm "$(kind_dm_thread)" "$(jq -nc --arg id "silent-${n}" '"GATE-SPEC " + ({id: $id, steps: [], final: "nothing decided", finalDelayMs: 8000} | tojson)')")" ||
     fail "a DM was not taken"
   [ "$(runs_on "$other")" != "$victim" ] || { silent="$other"; break; }
 done
@@ -566,7 +566,7 @@ victim="${runtime_pods[0]}"
 send_dm "$topic" "$(reply_spec killed-alone 30000 9 8)" >/dev/null || fail "the DM was not taken"
 [ "$(runs_on "$topic")" = "$victim" ] || fail "the one runtime did not take the DM"
 kill_runtime "$victim"
-meanwhile="$(send_dm null "$(reply_spec meanwhile 0 10)")" || fail "a DM sent with no runtime up was not taken"
+meanwhile="$(send_dm "$(kind_dm_thread)" "$(reply_spec meanwhile 0 10)")" || fail "a DM sent with no runtime up was not taken"
 wait_replies "$topic" 9
 echo "$(date -u +%H:%M:%S) answered"
 tries_of "$topic" | tail -n 2

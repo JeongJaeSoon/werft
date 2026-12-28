@@ -195,16 +195,20 @@ export function ThreadList({
   renderLink,
   more,
 }: {
-  /** In each group, in the order they are shown. */
+  /** In the order they are shown, group by group. */
   readonly threads: readonly TalkThreadRow[];
   readonly renderLink: (threadId: string, link: TalkLink) => ReactNode;
-  /** Under the last row, such as the way to older ones. */
+  /**
+   * Under the last row, the way to threads not read yet. They go on in the
+   * last group, whose number is not known until then.
+   */
   readonly more?: ReactNode;
 }): JSX.Element {
   const { t, locale } = useBlockText();
   const format = useTimeFormat();
   const now = useMinute(true);
   const headed = useId();
+  const cut = more ? threads.at(-1)?.group : undefined;
   if (threads.length === 0)
     return (
       <p className="m-0 py-4 text-description text-muted-foreground">
@@ -223,8 +227,10 @@ export function ThreadList({
               data-group={group}
               className="m-0 mb-0.5 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground"
             >
-              {t(`talk.group.${group}`)}{" "}
-              <span className="tabular-nums">{rows.length}</span>
+              {t(`talk.group.${group}`)}
+              {group === cut ? null : (
+                <span className="tabular-nums"> {rows.length}</span>
+              )}
             </h3>
             <ul className="m-0 list-none p-0">
               {rows.map((row) => (
@@ -305,7 +311,10 @@ export function ThreadsHead({
   });
   return (
     // A phone has the name and the way back on the shell's own line.
-    <header className="flex flex-none items-start gap-1 border-b py-2.5 max-md:border-0 max-md:pt-0 max-md:pb-2">
+    <header
+      data-lined={thread?.line ? "" : undefined}
+      className="flex flex-none items-start gap-1 border-b py-2.5 max-md:not-data-lined:sr-only max-md:border-0 max-md:pt-0 max-md:pb-2"
+    >
       {thread || !beside ? (
         <Button
           asChild

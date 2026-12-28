@@ -76,9 +76,10 @@ const readThreads = async (
   )) as ThreadPage;
 
 /** The talk's threads, in the order they are listed. */
-export function useDmThreads(agentId: string) {
+export function useDmThreads(agentId: string, enabled = true) {
   const { client } = useWerft();
   return useInfiniteQuery({
+    enabled,
     queryKey: scopedKey(client, "dm-topics", agentId),
     queryFn: ({ pageParam }) =>
       readThreads(client, agentId, pageParam ? { cursor: pageParam } : {}),
@@ -96,6 +97,7 @@ export function useDmThreads(agentId: string) {
 export function useDmThread(
   agentId: string | null,
   of: { readonly topicId: string } | { readonly sessionId: string } | null,
+  enabled = true,
 ) {
   const { client } = useWerft();
   const query =
@@ -110,7 +112,7 @@ export function useDmThread(
       const page = await readThreads(client, agentId ?? "", query);
       return page.items[0] ?? null;
     },
-    enabled: agentId !== null && of !== null,
+    enabled: enabled && agentId !== null && of !== null,
     refetchInterval: ({ state }) =>
       refetchWhileOpen(
         state.data
@@ -119,6 +121,26 @@ export function useDmThread(
         state.error,
       ),
   });
+}
+
+/**
+ * The thread open beside the talk: the list's own row, or read by itself while
+ * the list has not come to it. Not `enabled`, only what the screen has read.
+ */
+export function useOpenThread(
+  agentId: string,
+  topicId: string | null,
+  enabled = true,
+) {
+  const listed = useDmThreads(agentId, enabled)
+    .data?.pages.flatMap((page) => page.items)
+    .find(({ id }) => id === topicId);
+  const alone = useDmThread(
+    agentId,
+    listed || topicId === null ? null : { topicId },
+    enabled,
+  );
+  return { thread: listed ?? alone.data, alone };
 }
 
 /** Reads the talk and its threads again. */

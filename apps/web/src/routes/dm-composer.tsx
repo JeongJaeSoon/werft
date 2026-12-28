@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import type { AgentListItem } from "@werft-ai/contracts";
 import { useAttachments, useWerft } from "@werft-ai/react";
 import { requestKeys } from "@werft-ai/react/blocks";
 import {
@@ -90,7 +91,7 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * (`stopped`) the field is closed too, and the page's banner says why.
  */
 export function DmComposer({
-  agentId,
+  agent,
   topicId,
   over = null,
   off,
@@ -98,7 +99,7 @@ export function DmComposer({
   budgetZero,
   stopped,
 }: {
-  readonly agentId: string;
+  readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly topicId: string | null;
   /** Stands right on the box. */
   readonly over?: ReactNode;
@@ -108,6 +109,7 @@ export function DmComposer({
   readonly stopped: boolean;
 }) {
   const { t } = useI18n();
+  const agentId = agent.id;
   const { client, messages } = useWerft();
   const attachments = useAttachments(`dm:${agentId}:${topicId ?? "talk"}`);
   const attaching = useAttaching(attachments);
@@ -239,11 +241,11 @@ export function DmComposer({
         <Composer
           disabled={shut || waiting}
           joined={over !== null}
-          placeholder={t(
+          placeholder={
             topicId === null
-              ? "dm.composer.placeholder"
-              : "dm.talk.composer.thread",
-          )}
+              ? t("dm.composer.placeholder", { name: agent.name })
+              : t("dm.talk.composer.thread")
+          }
           messages={{
             label: t("dm.composer.label"),
             send: t("dm.composer.send"),

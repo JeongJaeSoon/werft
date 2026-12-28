@@ -12,6 +12,7 @@ export const dmTalkKo = {
   "dm.talk.thread.notKept": "남아 있지 않은 글",
   "dm.talk.thread.messages": "스레드의 글",
   "dm.talk.composer.thread": "스레드에서 답하기",
+  "dm.talk.threads": "스레드",
   "dm.talk.threads.more": "스레드 더 보기",
   "dm.talk.threads.stale":
     "아래는 앞서 받은 스레드 목록입니다. 지금과 다를 수 있습니다.",
@@ -39,6 +40,7 @@ export const dmTalkEn: Record<keyof typeof dmTalkKo, string> = {
   "dm.talk.thread.notKept": "Message no longer kept",
   "dm.talk.thread.messages": "Messages in the thread",
   "dm.talk.composer.thread": "Reply in the thread",
+  "dm.talk.threads": "Threads",
   "dm.talk.threads.more": "Show more threads",
   "dm.talk.threads.stale":
     "This is the thread list received earlier. It may have changed.",
@@ -68,6 +70,7 @@ export const dmTalkJa: Record<keyof typeof dmTalkKo, string> = {
   "dm.talk.thread.notKept": "残っていないメッセージ",
   "dm.talk.thread.messages": "スレッドのメッセージ",
   "dm.talk.composer.thread": "スレッドで返信",
+  "dm.talk.threads": "スレッド",
   "dm.talk.threads.more": "スレッドをさらに表示",
   "dm.talk.threads.stale":
     "以下は先に受け取ったスレッド一覧です。現在とは異なる場合があります。",
