@@ -35,8 +35,10 @@ export interface ChatMessageProps
   readonly tone?: "default" | "error";
   /** Under the words, such as a send receipt. */
   readonly footer?: ReactNode;
+  /** `FileCards` that came with the words, over them; alone when there are none. */
+  readonly files?: ReactNode;
   /** The words; plain text keeps its line breaks. */
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }
 
 const ACTS = "a, button, summary, input, textarea, [role=button]";
@@ -67,6 +69,7 @@ export function ChatMessage({
   place,
   tone = "default",
   footer,
+  files,
   className,
   children,
   onClick,
@@ -74,6 +77,7 @@ export function ChatMessage({
 }: ChatMessageProps): JSX.Element {
   const self = side === "self";
   const headed = !self && (named || Boolean(place));
+  const filesAlone = Boolean(files) && (children ?? "") === "";
   const [told, setTold] = useState(false);
   const tell = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event);
@@ -106,7 +110,9 @@ export function ChatMessage({
         className={
           headed
             ? "flex max-w-full flex-wrap items-baseline gap-x-2 text-caption text-subtle-foreground leading-6"
-            : "sr-only"
+            : // Past the end of a line of one's own it would widen the chat by a
+              // pixel, and give it a bar at the bottom.
+              "sr-only left-0"
         }
       >
         <span
@@ -122,6 +128,16 @@ export function ChatMessage({
         {headed && place ? <span className="min-w-0">{place}</span> : null}
         {headed && source ? <span className={SHOWN}>{source}</span> : null}
       </header>
+      {files && !filesAlone ? (
+        <div
+          className={cn(
+            "mb-1.5 flex min-w-0 max-w-full",
+            self && "justify-end max-md:max-w-[88%]",
+          )}
+        >
+          {files}
+        </div>
+      ) : null}
       <div
         className={
           self
@@ -143,18 +159,22 @@ export function ChatMessage({
             {time ? <span aria-hidden="true">{time}</span> : null}
           </span>
         ) : null}
-        <div
-          data-slot="chat-bubble"
-          className={cn(
-            "min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere",
-            self
-              ? "rounded-card bg-bubble px-3 py-2 text-bubble-foreground"
-              : "w-full text-foreground",
-            tone === "error" && "text-destructive",
-          )}
-        >
-          {children}
-        </div>
+        {filesAlone ? (
+          files
+        ) : (
+          <div
+            data-slot="chat-bubble"
+            className={cn(
+              "min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere",
+              self
+                ? "rounded-card bg-bubble px-3 py-2 text-bubble-foreground"
+                : "w-full text-foreground",
+              tone === "error" && "text-destructive",
+            )}
+          >
+            {children}
+          </div>
+        )}
         {!self && !headed && (time || source) ? (
           // No room is left beside words as wide as the chat: at the end of
           // the line above, over the gap.

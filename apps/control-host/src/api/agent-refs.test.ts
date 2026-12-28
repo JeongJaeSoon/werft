@@ -40,6 +40,7 @@ const NAMED_TO_THOSE_TOLD = {
     "getHiddenConversation",
     "getSkillRepositoryUsage",
     "getSlackOverduePurges",
+    "getWorkspaceMcpImpact",
     "hideConversation",
     "listAdminSessions",
     "listAgentBudgets",

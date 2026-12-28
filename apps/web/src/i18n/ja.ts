@@ -39,6 +39,7 @@ import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
 import { githubDeliveriesJa } from "./github-deliveries.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
+import { googleDriveJa } from "./google-drive.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
 import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
@@ -208,7 +209,6 @@ export const slackJa = {
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
   "slack.channels": "チャンネル",
-  "slack.sectionNav": "Slack セクション",
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
@@ -292,7 +292,7 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、「先に提案する」の設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
+    "判断が多すぎる・少なすぎるときは、「先に提案する」の設定かエージェントへの指示で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
     "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
@@ -339,7 +339,7 @@ export const slackJa = {
   "slack.judgments.noSnapshot":
     "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。設定を変更して保存するとリポジトリの指示が反映されます。",
   "slack.judgments.noRepository":
-    "判断の指示はリポジトリのAGENTS.mdで決めます。リポジトリを接続すると使えます。",
+    "判断にはエージェントへの指示を使います。リポジトリを接続すると、リポジトリの AGENTS.md も併せて使います。",
   "slack.judgments.instructions": "M1の指示: 設定 {settings}、commit {commit}",
   "slack.judgments.instructionsAbsent":
     "M1の指示: 設定 {settings}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
@@ -552,6 +552,7 @@ export const ja: Record<MessageKey, string> = {
   ...githubJa,
   ...githubDeliveriesJa,
   ...githubUserLinkJa,
+  ...googleDriveJa,
   ...agentGitHubJa,
   ...agentInstructionsJa,
   ...agentAccessJa,

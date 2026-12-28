@@ -168,7 +168,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -264,7 +264,11 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
-import { judgedRequest, type RequestJudges } from "./request-judges.ts";
+import {
+  judgedRequest,
+  noApproverRefusal,
+  type RequestJudges,
+} from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -463,7 +467,7 @@ export function createWorkerGateway(
       "privateUpstream" | "onReceiptError"
     >;
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
+    onAnswerJudgeError?: NonNullable<Parameters<typeof standingAnswers>[4]>;
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -1234,7 +1238,7 @@ export function createWorkerGateway(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
-      forgeUnavailable();
+      forgeFailed(error);
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
@@ -2273,7 +2277,7 @@ export function createWorkerGateway(
         // gate's) carries the reason for the person reading the session.
         if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
-        forgeUnavailable();
+        forgeFailed(error);
       }
       if (issued === null) {
         forgeUnavailable();
@@ -2709,15 +2713,7 @@ export function createWorkerGateway(
         ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "switched_off") throw refusedAsOff();
-      if (result.outcome === "no_approver") {
-        // Not retryable: the worker denies the call at once rather than
-        // hold the engine for an answer no one may give.
-        throw new WorkerGatewayError(
-          409,
-          "NO_APPROVER",
-          "No one may answer this request where its session was asked, so it is refused without waiting",
-        );
-      }
+      if (result.outcome === "no_approver") throw noApproverRefusal();
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,
@@ -3102,9 +3098,7 @@ export function createWorkerGateway(
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
-        ...((await saving.lightWrite()) && {
-          light_checkpoint: true as const,
-        }),
+        leave_out_remote: true,
       };
     },
 
@@ -3323,6 +3317,7 @@ export function createWorkerGateway(
               unsaved: {
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
+                budget: await budgetNow().catch(() => null),
               },
             }),
       });

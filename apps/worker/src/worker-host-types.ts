@@ -10,7 +10,6 @@ import type {
   MemoryFilesRequest,
   MemoryHarvestRequest,
   RefusedCall,
-  ReleaseRequest,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -330,8 +329,6 @@ export type Stop = {
   requested?: true;
   /** Why an idle stop is not the idle timeout's, for the stop count. */
   cause?: "budget_exceeded" | "drain_requested" | "unsaved";
-  /** With `unsaved`: the turn no checkpoint covers, for the release to name. */
-  unsaved?: NonNullable<ReleaseRequest["unsaved"]>;
 };
 
 /**
@@ -610,6 +607,8 @@ export type OwedCheckpoint = {
   /** The idle worker's captures of it that failed, and when the next is due. */
   idleFailures?: number;
   idleRetryAt?: number;
+  /** The stop of the last poll was a `worker_change`, and was tried. */
+  changeTried?: boolean;
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */

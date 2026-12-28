@@ -1,4 +1,4 @@
-import { isRecord } from "@werft-ai/contracts";
+import { isRecord, runsCommand } from "@werft-ai/contracts";
 import {
   CallBox,
   CommandPart,
@@ -114,7 +114,7 @@ export function CallView({
   // What a shell command is for, in the agent's words, stands over it; of any
   // other tool it is a value like the rest.
   const lead =
-    tool === "Bash" && command !== null ? descriptionOf(input) : null;
+    runsCommand(tool) && command !== null ? descriptionOf(input) : null;
   const values = isRecord(input)
     ? Object.entries(input).flatMap(([name, value]) =>
         (command !== null && name === "command") ||

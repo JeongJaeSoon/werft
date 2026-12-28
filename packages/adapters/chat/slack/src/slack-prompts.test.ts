@@ -103,6 +103,63 @@ describe("Slack prompt cards", () => {
     );
   });
 
+  describe("what a call's MCP server asks", () => {
+    const TRASH = "mcp__google-drive__trash_file";
+    const card = (
+      confirm: { message?: string; label?: string },
+      locale: UserLocale = "en",
+    ) =>
+      JSON.stringify(
+        slackPromptMessage(
+          permission(
+            { fileId: "f1" },
+            {
+              tool: TRASH,
+              confirm: {
+                server: "google-drive",
+                message: confirm.message ?? "Move it to the trash?",
+                options: [
+                  { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+                  {
+                    value: "ALLOW_FILE",
+                    label: confirm.label ?? "Always allow",
+                    kind: "lasting",
+                  },
+                ],
+                account: { owner: "workspace" },
+                lasting_days: 90,
+              },
+            },
+          ),
+          { locale, requesterSlackUserId: "U0ASKER", linkUrl: LINK },
+        ).blocks,
+      );
+
+    test("spells out letters that cannot be seen, in its words and in an option", () => {
+      const said = card({ message: "Move a\u202eb?" });
+      expect(said).not.toContain("\u202e");
+      expect(said).toContain("a\\\\u{202e}b");
+      const offered = card({ label: "Always\u200b allow" });
+      expect(offered).not.toContain("\u200b");
+      expect(offered).toContain("Always\\\\u{200b} allow");
+    });
+
+    test("says so where its words or an option are longer than Slack shows", () => {
+      const copies = {
+        ko: "여기서는 글이 잘렸어요. 전체는 웹에서 볼 수 있어요.",
+        en: "The text is cut here. The web shows all of it.",
+        ja: "ここでは文が途中で切れています。全文はWebで確認できます。",
+      } as const;
+      for (const locale of USER_LOCALE_VALUES) {
+        const cut = copies[locale];
+        expect(card({ message: "a".repeat(3_000) }, locale)).not.toContain(cut);
+        expect(card({ message: "a".repeat(3_001) }, locale)).toContain(cut);
+        expect(card({ label: "a".repeat(75) }, locale)).not.toContain(cut);
+        expect(card({ label: "a".repeat(76) }, locale)).toContain(cut);
+      }
+    });
+  });
+
   describe("allow for the session", () => {
     const rule = { toolName: "Bash", ruleContent: "git status:*" };
     const actionsOf = (blocks: unknown[]) =>
@@ -137,7 +194,7 @@ describe("Slack prompt cards", () => {
 
     test("an offered rule adds a button between Allow and Deny, with a plain_text confirm naming the rule", () => {
       const copies = {
-        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: git status로 시작하는 명령",
+        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git status인 명령",
         ja: "このセッションが終わるまで、次を確認せずに許可します: git status で始まるコマンド",
         en: "Until this session ends, this is allowed without asking: commands that start with git status",
       } as const;
@@ -147,7 +204,7 @@ describe("Slack prompt cards", () => {
         en: "Allow for session",
       } as const;
       const warnings = {
-        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 git status로 시작하는 명령은 다시 묻지 않아요",
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git status인 명령은 다시 묻지 않아요",
         ja: "「このセッション中は許可」を押すと、このセッション中は git status で始まるコマンドを再び確認しません",
         en: 'With "Allow for session", you are not asked again in this session about commands that start with git status',
       } as const;
@@ -199,7 +256,7 @@ describe("Slack prompt cards", () => {
           ).blocks,
         );
       for (const [tool, rule, words] of [
-        ["Bash", "gh *", "gh로 시작하는 명령은 다시"],
+        ["Bash", "gh *", "앞부분이 gh인 명령은 다시"],
         ["Bash", "npm test", "npm test 명령은 다시"],
         // Its own `*` is no "starts with".
         ["Bash", "git * main:*", "git * main:* 명령은 다시"],
@@ -378,6 +435,7 @@ describe("Slack prompt cards", () => {
       "section",
       "section",
       "section",
+      "rich_text",
       "container",
       "actions",
       "context",
@@ -386,6 +444,8 @@ describe("Slack prompt cards", () => {
       type: "section",
       text: { type: "plain_text", text: "명령 실행", emoji: false },
     });
+    // The command itself is open, not only what the agent says of it.
+    expect(JSON.stringify(blocks[3])).toContain("npm test");
     expect(blocks[2]).toEqual({
       type: "section",
       text: {
@@ -394,7 +454,7 @@ describe("Slack prompt cards", () => {
         emoji: false,
       },
     });
-    const folded = blocks[3] as {
+    const folded = blocks[4] as {
       is_collapsible: boolean;
       default_collapsed: boolean;
       title: { type: string; text: string };
@@ -411,7 +471,7 @@ describe("Slack prompt cards", () => {
     );
     expect(JSON.stringify(folded)).toContain("npm test");
     expect(text).toBe(
-      `<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Run the tests\n<${LINK}|웹에서 열기>`,
+      `<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: npm test\n<${LINK}|웹에서 열기>`,
     );
   });
 

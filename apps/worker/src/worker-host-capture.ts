@@ -1,6 +1,7 @@
 import type {
   CheckpointRef,
   NextInputResponse,
+  ReleaseRequest,
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -403,6 +404,8 @@ export class OwedCapture {
     this.oweForOutput();
     const owed = this.owed;
     if (owed === undefined) return;
+    // Reached after a poll with no stop in it: the next stop is a new one.
+    owed.changeTried = false;
     if (kind === "between_turns" && owed.mode !== "quiet") return;
     if (!(await this.quiet(run))) return;
     await this.captureOwed(run, kind);
@@ -774,7 +777,8 @@ export class OwedCapture {
   /**
    * How a worker idle since `idleSince` goes now, `"stay"` when it tried and
    * is kept, and null when no try is due: nothing asked for one, and the
-   * capture it owes failed too lately.
+   * capture it owes failed too lately. A `worker_change` told again brings no
+   * try forward: the first one stopped the background work already.
    */
   async idleStop(
     run: AgentRun,
@@ -787,6 +791,17 @@ export class OwedCapture {
     const now = performance.now();
     if (!goes && asked === null && now < (this.owed?.idleRetryAt ?? 0)) {
       return null;
+    }
+    if (
+      !goes &&
+      asked === WORKER_CHANGE_REASON &&
+      this.owed?.changeTried === true &&
+      now < (this.owed.idleRetryAt ?? 0)
+    ) {
+      // A poll with a stop in it is answered at once: not asked again at once.
+      const pause = this.outsideTurn.retryBackoffMs[0] ?? 0;
+      await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
+      return "stay";
     }
     const ready = await this.readyToIdleOut(
       run,
@@ -803,13 +818,10 @@ export class OwedCapture {
         kind: "idle",
         cause: "unsaved",
         reason: "Went without its last save, which kept failing",
-        unsaved: {
-          turn_id: owed.turnId,
-          reason: owed.refused ?? "publish_failed",
-        },
       };
     }
     this.retryLater(owed);
+    owed.changeTried = asked === WORKER_CHANGE_REASON;
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -868,6 +880,20 @@ export class OwedCapture {
    */
   private uncoveredTurn(): OwedCheckpoint | undefined {
     return this.owed;
+  }
+
+  /**
+   * That turn as the release names it, whatever the worker goes for: the
+   * gateway judges whether the session goes on without it.
+   */
+  leftUnsaved(): ReleaseRequest["unsaved"] {
+    const owed = this.uncoveredTurn();
+    return (
+      owed && {
+        turn_id: owed.turnId,
+        reason: owed.refused ?? "publish_failed",
+      }
+    );
   }
 
   /** Undefined when the watch cannot say, or did not answer in time. */

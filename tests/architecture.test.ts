@@ -5085,6 +5085,8 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-wakes.ts",
     ]);
     expect(await callers("creditedRequesterKindOf")).toEqual([
+      // Lends nothing: what a session not opened yet would read.
+      "packages/db/src/conversations/web-task-drafts.ts",
       "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
@@ -5428,6 +5430,7 @@ describe("architecture", () => {
     ).toEqual([
       "countSecretShapes",
       "inOneLimit",
+      "maskAnswer",
       "maskForReader",
       "maskOrWithhold",
       "redactWhole",

@@ -100,7 +100,7 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
   secret_found: {
     code: "BAD_REQUEST",
     message:
-      "The text holds what looks like a secret (`places` says where, never the value), so nothing was written on GitHub; take it out and call again",
+      "The text holds what looks like a secret (`places` says where, never the value), so nothing was written on GitHub; take it out, or write a placeholder as `<your-token>`, and call again",
   },
   secret_check_unfinished: {
     code: "BACKEND_UNAVAILABLE",
@@ -178,6 +178,23 @@ export interface PullRequestStore {
       outcome?: "closed" | "merged";
     },
   ): Promise<string>;
+  /**
+   * Notes on the push of `commit` to `head` that GitHub is about to be asked
+   * to open its pull request: until `savePullRequest` or `endOpening`, GitHub
+   * is asked later whether it did (push-looks.ts).
+   */
+  beginOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+    commit: string;
+  }): Promise<void>;
+  /** GitHub said, or was never asked: there is nothing to look for. */
+  endOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+  }): Promise<void>;
   /**
    * Records the pull request of a branch the session pushed, with its
    * `open_pull_request` receipt. When the session has it already, keeps that

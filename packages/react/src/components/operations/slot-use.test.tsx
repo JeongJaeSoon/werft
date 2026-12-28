@@ -39,6 +39,8 @@ describe("SlotUse", () => {
     old.unmount();
     const loading = withPlatform(<SlotUse slots={null} />);
     expect(loading.queryByRole("meter")).toBeNull();
-    expect(loading.getByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
+    expect(
+      loading.getByText("동시 실행 슬롯 · 워크스페이스 전체"),
+    ).toBeTruthy();
   });
 });

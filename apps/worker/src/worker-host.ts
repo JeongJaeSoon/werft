@@ -436,9 +436,9 @@ export class WorkerHost {
         );
       }
     }
-    const scrubbed = scrubbingGateway(this.options.gateway, this.scrubber);
     const publisher = new EventPublisher({
-      gateway: scrubbed,
+      gateway: this.options.gateway,
+      scrubber: this.scrubber,
       scope: () => this.scope,
       now: this.options.now ?? (() => new Date()),
       retryBudgetMs: this.options.timeouts.nextInputRetryTimeoutMs,
@@ -477,7 +477,7 @@ export class WorkerHost {
       );
     });
     this.pending = new PendingRequestRegistry({
-      gateway: scrubbed,
+      gateway: scrubbingGateway(this.options.gateway, this.scrubber),
       eventsStored: (toolUseId, askedAt) =>
         publisher.toolUseStored(
           toolUseId,
@@ -2975,7 +2975,7 @@ export class WorkerHost {
     // Under the lease still: the server seals nothing for an attempt without.
     // Nor is a disk this attempt did not build anything to vouch for, or one
     // that holds what no checkpoint does.
-    const unsaved = this.stopping?.unsaved;
+    const unsaved = this.owedCapture.leftUnsaved();
     const vouched = !this.startup.leftoverDisk && unsaved === undefined;
     if (releasable && vouched && !this.ownerLost && !this.released) {
       const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);

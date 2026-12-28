@@ -228,6 +228,31 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
     });
   });
 
+  test("whether any session ever opened a pull request is told whatever the period", async () => {
+    const elsewhen = {
+      since: new Date("2026-10-23T00:00:00.000Z"),
+      until: new Date("2026-10-24T00:00:00.000Z"),
+    };
+    const ever = async (of: Database) =>
+      (
+        await createPostgresUsageReader(of).usageOutcomes(
+          { kind: "installation" },
+          elsewhen,
+        )
+      ).pullRequestsEver;
+    expect(await ever(db)).toBe(true);
+    const undo = new Error("undo");
+    await db
+      .transaction(async (tx) => {
+        await tx.delete(schema.sessionOutcomes);
+        expect(await ever(tx as unknown as Database)).toBe(false);
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
+  });
+
   const opening = async (sessionId: string) =>
     (await createPostgresUsageReader(db).sessionUsage(owner, sessionId))
       ?.openingTurn;

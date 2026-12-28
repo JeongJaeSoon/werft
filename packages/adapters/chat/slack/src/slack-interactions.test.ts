@@ -759,6 +759,30 @@ describe("Slack interactions", () => {
     });
   });
 
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.permissionAllow, "ALLOW_ONCE"],
+    [
+      `${SLACK_INTERACTION_ACTIONS.permissionAllowChoice}:1`,
+      "ALLOW_RESOURCE_ALWAYS",
+    ],
+  ])(
+    "%s on a call its MCP server asks about answers with the option it names",
+    async (actionId, choice) => {
+      const outcome = await send(
+        press(actionId, { s: SESSION, r: "toolu_1", o: choice }),
+      );
+      expect(outcome).toMatchObject({ kind: "ok", result: "answered" });
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        body: {
+          request_id: "toolu_1",
+          kind: "permission",
+          decision: "allow",
+          choice,
+        },
+      });
+    },
+  );
+
   test("the agent an emoji is for, pressed in a direct message, is an ask in the channel it names", async () => {
     const recorded: unknown[] = [];
     const unasked = () => Promise.reject(new Error("not asked here"));
@@ -1174,6 +1198,7 @@ describe("Slack interactions", () => {
   test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
     for (const [reason, words] of [
       ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["lasting_choice", SLACK_NOTICE_MESSAGES.en.lastingChoice],
       ["code_channel_only", SLACK_NOTICE_MESSAGES.en.codeChannelOnly],
       ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
     ] as const) {
@@ -2889,6 +2914,13 @@ describe("a card's value against the message pressed", () => {
     [
       "permission.allow_session",
       SLACK_INTERACTION_ACTIONS.permissionAllowSession,
+      "toolu_1",
+      "session.approve",
+      "answered",
+    ],
+    [
+      "permission.allow_choice",
+      `${SLACK_INTERACTION_ACTIONS.permissionAllowChoice}:1`,
       "toolu_1",
       "session.approve",
       "answered",

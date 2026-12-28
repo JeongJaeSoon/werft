@@ -9,7 +9,8 @@ import {
 import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
+const { act, fireEvent, renderAt, screen, waitFor, within } =
+  await appHarness();
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const FILES = `/v1/agents/${AGENT_ID}/memory/files`;
@@ -789,5 +790,38 @@ describe("폰에서 보는 기억 탭", () => {
     await user.click(within(doc).getByRole("button", { name: "기억 파일" }));
     expect(screen.queryByRole("article")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  test("words typed into the file shown unasked stay when the window becomes a phone's", async () => {
+    let wide = true;
+    const watchers = new Set<() => void>();
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return wide === query.includes("min-width");
+      },
+      media: query,
+      addEventListener: (_: string, told: () => void) => watchers.add(told),
+      removeEventListener: (_: string, told: () => void) =>
+        watchers.delete(told),
+    })) as never;
+    renderAt(
+      TAB,
+      world(() => [EVERYONE, OURS]),
+    );
+    const { user } = await opened();
+    const doc = within(await article("결제사 응답 다시 보내기"));
+    await user.click(await doc.findByRole("button", { name: "고치기" }));
+    const typed = `${BODY}- 더`;
+    fireEvent.change(await doc.findByRole("textbox", { name: "고치기" }), {
+      target: { value: typed },
+    });
+    act(() => {
+      wide = false;
+      for (const told of watchers) told();
+    });
+    const kept = screen.queryByRole("textbox", {
+      name: "고치기",
+    }) as HTMLTextAreaElement | null;
+    expect(kept?.value).toBe(typed);
   });
 });

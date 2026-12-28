@@ -65,7 +65,6 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  createPostgresWorkspaceMcpStore,
   createRepositoryNetworkCarry,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
@@ -174,6 +173,7 @@ import { createInstallationConfigSource } from "../wiring/installation-config.ts
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireMaskingRules } from "../wiring/masking-rules.ts";
+import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
@@ -275,6 +275,7 @@ import { routeEgressReports } from "./egress/egress-forward.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
+  mcpStoresFor,
   repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
@@ -420,7 +421,6 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
-import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -1179,10 +1179,10 @@ const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
   return own === null ? null : new Set(own);
 };
-const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
+const mcpStores = mcpStoresFor(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: workspaceMcpStore,
+  ...mcpStores,
   secretStoreOn: secretKey !== null,
   remote: {
     // A server from before the network column: public rules.
@@ -1275,8 +1275,8 @@ carryOperatorPrivateOnStart({
     carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   },
   mcpServers: {
-    rows: () => workspaceMcpStore.unjudged(),
-    carry: workspaceMcpStore.carryOperatorPrivate,
+    rows: () => mcpStores.store.unjudged(),
+    carry: mcpStores.store.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
@@ -1437,7 +1437,7 @@ const agentGitHub = createAgentGitHubService({
   selection: githubRepositories.selection,
   pinned: { apps: githubAppStore, pins: githubPins },
 });
-const agentWorkspaceMcp = wireAgentMcp(db, authorization, workspaceMcpStore);
+const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
@@ -1672,7 +1672,7 @@ const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-const conversationReads = wireConversationReads({
+const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackReads,
   tools,
   ...proposalStarts,
@@ -1744,7 +1744,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access),
+    ...wireMcpEgress(db, logger, access, authorization),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
@@ -2084,7 +2084,7 @@ const app = createApiApp({
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
-    registerSessionOutputRoutes(router, sessionOutputs);
+    registerFileRoutes(router, sessionOutputs, db, sessions, skillObjects);
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,
@@ -2136,7 +2136,7 @@ const app = createApiApp({
     registerPullRequestRoutes(
       router,
       pullRequests,
-      createSessionPushList({ authorization, records: pushes.records }),
+      createSessionPushList({ authorization, catalog, ...pushes }),
     );
     registerGitHubWorkRoutes(router, githubWork);
     registerSessionAttributionRoutes(

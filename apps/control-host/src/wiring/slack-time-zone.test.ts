@@ -11,6 +11,7 @@ import {
   followUpSession,
 } from "@werft-ai/db/testing/follow-ups";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import {
   followUpComesDue,
   followUpPass,
@@ -174,12 +175,15 @@ describe("turnClockNotes", () => {
     const { topicId } = await w.newThread();
     const { turnId } = await w.askedTurn(topicId);
     const { deps } = slack(async () => "Asia/Tokyo");
-    const { topicSessionChecks } = wireConversationReads({
-      ...deps,
-      catalog: { connections: {}, repositories: {} },
-      store: { previousTurn: async () => null },
-      sharing: { sharingOf: async () => "internal" },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const { topicSessionChecks } = wireConversationReads(
+      createTopicSessionsMoved(),
+      {
+        ...deps,
+        catalog: { connections: {}, repositories: {} },
+        store: { previousTurn: async () => null },
+        sharing: { sharingOf: async () => "internal" },
+      } as unknown as Parameters<typeof wireConversationReads>[1],
+    );
     const text = "what day is tomorrow";
     const out = await topicSessionChecks.handOut(
       {

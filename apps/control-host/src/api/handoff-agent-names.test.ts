@@ -329,7 +329,8 @@ describe("[보안] the session that was handed work names the agent that handed 
       { limit: 50 },
       async () => ({ userId: idOf(caller), apiKeyId: null, agentIds: [] }),
     );
-    return page?.items ?? [];
+    // Whose turn it is stays with the service, which serves none of it.
+    return (page?.items ?? []).map(({ agentId: _agent, ...turn }) => turn);
   };
 
   test("nor in a turn that runs that input again, whoever has it run", async () => {

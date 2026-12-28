@@ -48,6 +48,21 @@ export function testDatabaseUrl(): string | undefined {
   return process.env.QUEUE_DATABASE_URL || undefined;
 }
 
+/**
+ * Prepares the database that test files running side by side share
+ * (`QUEUE_DATABASE_URL`). Every file that needs its schema calls this without
+ * looking first: tables that exist do not mean the migrations are done.
+ */
+export async function prepareSharedDatabase(url: string): Promise<void> {
+  await migrateDatabase(url);
+  // One query string is one transaction, which holds the lock to its end.
+  await withAdminPool(url, (pool) =>
+    pool.query(
+      `SELECT pg_advisory_xact_lock(hashtext('testkit:agent-budgets'));${DEFAULT_AGENT_BUDGETS_SQL}`,
+    ),
+  );
+}
+
 export async function createTempDatabase(
   options: TempDatabaseOptions = {},
 ): Promise<TempDatabase> {

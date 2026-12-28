@@ -1,9 +1,9 @@
 ---
 title: "Send a Message"
-description: "Send follow-up turns to an active or queued session, read turn outcomes, and check current input limits."
+description: "Send follow-up turns to an active or queued session, read turn outcomes, attach files, and check the input limits."
 ---
 
-This guide shows HTTP API developers how to send follow-up turns to a session, read turn completion, and work within current input limits (including the lack of file attachments).
+This guide shows HTTP API developers how to send follow-up turns to a session, read turn completion, attach files to a message, and work within the input limits.
 
 One message creates one turn on the same worker, working tree, and Claude Code conversation (`sessions:write` scope). The examples use the `API`, `KEY`, and `SID` shell variables from [Your first session with the API](/getting-started/quickstart). `GATE-SPEC {…}` payloads target the development server's `--fake-model` ([Start a session](/sessions/start)).
 
@@ -39,11 +39,29 @@ Judge turn completion solely from the five terminal `status` values (`completed`
 
 ## Attachments and input limits [#attachments]
 
-<Callout type="warn">
-File attachments on messages are not supported yet. The request body accepts a single UTF-8 text field (`message`) up to 32,768 bytes.
-</Callout>
+In the web console you can attach files in the message box of **New conversation**, an agent's new session, a session, and a [one-to-one conversation](/agents/dm#files). Click **+** (Attach files), drag files in, or paste them. You can send files with no text. You need no repository.
 
-Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To share files with the agent, commit them to the session's repository and reference their paths in the message. In a session started without a repository, the agent must attach that repository before reading files ([Sessions without a repository](/sessions/start#without-repository)).
+- **What it takes**: Files of any kind. Up to 20 files a message and 64 MB a file.
+- **A file that did not upload**: It shows why, with **Try again**. The message does not go until you remove the file or upload it again. Your text and the other files stay.
+- **Files it made**: A file the agent hands over shows right under its answer, and you click to download it. Other files it used on the way do not show.
+- **Who can get them**: Only those who can see the session can download the files attached to it and the files made in it. They always download and never open in the browser.
+
+### Attach with the API
+
+Only a web session signed in to the console can upload a file. An API key cannot.
+
+1. Send the file's contents as the body of [`POST /v1/files`](/reference/http-api/sessions/uploadFile), with its name percent-encoded in the `x-file-name` header. Keep the `id` in the response.
+2. Put that `id` in `file_ids` when you create a session or send a message. With a file, `message` may be empty.
+
+An upload can be used only by the person who uploaded it, and only in one message. If `file_ids` names someone else's file, a file uploaded in another workspace, or one already used, the request is refused with `409 REQUEST_STALE` (`details.reason_code: file_unavailable`) and nothing is sent. A file not sent within 24 hours is deleted by the next cleanup.
+
+To give material with an API key, paste it into `message`. In a session that uses a repository, you can also commit the file there and name its path.
+
+An API key can download the files of a session. Call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with an `id` from the turn's `files` (attached) or `sent_files` (handed over by the agent).
+
+### Message length
+
+`message` can be up to 32,768 bytes of UTF-8. The names of attached files go under the text on one line, which counts toward the length. Past that the request fails with `413 PAYLOAD_TOO_LARGE`.
 
 ## When a message is rejected
 
@@ -54,7 +72,8 @@ Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To shar
 | `409 SESSION_CLOSING` · `SESSION_CLOSED` | Session is closing or already closed |
 | `409 CHECKPOINT_UNAVAILABLE` | Checkpoint error (e.g. transcript cap) — start a new session |
 | `409 SOURCE_DELETED` | Session includes a deleted Slack post — start a new session |
-| `413 PAYLOAD_TOO_LARGE` | `message` exceeds 32,768 UTF-8 bytes |
+| `409 REQUEST_STALE` | `file_ids` names a file you cannot use — upload it again, then send |
+| `413 PAYLOAD_TOO_LARGE` | `message` exceeds 32,768 UTF-8 bytes, or an uploaded file exceeds 64 MB |
 | `413 STORAGE_LIMIT_EXCEEDED` | Installation input storage is full |
 
 ## Next steps

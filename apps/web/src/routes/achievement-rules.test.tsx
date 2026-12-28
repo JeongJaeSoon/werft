@@ -536,7 +536,9 @@ describe("성과 규칙", () => {
 
   test("왼쪽 목차가 네 묶음과 그 수를 보이고, 누르면 그 묶음으로 간다", async () => {
     await opened();
-    const nav = within(screen.getByRole("navigation", { name: "성과 규칙" }));
+    const nav = within(
+      screen.getByRole("navigation", { name: "이 쪽의 구역" }),
+    );
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "AI 판정 설정",
       "구분3",
@@ -792,7 +794,7 @@ describe("성과 규칙", () => {
       ],
       [
         "문서기본 제공",
-        "document · out/ 파일 · 저장되는 칸: 공통 + 경로·크기 · 쓰는 규칙: 설계 문서 작성",
+        "document · 결과 파일 · 저장되는 칸: 공통 + 경로·크기 · 쓰는 규칙: 설계 문서 작성",
         "",
       ],
       [
@@ -991,7 +993,7 @@ describe("성과 규칙", () => {
     }) as HTMLSelectElement;
     expect([...typeSelect.options].map((option) => option.textContent)).toEqual(
       [
-        "document — 문서 (근거: out/ 파일)",
+        "document — 문서 (근거: 결과 파일)",
         "bugfix_pr — 버그 수정 PR (근거: PR)",
         "solved_talk — 대화로 해결 (근거: 대화)",
         "새 종류 만들기…",

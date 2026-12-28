@@ -25,6 +25,7 @@ import {
   cutRequestTokenHeld,
   cutRequestTrace,
 } from "./cut-turn-trace.ts";
+import { callDenied } from "./denial-rest.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
 import { textAuthorsAgain } from "./post-authors-since.ts";
@@ -52,6 +53,7 @@ export type CutTurnRetry = "again" | "gave_up";
 
 /** Why a cut-off turn's input was not run again: the first check it failed. */
 export type CutTurnPassedOver =
+  | "request_denied"
   | "runs_used"
   | "not_active"
   | "turn_behind"
@@ -91,7 +93,8 @@ export type CutTurnSession = Pick<
  * Runs a cut-off turn's input again by itself when nothing says a run of that
  * request reached outside (cutRequestTrace: no mark of a call let out on the
  * turn or its attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
- * Not when a turn already waits behind it, which goes on from it
+ * Not when a person denied a call of it, which stopped it however its worker
+ * went; not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
  * or attempt that began before every control-host marked what a turn let
@@ -141,7 +144,8 @@ export async function retryCutTurn(
     requesters: input.requesters,
   });
   if (passedOver !== null) {
-    return { retry: runs > 1 ? "gave_up" : null, passedOver };
+    const gaveUp = runs > 1 && passedOver !== "request_denied";
+    return { retry: gaveUp ? "gave_up" : null, passedOver };
   }
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
@@ -161,6 +165,7 @@ export async function retryCutTurn(
       // The Slack message stays the cut-off turn's: the new one is no reply to it.
       slackMessage: null,
       traceContext: cut.traceContext,
+      timeZone: cut.timeZone,
       usageBasis: cut.usageBasis,
       usageTeamId: cut.usageTeamId,
       requesterKind: cut.requesterKind,
@@ -231,6 +236,7 @@ async function passOver(
   },
 ): Promise<CutTurnPassedOver | null> {
   const { session, cut } = input;
+  if (await callDenied(tx, cut)) return "request_denied";
   if (input.runs >= CUT_TURN_RUNS) return "runs_used";
   if (session.admissionState !== "active") return "not_active";
   if (await turnBehind(tx, cut)) return "turn_behind";

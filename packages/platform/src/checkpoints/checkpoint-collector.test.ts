@@ -265,11 +265,16 @@ function collector(
   options: {
     maxRestoreFallbacks?: number;
     unversioned?: boolean;
-    files?: Parameters<typeof createCheckpointCollector>[0]["files"];
-  } = {},
+  } & Pick<
+    Parameters<typeof createCheckpointCollector>[0],
+    "files" | "handed" | "uploads"
+  > = {},
 ) {
+  const { files, handed, uploads } = options;
   return createCheckpointCollector({
-    ...(options.files === undefined ? {} : { files: options.files }),
+    ...(files && { files }),
+    ...(handed && { handed }),
+    ...(uploads && { uploads }),
     codecs: { [runtime.engine]: codec },
     collector: objects,
     objectProtection: options.unversioned ? "unversioned" : "locked",
@@ -648,24 +653,42 @@ describe("superseded revisions", () => {
     expect(session.purged.size).toBe(0);
   });
 
-  test("a stored file goes once no message of the session has it, and the others stay", async () => {
-    const at = (name: string) => `${prefix}attachments/${name}`;
-    const put = async (name: string) => {
-      const { key, version } = await upload(at(name), encode(name));
-      return { key, version: version as string };
-    };
-    const kept = await put("F1.png");
-    const gone = await put("F2.pdf");
-    // An id that only begins like a kept one's.
-    const alike = await put("F11.txt");
-    const files = { kept: async () => new Set(["F1"]) };
+  test.each(["attachments", "message-files"])(
+    "a stored file in %s goes once no message of the session has it, and the others stay",
+    async (directory) => {
+      const at = (name: string) => `${prefix}${directory}/${name}`;
+      const put = async (name: string) => {
+        const { key, version } = await upload(at(name), encode(name));
+        return { key, version: version as string };
+      };
+      const kept = await put("F1.png");
+      const gone = await put("F2.pdf");
+      // An id that only begins like a kept one's.
+      const alike = await put("F11.txt");
+      const files = { kept: async () => new Set(["F1"]) };
 
-    await collector({ files }).collectSession(sessionId, { dryRun: true });
-    expect(await present(gone)).toBe(true);
-    await collector({ files }).collectSession(sessionId, { dryRun: false });
-    expect(await present(kept)).toBe(true);
-    expect(await present(gone)).toBe(false);
-    expect(await present(alike)).toBe(false);
+      await collector({ files }).collectSession(sessionId, { dryRun: true });
+      expect(await present(gone)).toBe(true);
+      await collector({ files }).collectSession(sessionId, { dryRun: false });
+      expect(await present(kept)).toBe(true);
+      expect(await present(gone)).toBe(false);
+      expect(await present(alike)).toBe(false);
+    },
+  );
+
+  test("a file the agent handed over stays as it was then, when its revision goes", async () => {
+    const part = await transcriptPart(0);
+    const revision0 = await commit(0, "attempt-a", [part]);
+    const [manifest, , notes] = revision0.versions;
+    if (!manifest || !notes) throw new Error("no notes in the revision");
+    await commit(1, "attempt-a", [part]);
+    const handed = { objects: async () => [notes] };
+    await collector({ handed, maxRestoreFallbacks: 0 }).collectSession(
+      sessionId,
+      { dryRun: false },
+    );
+    expect(await present(manifest)).toBe(false);
+    expect(await present(notes)).toBe(true);
   });
 
   test("a retained manifest that cannot be read leaves the whole session alone", async () => {
@@ -686,6 +709,63 @@ describe("superseded revisions", () => {
     });
     for (const entry of revision0.versions)
       expect(await present(entry)).toBe(true);
+  });
+});
+
+describe("uploads", () => {
+  /** One still the only copy of its file, one not, and the rows' own drop. */
+  async function uploads() {
+    const put = async (id: string) =>
+      versionOf(await upload(`uploads/workspace/${id}`, encode(id)));
+    const drops: boolean[] = [];
+    return {
+      waits: await put("waits"),
+      gone: await put("gone"),
+      drops,
+      store: {
+        dropUnheld: async ({ dryRun }: { dryRun: boolean }) => {
+          drops.push(dryRun);
+          return 0;
+        },
+        waiting: async (ids: readonly string[]) =>
+          new Set(ids.filter((id) => id === "waits")),
+      },
+    };
+  }
+
+  test("go but for those that are the only copy, and a dry run only counts them", async () => {
+    const { waits, gone, drops, store } = await uploads();
+    const { purgeUploads } = collector({ uploads: store });
+    expect(await purgeUploads({ dryRun: true })).toBe(1);
+    expect(await present(gone)).toBe(true);
+    expect(await purgeUploads({ dryRun: false })).toBe(1);
+    expect(await present(gone)).toBe(false);
+    expect(await present(waits)).toBe(true);
+    expect(drops).toEqual([true, false]);
+  });
+
+  test("are left alone, rows and all, where objects are not versioned", async () => {
+    const { gone, drops, store } = await uploads();
+    const unversioned = collector({ uploads: store, unversioned: true });
+    expect(await unversioned.purgeUploads({ dryRun: false })).toBe(0);
+    expect(await present(gone)).toBe(true);
+    expect(drops).toEqual([]);
+  });
+
+  test("one that came after the list was read stays, though no row named it then", async () => {
+    const { store } = await uploads();
+    let late: { key: string; version: string } | undefined;
+    const { purgeUploads } = collector({
+      uploads: {
+        ...store,
+        async dropUnheld() {
+          late = versionOf(await upload("uploads/workspace/late", encode("l")));
+          return 0;
+        },
+      },
+    });
+    await purgeUploads({ dryRun: false });
+    expect(late && (await present(late))).toBe(true);
   });
 });
 

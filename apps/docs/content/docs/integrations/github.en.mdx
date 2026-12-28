@@ -58,7 +58,7 @@ Allow outbound traffic from both the API container and the egress proxy to `api.
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an admin registers the RSA private key PEM. The screen for this is not ready yet. Until then, as an exception, an admin calls `POST /v1/installation/settings/repositories/{id}/credential` from an admin sign-in session.
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an admin enters the RSA private key PEM file under **Still to do** in **Settings > System > Export & import**.
 
 ```json
 {
@@ -200,7 +200,7 @@ The server checks four things.
 - No agent runs or reruns a workflow on a branch or tag an agent has ever pushed to or merged a PR into (`pushed_ref_refused`). The default branch does not count. If a run on another branch is needed, a person starts it on GitHub. A branch an agent has just run a workflow on takes no push or merge for `1` minute, so try again shortly after. A run that could not be sent in time because other writes to GitHub were ahead of it is not started; run it again.
 - There is no fixed limit on the size of a push or its number of branches. When the disk the server holds pushes on (up to `8` GiB for all of them together) has too little room left, the push is refused and says so. Pushes that overlap wait their turn, and only one that gets no further for `5` minutes is cut off. Git LFS files cannot be uploaded.
 - A push goes out only while a turn runs.
-- The session, turn, requester, branch or tag, and the commits before and after are recorded before anything is sent. When they cannot be recorded, nothing is sent. The record shows in the session's outputs and in `GET /v1/sessions/{id}/pushes`, and a `push` receipt is left at the end. When the connection broke off and the result is unknown, the record says so. The agent then looks at the branch on GitHub to see whether the push arrived.
+- The session, turn, requester, branch or tag, and the commits before and after are recorded before anything is sent. When they cannot be recorded, nothing is sent. The record shows in the session's outputs and in `GET /v1/sessions/{id}/pushes`, and a `push` receipt is left at the end. When the connection broke off and the result is unknown, the record says so. The agent then looks at the branch on GitHub to see whether the push arrived. From a few minutes on, the server asks GitHub too and ends the record by what it finds. If that does not settle it, someone who may write in the session looks at GitHub and presses **Pushed** or **Not pushed** in the session's outputs.
 - Commits get an `Agent-Session:` line and the requester's `Co-authored-by:` line by themselves. A push is not refused because a line is missing or the author is someone else.
 
 ### Secret check [#secret-check]
@@ -212,6 +212,7 @@ The title and body of a pull request, comments and review texts go through the s
 - A file that is refused by its name is stopped whatever it holds: `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. A file already in the repository is stopped too when a commit moves it (with its folder as well) or only changes its permissions. When a file of a stopped name has to go in, a person pushes it. The session's conversation and the notice in its Slack thread name the files that were stopped.
 - The agent is told only the file, the line, the name of the rule and the steps to fix it. It is not told the value, and a file name a value is found in is withheld too. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
 - A repository cannot change the rules. The check never uses the repository's `.gitleaks.toml`, not even the default branch's, nor a `gitleaks:allow` comment or `.gitleaksignore` in the push.
+- Write a placeholder in a document or a sample as `<your-token>`, and make the values a test uses while the test runs.
 - When something that is not a secret is found, a person adds one line, `<path>:<rule>:<line>`, to `.gitleaksignore` on the default branch on GitHub. That line is not found from the next push on. File names, commit messages and authors take no exception: correct them and make the commit again.
 - Agents do not merge a PR that adds, changes, removes or renames `.gitleaksignore`, `.gitleaks.toml` or `gitleaks.toml`, nor one whose changed files could not all be read. A person merges it on GitHub.
 - Commits the remote already has are not checked. Replace a value that is already there with a new one from the service it belongs to.
@@ -274,7 +275,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the App is the author, and you are the co-author.
 
 1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
-2. Open **My account > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+2. Open **My account > Linked accounts**, click **Connect account**, pick **GitHub**, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
 Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).

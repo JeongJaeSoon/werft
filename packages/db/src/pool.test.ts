@@ -46,7 +46,7 @@ describe("pool configuration", () => {
       database: "sessions",
       user: "user",
       password: "secret",
-      application_name: "api",
+      application_name: "api+moved-calls",
       connectionTimeoutMillis: 1_000,
       statement_timeout: 2_000,
       query_timeout: 4_000,
@@ -62,7 +62,7 @@ describe("pool configuration", () => {
         JOB_POOL_TIMEOUTS,
         "scheduler",
       ).application_name,
-    ).toBe("werft:scheduler");
+    ).toBe("werft:scheduler+moved-calls");
   });
 
   test("a job pool keeps the job limits whatever the URL asks for", () => {
@@ -441,7 +441,7 @@ describe("a connection string inside the connection string", () => {
       query_timeout: 4_000,
       idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
       connect_timeout: 1,
-      application_name: "werft:api",
+      application_name: "werft:api+moved-calls",
     });
   });
 
@@ -526,7 +526,7 @@ describe("a connection string inside the connection string", () => {
       }
       expect([written, byPool.application_name]).toEqual([
         written,
-        byDriver.application_name ?? "werft:api",
+        `${byDriver.application_name ?? "werft:api"}+moved-calls`,
       ]);
       for (const key of limits) expect(byPool[key]).not.toBe("0");
       expect(byPool.statement_timeout).toBe(2_000);

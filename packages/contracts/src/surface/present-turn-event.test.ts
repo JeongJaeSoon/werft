@@ -1118,6 +1118,49 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("work a worker left unsaved says why it went, and whether there is a save", () => {
+    const key = "session.event.unsavedWorkDropped";
+    for (const [left_for, named] of [
+      // An event older than the field, and a reason this build does not know.
+      [undefined, key],
+      ["of_a_later_release", key],
+      ["saves_failing", key],
+      ["session_limit", `${key}.sessionLimit`],
+      ["worker_replaced", `${key}.workerReplaced`],
+    ]) {
+      const said = (saved_at: string | null) =>
+        presentTurnEvent({
+          event: "system",
+          data: {
+            type: "system",
+            subtype: "unsaved_work_dropped",
+            saved_at,
+            reason: "publish_failed",
+            left_for,
+          },
+        }).summary;
+      expect(said(AT)).toEqual([
+        { key: named, params: { savedAt: AT } },
+      ] as never);
+      expect(said(null)).toEqual([{ key: `${named}.neverSaved` }] as never);
+    }
+  });
+
+  test("a pull request found later is named by its number", () => {
+    const { summary } = presentTurnEvent({
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "pull_request_found",
+        number: 8,
+        url: "https://github.com/acme/app/pull/8",
+      },
+    });
+    expect(summary).toEqual([
+      { key: "session.event.pullRequestFound", params: { number: "8" } },
+    ] as never);
+  });
+
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
     const fallback = {
       type: "system",

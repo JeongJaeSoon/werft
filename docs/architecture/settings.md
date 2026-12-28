@@ -70,6 +70,7 @@
 | `shared_channel_calls` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_shared_channels` | ○ |
 | `shared_channel_tools` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_shared_channels` | ○ |
 | `shared_channel_files` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_shared_channels` | ○ |
+| `github_setup_skipped` | `workspaces.settings` | `workspace.manage` | `now` | `set_github_setup_skipped` | × `state` |
 | `audit_retention_days` | `workspaces.settings` | `audit_retention.manage` | `now` | `set_audit_retention` | ○ |
 | `audit_slack_text_hidden` | `workspaces.settings` | `audit_slack_text.manage` | `now` | `set_audit_slack_text` | ○ |
 | `achievement_judge` | `workspaces.settings` | `achievement_rule.manage` | `next_run` | `set_achievement_judge` | ○ |

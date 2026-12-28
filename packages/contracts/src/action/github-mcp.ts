@@ -355,7 +355,7 @@ const TEXT_REFUSALS = [
   "secret_check_unfinished",
 ] as const satisfies readonly ActionRefusalCode[];
 const TEXT_CHECKED =
-  "The text is checked for secrets before it goes to GitHub. Text that holds one is refused with `secret_found`, and `details.places` names the field, the line and the kind, never the value; a check that did not end is `secret_check_unfinished`. Either way nothing was written on GitHub, and the same call with the value taken out goes through.";
+  "The text is checked for secrets before it goes to GitHub. Text that holds one is refused with `secret_found`, and `details.places` names the field, the line and the kind, never the value; a check that did not end is `secret_check_unfinished`. Either way nothing was written on GitHub, and the same call with the value taken out goes through. A placeholder written as `<token>` is no secret.";
 
 /** What a tool on one pull request takes, and the session API reads from the path. */
 const pullRequestNumber = { number: pullRequestNumberSchema };

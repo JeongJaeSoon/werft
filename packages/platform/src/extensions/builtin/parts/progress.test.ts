@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PROGRESS_TEXT_MAX, type ProgressNoteText } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
   type ProgressCall,
@@ -51,6 +52,9 @@ describe(WERFT_PROGRESS_TOOL, () => {
         expect(written).toHaveLength(1);
       }
     }
+    const { write, written } = world();
+    await write({ now: `it reads ${REDACTED} there` });
+    expect(written[0]?.[1].now).toBe("it reads [Hidden value] there");
   });
 
   test("a part too long for the post, or a note that says nothing of now, is refused and not cut", async () => {

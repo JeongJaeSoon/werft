@@ -14,9 +14,9 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | ID | What remains | Where | Secret redaction | When it is deleted |
 | --- | --- | --- | --- | --- |
 | D1 | Text a person sent (turn input, queue) | PostgreSQL | None. Stored as is | When cleanup of unused sessions, if turned on, removes it. Off by default |
-| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Yes. Only known secret shapes and the secrets that run received are redacted | When the archive job moves them or session cleanup (off by default) removes them |
+| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Yes. Only known secret shapes and the secrets that run received are redacted. A picture or PDF a tool read is kept as its kind and size, and a very long text, an agent's answer included, keeps only its start and end | When the archive job moves them or session cleanup (off by default) removes them |
 | D3 | Archived session events | bucket `session-archive/` | Same as D2 | When session cleanup (off by default) removes them. The archive job is a dry run by default and moves nothing until that is turned off |
-| D4 | Tool call summary (name, time, outcome) | PostgreSQL | Holds no body | Not deleted |
+| D4 | Tool call summary (name, time, outcome), and the outcome, times, and token counts of model calls | PostgreSQL. The archive job moves old model calls to bucket `model-call-archive/` | Holds no body | Not deleted |
 | D5 | Tool permission audit (tool, decision, hash and size of the input) | PostgreSQL | Holds no input body | Not deleted |
 | D6 | Receipts (change requests and results) and permission decisions | PostgreSQL | Holds no secret values | Not deleted. The audit log screen shows only those within the set period |
 | D7 | Blocked addresses (host, port) | PostgreSQL | Holds no path or body | Not deleted |
@@ -33,12 +33,13 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D18 | Logs, metrics, traces | The external tool connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) | By default, no text of conversations or code is sent. With [Include conversations and code](/run-server/self-hosting/observability#claude-code-연동) on in the Claude Code card, prompts, answers, and tool input and results are sent with secret values masked. Even then, text is sent only from sessions and conversations that every admin can see and that read nothing else. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only. Ids, states, times, error codes and costs are sent. Logs also carry repository names, the hosts agents asked for, and the ids of Slack channels and people ([what the logs contain](#sent-logs)) | Settings of the receiving tool. Not connected by default |
 | D19 | Google profile photo (PNG, JPEG, or WebP, one per person, up to `256` KiB) | PostgreSQL `user_photos` | The photo as is | When that Google account is unlinked, or at the next sign-in after the photo is removed at Google. Disabling the member or turning the provider off does not delete it |
 | D20 | Skills and extension bundles, uploaded or taken from a GitHub repository (the files of every version) | bucket `workspaces/<id>/bundles/` | None. Files as they are. A version in which the check before storing finds what looks like a secret is not stored | Never deleted. Archiving a version keeps it |
+| D21 | Files uploaded in the web console to attach to messages | bucket `uploads/<workspace id>/`. Once in a session, a copy is under `sessions/<id>/` | None. Files as they are | Checkpoint GC deletes files not sent within `24` hours and files a session has its copy of. The copy is as D9. A bucket without object protection keeps them |
 
 After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
 
 A [file the agent posted under its answer](/integrations/slack-use#sent-files) is kept in Slack too. Werft does not delete it there when the session is hidden or deleted, or when the Slack app is deleted.
 
-When an admin hides a conversation, all of the above stays and only who can read it narrows: the primary owner alone reads a hidden conversation, in Audit view. When the primary owner deletes a hidden conversation, D1, D2, D3, D9, D10, D11, D12, D14 and D15 of that conversation and of the sessions opened from it are deleted `7` days later. D4 through D8 and D13 stay. [What a deletion leaves](/run-server/self-hosting/reference/storage#삭제해도-남는-것) names every column that stays and may hold words of the conversation, such as the title of a pull request. The records of hiding and of asking hold the person, the time, the reason chosen and the conversation's ID, with no content. See [Hiding and deleting a conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
+When an admin hides a conversation, all of the above stays and only who can read it narrows: the primary owner alone reads a hidden conversation, in Audit view. When the primary owner deletes a hidden conversation, D1, D2, D3, D9, D10, D11, D12, D14, D15 and D21 of that conversation and of the sessions opened from it are deleted `7` days later. D4 through D8 and D13 stay. [What a deletion leaves](/run-server/self-hosting/reference/storage#삭제해도-남는-것) names every column that stays and may hold words of the conversation, such as the title of a pull request. The records of hiding and of asking hold the person, the time, the reason chosen and the conversation's ID, with no content. See [Hiding and deleting a conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
 
 Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
 
@@ -94,6 +95,7 @@ The primary owner is one of the workspace admins. Only the [primary owner](/role
 | D18 | none | none | none | none | none | none | none | direct |
 | D19 | internal | screen | screen | screen | screen | same as admin | none | direct |
 | D20 | internal | none | none | none | screen | same as admin | none | direct |
+| D21 | internal | once in a session: screen, public API | once in a session: screen, public API | once in a session: screen in scope | once in a session: screen in scope | same as admin | once in a session: read in scope | direct |
 
 The `screen` for blocked addresses is the workspace and agent lists in [Allowed addresses](/agents/network-access). An operator who also holds `PLATFORM_SECRET_KEY` can decrypt the ciphertext.
 

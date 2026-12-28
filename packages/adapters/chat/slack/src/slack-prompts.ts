@@ -1,5 +1,6 @@
 import {
   answerTextInputSchema,
+  type McpConfirmView,
   type PendingQuestion,
   type PermissionClassifier,
   type QuestionAnswer,
@@ -11,7 +12,9 @@ import {
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   type SlackSaid,
+  shownCommand,
   slackCutOffWords,
+  spelledOut,
   THREAD_POST_REQUEST_TOOL,
   TURN_STORAGE_UNAVAILABLE_REASON,
   type UserLocale,
@@ -19,10 +22,20 @@ import {
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import { maskForReader } from "@werft-ai/system";
+import {
+  confirmAsked,
+  confirmButtons,
+  confirmLasting,
+  lastingChoice,
+} from "./slack-confirm-card.ts";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
-import { summarizeToolRequest, summaryRows } from "./slack-prompt-summary.ts";
+import {
+  namedValue,
+  summarizeToolRequest,
+  summaryRows,
+} from "./slack-prompt-summary.ts";
 import {
   slackQuestionCard,
   slackSettledQuestion,
@@ -53,6 +66,8 @@ export type SlackPrompt =
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call; an allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** The call's MCP server itself asks: its options are the card's. */
+      confirm?: McpConfirmView;
       expiresAt: string;
     }
   | {
@@ -178,6 +193,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push 거절됨",
       expired: "만료됨",
       waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
+      besideDenied: "함께 기다리던 요청이 거절되어 취소됨",
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
@@ -204,6 +220,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
       waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
+      besideDenied: "함께 기다리던 요청이 거절되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
@@ -262,6 +279,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push却下済み",
       expired: "期限切れ",
       waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
+      besideDenied: "同時に待っていたリクエストが拒否されたため取り消し",
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
@@ -289,6 +307,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "期限切れのリクエストです",
       waitEnded:
         "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
+      besideDenied:
+        "同時に待っていたリクエストが拒否されたため取り消されたリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
@@ -347,6 +367,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "Push rejected",
       expired: "Expired",
       waitEnded: "Cancelled: another request waiting with it expired",
+      besideDenied: "Cancelled: another request waiting with it was denied",
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
@@ -373,6 +394,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "This request has expired",
       waitEnded:
         "This request was cancelled because another one waiting with it expired",
+      besideDenied:
+        "This request was cancelled because another one waiting with it was denied",
       closed: "This request expired or can no longer be answered",
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
@@ -384,7 +407,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
 
 // Slack's limits on the fields used here.
 const PLAIN_TEXT_MAX = 3000;
-const BUTTON_TEXT_MAX = 75;
+export const BUTTON_TEXT_MAX = 75;
 const OPTION_TEXT_MAX = 75;
 const LABEL_MAX = 2000;
 const MODAL_TITLE_MAX = 24;
@@ -499,7 +522,7 @@ export function slackOwnershipLostNotice(input: {
 
 export function slackPromptValue(
   prompt: Pick<SlackPrompt, "sessionId" | "requestId">,
-  option?: number,
+  option?: number | string,
 ): string {
   const value: SlackInteractionValue = {
     s: prompt.sessionId,
@@ -558,7 +581,7 @@ function inputPreview(input: unknown, max = INPUT_PREVIEW_MAX): string | null {
   } catch {
     return null;
   }
-  return text === "" ? null : clip(text, max);
+  return text === "" ? null : clip(spelledOut(text), max);
 }
 
 /**
@@ -914,16 +937,28 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    blocks.push(...summaryRows(summary, line, plain));
     const preview = inputPreview(
       options.guard === undefined
         ? prompt.input
         : guardedStrings(prompt.input, keptBy(options.guard), true),
     );
     const open = options.inWindow === true && preview !== null;
+    // What the allow runs, whole and open: the line it stands for may be cut.
+    // In a window the input lies open below, the command in it.
+    const command = open ? null : shownCommand(prompt.tool, prompt.input);
+    blocks.push(
+      ...summaryRows(summary, command === null ? line : summary.verb, plain),
+    );
+    if (command !== null) {
+      blocks.push(preformatted(clip(command.trim(), INPUT_PREVIEW_MAX)));
+    }
     // What lies open below needs no first lines of it here.
     if (summary.excerpt !== null && !open) {
       blocks.push(preformatted(summary.excerpt));
+    }
+    const { confirm } = prompt;
+    if (confirm !== undefined) {
+      blocks.push(...confirmAsked(confirm, options.locale));
     }
     const refused = prompt.classifier;
     if (refused !== undefined) {
@@ -962,16 +997,22 @@ export function slackPromptMessage(
     blocks.push({
       type: "actions",
       elements: [
-        ...(allowable
-          ? [
-              button(
-                copy.allow,
-                SLACK_INTERACTION_ACTIONS.permissionAllow,
-                value,
-                "primary",
-              ),
-            ]
-          : []),
+        ...(!allowable
+          ? []
+          : confirm !== undefined
+            ? confirmButtons(
+                confirm,
+                (choice) => slackPromptValue(prompt, choice),
+                options.locale,
+              )
+            : [
+                button(
+                  copy.allow,
+                  SLACK_INTERACTION_ACTIONS.permissionAllow,
+                  value,
+                  "primary",
+                ),
+              ]),
         ...(!offered
           ? []
           : [
@@ -1001,6 +1042,9 @@ export function slackPromptMessage(
         ),
       ],
     });
+    if (confirm !== undefined) {
+      blocks.push(...confirmLasting(confirm, options.locale));
+    }
     // The rules the session button keeps, in the card itself and not only in
     // the dialog behind the button.
     if (offered) {
@@ -1056,9 +1100,18 @@ function settledSummary(display: DecisionDisplay, locale: UserLocale): string {
   if (display.kind === "push") {
     return `${display.repositoryName ?? display.repositoryId} ← ${shortCommit(display.gitCommit)} · ${shortBranch(display.targetBranch)}`;
   }
-  return summaryLine(
-    summarizeToolRequest(display.tool, display.input, display.context, locale),
+  const summary = summarizeToolRequest(
+    display.tool,
+    display.input,
+    display.context,
+    locale,
   );
+  const lasting = lastingChoice(display.confirm, display.choice);
+  return [
+    summaryLine(summary),
+    ...(summary.folder === undefined ? [] : [namedValue(summary.folder)]),
+    ...(lasting === null ? [] : [spelledOut(lasting)]),
+  ].join("\n");
 }
 
 type SlackCard = { text: string; blocks: unknown[] };

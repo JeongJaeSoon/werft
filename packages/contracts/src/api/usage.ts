@@ -645,6 +645,12 @@ export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema
       .strict(),
     refreshed_at: timestampSchema,
     /**
+     * Whether any session of the workspace ever opened a pull request, in any
+     * period and by anyone. A workspace whose agents use no repository has no
+     * use for these figures. Absent from a server older than the field.
+     */
+    pull_requests_ever: z.boolean().optional(),
+    /**
      * Only with `group_by=agent`: the same sessions, each under its agent,
      * largest cost first; `id` and `name` are null for the sessions without
      * one. The groups add up to the totals above.

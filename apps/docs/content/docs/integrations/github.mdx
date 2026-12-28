@@ -58,7 +58,7 @@ API 컨테이너에서 `api.github.com:443`과 `github.com:443`으로, egress pr
 
 ### GitHub Enterprise Server
 
-콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) 어드민이 RSA private key PEM을 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 `POST /v1/installation/settings/repositories/{id}/credential`을 부른다.
+콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) 어드민이 **설정 > 시스템 설정 > 설정 내보내기·가져오기**의 **할 일이 남은 것**에서 RSA private key PEM 파일을 넣는다.
 
 ```json
 {
@@ -199,7 +199,7 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 - 에이전트가 한 번이라도 push했거나 PR을 병합한 브랜치와 태그로는 어느 에이전트도 workflow를 실행하거나 재실행하지 않는다(`pushed_ref_refused`). 기본 브랜치는 세지 않는다. 다른 브랜치에서 실행이 필요하면 사람이 GitHub에서 직접 실행한다. 에이전트가 workflow를 실행한 브랜치에는 `1`분 동안 push하거나 병합하지 못하니 잠시 뒤 다시 한다. GitHub에 쓰는 일이 밀려 제때 보내지 못한 실행은 시작하지 않으니 다시 실행한다.
 - 크기와 브랜치 수에 정해진 한도는 없다. 서버가 push를 담아 두는 디스크(모두 합쳐 `8`GiB)에 남은 자리가 모자라면 그 까닭을 말하고 거절한다. 여러 push가 겹치면 차례를 기다리고, `5`분 동안 나아가지 않는 push만 끊는다. Git LFS 파일은 올리지 못한다.
 - push는 턴이 도는 동안에만 나간다.
-- 보내기 전에 세션, 턴, 시킨 사람, 브랜치나 태그, 앞뒤 commit을 기록하고, 기록하지 못하면 보내지 않는다. 이 기록은 세션의 결과물과 `GET /v1/sessions/{id}/pushes`에 보이고, 끝나면 `push` receipt가 남는다. 보내다 끊겨 결과를 모르면 모른다고 적는다. 에이전트는 GitHub의 브랜치를 보고 올라갔는지 확인한다.
+- 보내기 전에 세션, 턴, 시킨 사람, 브랜치나 태그, 앞뒤 commit을 기록하고, 기록하지 못하면 보내지 않는다. 이 기록은 세션의 결과물과 `GET /v1/sessions/{id}/pushes`에 보이고, 끝나면 `push` receipt가 남는다. 보내다 끊겨 결과를 모르면 모른다고 적는다. 에이전트는 GitHub의 브랜치를 보고 올라갔는지 확인한다. 서버도 몇 분 뒤부터 GitHub에 물어 그 기록을 끝맺는다. 그래도 정하지 못하면 그 세션에 글을 쓸 수 있는 사람이 GitHub를 보고 세션의 결과물에서 **push됨**이나 **push 안 됨**을 누른다.
 - commit에는 `Agent-Session:`과 시킨 사람의 `Co-authored-by:` 줄이 자동으로 붙는다. 이 줄이 없거나 작성자가 달라도 push를 거절하지 않는다.
 
 ### 비밀 값 검사 [#secret-check]
@@ -211,6 +211,7 @@ PR의 제목과 본문, 코멘트, 리뷰 글도 GitHub로 보내기 전에 같�
 - 이름으로 가려 거절하는 파일은 내용과 상관없이 막는다. `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` 등이다. `.env.example` 같은 견본은 막지 않는다. 저장소에 이미 있던 파일도 그 이름의 파일을 옮기거나(폴더째 옮길 때도) 권한만 바꾼 commit이면 막는다. 막힌 이름의 파일을 넣어야 하면 사람이 직접 push한다. 막힌 파일의 이름은 세션의 대화와 Slack 스레드의 알림에 나온다.
 - 에이전트에게는 파일, 줄, 규칙 이름과 고치는 순서만 알린다. 값은 알리지 않고, 파일 이름에서 값을 찾으면 그 이름도 가린다. 에이전트는 commit에서 값을 뺀 뒤 다시 push하고, 뺄 수 없으면 시킨 사람에게 알린다.
 - 규칙은 저장소에서 바꿀 수 없다. 저장소의 `.gitleaks.toml`은 기본 브랜치의 것도 쓰지 않는다. push에 든 `gitleaks:allow` 주석과 `.gitleaksignore`도 쓰지 않는다.
+- 문서나 견본의 자리표시는 `<your-token>`처럼 적고, 시험에서 쓰는 값은 시험을 실행할 때 만든다.
 - 비밀 값이 아닌데 걸리면 사람이 GitHub에서 기본 브랜치의 `.gitleaksignore`에 `<경로>:<규칙>:<줄>`을 한 줄 더한다. 다음 push부터 그 줄은 걸리지 않는다. 파일 이름, commit 메시지, 작성자에는 예외를 둘 수 없으니 고쳐서 commit을 다시 만든다.
 - 에이전트는 `.gitleaksignore`, `.gitleaks.toml`, `gitleaks.toml`을 더하거나 고치거나 지우거나 이름을 바꾸는 PR을 병합하지 않는다. 바뀐 파일을 모두 읽지 못한 PR도 같다. 사람이 GitHub에서 병합한다.
 - 원격에 이미 있는 commit은 검사하지 않는다. 이미 올라간 값은 그 서비스에서 새로 발급받아 바꾼다.
@@ -271,7 +272,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다. 개인 세션(나만 보기, DM)의 commit도 같다. 작성자는 App이고, 요청한 사람은 공동 작성자로 들어간다.
 
 1. 워크스페이스 어드민이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **구성원 GitHub 계정 연결**에서 작성용 App을 고르고, ⋯ 메뉴의 Callback URL과 App의 client secret을 등록한다.
-2. 구성원이 **내 계정 > 내 계정 연결**의 GitHub 행에서 **연결**을 눌러 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
+2. 구성원이 **내 계정 > 연동 계정**에서 **계정 연결**을 누르고 **GitHub**를 골라 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
 3. 연결이 끝나면 `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` 형식이 표시된다.
 
 GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit에는 `Agent-Session:` 트레일러(콘솔 주소 설정 시 세션 URL, 아니면 세션 id)가 붙는다.

@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   checkpointBlockReasonSchema,
   UNSAVED_WORK_DROPPED_SUBTYPE,
+  type UnsavedLeftFor,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  budgetExceeded,
   LEAVES_UNSAVED,
   type ReleaseInput,
+  type SessionBudget,
   storedPendingReasonHoldsWork,
   UNSAVED_RULES,
 } from "@werft-ai/platform";
@@ -21,14 +24,19 @@ import {
   turns,
   workerLaunches,
 } from "../schema.ts";
-import { contextCoverage, contextGap } from "./context-gap.ts";
-import { savesStillFail } from "./ending-rows.ts";
+import {
+  type ContextCoverage,
+  contextCoverage,
+  contextGap,
+} from "./context-gap.ts";
+import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
 import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
 import { recordEvent } from "./session-events.ts";
 import {
   idleForSec,
+  launchAsks,
   mayLeaveUnsaved,
   stayedSinceLastTurn,
 } from "./slot-room.ts";
@@ -53,6 +61,9 @@ function failsToSave(session: SessionRow): boolean {
     !storedPendingReasonHoldsWork(session.checkpointPendingReason)
   );
 }
+
+const hasRepository = (session: SessionRow): boolean =>
+  session.repositoryMode === "repository";
 
 const toldForSec = (): SQL<number | null> =>
   sql<number | null>`extract(epoch FROM ${DB_NOW} - ${sessions.unsavedToldAt})`;
@@ -107,13 +118,13 @@ export async function unsavedAtPoll(
       sessionId: session.id,
       pointerRevision: session.checkpointRevision,
       unsavedTurn: session.unsavedTurnSequence,
+      pushable: pushKeepsWork(session),
     };
     if (!leaves) {
       await notices.tellNotSaved(tx, {
         ...stretch,
         tooLarge:
           pending === checkpointBlockReasonSchema.enum.workspace_too_large,
-        repository: session.repositoryMode === "repository",
       });
       return null;
     }
@@ -202,13 +213,40 @@ async function inInbox(tx: Database, session: SessionRow) {
 }
 
 /**
+ * Why the worker of an attempt went without its last save, by what is known
+ * here and not by its word: its session is at its cost or token limit, its
+ * launch was asked to drain, or the thread was told that saves fail
+ * `UNSAVED_RULES.toldMs` ago. Null for none of these. The first two warn
+ * nobody ahead, so they count only where a turn is left uncovered.
+ */
+async function sentAwayFor(
+  tx: Database,
+  { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
+  budget: SessionBudget | null,
+  coverage: ContextCoverage,
+): Promise<UnsavedLeftFor | null> {
+  if (contextGap(session, coverage)) {
+    if (budget !== null && budgetExceeded(session, budget)) {
+      return "session_limit";
+    }
+    if ((await launchAsks(tx, attempt)).drain) return "worker_replaced";
+  }
+  if (session.unsavedToldAt === null) return null;
+  const [told] = await tx
+    .select({ forSec: toldForSec() })
+    .from(sessions)
+    .where(eq(sessions.id, session.id));
+  return past(told?.forSec, UNSAVED_RULES.toldMs) ? "saves_failing" : null;
+}
+
+/**
  * Records, in the release of a worker that went without its last save, that
- * the session goes on from its last checkpoint: the session row's part, for
- * the caller to write with the rest. The stream and the thread are told
- * here. Null, and nothing written, unless the worker names the last turn
- * that ran under a lease it still holds, none is open or of unknown outcome,
- * and the thread was told `UNSAVED_RULES.toldMs` ago: the release then
- * leaves the turn uncovered, and a person decides.
+ * the session goes on from its last checkpoint, or starts over with none:
+ * the session row's part, for the caller to write with the rest. The stream
+ * and the thread are told here. Null, and nothing written, unless the worker
+ * names the last turn that ran under a lease it still holds, none is open or
+ * of unknown outcome, and it was sent away (`sentAwayFor`): the release then
+ * leaves the turn uncovered, as an exit without one does.
  */
 export async function leaveUnsaved(
   tx: Database,
@@ -219,8 +257,9 @@ export async function leaveUnsaved(
   if (unsaved === undefined || pauseControlId !== undefined) return null;
   if (fenced.outcome !== "ok") return null;
   const { session } = fenced;
-  if (!failsToSave(session) || session.unsavedToldAt === null) return null;
-  const { lastRanTurn } = await contextCoverage(tx, session);
+  if (!failsToSave(session)) return null;
+  const coverage = await contextCoverage(tx, session);
+  const { lastRanTurn } = coverage;
   if (lastRanTurn === null || String(lastRanTurn) !== unsaved.turnId) {
     return null;
   }
@@ -236,11 +275,8 @@ export async function leaveUnsaved(
     )
     .limit(1);
   if (open !== undefined) return null;
-  const [told] = await tx
-    .select({ forSec: toldForSec() })
-    .from(sessions)
-    .where(eq(sessions.id, session.id));
-  if (!past(told?.forSec, UNSAVED_RULES.toldMs)) return null;
+  const leftFor = await sentAwayFor(tx, fenced, unsaved.budget, coverage);
+  if (leftFor === null) return null;
   const savedAt = await savedAtOf(tx, session);
   await recordEvent(tx, {
     sessionId: session.id,
@@ -250,6 +286,7 @@ export async function leaveUnsaved(
       subtype: UNSAVED_WORK_DROPPED_SUBTYPE,
       saved_at: savedAt?.toISOString() ?? null,
       reason: unsaved.reason,
+      left_for: leftFor,
     },
     turnRowId: null,
     attemptId: fence.attemptId,
@@ -259,6 +296,8 @@ export async function leaveUnsaved(
     sessionId: session.id,
     turnSequence: lastRanTurn,
     savedAt,
+    repository: hasRepository(session),
+    leftFor,
   });
   return {
     unsavedTurnSequence: lastRanTurn,
@@ -273,7 +312,7 @@ export function logLeftUnsaved(
   logger: StructuredLogger | undefined,
   { fence, unsaved }: ReleaseInput,
 ): void {
-  logger?.warn("Idle worker went without what it could not save", {
+  logger?.warn("Worker went without what it could not save", {
     session_id: fence.sessionId,
     attempt_id: fence.attemptId,
     reason: unsaved?.reason,

@@ -942,7 +942,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         ..."decision_tools repository_read_tools follow_up_tools".split(" "),
         ..."wait_tools scheduled_work_tools handoff_tools".split(" "),
         ..."channel_read_tools left_out_tools reads_first".split(" "),
-        "tasks_read_files",
+        ..."tasks_read_files draft_unclear_tasks".split(" "),
       ].sort(),
     );
   });

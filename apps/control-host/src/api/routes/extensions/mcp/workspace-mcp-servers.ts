@@ -6,6 +6,10 @@ import {
   disconnectWorkspaceMcpServerResponseSchema,
   discoverWorkspaceMcpServerRequestSchema,
   discoverWorkspaceMcpServerResponseSchema,
+  mcpAccountFoldersSchema,
+  mcpConnectionImpactSchema,
+  mcpServerIconQuerySchema,
+  putMcpServiceAccountRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
@@ -27,7 +31,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../../app.ts";
-import { requireParams } from "../../errors.ts";
+import { requireParams, requireQuery } from "../../errors.ts";
+import { outsideImage } from "../../outside-image.ts";
 
 export function registerWorkspaceMcpServerRoutes(
   router: ApiRouter,
@@ -100,6 +105,41 @@ export function registerWorkspaceMcpServerRoutes(
       body,
     );
     return jsonWithSchema(context, workspaceMcpServerSchema, saved);
+  });
+
+  apiRoute(router, "putWorkspaceMcpServiceAccount", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putMcpServiceAccountRequestSchema,
+    );
+    const connected = await service.putServiceAccount(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, workspaceMcpServerSchema, connected);
+  });
+
+  apiRoute(router, "listWorkspaceMcpFolders", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const found = await service.listFolders(context.get("caller"), params.id);
+    return jsonWithSchema(context, mcpAccountFoldersSchema, found);
+  });
+
+  apiRoute(router, "getWorkspaceMcpImpact", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const impact = await service.getImpact(context.get("caller"), params.id);
+    return jsonWithSchema(context, mcpConnectionImpactSchema, impact);
+  });
+
+  apiRoute(router, "getWorkspaceMcpServerIcon", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    requireQuery(context, mcpServerIconQuerySchema);
+    return outsideImage(
+      context,
+      await service.readIcon(context.get("caller"), params.id),
+    );
   });
 
   apiRoute(router, "putWorkspaceMcpOAuthClient", async (context) => {

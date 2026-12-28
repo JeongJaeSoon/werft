@@ -319,8 +319,12 @@ export function MemoryFiles({
             onMove={() => actions.ask("move", [file])}
             onDelete={() => actions.ask("delete", [file])}
             onUnsaved={(next) => {
-              // Shown as the newest it would give way to a newer one.
-              if (next) setOpenId(file.document_id);
+              // Shown as the newest it would give way to a newer one, and in a
+              // window made as narrow as a phone's to the list.
+              if (next) {
+                setOpenId(file.document_id);
+                setReading(true);
+              }
               onUnsaved(next);
             }}
             onDone={actions.say}

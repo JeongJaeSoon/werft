@@ -647,7 +647,6 @@ export class WorkerStartup {
     }
     // Set for a workspace brought back alone too, which has no `restore`.
     const replaced = plan.replacedBase;
-    if (claim.restore === null && replaced === undefined) return true;
     const restored =
       plan.mode === "resume"
         ? (plan.restoredRevision ?? claim.restore?.revision ?? null)
@@ -661,7 +660,10 @@ export class WorkerStartup {
       unrestored,
       stash,
       replaced,
+      resumed?.emptySubmodules,
+      plan.lostSubmodules,
     );
+    if (claim.restore === null && replaced === undefined) return true;
     let base = replaced && {
       revision: replaced.revision,
       conflicts: replaced.conflicts,

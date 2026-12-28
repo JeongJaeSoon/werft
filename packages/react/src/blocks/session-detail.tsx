@@ -81,11 +81,11 @@ import {
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
+import { focusLost } from "./focus-lost.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
 import {
-  focusLost,
   PendingAnswers,
   RecoveryDecisions,
   type SessionActionProps,
@@ -585,6 +585,13 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
+  // Paused for an answer that a denial or a stop made needless: it rests as
+  // any other, and the next message goes on with it. One held on a lapsed
+  // request still lists it.
+  const waitGivenUp =
+    detail.status === "idle" &&
+    detail.pause_reason === "awaiting_input" &&
+    pending.data?.items.length === 0;
   const standing = (
     <>
       <SessionStatusLabel
@@ -619,6 +626,7 @@ export function SessionDetail({
       detail.admission_state === "closed" ||
       stopped !== null ||
       fromSave?.waits ||
+      waitGivenUp ||
       stateSaysAdmission(detail) ? null : (
         <StatusLabel
           axis="admission"
@@ -782,6 +790,7 @@ export function SessionDetail({
             renderError={renderError}
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}
@@ -842,6 +851,7 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
+            settled={pending.data?.settled}
             handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
@@ -1117,7 +1127,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : instructionOf(first)
+                : instructionOf(first, t)
           }
           share={share.data}
           shareFailure={shareFailure}

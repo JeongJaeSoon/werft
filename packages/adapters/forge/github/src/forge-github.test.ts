@@ -474,7 +474,10 @@ describe("a GitHub App connection", () => {
       });
       await expect(
         connection.credential(repo, WRITE, "session"),
-      ).rejects.toThrow("installation is suspended");
+      ).rejects.toMatchObject({
+        message: "GitHub installation is suspended",
+        noAccess: true,
+      });
       expect(fake.tokenRequests).toHaveLength(1);
 
       expect((await event("unsuspend")).status).toBe(200);
@@ -1103,8 +1106,13 @@ describe("the App registered in the console", () => {
     const asking = registered
       .connection()
       ?.credential({ owner: "acme", name: "absent" }, READ, "session");
-    await expect(asking).rejects.toThrow(
-      new ForgeCredentialError("GitHub App is not installed on acme/absent"),
+    await expect(asking).rejects.toEqual(
+      new ForgeCredentialError(
+        "GitHub App is not installed on acme/absent",
+        null,
+        false,
+        true,
+      ),
     );
   });
 

@@ -83,6 +83,32 @@ RUN apt-get update --error-on=any \
 COPY apps/worker/engine-guard.c /tmp/engine-guard.c
 RUN gcc -Wall -Wextra -Werror -shared -fPIC -o /engine-guard.so /tmp/engine-guard.c
 
+# Korean and Japanese for the PDFs and images a session makes: one font with
+# every letter and symbol of both, as TrueType outlines, the only kind
+# reportlab embeds (Noto CJK's static files have CFF ones). Bumped by hand with
+# SARASA_VERSION in scripts/third-party-notices.ts; tests/images.test.ts keeps
+# them equal.
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS fonts
+ARG SARASA_VERSION=1.0.44
+RUN apt-get update --error-on=any \
+  && apt-get install -y --no-install-recommends 7zip
+RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
+  FETCH_PINNED_MAX_BYTES=67108864 FETCH_PINNED_TIMEOUT_MS=300000 \
+  bun /tmp/fetch-pinned.ts \
+  https://github.com/be5invis/Sarasa-Gothic/releases/download/v${SARASA_VERSION}/SarasaUiJ-TTF-Unhinted-${SARASA_VERSION}.7z \
+  90731d67e02211b0a6cedacb3e2882da152199ca8b4aeb7163f5a5bc2981c880 \
+  /tmp/sarasa.7z \
+  https://api.github.com/repos/be5invis/Sarasa-Gothic/releases/assets/797134873 \
+  && 7z x -o/tmp/sarasa /tmp/sarasa.7z SarasaUiJ-Regular.ttf SarasaUiJ-Bold.ttf
+# The archive holds no license file.
+RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
+  bun /tmp/fetch-pinned.ts \
+  https://raw.githubusercontent.com/be5invis/Sarasa-Gothic/v${SARASA_VERSION}/LICENSE \
+  32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53 \
+  /tmp/sarasa/LICENSE \
+  https://cdn.jsdelivr.net/gh/be5invis/Sarasa-Gothic@v${SARASA_VERSION}/LICENSE \
+  && chmod 0644 /tmp/sarasa/*
+
 # Git LFS, for a session's LFS objects through the proxy's repository route.
 # Built here from upstream's release source rather than taken as its binary or
 # Debian's package: both link a golang.org/x/net the image scan fails on,
@@ -219,12 +245,13 @@ ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # curl, jq, make, gcc, g++, pip and venv: what a session's own repository
 # needs to install its packages, build and test. libc6-dev and python3-dev are
 # the headers a C program and a Python package with a C extension build with.
+# fontconfig: fc-list, which a session and matplotlib find the fonts with.
 # The upgrade: see ARG APT_UPGRADE_KEY.
 ARG APT_UPGRADE_KEY=
 RUN apt-get update --error-on=any \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs \
   && apt-get install -y --no-install-recommends ca-certificates git tini xfsprogs \
-    python3 poppler-utils gpg \
+    python3 poppler-utils gpg fontconfig \
     curl jq make gcc g++ libc6-dev python3-pip python3-venv python3-dev \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=go /tmp/go /usr/local/go
@@ -238,6 +265,16 @@ COPY --from=node /tmp/node/LICENSE /usr/local/share/doc/node/LICENSE
 # node-gyp that the headers are here.
 COPY --from=node /tmp/node/include /usr/local/include
 ENV npm_package_config_node_gyp_nodedir=/usr/local
+# Below the folder reportlab searches by file name. fontconfig takes the font
+# for a Japanese one alone, hence the rule. The cache is built here: a
+# session's root is read-only. No --chmod: it would set the new folders too.
+COPY --from=fonts /tmp/sarasa/SarasaUiJ-Regular.ttf /tmp/sarasa/SarasaUiJ-Bold.ttf /usr/share/fonts/truetype/sarasa/
+COPY --from=fonts /tmp/sarasa/LICENSE /usr/local/share/doc/sarasa/LICENSE
+COPY --chmod=0644 apps/worker/fonts/50-sarasa-korean.conf /etc/fonts/conf.d/50-sarasa-korean.conf
+RUN fc-cache -sf \
+  && for lang in ko ja; do \
+    fc-match "sans-serif:lang=$lang" | grep -q '^SarasaUiJ-Regular.ttf:' || exit 1; \
+  done
 # The import fails the build when the base's Python moves on from 3.13.
 COPY --from=python-packages /opt/python /usr/local/lib/python3.13/dist-packages
 # A shutil copy of a read-only skill file is writable (the module says why).

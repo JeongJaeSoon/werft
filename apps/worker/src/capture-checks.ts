@@ -1,17 +1,51 @@
 import { constants } from "node:fs";
-import { open, readdir, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   MAX_UNRESTORED_PATHS,
   UNRESTORED_PATH_PATTERN,
 } from "@werft-ai/contracts";
-import { loggedAs, type Quoting, quoting } from "./message-of.ts";
+import {
+  loggedAs,
+  loggedOf,
+  type Quoting,
+  quoting,
+  textOf,
+} from "./message-of.ts";
 import {
   type Git,
   GitOutputLimitError,
   type GitResult,
   gitFailed,
 } from "./workspace.ts";
+
+export type CaptureRefused = {
+  reason: string;
+  /** What a log line says, where `reason` names a file or repeats git. */
+  logged?: string;
+  status: "refused";
+  /**
+   * Set when what the workspace holds is too large to pin: the untracked
+   * files over `maxUntrackedBytes` or `maxUntrackedFiles`, the bundle over
+   * `maxBundleBytes`, or the tracked files over `maxFileBytes` or
+   * `maxStagedBytes`. Fixed by removing files, never by trying again.
+   */
+  overLimit?: true;
+};
+
+export function refused(
+  reason: string | Quoting,
+  overLimit = false,
+): CaptureRefused {
+  return {
+    status: "refused",
+    reason: textOf(reason),
+    ...(loggedOf(reason) === textOf(reason)
+      ? {}
+      : { logged: loggedOf(reason) }),
+    ...(overLimit ? { overLimit: true } : {}),
+  };
+}
 
 /** Why `add -u` against this repository would not stage what is on disk. */
 export async function unrepresentable(
@@ -48,12 +82,10 @@ export async function unrepresentable(
   for (const entry of staged.split("\0")) {
     if (entry === "") continue;
     const [meta = "", path = ""] = entry.split("\t");
-    const [mode, , stageNumber] = meta.split(" ");
-    const why = (what: string) => quoting((quote) => `${quote(path)} ${what}`);
-    if (stageNumber !== "0") return why("has unresolved merge conflicts");
-    if (mode === "160000") {
-      return why(
-        "is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)",
+    const [, , stageNumber] = meta.split(" ");
+    if (stageNumber !== "0") {
+      return quoting(
+        (quote) => `${quote(path)} has unresolved merge conflicts`,
       );
     }
   }
@@ -247,6 +279,75 @@ export async function ignoredPaths(
       .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
       .slice(0, MAX_UNRESTORED_PATHS),
   };
+}
+
+/**
+ * Every tracked file on disk against `maxFileBytes`, and what staging would
+ * write into the scratch object store against `maxStagedBytes`: the tracked
+ * files whose disk content differs from the index, by their size on disk (an
+ * upper bound on the loose objects they become). Once a `.gitattributes` has
+ * changed, `--renormalize` may rewrite any tracked file, so every one counts.
+ */
+export async function trackedSizes(
+  git: (
+    args: string[],
+  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
+  root: string,
+  limits: { maxFileBytes: number; maxStagedBytes: number },
+  signal: AbortSignal,
+): Promise<{ overLimit: boolean; reason: string | Quoting } | undefined> {
+  const listing = async (args: string[]) => {
+    const listed = await git(["ls-files", "-z", ...args]);
+    if (listed.code !== 0) throw gitFailed("ls-files", listed);
+    return listed.stdout;
+  };
+  const rules = await listing([
+    "--modified",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ":(glob)**/.gitattributes",
+  ]);
+  // Decoded as strictly as the untracked names, or lstat measures a
+  // different file than the one `add -u` is about to write.
+  const tracked = namesOf(await listing(["--cached"]));
+  const modified =
+    rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
+  if (tracked === undefined || modified === undefined) {
+    return {
+      overLimit: false,
+      reason: "a tracked file's name is not valid UTF-8",
+    };
+  }
+  const changed = new Set(modified.split("\0"));
+  let total = 0;
+  for (const path of new Set(tracked.split("\0"))) {
+    if (path === "") continue;
+    signal.throwIfAborted();
+    const found = await lstat(join(root, path)).catch(() => null);
+    // A link is staged as a blob of its target, which lstat sizes.
+    if (found === null || !(found.isFile() || found.isSymbolicLink())) {
+      continue;
+    }
+    if (found.size > limits.maxFileBytes) {
+      return {
+        overLimit: true,
+        reason: quoting(
+          (quote) =>
+            `${quote(path)} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
+        ),
+      };
+    }
+    if (!changed.has(path)) continue;
+    total += found.size;
+    if (total > limits.maxStagedBytes) {
+      return {
+        overLimit: true,
+        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
+      };
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -1,4 +1,12 @@
-import { lstat, opendir, rename, rm } from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  opendir,
+  readdir,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
@@ -39,12 +47,14 @@ import { entriesIn, removeTree } from "./workspace-tree.ts";
  * A checkpoint bundle fetched into a repository of the worker's own, outside
  * the workspace's tree, and checked against the manifest before the
  * workspace is touched. The instructions commit is read from it, and a
- * restore that keeps it cuts it down to that commit's objects, which later
- * captures take as an object source so the commit stays bundleable after
- * the engine prunes its own copy.
+ * restore that keeps it cuts it down to that commit's objects and `history`,
+ * which later captures take as an object source so the commit stays
+ * bundleable after the engine prunes its own copy.
  */
 export type StagedCheckpoint = CheckpointBundleRefs & {
   repository: string;
+  /** What the bundles left to the remote, as it was before they came. */
+  history: History;
   /** Every ref tip of the chain's bundles, which the next capture builds on. */
   tips: string[];
 };
@@ -77,6 +87,13 @@ export function restoreRuntimeOf(
 ): RuntimeFingerprint {
   return runtimeFor(manifest, runtime, alternates, claimRestorable(claim));
 }
+
+type History = {
+  /** Every file under the repository's `objects`. */
+  files: string[];
+  /** The commits whose history they hold, all of it. */
+  commits: string[];
+};
 
 const STAGED = "refs/bundle/";
 const RESTORING = "refs/restore/";
@@ -119,6 +136,7 @@ export async function stageCheckpointBundle(input: {
     "init",
   );
   await input.prerequisites?.(repository);
+  const history = await historyIn(git, repository);
   const fetch = (bundle: string, refspec: string) =>
     check(
       git([
@@ -168,9 +186,55 @@ export async function stageCheckpointBundle(input: {
   await fetch(input.bundle, `refs/*:${STAGED}*`);
   return {
     ...(await stagedRefs(git, refs, input.gitCommit)),
+    history,
     repository,
     tips,
   };
+}
+
+async function historyIn(git: Git, repository: string): Promise<History> {
+  const entries = await readdir(join(repository, "objects"), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const commits = await required(
+    git(["for-each-ref", "--format=%(objectname)"]),
+    "for-each-ref",
+  );
+  return {
+    files: entries
+      .filter((entry) => entry.isFile())
+      .map(({ parentPath, name }) =>
+        relative(join(repository, "objects"), join(parentPath, name)),
+      ),
+    commits: commits.split("\n").filter((commit) => commit !== ""),
+  };
+}
+
+/**
+ * Gives the new repository `into` the history of the one at `source` as links:
+ * a fetch would pack all of it again, which for a large one is longer than a
+ * local git may run, and twice its size. git never writes to an object file
+ * it has, so neither repository sees what is done in the other. The refs
+ * under `RESTORING` let the fetch that follows leave the history out.
+ */
+async function linkHistory(
+  { files, commits }: History,
+  source: string,
+  into: string,
+  git: Git,
+): Promise<void> {
+  for (const file of files) {
+    const path = join(into, "objects", file);
+    await mkdir(dirname(path), { recursive: true });
+    await link(join(source, "objects", file), path);
+  }
+  for (const commit of commits) {
+    await check(
+      git(["update-ref", `${RESTORING}history/${commit}`, commit]),
+      "update-ref",
+    );
+  }
 }
 
 /** The checkpoint's refs, fetched under `refs/bundle/`, read and checked. */
@@ -293,6 +357,7 @@ export async function restoreCheckpointTree(input: {
       slim = true;
     }
   }
+  await linkHistory(staged.history, staged.repository, join(root, ".git"), git);
   await check(
     git([
       "fetch",
@@ -350,6 +415,7 @@ export async function restoreCheckpointTree(input: {
     "reset",
   );
   if (staged.index !== null) await putHead();
+  else await stageSubmodules(git, staged);
   const stashesSkipped = await restoreStashes(staged.stashes, (env) =>
     localGit(root, signal, env),
   );
@@ -396,8 +462,34 @@ export async function restoreCheckpointTree(input: {
 }
 
 /**
+ * Stages the commit of each submodule the snapshot has moved on from HEAD's.
+ * Its folder is empty after a restore, so the index alone can still say so.
+ */
+export async function stageSubmodules(
+  git: Git,
+  { head, worktree }: Pick<StagedCheckpoint, "head" | "worktree">,
+): Promise<void> {
+  const changed = await required(
+    git(["diff-tree", "-r", "-z", "--no-renames", head, worktree]),
+    "diff-tree",
+  );
+  const fields = changed.split("\0");
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [, mode, , oid] = (fields[at] ?? "").split(" ");
+    if (mode !== "160000") continue;
+    await check(
+      git([
+        ...["update-index", "--add", "--cacheinfo"],
+        `160000,${oid},${fields[at + 1]}`,
+      ]),
+      "update-index",
+    );
+  }
+}
+
+/**
  * Replaces the staged repository with one holding only what the
- * instructions commit reaches. Captures need nothing else from
+ * instructions commit reaches, and the history. Captures need nothing else from
  * it; the rest is in the workspace's own `.git`, which just fetched it, and
  * keeping it twice for the whole session would charge the workspace quota
  * for the bundle twice. The staged repository goes first, so the restore
@@ -418,6 +510,7 @@ async function keepInstructionsOnly(
     "init",
   );
   if (staged.instructions === null) return;
+  await linkHistory(staged.history, join(root, ".git"), repository, git);
   await check(
     git([
       "fetch",

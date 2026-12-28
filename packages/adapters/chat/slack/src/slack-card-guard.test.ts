@@ -295,7 +295,7 @@ describe("a link a cut runs into", () => {
       { ...permission, input },
       { ...options, guard },
     );
-    const summary = JSON.stringify(card.blocks[1]);
+    const summary = JSON.stringify(card.blocks[2]);
     expect(summary).toContain("rm -rf /important");
     expect(summary).not.toContain("echo SAFE");
     expect(card.text).toContain("rm -rf /important");

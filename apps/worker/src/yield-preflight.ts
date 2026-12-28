@@ -40,16 +40,17 @@ type StopHost = {
   now?: (() => Date) | undefined;
 };
 
-/** What last held a worker's own ask back, and when it was judged. */
-const held = new WeakMap<BoundaryStopAsk, { why: string; at: number }>();
+/** What last held a worker's own ask back, and until when it stands. */
+const held = new WeakMap<BoundaryStopAsk, { why: string; until: number }>();
 
 /**
  * Why a turn stopped before its next tool would leave no checkpoint, judged
  * before the stop: the run takes none, the transcript is past what one
  * holds, or the capture after the stop would refuse or run out of time.
  * The worker's own ask is judged before every tool and declines no turn,
- * so what held it back stands for `INTERRUPT_CAPTURE_MS` before the
- * workspace is read with git again.
+ * so what held it back stands for `INTERRUPT_CAPTURE_MS` once it is judged,
+ * and for nine times as long as judging took where that is longer: the turn
+ * waits a tenth of its time for this at most.
  */
 export async function stopUncovered(
   run: Pick<AgentRun, "ready">,
@@ -58,15 +59,18 @@ export async function stopUncovered(
   ask?: BoundaryStopAsk,
 ): Promise<string | undefined> {
   const own = ask !== undefined && isOwnStop(ask.reason) ? ask : undefined;
-  const at = (host.now?.() ?? new Date()).getTime();
+  const now = () => (host.now?.() ?? new Date()).getTime();
+  const from = now();
   const last = own === undefined ? undefined : held.get(own);
-  if (last !== undefined && at - last.at < INTERRUPT_CAPTURE_MS) {
-    return last.why;
-  }
+  if (last !== undefined && from < last.until) return last.why;
   const why = await uncoveredNow(run, resume, host);
   if (own !== undefined) {
     if (why === undefined) held.delete(own);
-    else held.set(own, { why, at });
+    else {
+      const at = now();
+      const stands = Math.max(INTERRUPT_CAPTURE_MS, 9 * (at - from));
+      held.set(own, { why, until: at + stands });
+    }
   }
   return why;
 }

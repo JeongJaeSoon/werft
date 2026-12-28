@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SessionServiceError } from "../access-control/index.ts";
+import { PULL_REQUEST_REFUSAL_ERRORS } from "./ports/pull-requests.ts";
+import { pushRefusalError } from "./ports/push-outcome.ts";
 import { refusalFromServiceError } from "./refusal.ts";
 
 const err = (code: string, details: unknown = null) =>
@@ -38,6 +40,15 @@ describe("refusalFromServiceError, in the order of catalog 5.7", () => {
       retryable: false,
       details: { places },
     });
+  });
+
+  test("1c. what is refused for a secret says how to write a placeholder", () => {
+    for (const { message } of [
+      pushRefusalError("secret_found"),
+      PULL_REQUEST_REFUSAL_ERRORS.secret_found,
+    ]) {
+      expect(message).toContain("`<your-token>`");
+    }
   });
 
   test("2. else details.reason_code, when the tool lists it", () => {

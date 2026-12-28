@@ -28,8 +28,8 @@ export function claimSecrets(
 }
 
 /**
- * The gateway as the event stream and the pending requests see it: the two
- * calls that carry what the engine said or asked go out scrubbed. The
+ * The gateway as the pending requests see it: what the engine asked goes out
+ * scrubbed, as the event stream's own does (event-publisher.ts). The
  * engine's tools run with the engine's environment, and the launch
  * environment is theirs to read from PID 1, so a Bash call that prints a
  * value hands it to the model, and from there to a tool result or a reply.
@@ -39,18 +39,10 @@ export function claimSecrets(
  * that gets past the scrubber is worth.
  */
 export function scrubbingGateway(
-  gateway: Pick<
-    WorkerGatewayClient,
-    "appendEvents" | "pendingControl" | "registerPending"
-  >,
+  gateway: Pick<WorkerGatewayClient, "pendingControl" | "registerPending">,
   scrubber: SecretScrubber,
-): Pick<
-  WorkerGatewayClient,
-  "appendEvents" | "pendingControl" | "registerPending"
-> {
+): Pick<WorkerGatewayClient, "pendingControl" | "registerPending"> {
   return {
-    appendEvents: (request) =>
-      gateway.appendEvents(scrubber.forReader(request)),
     pendingControl: (request) => gateway.pendingControl(request),
     // Nobody is asked to allow a call they are not shown: a request that could
     // not be checked throws, and the call is refused.

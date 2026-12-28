@@ -1,4 +1,5 @@
 import {
+  type BootstrapClaimResponse,
   type StashLeftOut,
   unrestoredPathsOf,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
@@ -6,7 +7,9 @@ import {
 import {
   type CheckpointObjectStore,
   ignoredPathsKey,
+  isOwnershipLost,
 } from "@werft-ai/runtime-core";
+import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { loggedMessageOf } from "./message-of.ts";
 import type { WorkspaceCapture } from "./workspace-capture.ts";
@@ -14,23 +17,119 @@ import type { WorkspaceCapture } from "./workspace-capture.ts";
 /** Twenty short names and a count fit many times over. */
 const MAX_BYTES = 64 * 1024;
 
+type LeftOutPaths = { count: number; paths: string[] };
+
 /**
  * What a capture left out of the checkpoint, kept beside its manifest for
- * the restore to tell: the paths .gitignore kept out, and how many stash
- * entries could not be carried. Undefined when nothing was left out.
+ * the restore to tell: the paths .gitignore kept out, the submodules whose
+ * files or commits it goes without, and how many stash entries could not be
+ * carried. Undefined when nothing was left out. `began` goes with it, the
+ * commit with submodules that the session's work started from, by which later
+ * runs know which of their commits came with the repository. So does `before`,
+ * the lost submodules the restore this work goes on from read: the conversation
+ * that was told of them may not be the one the next restore opens.
  */
 export function leftOutRecord(
-  capture: Pick<WorkspaceCapture, "ignored" | "stashLeftOut">,
+  capture: Pick<WorkspaceCapture, "ignored" | "stashLeftOut" | "submodules">,
+  began?: string,
+  before: LeftOutPaths = { count: 0, paths: [] },
 ): Uint8Array | undefined {
-  const { ignored, stashLeftOut } = capture;
-  if (ignored.count === 0 && stashLeftOut === undefined) return undefined;
+  const { ignored, stashLeftOut, submodules } = capture;
+  const filled = submodules && showable(submodules.filled);
+  const names = [...new Set([...before.paths, ...(submodules?.lost ?? [])])];
+  const unnamed = before.count - before.paths.length;
+  const lost = showable(names, names.length + unnamed);
+  if (
+    ignored.count === 0 &&
+    [stashLeftOut, filled, lost, began].every((one) => one === undefined)
+  ) {
+    return undefined;
+  }
   return new TextEncoder().encode(
     JSON.stringify({
       ...ignored,
       ...(stashLeftOut === undefined ? {} : { stash: stashLeftOut }),
+      ...(filled && { submodules: filled }),
+      ...(lost && { lostSubmodules: lost }),
+      ...(began === undefined ? {} : { began }),
     }),
   );
 }
+
+/**
+ * Stores what `capture` left out for the manifest at `manifestRef`, which is
+ * written after it, so a restore that finds the manifest finds this too. Its
+ * put failing costs a restore only what this says.
+ */
+export async function storeLeftOut(
+  capture: WorkspaceCapture,
+  to: {
+    root: string;
+    /** The commit the session's work started from. */
+    began: string | null | undefined;
+    /** The lost submodules an earlier restore read. */
+    lost: LeftOutPaths | undefined;
+    manifestRef: string;
+    put: (key: string, bytes: Uint8Array) => Promise<unknown>;
+    logger: WorkerLogger;
+  },
+): Promise<void> {
+  const { root, began, manifestRef, put, logger } = to;
+  const { signal } = new AbortController();
+  const listed = began
+    ? await localGit(root, signal, {})(["ls-tree", began, ".gitmodules"])
+    : undefined;
+  const had = listed?.code === 0 && listed.stdout !== "";
+  const lost = capture.submodules?.lost.length ?? 0;
+  if (lost > 0) {
+    logger.warn("worker.checkpoint.submodules_lost", { count: lost });
+  }
+  const from = had && began ? began : undefined;
+  const record = leftOutRecord(capture, from, to.lost);
+  if (record === undefined) return;
+  try {
+    await put(ignoredPathsKey(manifestRef), record);
+  } catch (error) {
+    if (isOwnershipLost(error)) throw error;
+    logger.warn("worker.checkpoint.ignored_paths_failed", {
+      reason: loggedMessageOf(error),
+    });
+  }
+}
+
+/** Those of `paths` that may be shown, and how many there were in all. */
+function showable(
+  paths: unknown,
+  count: unknown = Array.isArray(paths) ? paths.length : 0,
+): LeftOutPaths | undefined {
+  const read = unrestoredPathsOf({
+    paths,
+    count,
+    type: "system",
+    subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  });
+  return read === null || read.count === 0 ? undefined : read;
+}
+
+/**
+ * What a new conversation on a volume kept as it is still has to know of the
+ * session's last checkpoint, which that volume may have been restored from:
+ * the commit the session began on and the submodules it went without.
+ */
+export async function readKept(
+  { objects, logger }: { objects: CheckpointObjectStore; logger: WorkerLogger },
+  { workspace_restore: last }: BootstrapClaimResponse,
+): Promise<Pick<LeftOut, "began" | "lostSubmodules">> {
+  return last ? await readLeftOut(objects, logger, last.manifest_ref, 0) : {};
+}
+
+type LeftOut = {
+  unrestored?: LeftOutPaths;
+  emptySubmodules?: LeftOutPaths;
+  lostSubmodules?: LeftOutPaths;
+  stashLeftOut?: StashLeftOut;
+  began?: string;
+};
 
 /**
  * What the restore of `manifestRef` left out, read back from beside its
@@ -43,12 +142,12 @@ export async function readLeftOut(
   logger: WorkerLogger,
   manifestRef: string,
   stashesSkipped: number,
-): Promise<{
-  unrestored?: { count: number; paths: string[] };
-  stashLeftOut?: StashLeftOut;
-}> {
+): Promise<LeftOut> {
   const key = ignoredPathsKey(manifestRef);
-  let unrestored: { count: number; paths: string[] } | null = null;
+  let unrestored: LeftOutPaths | undefined;
+  let emptySubmodules: LeftOutPaths | undefined;
+  let lostSubmodules: LeftOutPaths | undefined;
+  let began: string | undefined;
   let ignored = 0;
   let overLimit = 0;
   try {
@@ -59,11 +158,16 @@ export async function readLeftOut(
         : await objects.get(key);
     if (bytes !== undefined) {
       const record = JSON.parse(new TextDecoder().decode(bytes));
-      unrestored = unrestoredPathsOf({
-        ...record,
-        type: "system",
-        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-      });
+      unrestored = showable(record.paths, record.count);
+      emptySubmodules = showable(
+        record.submodules?.paths,
+        record.submodules?.count,
+      );
+      lostSubmodules = showable(
+        record.lostSubmodules?.paths,
+        record.lostSubmodules?.count,
+      );
+      if (/^[0-9a-f]{40,64}$/.test(record.began)) began = record.began;
       const count = (value: unknown) =>
         typeof value === "number" && Number.isSafeInteger(value) && value > 0
           ? value
@@ -80,7 +184,10 @@ export async function readLeftOut(
     });
   }
   return {
-    ...(unrestored === null || unrestored.count === 0 ? {} : { unrestored }),
+    ...(unrestored && { unrestored }),
+    ...(emptySubmodules && { emptySubmodules }),
+    ...(lostSubmodules && { lostSubmodules }),
+    ...(began === undefined ? {} : { began }),
     ...(ignored + overLimit + stashesSkipped === 0
       ? {}
       : { stashLeftOut: { ignored, overLimit, skipped: stashesSkipped } }),

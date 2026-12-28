@@ -18,7 +18,7 @@ export const outputsKo = {
   "session.outputs.empty": "아직 결과물이 없습니다.",
   "session.achievements.title": "성과",
   "session.achievements.description":
-    "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, out/ 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
+    "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, 결과 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
   "session.achievements.state.auto": "집계됨",
   "session.achievements.state.confirmed": "확인됨",
   "session.achievements.state.needs_review": "확인 대기",
@@ -52,7 +52,7 @@ export const outputsKo = {
   "session.achievements.rejudge": "다시 판정",
   "session.achievements.error.judge_unavailable": "판정기 없음",
   "session.achievements.error.outputs_unavailable":
-    "out/ 파일 목록을 읽지 못함",
+    "결과 파일 목록을 읽지 못함",
   "session.achievements.error.session_limit": "세션 판정 횟수 상한에 닿음",
   "session.achievements.error.judge_refused": "판정기가 답을 거부함",
   "session.achievements.error.judge_timeout": "판정기가 10초 안에 답하지 않음",
@@ -70,11 +70,11 @@ export const outputsKo = {
   "session.changes.title": "변경 사항",
   "session.changes.menu": "{name} 메뉴",
   "session.changes.openOnGitHub": "GitHub에서 열기",
-  "session.outputs.count": "out/ 파일 {count}개",
+  "session.outputs.count": "결과 파일 {count}개",
   "session.outputs.stale":
     "아래는 앞서 받은 목록입니다. 지금과 다를 수 있습니다.",
   "session.outputs.noRecord":
-    "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+    "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 결과 파일을 보일 수 없습니다.",
   "session.outcomes.checkError.not_found":
     "마지막 확인에서 GitHub가 이 PR을 찾지 못했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.forge_failed":
@@ -96,6 +96,20 @@ export const outputsKo = {
     "push는 됐지만 업데이트하면서 PR은 열리지 않았습니다. 이어서 말하면 PR을 엽니다.",
   "session.github.reason.pullRequestUnknown":
     "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
+  "session.github.reason.notOnGithub":
+    "보내는 중에 연결이 끊겨 push되지 않았습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.reason.saidByPerson":
+    "사람이 GitHub에서 확인하고 고른 결과입니다.",
+  "session.github.later.pushed":
+    "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.",
+  "session.github.later.openable": "이 커밋으로 PR을 열 수 있습니다.",
+  "session.github.later.refused":
+    "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+  "session.github.unconfirmed": "push됐는지 확인하지 못했습니다.",
+  "session.github.unconfirmed.choose":
+    "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+  "session.github.unconfirmed.pushed": "push됨",
+  "session.github.unconfirmed.refused": "push 안 됨",
   "session.github.showEarlier": "같은 이름의 이전 push {count}건 보기",
   "session.github.hideEarlier": "이전 push 접기",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
@@ -117,7 +131,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.outputs.empty": "まだ成果物はありません。",
   "session.achievements.title": "成果",
   "session.achievements.description":
-    "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、out/ ファイルや会話が根拠の成果は確認すると集計されます。",
+    "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、結果ファイルや会話が根拠の成果は確認すると集計されます。",
   "session.achievements.state.auto": "集計済み",
   "session.achievements.state.confirmed": "確認済み",
   "session.achievements.state.needs_review": "確認待ち",
@@ -153,7 +167,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.achievements.rejudge": "再判定",
   "session.achievements.error.judge_unavailable": "判定器なし",
   "session.achievements.error.outputs_unavailable":
-    "out/ ファイルの一覧を読めませんでした",
+    "結果ファイルの一覧を読めませんでした",
   "session.achievements.error.session_limit":
     "セッションの判定回数の上限に達しました",
   "session.achievements.error.judge_refused": "判定器が回答を拒否しました",
@@ -174,11 +188,11 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.changes.title": "変更",
   "session.changes.menu": "{name} のメニュー",
   "session.changes.openOnGitHub": "GitHub で開く",
-  "session.outputs.count": "out/ のファイル {count} 件",
+  "session.outputs.count": "結果ファイル {count} 件",
   "session.outputs.stale":
     "以下は前回読み込んだ一覧です。今とは異なる場合があります。",
   "session.outputs.noRecord":
-    "このセッションは最後のチェックポイントの記録が残っていないため、out/ のファイルを表示できません。",
+    "このセッションは最後のチェックポイントの記録が残っていないため、結果ファイルを表示できません。",
   "session.outcomes.checkError.not_found":
     "前回の確認で GitHub がこの PR を見つけられませんでした。状態はその前に確認した値です。",
   "session.outcomes.checkError.forge_failed":
@@ -200,6 +214,20 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "push は済みましたが、アップデートにより PR は作成されませんでした。続けて伝えると、PR を作成します。",
   "session.github.reason.pullRequestUnknown":
     "push は済みましたが、PR が作成されたかは確認できませんでした。GitHub で確認してください。",
+  "session.github.reason.notOnGithub":
+    "送信中に接続が切れ、push されませんでした。続けて伝えると、もう一度 push します。",
+  "session.github.reason.saidByPerson":
+    "人が GitHub で確認して選んだ結果です。",
+  "session.github.later.pushed":
+    "push されていないと記録した後に、GitHub から push 済みとの応答がありました。",
+  "session.github.later.openable": "このコミットで PR を作成できます。",
+  "session.github.later.refused":
+    "push 済みと記録した後に、GitHub から受け付けなかったとの応答がありました。続けて伝えると、もう一度 push します。",
+  "session.github.unconfirmed": "push されたか確認できませんでした。",
+  "session.github.unconfirmed.choose":
+    "push されたか確認できませんでした。GitHub でブランチを見て選んでください。",
+  "session.github.unconfirmed.pushed": "push 済み",
+  "session.github.unconfirmed.refused": "push されていない",
   "session.github.showEarlier": "同じ名前の以前の push を {count} 件表示",
   "session.github.hideEarlier": "以前の push を閉じる",
   "session.attribution.coAuthor": "コミットの共同作成者: {login}",
@@ -221,7 +249,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.outputs.empty": "No outputs yet.",
   "session.achievements.title": "Achievements",
   "session.achievements.description":
-    "Judged by the workspace's achievement rules. Achievements from pull requests and reviews count at once; those from out/ files or the conversation count once confirmed.",
+    "Judged by the workspace's achievement rules. Achievements from pull requests and reviews count at once; those from result files or the conversation count once confirmed.",
   "session.achievements.state.auto": "Counted",
   "session.achievements.state.confirmed": "Confirmed",
   "session.achievements.state.needs_review": "Needs review",
@@ -258,7 +286,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.achievements.rejudge": "Judge again",
   "session.achievements.error.judge_unavailable": "no judge",
   "session.achievements.error.outputs_unavailable":
-    "could not read the out/ file list",
+    "could not read the result file list",
   "session.achievements.error.session_limit":
     "the session reached its judgment limit",
   "session.achievements.error.judge_refused": "the judge refused to answer",
@@ -279,11 +307,11 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.changes.title": "Changes",
   "session.changes.menu": "{name} menu",
   "session.changes.openOnGitHub": "Open on GitHub",
-  "session.outputs.count": "{count} out/ files",
+  "session.outputs.count": "{count} result files",
   "session.outputs.stale":
     "The list below is from an earlier read and may be out of date.",
   "session.outputs.noRecord":
-    "This session's latest checkpoint record is gone, so its out/ files cannot be shown.",
+    "This session's latest checkpoint record is gone, so its result files cannot be shown.",
   "session.outcomes.checkError.not_found":
     "At the last check GitHub could not find this pull request. The state shown is from the check before.",
   "session.outcomes.checkError.forge_failed":
@@ -305,6 +333,20 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The push went through, but an update kept its PR from being opened. Ask again to open it.",
   "session.github.reason.pullRequestUnknown":
     "The push went through, but whether its PR is open could not be checked. Look at it on GitHub.",
+  "session.github.reason.notOnGithub":
+    "The connection dropped while sending, so this was not pushed. Ask again to push it.",
+  "session.github.reason.saidByPerson":
+    "Someone checked GitHub and chose this result.",
+  "session.github.later.pushed":
+    "After this was recorded as not pushed, GitHub answered that it was.",
+  "session.github.later.openable": "A PR can be opened from this commit.",
+  "session.github.later.refused":
+    "After this was recorded as pushed, GitHub answered that it did not take it. Ask again to push it.",
+  "session.github.unconfirmed": "Could not confirm whether this was pushed.",
+  "session.github.unconfirmed.choose":
+    "Could not confirm whether this was pushed. Check the branch on GitHub, then choose.",
+  "session.github.unconfirmed.pushed": "Pushed",
+  "session.github.unconfirmed.refused": "Not pushed",
   "session.github.showEarlier":
     "Show earlier pushes to the same name ({count})",
   "session.github.hideEarlier": "Hide earlier pushes",

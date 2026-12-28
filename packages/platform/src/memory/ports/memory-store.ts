@@ -170,6 +170,11 @@ export interface MemoryStore {
   nextFolders(sessionId: SessionId): Promise<HeldMemoryFolder[]>;
   /** The folders a conversation turn may read: it writes none. */
   conversationFolders(turnId: ConversationTurnId): Promise<HeldMemoryFolder[]>;
+  /** Which folders' files a conversation turn is handed, over an earlier time's. */
+  recordConversationRead(
+    turnId: ConversationTurnId,
+    folderIds: readonly string[],
+  ): Promise<void>;
   /**
    * Writes what a turn handed in, in one transaction, after reading the
    * turn's row again. Each of `unread` is recorded as refused.
