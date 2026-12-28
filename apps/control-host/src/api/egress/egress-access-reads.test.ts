@@ -14,6 +14,8 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresEgressAccessRead,
+  createPostgresEgressAllowRequestStore,
+  createPostgresEgressDenialRead,
   createPostgresEgressLogRead,
   createPostgresSessionShareStore,
   memberships,
@@ -31,6 +33,8 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createEgressAccessReadService,
+  createEgressAllowRequestService,
+  createEgressDenialReadService,
   createEgressLogReadService,
   InvalidCursorError,
   PUBLIC_PACKAGE_HOSTS,
@@ -325,6 +329,33 @@ const sharedAs = async (sessionId: string, scope: string) => {
   );
 };
 
+/** The session as the cleanup of unused sessions left it, still restorable. */
+const cleanedUp = (sessionId: string) =>
+  pool.query(
+    `INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
+       period_days, last_used_at, notified_at, slack_notice,
+       notice_settled_at, delete_after, deleted_at, purge_after)
+     VALUES ($1, $2, 'deleted', $3, 90, now() - interval '100 days',
+       now() - interval '10 days', 'sent', now() - interval '10 days',
+       now() - interval '3 days', now() - interval '3 days',
+       now() + interval '27 days')`,
+    [sessionId, ws.a, crypto.randomUUID()],
+  );
+/** The same session once it is deleted for good. */
+const deletedForGood = async (sessionId: string) => {
+  await cleanedUp(sessionId);
+  await pool.query(
+    "UPDATE session_cleanups SET state = 'purged', purge_after = now() - interval '1 day', purge_claimed_at = now(), purged_at = now() WHERE session_id = $1",
+    [sessionId],
+  );
+};
+/** The session as an owner's hiding of its conversation left it. */
+const hiddenByAdmin = (sessionId: string) =>
+  pool.query(
+    "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, $3)",
+    [sessionId, crypto.randomUUID(), HIDDEN_SESSION_RELATION_VALUES[0]],
+  );
+
 /** One request to a connection's address, from a session made above. */
 async function requested(
   sessionId: string,
@@ -553,24 +584,6 @@ describe("the requests to API connections' addresses", () => {
       [id, sessionId],
     );
   };
-  /** The session as the cleanup of unused sessions left it, still restorable. */
-  const cleanedUp = (sessionId: string) =>
-    pool.query(
-      `INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
-         period_days, last_used_at, notified_at, slack_notice,
-         notice_settled_at, delete_after, deleted_at, purge_after)
-       VALUES ($1, $2, 'deleted', $3, 90, now() - interval '100 days',
-         now() - interval '10 days', 'sent', now() - interval '10 days',
-         now() - interval '3 days', now() - interval '3 days',
-         now() + interval '27 days')`,
-      [sessionId, ws.a, crypto.randomUUID()],
-    );
-  /** The session as an owner's hiding of its conversation left it. */
-  const hiddenByAdmin = (sessionId: string) =>
-    pool.query(
-      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, $3)",
-      [sessionId, crypto.randomUUID(), HIDDEN_SESSION_RELATION_VALUES[0]],
-    );
   const listed = async (reader: Caller, query: object = {}) => {
     const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
       limit: 50,
@@ -1099,7 +1112,7 @@ describe("one agent's reached addresses", () => {
     ]);
   });
 
-  test("[보안] a line's turns are those of the sessions its reader may view, left out when there are none; lines, order and pages are the same for every reader", async () => {
+  test("lines, their order and pages are the same for every reader, and a line's turns are of the sessions the reader may view", async () => {
     // Made and kept private by the agent's manager.
     await sharedAs(sessionsOf.a1Second, "private");
     await pool.query(
@@ -1629,6 +1642,96 @@ describe("the access log", () => {
     }
   });
 
+  test.each([
+    ["hidden by an owner", hiddenByAdmin],
+    ["hidden by the cleanup", cleanedUp],
+    ["deleted", deletedForGood],
+  ])(
+    "a session %s is in no count and no list of sessions, of any address or request, to an owner or to who made it",
+    async (_, hide) => {
+      const denials = createEgressDenialReadService({
+        authorization,
+        store: createPostgresEgressDenialRead(db),
+      });
+      const requests = createEgressAllowRequestService({
+        authorization,
+        store: createPostgresEgressAllowRequestStore(db),
+        judge: () => Promise.reject(new Error("nothing is allowed here")),
+      });
+      const { a1First, a1Second } = sessionsOf;
+      await refused(a1First, { minute: 4 });
+      await refused(a1Second, { minute: 5 }, { minute: 6 });
+      await refused(a1Second, { minute: 7, host: "alone.example.com" });
+      await pool.query("UPDATE sessions SET created_by_user_id = $1", [
+        people.agentAdmin,
+      ]);
+      for (const host of [HOST, "alone.example.com"])
+        await requests.create(agentAdmin(), agentsOf.a1, { host, port: 443 });
+      const counts = async (reader: Caller) => {
+        const page = { limit: 50 };
+        const of = async (
+          items: Promise<{ items: { host: string }[] }>,
+          count: string,
+        ) =>
+          Object.fromEntries<string | number>(
+            (await items).items
+              .filter(({ host }) =>
+                ["api.example.com", HOST, "alone.example.com"].includes(host),
+              )
+              .map((item) => [
+                item.host,
+                count in item ? item[count as keyof typeof item] : "none",
+              ]),
+          );
+        const asks = await requests.listOfAgent(reader, agentsOf.a1, page);
+        const lines = (await ofAgent(reader)).items;
+        return {
+          reached: await of(
+            accesses.listAgentEgressAccesses(reader, agentsOf.a1, page),
+            "turns",
+          ),
+          refused: await of(
+            denials.listAgentEgressDenials(reader, agentsOf.a1, page),
+            "denied_turns",
+          ),
+          asked: Object.fromEntries(
+            asks.items.map(({ host, agents: [ask] }) => [
+              host,
+              ask?.recorded_denied_turns ?? "none",
+            ]),
+          ),
+          log: await of(ofAgent(reader), "turns"),
+          sessions: [
+            ...new Set(
+              lines.flatMap((line) => line.sessions?.map(({ id }) => id) ?? []),
+            ),
+          ].sort(),
+        };
+      };
+      const refusals = (host: number, alone: number | string) => ({
+        [HOST]: host,
+        "alone.example.com": alone,
+      });
+      for (const reader of [admin, agentAdmin])
+        expect(await counts(reader())).toEqual({
+          reached: { "api.example.com": 3 },
+          refused: refusals(3, 1),
+          asked: refusals(3, 1),
+          log: { "api.example.com": 3, ...refusals(3, 1) },
+          sessions: [a1First, a1Second].sort(),
+        });
+      await hide(a1Second);
+      for (const reader of [admin, agentAdmin])
+        expect(await counts(reader())).toEqual({
+          reached: { "api.example.com": 2 },
+          refused: refusals(1, "none"),
+          asked: refusals(1, "none"),
+          log: { "api.example.com": 2, ...refusals(1, "none") },
+          sessions: [a1First],
+        });
+    },
+  );
+
   test("[보안] an agent's manager, its managing team's member and an added team's read nothing of before the present managing team came to it: no line, session or request", async () => {
     await refused(sessionsOf.a1First, { minute: 4 }, { minute: 9 });
     await asked("returned", { minute: 5, reason: "Use the mirror" });
@@ -1725,6 +1828,29 @@ describe("the access log", () => {
     }
     await fixtureEgressEntry(db, { workspaceId: ws.a, host: registry });
     expect(await now(registry)).toEqual(["packages_route", null]);
+  });
+
+  test("a refused line of an archived or deleted agent offers an owner nothing, and does again once the agent is back", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 });
+    const actions = async () =>
+      (
+        await log.listWorkspaceEgressLog(admin(), {
+          limit: 50,
+          result: "denied",
+        })
+      ).items.map((line) => "action" in line && line.action);
+    expect(await actions()).toEqual(["allow"]);
+    const becomes = (status: string, deletedBy: string | null) =>
+      pool.query(
+        "UPDATE agents SET status = $2, deleted_by = $3::uuid, deleted_at = CASE WHEN $3::uuid IS NOT NULL THEN now() END WHERE id = $1",
+        [agentsOf.a1, status, deletedBy],
+      );
+    await becomes("archived", null);
+    expect(await actions()).toEqual([null]);
+    await becomes("archived", people.admin);
+    expect(await actions()).toEqual([null]);
+    await becomes("active", null);
+    expect(await actions()).toEqual(["allow"]);
   });
 
   test("a deleted agent's lines stay in the workspace's list without its name", async () => {

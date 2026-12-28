@@ -14,6 +14,7 @@ import {
 type Line = Parameters<typeof egressLogActionOf>[0];
 
 const LINE: Line = {
+  agent_gone: false,
   agent_id: crypto.randomUUID(),
   allowed: false,
   blocked: false,
@@ -45,13 +46,14 @@ test("the reasons allowing the address ends offer it; the others offer nothing",
   );
 });
 
-test("an address a secret's own limits, a block or an allow already settles offers nothing", () => {
+test("an address a secret's own limits, a block or an allow already settles, or of an agent that is gone, offers nothing", () => {
   for (const settled of [
     { last_reason: "key_rules", secret_levels: ["agent"] },
     { blocked: true },
     { allowed: true },
     { notice: "packages_route" },
     { notice: "credential_route" },
+    { agent_gone: true },
   ] satisfies Partial<Line>[]) {
     expect(egressLogActionOf({ ...LINE, ...settled }, ADMIN)).toBeNull();
   }

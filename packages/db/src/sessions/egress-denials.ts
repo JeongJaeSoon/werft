@@ -558,6 +558,8 @@ export async function refusalsOfAddress(
     agentId: string;
     presentTeamOnly?: boolean | undefined;
     address: { host: string; port: number };
+    /** Only what was refused up to it; a row that went on past it counts. */
+    until?: string | undefined;
   },
 ) {
   const [row] = rowsOf<
@@ -570,7 +572,9 @@ export async function refusalsOfAddress(
     await db.execute(sql`
       SELECT min(r.first_at) AS first_at, max(r.last_at) AS last_at,
         ${REFUSED_TURNS} AS turns, ${FOLDED_REFUSALS}
-      FROM (${refusalRows(of)}) r HAVING count(*) > 0`),
+      FROM (${refusalRows(of)}) r
+      WHERE ${of.until === undefined ? sql`true` : sql`r.first_at <= ${of.until}::timestamptz`}
+      HAVING count(*) > 0`),
   );
   return row === undefined
     ? null

@@ -66,8 +66,13 @@ type RequestRow = {
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
-/** Its UTC date: a time would tell of a session its reader may not view. */
+/** Its UTC date, as every line of an address is dated. */
 const dateOf = (value: Date) => iso(value).slice(0, 10);
+
+const datesOf = (first: Date | undefined, last: Date | undefined) => ({
+  ...(first && { first_denied_on: dateOf(first) }),
+  ...(last && { last_denied_on: dateOf(last) }),
+});
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
 class Refused extends Error {
@@ -98,7 +103,9 @@ const askedBy = (requestId: SQL, { agentId, since }: Asker) =>
  * returned. With `asker`, only that agent's ask, and only a returned
  * request that agent asked: another agent's reason is not its managers' to read.
  * An ask's turns are counted now, of the refusals it was asked on that are
- * still kept, in the sessions `viewer` may view.
+ * still kept, in the sessions `viewer` may view. What an ask copied of before
+ * the asker's `since` is left out: its first date and methods are then those
+ * of the refusals from then on that are still kept, if any.
  */
 async function readRequests(
   db: Database,
@@ -111,6 +118,7 @@ async function readRequests(
   },
 ): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
   const { asker } = input;
+  const since = asker?.since ?? sql`'-infinity'`;
   const askedByAgent =
     asker === undefined ? sql`` : sql`AND ${askedBy(sql`p.id`, asker)}`;
   const rows = rowsOf<RequestRow>(
@@ -154,6 +162,8 @@ async function readRequests(
       deniedMethods: egressAllowRequestAgents.deniedMethods,
       createdAt: egressAllowRequestAgents.createdAt,
       askedAt: sql<string>`${egressAllowRequestAgents.createdAt}::text`,
+      firstIsOwn: sql<boolean>`${egressAllowRequestAgents.firstDeniedAt} >= ${since}`,
+      lastIsOwn: sql<boolean>`${egressAllowRequestAgents.lastDeniedAt} >= ${since}`,
     })
     .from(egressAllowRequestAgents)
     .where(
@@ -194,10 +204,33 @@ async function readRequests(
         ON r.host = line.host AND r.port = line.port
         AND r.agent_id = line.agent_id
         AND r.last_at >= line.first_at AND r.first_at <= line.asked_at
-        AND r.last_at >= ${asker?.since ?? sql`'-infinity'`}
+        AND r.last_at >= ${since}
       GROUP BY line.n, r.session_id`,
   );
   const turnsOfAsk = new Map(asks.map((ask, n) => [ask, turnsOf[n]]));
+  const refusalsOf = new Map<
+    (typeof asks)[number],
+    { first: Date | undefined; methods: string[] | null }
+  >();
+  for (const ask of asks) {
+    const address = addresses.get(ask.requestId);
+    const kept =
+      ask.firstIsOwn || address === undefined
+        ? null
+        : await refusalsOfAddress(db, {
+            workspaceId: input.workspaceId,
+            agentId: ask.agentId,
+            presentTeamOnly: true,
+            address,
+            until: ask.askedAt,
+          });
+    refusalsOf.set(
+      ask,
+      ask.firstIsOwn
+        ? { first: ask.firstDeniedAt, methods: ask.deniedMethods }
+        : { first: kept?.firstAt, methods: kept?.methods ?? null },
+    );
+  }
   const items = rows.map(
     (row): EgressAllowRequest => ({
       id: row.id,
@@ -216,14 +249,16 @@ async function readRequests(
                   display_name: ask.requestedByName,
                 },
           note: ask.note,
-          first_denied_on: dateOf(ask.firstDeniedAt),
-          last_denied_on: dateOf(ask.lastDeniedAt),
+          ...datesOf(
+            refusalsOf.get(ask)?.first,
+            ask.lastIsOwn ? ask.lastDeniedAt : undefined,
+          ),
           ...(turnsOfAsk.get(ask) === undefined
             ? {}
             : { recorded_denied_turns: turnsOfAsk.get(ask) }),
-          ...(ask.deniedMethods === null
-            ? {}
-            : { denied_methods: ask.deniedMethods }),
+          ...(refusalsOf.get(ask)?.methods?.length
+            ? { denied_methods: refusalsOf.get(ask)?.methods ?? [] }
+            : {}),
           requested_at: ask.createdAt.toISOString(),
         })),
       created_at: iso(row.created_at),

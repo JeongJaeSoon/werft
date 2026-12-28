@@ -13,6 +13,7 @@ import {
   users,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import { cameToItsTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   acting,
   idOf,
@@ -450,7 +451,7 @@ describe("asking to allow a refused address", () => {
     expect(read?.agents[0]).not.toHaveProperty("denied_methods");
   });
 
-  test("[보안] an ask's turns are those of the sessions its reader may view, left out when there are none, and nothing else differs", async () => {
+  test("an ask reads the same to an owner and an agent's manager, but for its turns, which are of the sessions the reader may view", async () => {
     const host = "mixed.example.com";
     await refused(ws.a, a1Release, [[host, 443, 10]]);
     const own = await refused(ws.a, a1Release, [
@@ -1317,6 +1318,71 @@ describe("when the agent goes to another managing team", () => {
     expect(every.find((one) => one.state === "open")?.last_returned?.id).toBe(
       before.request.id,
     );
+  });
+
+  test("an agent's manager reads an ask by its present team's time: the dates, turns and methods since, none where there are none", async () => {
+    const host = "both.example.com";
+    const former = await refused(ws.a, a1Release, [
+      [host, 443, 1, "POST"],
+      [host, 443, 2, "DELETE"],
+      ["before.example.com", 443, 3, "POST"],
+    ]);
+    // The manager made it, so may view it though its team came after.
+    await pool.query(
+      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+      [people.agentAdmin, former],
+    );
+    await cameToItsTeam(db, agentsOf.a1, new Date());
+    const refusedIn = async (hours: number, method: string) => {
+      const id = await refused(ws.a, a1Release, [[host, 443, 8, method]]);
+      await pool.query(
+        "UPDATE egress_denials SET created_at = clock_timestamp() + make_interval(hours => $2) WHERE session_id = $1",
+        [id, hours],
+      );
+    };
+    await refusedIn(0, "PATCH");
+    const today = new Date().toISOString().slice(0, 10);
+    const told = async (who: Caller) =>
+      Object.fromEntries(
+        (await listOfA1(who)).map((one) => [
+          one.host,
+          one.agents.map(({ requested_at, ...rest }) => rest)[0],
+        ]),
+      );
+    const owners: Awaited<ReturnType<typeof told>> = {};
+    for (const asked of [host, "before.example.com"])
+      owners[asked] = (
+        await ask(admin(), agentsOf.a1, asked)
+      ).request.agents.map(({ requested_at, ...one }) => one)[0];
+    // After the ask, so no part of it.
+    await refusedIn(1, "PUT");
+    const common = {
+      agent_id: agentsOf.a1,
+      requested_by: { user_id: people.admin, display_name: "admin" },
+      note: null,
+    };
+    expect(await told(agentAdmin())).toEqual({
+      [host]: {
+        ...common,
+        first_denied_on: today,
+        last_denied_on: today,
+        recorded_denied_turns: 1,
+        denied_methods: ["PATCH"],
+      },
+      "before.example.com": common,
+    });
+    expect(await told(admin())).toEqual(owners);
+    expect(owners[host]).toMatchObject({
+      first_denied_on: DAY,
+      recorded_denied_turns: 3,
+    });
+    expect(owners["before.example.com"]).toEqual({
+      ...common,
+      first_denied_on: DAY,
+      last_denied_on: DAY,
+      recorded_denied_turns: 1,
+      denied_methods: ["POST"],
+    });
   });
 
   test.each([

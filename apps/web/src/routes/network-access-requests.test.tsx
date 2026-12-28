@@ -131,7 +131,7 @@ describe("허용 요청 탭", () => {
     expect(row.textContent).toContain("이유: Use the mirror");
   });
 
-  test("[보안] 막힌 턴 수가 없는 요청은 막힌 날만 보이고, 수도 까닭도 말하지 않는다", async () => {
+  test("막힌 턴 수가 없는 요청은 막힌 날만 보인다", async () => {
     const { recorded_denied_turns: _, ...uncounted } = ask(AGENT);
     renderAt(PAGE, routes([request({ agents: [uncounted, ask(OTHER)] })]));
     await requestsTab();

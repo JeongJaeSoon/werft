@@ -115,8 +115,8 @@ export const egressLogDeniedSchema = lineSchema.extend({
   notice: z.enum(["packages_route", "credential_route"]).nullable(),
   /**
    * What the reader may do now that would open the address: `allow` it, or
-   * `request` that an owner does. Null when neither would, or neither is
-   * theirs to do.
+   * `request` that an owner does. Null when neither would, neither is theirs
+   * to do, or the line's agent is archived or deleted.
    */
   action: z.enum(["allow", "request"]).nullable(),
 });
@@ -130,7 +130,7 @@ export const listAgentEgressLogQuerySchema = paginationQuerySchema.extend({
   result: z.enum(EGRESS_LOG_RESULTS).optional(),
   from: z.iso.date().optional().meta({
     description:
-      "Only what was reached or refused on this UTC date or later; the counts and dates are then of that time alone.",
+      "Only what was reached or refused on this UTC date or later. A turn that went on past midnight counts whole, so its line can begin on the day before.",
   }),
   q: z.string().trim().min(1).max(260).optional().meta({
     description:

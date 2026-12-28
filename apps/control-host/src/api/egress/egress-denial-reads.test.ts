@@ -385,7 +385,7 @@ describe("one agent's refused destinations", () => {
     ]);
   });
 
-  test("[보안] a line's turns are those of the sessions its reader may view, left out when there are none; lines, order and pages are the same for every reader", async () => {
+  test("lines, their order and pages are the same for every reader, and a line's turns are of the sessions the reader may view", async () => {
     const own = await refused(ws.a, a1Release, [
       ["api.example.com", 443, 20],
       ["api.example.com", 443, 21],

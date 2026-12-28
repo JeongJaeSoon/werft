@@ -18,7 +18,10 @@ import type { SessionViewer } from "./ports/session-share-store.ts";
 import { viewerFor } from "./session-viewer.ts";
 
 /** A refused line before what would open it is known. */
-export type EgressLogRefusal = Omit<EgressLogDenied, "action" | "notice">;
+export type EgressLogRefusal = Omit<EgressLogDenied, "action" | "notice"> & {
+  /** Its agent is archived or deleted, so no address is allowed for it. */
+  agent_gone: boolean;
+};
 
 /** Of one workspace: whether an address is one of a kind. */
 type AddressTest = (host: string, port: number) => boolean;
@@ -93,6 +96,7 @@ export function egressLogNoticeOf(
 export function egressLogActionOf(
   line: Pick<
     EgressLogRefusal,
+    | "agent_gone"
     | "agent_id"
     | "allowed"
     | "blocked"
@@ -107,7 +111,13 @@ export function egressLogActionOf(
     line.last_reason === "key_rules"
       ? line.secret_levels.length === 0
       : ENDED_BY_ALLOWING.has(line.last_reason);
-  if (line.notice !== null || line.blocked || line.allowed || !helps) {
+  if (
+    line.agent_gone ||
+    line.notice !== null ||
+    line.blocked ||
+    line.allowed ||
+    !helps
+  ) {
     return null;
   }
   if (may.allow) return "allow";
@@ -177,8 +187,9 @@ export function createEgressLogReadService(deps: {
       ),
     };
     return {
-      items: page.items.map((line) => {
-        if (line.result === "reached") return line;
+      items: page.items.map((item) => {
+        if (item.result === "reached") return item;
+        const { agent_gone, ...line } = item;
         const notice = egressLogNoticeOf(line, {
           routed,
           model,
@@ -187,7 +198,7 @@ export function createEgressLogReadService(deps: {
         return {
           ...line,
           notice,
-          action: egressLogActionOf({ ...line, notice }, may),
+          action: egressLogActionOf({ ...line, agent_gone, notice }, may),
         };
       }),
       next_cursor: page.nextCursor,

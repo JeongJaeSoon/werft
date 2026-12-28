@@ -73,7 +73,7 @@ const MOVED = {
   release: { tab: "history" },
   connect: { tab: "mcp" },
   "connect#con-account": { tab: "mcp", section: "con-account" },
-  "connect#con-addr": { tab: "network" },
+  "connect#con-addr": { tab: "network", section: "con-log" },
   "connect#con-secret": { tab: "secrets" },
   "connect#con-web": { tab: "network", section: "con-web" },
   access: { tab: "mcp" },

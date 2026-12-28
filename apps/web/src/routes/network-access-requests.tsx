@@ -233,10 +233,22 @@ function RequestRow({
   const [returning, setReturning] = useState(false);
   const address = addressOf(request.host, request.port);
   const nameOf = (agentId: string) => names.get(agentId) ?? agentId;
-  const daysOf = (ask: EgressAllowRequest["agents"][number]) => ({
-    first: dayText(ask.first_denied_on, locale),
-    last: dayText(ask.last_denied_on, locale),
-  });
+  const deniedOf = (ask: EgressAllowRequest["agents"][number]) => {
+    // Left out for an agent's manager alone, who does not read this list.
+    if (!ask.first_denied_on || !ask.last_denied_on) return "";
+    const days = {
+      first: dayText(ask.first_denied_on, locale),
+      last: dayText(ask.last_denied_on, locale),
+    };
+    return ` · ${
+      ask.recorded_denied_turns === undefined
+        ? t("networkAccess.requests.deniedDays", days)
+        : t("networkAccess.requests.denied", {
+            count: String(ask.recorded_denied_turns),
+            ...days,
+          })
+    }`;
+  };
   return (
     <RowListItem className="items-start">
       <RowLines>
@@ -269,13 +281,7 @@ function RequestRow({
                 t("networkAccess.createdByUnknown"),
               at: formatTableDateTime(ask.requested_at, locale),
             })}
-            {" · "}
-            {ask.recorded_denied_turns === undefined
-              ? t("networkAccess.requests.deniedDays", daysOf(ask))
-              : t("networkAccess.requests.denied", {
-                  count: String(ask.recorded_denied_turns),
-                  ...daysOf(ask),
-                })}
+            {deniedOf(ask)}
             {ask.note === null
               ? null
               : ` · ${t("networkAccess.requests.note", { note: ask.note })}`}

@@ -277,7 +277,7 @@ describe("에이전트 상세 탭", () => {
       undefined,
       "con-account",
     ],
-    ["connect#con-addr", "외부 사이트 접속", "", "허용 주소"],
+    ["connect#con-addr", "외부 사이트 접속", "#con-log", "접속 기록"],
     ["connect#con-secret", "비밀 값", "", "비밀 값"],
     ["connect#con-web", "외부 사이트 접속", "#con-web", "웹 검색·웹 읽기"],
     ["access", "MCP 서버"],

@@ -48,9 +48,13 @@ export const egressAllowRequestAgentSchema = z
     /** Null once the account is gone. */
     requested_by: personSchema.nullable(),
     note: z.string().nullable(),
-    /** UTC dates, from the agent's refused destination when it asked. */
-    first_denied_on: z.iso.date(),
-    last_denied_on: z.iso.date(),
+    /**
+     * UTC dates, from the agent's refused destination when it asked. An
+     * agent's manager reads, as of the methods below, only those since its
+     * present managing team came to it, left out when none is kept.
+     */
+    first_denied_on: z.iso.date().optional(),
+    last_denied_on: z.iso.date().optional(),
     /**
      * The recorded turns the agent was refused this host:port in when it
      * asked: not connection attempts. The same attempt refused it again

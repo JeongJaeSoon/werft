@@ -272,7 +272,7 @@ async function stateOf(
     line: RefusedLine,
   ) => Pick<
     EgressLogRefusal,
-    "blocked" | "allowed" | "secret_levels" | "request"
+    "agent_gone" | "blocked" | "allowed" | "secret_levels" | "request"
   >
 > {
   if (lines.length === 0) {
@@ -284,6 +284,7 @@ async function stateOf(
     ...new Set(lines.flatMap((line) => egressHostsOpening(line.host))),
   ];
   const agentIds = [...new Set(lines.flatMap((line) => line.agent_id ?? []))];
+  const live = await unarchivedAgents(db, workspaceId, agentIds);
   const entries = await db
     .select({
       kind: egressBundleEntries.kind,
@@ -381,6 +382,7 @@ async function stateOf(
         .map((field) => (field.ownerAgentId === null ? "workspace" : "agent")),
     );
     return {
+      agent_gone: line.agent_id !== null && !live.has(line.agent_id),
       blocked: placed.some((entry) => entry.kind === "block"),
       // One open to every request changes nothing by being added again.
       allowed: placed.some(
