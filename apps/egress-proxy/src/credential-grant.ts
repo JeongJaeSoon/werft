@@ -136,11 +136,12 @@ function billedOf(
 
 /**
  * Whether the grant is one for the route. A grant for one route on another
- * is an authorizer fault, and so is any other on the judgment route.
+ * is an authorizer fault, and so is any other on the judgment route or the
+ * web read's, whose grants name them.
  */
 export function grantedFor(grant: EgressGrant, purpose: string): boolean {
   return grant.purpose === null
-    ? purpose !== "judgment"
+    ? purpose !== "judgment" && purpose !== "web_read"
     : grant.purpose === purpose;
 }
 

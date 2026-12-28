@@ -179,6 +179,7 @@ import {
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
+import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -765,7 +766,8 @@ export function startCredentialProxy(
         : `${trimmed}.git`;
     const target = grant.target ?? `${base}${route.path}${route.search}`;
     const objectStore = route.purpose === "object_store";
-    if (objectStore && grant.target === null) {
+    const webRead = route.purpose === "web_read";
+    if ((objectStore || webRead) && grant.target === null) {
       logger.error("Egress authorizer signed no target", fields);
       return reply(502, "the authorizer signed no request", route.purpose);
     }
@@ -821,13 +823,14 @@ export function startCredentialProxy(
         target,
         // Only what the authorizer signed: the worker's own headers are
         // what it was judged on, not what goes upstream.
-        headers: objectStore
-          ? ([
-              ["host", upstream.host],
-              ["accept-encoding", "identity"],
-              ...grant.headers,
-            ] as Array<[string, string]>)
-          : [...headers],
+        headers:
+          objectStore || webRead
+            ? ([
+                ["host", upstream.host],
+                ["accept-encoding", "identity"],
+                ...grant.headers,
+              ] as Array<[string, string]>)
+            : [...headers],
         body,
         signal,
       };
@@ -939,6 +942,7 @@ export function startCredentialProxy(
       status: response.status,
       ...(providerBusy(response) ? { caught: caught > 0 } : {}),
     });
+    if (webRead) return webReadAnswer(response);
     // A reserved call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.reservedCall) {
@@ -1256,7 +1260,15 @@ export function startCredentialProxy(
         revocation.signal,
         bodyStall.signal,
         // The API ends a push that gets nowhere, and only it can tell.
-        ...(route.push ? [] : [exchangeDeadline(exchangeTimeoutMs)]),
+        ...(route.push
+          ? []
+          : [
+              exchangeDeadline(
+                route.purpose === "web_read"
+                  ? Math.min(exchangeTimeoutMs, WEB_READ_TIMEOUT_MS)
+                  : exchangeTimeoutMs,
+              ),
+            ]),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
       // A call asked for again after a caught busy answer is a new exchange.
