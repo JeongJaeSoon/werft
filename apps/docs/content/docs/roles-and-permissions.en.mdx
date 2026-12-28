@@ -143,14 +143,15 @@ A [session with work another agent handed over](/sessions/waiting-and-resume#han
 
 The columns for the person who started it and those it is shared with assume the member base role.
 
-| What they can do | Started it | Shared with them | Agent admin or responsible team member | Workspace admin |
-| --- | --- | --- | --- | --- |
-| Send messages | Conditional | Conditional | Yes | Yes |
-| Pause, resume and end | Yes | Yes | Yes | Yes |
-| Rename | Yes | — | Yes | Yes |
-| Change sharing | Yes | — | Conditional | Conditional |
-| Recover | — | — | — | Yes |
+| What they can do | Started it | Shared with them | Agent admin or responsible team member | Workspace admin | View only |
+| --- | --- | --- | --- | --- | --- |
+| Send messages | Conditional | Conditional | Yes | Yes | — |
+| Pause, resume and end | Yes | Yes | Yes | Yes | — |
+| Rename | Yes | — | Yes | Yes | — |
+| Change sharing | Yes | — | Conditional | Conditional | — |
+| Recover | — | — | — | Yes | — |
 
+- **View only** is someone the session is shared with who cannot see [the memory it has read](/agents/memory#folders).
 - **Send messages** requires the right to use the session's agent.
 - Anyone who sees a session, view only included, can [continue in a new session](/sessions/start#carry-on). They cannot change the original session, and need the right to use the agent.
 - Someone who sees a public channel's session because they can use the agent can send messages and interrupt the running turn. They cannot pause, resume, end, close, restart or decide a recovery, and the buttons on the screen say why.

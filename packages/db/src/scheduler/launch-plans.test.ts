@@ -905,6 +905,27 @@ describe("the plan a launch is reserved from", () => {
     expect(await db.select().from(executions)).toEqual([]);
   });
 
+  test("a level changed while a worker runs leaves that worker as it was launched, and the next one follows it", async () => {
+    const who = await waiting("standard");
+    await store.recordLaunchPlan(plan(who, { agentLevel: "standard" }));
+    const running = await reserve(who.sessionId, {
+      launchPlan: { installed: BOTH },
+    });
+    if (!running) throw new Error("no intent");
+    await setLevel(who.agentId ?? "", "highest");
+    expect(await toPlan()).toEqual([]);
+    expect(
+      await db.select({ runtime: workerLaunches.runtime }).from(workerLaunches),
+    ).toEqual([{ runtime: "standard" }]);
+
+    await waitAgain(who.sessionId, running);
+    const [next] = await store.sessionsToPlan({ installed: BOTH, limit: 10 });
+    expect(next).toMatchObject({
+      sessionId: who.sessionId,
+      agentLevel: "highest",
+    });
+  });
+
   test("an agent raised to highest after its plan was made is not launched at the plan's runtime", async () => {
     const who = await waiting("standard");
     await store.recordLaunchPlan(plan(who, { agentLevel: "standard" }));
