@@ -558,7 +558,7 @@ export const turnsNamingSource = (
  * Every turn's sources by session, those of the turns a session carries on
  * from another included: in a FROM, under the caller's own name.
  */
-export const allTurnSources = sql`(SELECT t.session_id, t.sources FROM turns t
+const allTurnSources = sql`(SELECT t.session_id, t.sources FROM turns t
       UNION ALL SELECT c.session_id, c.sources FROM session_carried_turns c)`;
 
 /**

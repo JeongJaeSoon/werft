@@ -1121,21 +1121,21 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
 
   test("the index file a turn hands in is merged once, however many requests the turn takes and whichever of them is sent again", async () => {
     const gateway = gatewayAt();
-    const worker = await mountedSession(gateway);
     const other = await mountedSession(gateway, 2);
-    expect(other.agentId).toBe(worker.agentId);
     const index = async () => {
-      const file = (await files(worker)).find(
+      const file = (await files(other)).find(
         (kept) => kept.path === "MEMORY.md",
       );
       return { revision: file?.revision, body: file?.body };
     };
     const line = (name: string) => `- [${name}](${name}.md)\n`;
 
-    // Both sessions' folders were laid out from revision 1 of the index.
+    // One session wrote revision 1 of the index, and the other was handed it.
     await handIn(gateway, other, await ended(gateway, other), [
       note("MEMORY.md", line("a")),
     ]);
+    const worker = await mountedSession(gateway);
+    expect(worker.agentId).toBe(other.agentId);
     const turnId = await ended(gateway, worker);
     await handIn(gateway, other, await ended(gateway, other), [
       note("MEMORY.md", line("a") + line("theirs"), 1),
@@ -1168,14 +1168,14 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
 
   test("two sessions that change one topic file both keep their lines, and the one that changed a line the other changed too is told which", async () => {
     const gateway = gatewayAt();
-    const worker = await mountedSession(gateway);
     const other = await mountedSession(gateway, 2);
     const topic = (freeze: string, owner: string) =>
       `# Deploys\nFreeze is ${freeze}.\nOwner is ${owner}.\n`;
-    // Both sessions' folders were laid out from revision 1.
+    // One session wrote revision 1, and the other was handed it.
     await handIn(gateway, other, await ended(gateway, other), [
       note("deploys.md", topic("Friday", "ops")),
     ]);
+    const worker = await mountedSession(gateway);
     const turnId = await ended(gateway, worker);
     await handIn(gateway, other, await ended(gateway, other), [
       note("deploys.md", topic("Thursday", "ops"), 1),

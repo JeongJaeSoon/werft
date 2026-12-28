@@ -13,7 +13,6 @@ import {
   type SourcesColumn,
   sourcesColumn,
 } from "./session-fragments.ts";
-import { allTurnSources } from "./turn-projections.ts";
 
 /** The sources of the session's latest turn that has any. */
 export async function latestTurnSources(
@@ -64,16 +63,24 @@ export async function lockSessionForSourceInput(
   );
 }
 
-/** Whether a turn of the workspace has sources `holds` tests true. */
+/**
+ * Whether a turn of the workspace has sources `holds` tests true, or one a
+ * session carries on from another. Each table is asked by itself, so that the
+ * planner takes its index.
+ */
 export const turnsHoldPlace = (
   holds: (column: SourcesColumn) => Condition,
   workspaceId: Expression,
-) =>
-  condition(sql`EXISTS (
-    SELECT 1 FROM ${allTurnSources} st JOIN sessions ss ON ss.id = st.session_id
+) => {
+  const among = (table: "turns" | "session_carried_turns") => sql`EXISTS (
+    SELECT 1 FROM ${sql.raw(table)} st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
       AND ${held(holds(sourcesColumn("st.sources")))}
-      AND ss.workspace_id = ${workspaceId})`);
+      AND ss.workspace_id = ${workspaceId})`;
+  return condition(
+    sql`(${among("turns")} OR ${among("session_carried_turns")})`,
+  );
+};
 
 /**
  * Rewrites, as `rename` gives them, the sources of the session's turns that

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -37,5 +38,9 @@ export const sessionCarriedTurns = pgTable(
   (table) => [
     primaryKey({ columns: [table.sessionId, table.position] }),
     index("session_carried_turns_from_idx").on(table.fromSessionId),
+    // As the turns' own.
+    index("session_carried_turns_sources_idx")
+      .using("gin", table.sources.op("jsonb_path_ops"))
+      .where(sql`${table.sources} IS NOT NULL`),
   ],
 );

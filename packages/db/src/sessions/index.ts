@@ -206,6 +206,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,

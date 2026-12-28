@@ -145,7 +145,7 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/memory/files/{document_id}": [
     [`${DB}/memory/file-rows.ts`, "memoryFileReadBy("],
-    [`${DB}/memory/memory-files.ts`, "sessionVisibleTo("],
+    [`${DB}/memory/memory-files.ts`, "sessionShownTo("],
   ],
   "/v1/agents/{id}/memory/held": [
     [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],

@@ -72,7 +72,7 @@ export const agentMemoryFilesKo = {
     "회사 밖 사람이 없어 지금은 쓰지 않음",
   "agent.memory.files.folder.everyoneLine": "구성원 모두에게 답할 때 씁니다",
   "agent.memory.files.folder.teamLine":
-    "{team}과 이 에이전트의 관리자에게만 답할 때 씁니다",
+    "{team} 구성원과 이 에이전트의 관리자에게만 답할 때 씁니다",
   "agent.memory.files.folder.formerTeamLine":
     "담당 팀이 바뀌어 지금은 어떤 답에도 쓰지 않습니다",
   "agent.memory.files.folder.personLine": "나와 하는 개인 대화에서만 씁니다",

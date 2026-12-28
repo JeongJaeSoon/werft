@@ -96,6 +96,7 @@ import {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  countUntold,
   cutTurnAtSave,
   endedByPerson,
   expression,
@@ -183,7 +184,6 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
-import { countUntold } from "./memory-channels.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";

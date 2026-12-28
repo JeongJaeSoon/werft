@@ -15,21 +15,6 @@ import { slackOutbox } from "./schema.ts";
 import { agentChannelAudience } from "./session-slack-place.ts";
 import { callsTurnedOff } from "./shared-channel-sql.ts";
 
-/** Sets the receipts of a line that was queued and then not sent right. */
-export async function countUntold(
-  tx: Database,
-  receiptIds: readonly string[],
-  postingOff: boolean,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE receipts SET result = result || jsonb_build_object(
-      'told_channels', (result ->> 'told_channels')::int - 1,
-      'posting_off_channels',
-        (result ->> 'posting_off_channels')::int + ${postingOff ? 1 : 0}::int)
-    WHERE id = ANY(${`{${receiptIds.join(",")}}`}::uuid[])
-      AND result ? 'told_channels'`);
-}
-
 /** By what the agent is in the channel now. */
 async function placeIn(db: Database, agentId: string, at: SlackChannelAt) {
   const [place] = rowsOf<{
