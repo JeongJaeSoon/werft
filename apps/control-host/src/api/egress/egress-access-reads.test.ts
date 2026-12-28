@@ -1157,13 +1157,13 @@ describe("one agent's reached addresses", () => {
     const all = await accesses.listWorkspaceEgressAccesses(admin(), {
       limit: 50,
     });
-    expect(
+    expect(owners.turns).toEqual(
       Object.fromEntries(
         all.items
           .filter((item) => item.agent_id === agentsOf.a1)
           .map((item) => [item.host, item.turns ?? "none"]),
       ),
-    ).toEqual(owners.turns);
+    );
   });
 
   test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
