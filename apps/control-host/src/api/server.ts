@@ -1783,14 +1783,12 @@ const workers = createWorkerGateway({
     ? {}
     : { githubMcp: { store: githubMcpStore, grantKey: githubMcpGrantKey } }),
   gitPushGrantKey: pushes.grantKey,
-  ...(werftMcpGrantKey === null
-    ? {}
-    : {
-        werftMcp: {
-          grantKey: werftMcpGrantKey,
-          tools: werftMcpToolNames(werftMcpServerParts),
-        },
-      }),
+  ...(werftMcpGrantKey && {
+    werftMcp: {
+      grantKey: werftMcpGrantKey,
+      tools: werftMcpToolNames(werftMcpServerParts),
+    },
+  }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   recordEgressAccess: (access) => recordEgressAccess(db, access),
@@ -2182,11 +2180,7 @@ const app = createApiApp({
     });
     workerReportRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
-    packageSecurity.screenRoutes(router, {
-      authorization,
-      agentsUsing: catalogRepositoryStore.agentsUsing,
-      startSession: sessions.createSession,
-    });
+    packageSecurity.screenRoutes(router, authorization, sessions);
     conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);

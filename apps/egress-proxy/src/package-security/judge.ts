@@ -57,7 +57,7 @@ export function createPackageJudge({
   /** Asked only once a version is about to be refused. */
   allowances: () => Promise<readonly PackageAllowance[]>;
   /** Asked only once a young version is met. */
-  defaultBranch: () => Promise<DefaultBranchVersions | null>;
+  defaultBranch: () => Promise<DefaultBranchVersions | null> | undefined;
   /** Asked for a release that came without hashes, once they are needed. */
   hashesOf?:
     | ((version: string) => Promise<readonly string[] | null>)

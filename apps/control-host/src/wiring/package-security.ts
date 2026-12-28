@@ -1,5 +1,6 @@
 import {
   agentHasPushed,
+  createPostgresCatalogRepositoryStore,
   createPostgresPackageFindingsStore,
   createPostgresPackageSecurityStore,
   type Database,
@@ -15,12 +16,14 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AdvisoriesInUse,
+  type AuthorizationPolicy,
   createPackageFindings,
   createPackageSecurityService,
   type DefaultBranchVersion,
   defaultBranchVersions,
   type GitHubLockfileReadGate,
   type GitHubPullRequestChecksReadGate,
+  type SessionService,
   startPolling,
 } from "@werft-ai/platform";
 import { unpackAdvisoryList } from "@werft-ai/system/package-advisories";
@@ -168,16 +171,16 @@ export function wirePackageSecurity(
     /** The package security screen's own routes. */
     screenRoutes: (
       router: ApiRouter,
-      screen: Pick<
-        Parameters<typeof createPackageSecurityService>[0],
-        "authorization" | "agentsUsing" | "startSession"
-      >,
+      authorization: AuthorizationPolicy,
+      sessions: Pick<SessionService, "createSession">,
     ) =>
       registerPackageSecurityRoutes(
         router,
         createPackageSecurityService({
-          ...screen,
+          authorization,
           store: createPostgresPackageSecurityStore(db),
+          agentsUsing: createPostgresCatalogRepositoryStore(db).agentsUsing,
+          startSession: sessions.createSession,
         }),
       ),
   };

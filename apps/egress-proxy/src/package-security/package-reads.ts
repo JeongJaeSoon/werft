@@ -8,8 +8,8 @@ import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
 import type { Reply } from "../credential-replies.ts";
 import type { ProxyLogger } from "../logger.ts";
-import type { PackageAllowance } from "./allowances.ts";
-import type { DefaultBranchVersions } from "./default-branch.ts";
+import type { PackageAllowanceReader } from "./allowances.ts";
+import type { DefaultBranchReader } from "./default-branch.ts";
 import {
   createPackageJudge,
   type EarlyWay,
@@ -77,10 +77,10 @@ export type RegistryAt = { upstream: URL; at: Dialable; grant: EgressGrant };
 export type PackageSession = {
   onRefused(hold: Unowned<PackageHold>): void;
   onInstalled(install: Unowned<PackageInstall>): void;
-  defaultBranch(): Promise<DefaultBranchVersions | null>;
+  defaultBranch(): ReturnType<DefaultBranchReader> | undefined;
   allowances(
     read: "listing" | "download",
-  ): Promise<readonly PackageAllowance[]>;
+  ): ReturnType<PackageAllowanceReader> | undefined;
   /** Another registry of the route, asked for as the request's own was. */
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
@@ -298,8 +298,10 @@ export function createPackageReads(
       registry: read.registry,
       name: read.name,
       wait,
-      allowances: () =>
-        session.allowances(read.kind === "listing" ? "listing" : "download"),
+      allowances: async () =>
+        (await session.allowances(
+          read.kind === "listing" ? "listing" : "download",
+        )) ?? [],
       defaultBranch: session.defaultBranch,
       hashesOf:
         read.registry === "go"

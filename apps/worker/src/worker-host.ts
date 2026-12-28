@@ -41,7 +41,6 @@ import {
 import { claimScope, type WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
-import { EngineNotes } from "./engine-notes.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { agentsMdPreface } from "./instruction-files.ts";
@@ -507,7 +506,6 @@ export class WorkerHost {
       requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (...audit) => publisher.audit(...audit),
     });
-    const engineNotes = new EngineNotes();
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
       scope: () => this.scope,
@@ -531,7 +529,6 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
-      onNotes: (notes) => engineNotes.hear(notes),
       transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
@@ -574,9 +571,8 @@ export class WorkerHost {
           run = launcher.start({
             ...plan,
             committedInstructions:
-              plan.committedInstructions !== undefined
-                ? plan.committedInstructions
-                : () => this.options.workspace.committedInstructions(),
+              plan.committedInstructions ??
+              (() => this.options.workspace.committedInstructions()),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
             ...inputs,
             ...(claim.egress_report === undefined
@@ -591,7 +587,7 @@ export class WorkerHost {
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
-            takeNotes: () => engineNotes.take(),
+            takeNotes: () => this.heartbeat?.notes.take() ?? [],
             workspace: claim.workspace,
           });
           this.engine = run;

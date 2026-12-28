@@ -18,6 +18,11 @@ export type PackageAllowance = {
   reason: "known_malware" | "release_too_new";
 };
 
+export type PackageAllowanceReader = (
+  token: string,
+  read: "listing" | "download",
+) => Promise<readonly PackageAllowance[]>;
+
 function allowancesOf(body: unknown): PackageAllowance[] {
   const { allowances } = (body ?? {}) as { allowances?: unknown };
   if (
@@ -49,10 +54,7 @@ export function createPackageAllowanceReader(options: {
   logger: ProxyLogger;
   timeoutMs?: number;
   now?: () => number;
-}): (
-  token: string,
-  read: "listing" | "download",
-) => Promise<readonly PackageAllowance[]> {
+}): PackageAllowanceReader {
   const url = new URL(PACKAGE_ALLOWANCES_PATH, options.authorizerUrl);
   const now = options.now ?? Date.now;
   const kept = new Map<

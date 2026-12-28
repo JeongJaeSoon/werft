@@ -10,6 +10,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { EngineNotes } from "./engine-notes.ts";
 import { messageOf } from "./message-of.ts";
 
 /**
@@ -101,8 +102,6 @@ export type HeartbeatOptions = {
   onConfirmed?: (notFoundBeats: number) => void;
   /** An answer or control intent is waiting to be fetched. */
   onControlPending?: () => void;
-  /** What a beat's answer had for the engine to read; it may come again. */
-  onNotes?: (notes: readonly string[]) => void;
   /**
    * The transcript mirror as of this beat; undefined while the run has none.
    * A `mirror_error` here is what records the session's blocking pending
@@ -121,6 +120,8 @@ export type HeartbeatOptions = {
  * gateway call is otherwise due.
  */
 export class Heartbeat {
+  /** What the answers had for the engine to read. */
+  readonly notes = new EngineNotes();
   private readonly options: HeartbeatOptions;
   private readonly clock: () => number;
   private readonly schedule: HeartbeatTimer;
@@ -418,7 +419,7 @@ export class Heartbeat {
     }
     if (transcript?.mirror_error != null) this.mirrorErrorAnswered = true;
     if (response.control_pending) this.options.onControlPending?.();
-    if (response.notes !== undefined) this.options.onNotes?.(response.notes);
+    this.notes.hear(response.notes ?? []);
   }
 
   private refused(error: unknown, sentAt: number): void {
