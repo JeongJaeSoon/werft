@@ -5,8 +5,8 @@ import type {
 import type { GitHubRefusal } from "./github-settings.ts";
 
 // No runtime import, zod included: the web console takes these as values
-// from here or through @werft-ai/core's root entry, which ships no schema
-// library.
+// through @werft-ai/core's root entry, which ships no schema library, and
+// @werft-ai/react/components.
 
 export const AGENT_GITHUB_ACTIONS_ALLOW_MAX = 32;
 /** An allow-list entry's workflow: a file under `.github/workflows/`, never a path. */
