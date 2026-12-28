@@ -5506,7 +5506,7 @@ describe("session runtime", () => {
     );
   });
 
-  test("focus moves on too when an event takes the card before the answer's receipt", async () => {
+  test("a card an event takes before its answer's receipt stays until the receipt, then focus moves on", async () => {
     const user = await setupUser();
     const second = {
       ...pending.items[0],
@@ -5540,11 +5540,13 @@ describe("session runtime", () => {
     // waitFor's polling starves the refetch while the answer is held, so the
     // test waits on the clock instead.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(shownText("Bash 도구 사용")).toBe(false);
+    expect(shownText("Bash 도구 사용")).toBe(true);
+    expect(document.activeElement === allow).toBe(true);
+    await act(async () => release(receiptAccepted()));
+    await waitFor(() => expect(shownText("Bash 도구 사용")).toBe(false));
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "Write 도구 사용",
     );
-    await act(async () => release(receiptAccepted()));
   });
 
   test("an answer refused after an event took its card still says why", async () => {
@@ -5574,7 +5576,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // As above, the clock instead of waitFor while the answer is held.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(shownText("Bash 도구 사용")).toBe(false);
+    expect(shownText("Bash 도구 사용")).toBe(true);
     await act(async () =>
       release(apiError(409, "REQUEST_EXPIRED", "request expired")),
     );

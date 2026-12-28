@@ -56,9 +56,20 @@ const question = (
   ],
 });
 
-/** A server whose answers never come back, so a sent answer stays pending. */
+/** A server whose answers come back only by `reply`. */
 function silentServer() {
   const posted: unknown[] = [];
+  let answer: (response: Response) => void = () => {};
+  const reply = (status: number, body: unknown) =>
+    act(async () => {
+      answer(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
   const fakeFetch = async (request: Request) => {
     if (request.method !== "POST") {
       return new Response(
@@ -67,7 +78,9 @@ function silentServer() {
       );
     }
     posted.push(await request.json());
-    return new Promise<Response>(() => {});
+    return new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
   };
   const client = withQueryScope(
     createApiClient({
@@ -76,7 +89,7 @@ function silentServer() {
     }),
     { actor: "user:u-1", workspace: "w-1" },
   );
-  return { client, posted };
+  return { client, posted, reply };
 }
 
 function show(items: PendingRequest[], layout: "card" | "composer" = "card") {
@@ -219,14 +232,34 @@ describe("requests over the message box", () => {
     expect(said(view)).toEqual(["New request: two"]);
   });
 
+  test("one just answered stays where it was until its answer is in, and one refused stays with why", async () => {
+    const { view, list, reply } = show(three, "composer");
+    fireEvent.click(view.getByRole("button", { name: "Next request" }));
+    const allow = view.getByRole("button", { name: "Allow: two" });
+    allow.focus();
+    fireEvent.click(allow);
+    // The list drops an answered request before its answer is in.
+    list([run("one"), run("three")]);
+    await settle();
+    expect(shown(view)).toEqual(["two"]);
+    expect(view.getByText("3 requests waiting")).toBeTruthy();
+    expect(allow.querySelector('[data-slot="busy"]')).not.toBeNull();
+    await reply(403, { error: { code: "FORBIDDEN", message: "No." } });
+    list(three);
+    expect(shown(view)).toEqual(["two"]);
+    expect(allow.isConnected).toBe(true);
+    expect(document.activeElement === allow).toBe(true);
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+  });
+
   test("once one is answered the next is in sight and holds the keyboard", async () => {
-    const { view, list } = show(three, "composer");
+    const { view, list, reply } = show(three, "composer");
     const deny = view.getByRole("button", { name: "Deny: one" });
     deny.focus();
     fireEvent.click(deny);
-    await settle();
     list([run("two"), run("three")]);
     await settle();
+    await reply(200, { accepted: true });
     expect(shown(view)).toEqual(["two"]);
     expect(
       document.activeElement

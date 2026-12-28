@@ -67,6 +67,7 @@ import {
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
+  useAnswering,
   usePendingRequests,
   useRecheckSessionReads,
   useRetryFailedReadsOnStatus,
@@ -350,6 +351,7 @@ export function SessionDetail({
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   const pending = usePendingRequests(id, readable);
+  const answering = useAnswering();
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
   const restarts = useSessionRestarts(id, readable);
@@ -566,7 +568,11 @@ export function SessionDetail({
       detail.pause_reason === "awaiting_input")
       ? only
       : undefined;
-  const joined = foot === "composer" && !saveNoted && requests.length > 0;
+  // An answered request stays in sight until its answer settles.
+  const joined =
+    foot === "composer" &&
+    !saveNoted &&
+    (requests.length > 0 || answering.has(id));
   const waiting = pending.data ? (
     <PendingAnswers
       layout="composer"
