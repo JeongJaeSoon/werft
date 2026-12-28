@@ -2210,13 +2210,13 @@ describe("Slack edits and deletes", () => {
         ),
       ),
     );
-    const stored = [...w.inbox.rows.values()].find(
-      (row) => row.status === "received",
+    const keys = [...w.inbox.rows.values()].flatMap((row) =>
+      row.status === "received" && row.conversationKey !== null
+        ? [row.conversationKey]
+        : [],
     );
-    expect(stored?.conversationKey).toBeString();
-    expect(w.marks.editedOriginals[0]?.conversationKey).toBe(
-      String(stored?.conversationKey),
-    );
+    expect(keys).toHaveLength(1);
+    expect(w.marks.editedOriginals.map((o) => o.conversationKey)).toEqual(keys);
   });
 
   // The message itself is stored without its text there, or not at all, so an
