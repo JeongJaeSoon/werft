@@ -249,6 +249,23 @@ describe("the roles take their new names", () => {
     );
   }, 60_000);
 
+  test("a holding team nobody led gets no manager, and who managed its agents still does", async () => {
+    const w = await before();
+    await w.client.query(
+      "UPDATE member_team_members SET role = 'member' WHERE user_id = $1",
+      [w.people.heldLead],
+    );
+    const manage = MANAGE.filter((one) => one !== "kept: heldLead");
+    expect(await w.managers(FORMER_RULE)).toEqual(manage);
+    await w.up();
+    expect(await w.managers(THIS_RULE)).toEqual(manage);
+    expect(await w.roles()).toMatchObject({
+      "held: heldLead": "member",
+      "held: heldMate": "member",
+      "held: heldGone": "member",
+    });
+  }, 60_000);
+
   test("no setup link made for a former role is left to use", async () => {
     const w = await before();
     await w.client.query(
