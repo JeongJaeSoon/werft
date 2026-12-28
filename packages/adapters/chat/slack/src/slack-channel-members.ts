@@ -264,7 +264,7 @@ export function createSlackChannelMembers(deps: {
         event: "slack.member_check.not_kept",
         workspace_id: ref.workspaceId,
         agent_id: ref.agentId,
-        error_name: error instanceof Error ? error.name : typeof error,
+        error,
       });
     }
   }

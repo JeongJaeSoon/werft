@@ -14,7 +14,7 @@ import {
   type EgressDestinationNetworkCheck,
   type SecretBox,
 } from "@werft-ai/platform";
-import { monitoringHost } from "../../monitoring/destinations.ts";
+import { monitoringHosts } from "../../monitoring/destinations.ts";
 import type { ApiRouter } from "../app.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
 import { registerApiConnectionRoutes } from "../routes/extensions/api-connections/routes.ts";
@@ -48,7 +48,7 @@ export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
     redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
-    collectorHost: () => monitoringHost(deps.db),
+    collectorHosts: () => monitoringHosts(deps.db),
   });
 }
 

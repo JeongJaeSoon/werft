@@ -1410,6 +1410,9 @@ export const channelSummaryLines = pgTable(
     ordinal: bigint({ mode: "number" }).generatedByDefaultAsIdentity(),
     fromVersion: bigint("from_version", { mode: "number" }).notNull(),
     toVersion: bigint("to_version", { mode: "number" }),
+    // Whether the judgment that wrote it was given nothing that was not
+    // posted. An image that does not know the column writes false.
+    postsOnly: boolean("posts_only").notNull().default(false),
   },
   (table) => [
     foreignKey({

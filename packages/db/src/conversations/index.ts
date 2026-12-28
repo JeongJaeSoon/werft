@@ -144,6 +144,7 @@ export {
   proposalOfHidden,
   threadHidden,
   threadHidingOf,
+  topicHidden,
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";

@@ -21,6 +21,7 @@ import {
 } from "./context-assembler.ts";
 import {
   createConversationReadTools,
+  THREAD_ALONE,
   type TurnProgress,
 } from "./conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
@@ -61,6 +62,9 @@ function turnOf(topicId = scope.topic_id): ConversationRuntimeTurn {
     fresh_input: { id: crypto.randomUUID(), text: "hi" },
   });
 }
+
+/** A turn told all of the tasks around it. */
+const ALL: TurnProgress = { threadOnly: false, leftOut: [], unseen: [] };
 
 /** Contexts whose sources and deleted places the test sets as it goes. */
 function contexts() {
@@ -137,7 +141,8 @@ function setup(
   const allowed = { bytes: [] as [string, number][], throws: false };
   // What each turn is told of its tasks.
   const told = {
-    now: { threadOnly: false, leftOut: [] } as TurnProgress | "throw",
+    now: ALL as TurnProgress | "throw",
+    since: [] as Date[],
   };
   const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
@@ -164,7 +169,8 @@ function setup(
             return readable.now;
           },
         }),
-    async progress() {
+    async progress(_turnId, since) {
+      told.since.push(since);
       if (told.now === "throw") throw new Error("database down");
       return told.now;
     },
@@ -293,7 +299,72 @@ describe("a topic session that may have read how a task goes", () => {
   const LESS: TurnProgress = {
     threadOnly: true,
     leftOut: ["read_task_progress"],
+    unseen: [],
   };
+  /** A turn some of whose people may not see these tasks. */
+  const hidden = (...tasks: [sessionId: string, createdAt: number][]) => ({
+    ...ALL,
+    unseen: tasks.map(([sessionId, at]) => ({
+      sessionId,
+      createdAt: new Date(at),
+    })),
+  });
+
+  test("it goes on only while each task someone new may not see was read by none of its turns", async () => {
+    const s = setup();
+    const served = async (now: TurnProgress | "throw") => {
+      s.told.now = now;
+      return (await s.serve()).topic_session;
+    };
+    await served(hidden(["a", 0]));
+    expect(await served(hidden(["a", 0]))).toBe("keep");
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("drop");
+    expect(await served(hidden(["a", 0]))).toBe("keep");
+    // The turn before could read "b".
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("drop");
+    // One of whom nothing is known may see none of what it holds.
+    expect(await served(THREAD_ALONE)).toBe("drop");
+    expect(await served(hidden(["a", 0], ["b", 0]))).toBe("keep");
+    expect(await served("throw")).toBe("drop");
+  });
+
+  test("a turn that kept its list of tasks is not taken for one that read none", async () => {
+    const s = setup();
+    s.told.now = LESS;
+    await s.serve();
+    s.told.now = THREAD_ALONE;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+  });
+
+  test("a task made after its last turn ended is not one it holds, clocks a minute apart", async () => {
+    for (const [after, session] of [
+      [59_000, "drop"],
+      [61_000, "keep"],
+    ] as const) {
+      const s = setup();
+      await s.serve();
+      s.told.now = hidden([
+        "new",
+        (s.told.since[0]?.getTime() ?? 0) + 60_000 + after,
+      ]);
+      expect((await s.serve()).topic_session).toBe(session);
+    }
+  });
+
+  test("its tasks are asked of from its first turn on", async () => {
+    const s = setup();
+    for (const _ of [1, 2, 3]) {
+      await s.serve();
+      s.tick(60_000);
+    }
+    expect(new Set(s.told.since.map((since) => since.getTime())).size).toBe(1);
+    s.told.now = hidden(["a", 0]);
+    await s.serve();
+    await s.serve();
+    const [first, , , , anew] = s.told.since;
+    expect((anew?.getTime() ?? 0) - (first?.getTime() ?? 0)).toBe(180_000);
+  });
 
   test("a turn told only what its thread shows starts anew after one told more, without the tools; its like go on in it, and so does one told more", async () => {
     const s = setup();
@@ -307,7 +378,7 @@ describe("a topic session that may have read how a task goes", () => {
       left_out_tools: ["read_task_progress"],
     });
     expect((await s.serve()).topic_session).toBe("keep");
-    s.told.now = { threadOnly: false, leftOut: [] };
+    s.told.now = ALL;
     expect((await s.serve()).topic_session).toBe("keep");
     s.told.now = LESS;
     expect((await s.serve()).topic_session).toBe("drop");
@@ -331,7 +402,7 @@ describe("a topic session that may have read how a task goes", () => {
     s.state.result = "throw";
     expect((await s.serve()).left_out_tools).toEqual(["read_task_progress"]);
     s.state.result = null;
-    s.told.now = { threadOnly: false, leftOut: [] };
+    s.told.now = ALL;
     await s.serve();
     s.told.now = LESS;
     expect((await s.serve()).topic_session).toBe("drop");
@@ -778,7 +849,7 @@ describe("createTopicSessionChecks", () => {
         async () => state.sharing,
       );
       const checks = createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [] }),
+        progress: async () => ALL,
         contexts,
         turns: { previousTurn: async () => last },
         instructions: async () => "",

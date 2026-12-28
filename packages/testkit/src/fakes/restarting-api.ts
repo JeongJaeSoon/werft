@@ -10,6 +10,8 @@ export function startRestartingApi(answer: () => Response | Promise<Response>) {
     /** Calls the API serves itself: a built-in MCP server's, a push. */
     served: [] as string[],
     ledgerDown: false,
+    /** Ledger calls answered with a 500 while `ledgerDown`. */
+    ledgerRefused: 0,
   };
   const listen = (port: number) =>
     Bun.serve({
@@ -24,7 +26,10 @@ export function startRestartingApi(answer: () => Response | Promise<Response>) {
           return answer();
         }
         if (pathname === "/exchanges") {
-          if (seen.ledgerDown) return new Response("down", { status: 500 });
+          if (seen.ledgerDown) {
+            seen.ledgerRefused += 1;
+            return new Response("down", { status: 500 });
+          }
           seen.ledger.push((await request.json()) as (typeof seen.ledger)[0]);
           return Response.json({ state: "open" }, { status: 201 });
         }

@@ -349,9 +349,19 @@ export function fitContext(input: {
 }
 
 /**
+ * The fragments without what no one was shown: an answer that was not posted,
+ * and what a proposal's draft says. The card's own words are its turn's answer.
+ */
+const postedOnly = (fragments: readonly ContextFragment[]): ContextFragment[] =>
+  fragments
+    .filter((f) => f.kind !== "conversation_turn" || f.posted)
+    .map((f) => (f.kind === "open_proposal" ? { ...f, draft: null } : f));
+
+/**
  * What one call reads: the conversation's fragments past G1 (assembleContext),
  * laid out and cut to the cap (fitContext), and how many the source could not
- * read again.
+ * read again. A judgment writes the channel's summary, which every member
+ * may be told: it is given nothing that was not posted.
  */
 export async function assembleCallContext(
   source: ContextFragmentSource,
@@ -367,7 +377,7 @@ export async function assembleCallContext(
 ): Promise<FittedContext & { unreadable: number; summaryVersion: number }> {
   const read = await readContext(source, conversation, input.topicId);
   return {
-    ...fitContext({ ...input, fragments: read.fragments }),
+    ...fitContext({ ...input, fragments: postedOnly(read.fragments) }),
     unreadable: read.unreadable,
     // A summary not made yet is at version 0, which its first write names.
     summaryVersion: read.summaryVersion ?? 0,
@@ -588,8 +598,9 @@ export function topicTurnContexts(
     /**
      * The channel's summary, the posts kept there, a proposal's instructions
      * and an earlier answer the thread does not show are in it only while the
-     * channel is internal. With `threadOnly`, no such answer nor any word of a
-     * task taken part in is in it, as someone the turn answers may see none.
+     * channel is internal. With `threadOnly`, neither such an answer, nor a
+     * proposal's instructions, nor any word of a task taken part in is in it,
+     * as someone the turn answers may see none.
      */
     async assemble(
       topic: TopicRef,
@@ -608,24 +619,17 @@ export function topicTurnContexts(
       const internal = (await sharingOf(conversation)) === "internal";
       const read = await readContext(source, conversation, topic.topicId);
       const said = input.threadOnly
-        ? read.fragments.filter(
-            (f) =>
-              (f.kind !== "conversation_turn" || f.posted) &&
-              (f.kind !== "engagement" || f.target.kind !== "session"),
+        ? postedOnly(read.fragments).filter(
+            (f) => f.kind !== "engagement" || f.target.kind !== "session",
           )
         : read.fragments;
       const fragments = internal
         ? said
-        : said
-            .filter(
-              (f) =>
-                f.kind !== "channel_summary_line" &&
-                f.kind !== "buffered_message" &&
-                (f.kind !== "conversation_turn" || f.posted),
-            )
-            .map((f) =>
-              f.kind === "open_proposal" ? { ...f, draft: null } : f,
-            );
+        : postedOnly(said).filter(
+            (f) =>
+              f.kind !== "channel_summary_line" &&
+              f.kind !== "buffered_message",
+          );
       const textWith = (instructions: string, room = 0) =>
         topicTurnText(
           instructions,

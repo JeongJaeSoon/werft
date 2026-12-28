@@ -123,11 +123,11 @@ describe("listModelPrices", () => {
 
   test("a tiered card past its last day is not listed", () => {
     const listed = () =>
-      listModelPrices().some(({ model }) => model === "gpt-6-astra-law");
+      listModelPrices().some(({ model }) => model === "gpt-6.3-astra-law");
     try {
-      setSystemTime(new Date("2026-12-31T12:00:00Z"));
+      setSystemTime(new Date("2027-03-31T12:00:00Z"));
       expect(listed()).toBe(true);
-      setSystemTime(new Date("2027-01-01T00:00:00Z"));
+      setSystemTime(new Date("2027-04-01T00:00:00Z"));
       expect(listed()).toBe(false);
     } finally {
       setSystemTime();

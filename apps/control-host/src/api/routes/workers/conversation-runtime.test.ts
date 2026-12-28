@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  type ClaimEngineTelemetry,
   type ClaimTelemetry,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
@@ -45,9 +46,13 @@ const CURRENT_TOKEN = {
 };
 
 function harness(
-  options: { settingTools?: false; telemetry?: ClaimTelemetry } = {},
+  options: {
+    settingTools?: false;
+    telemetry?: ClaimTelemetry;
+    engine?: ClaimEngineTelemetry;
+  } = {},
 ) {
-  const { telemetry } = options;
+  const { telemetry, engine } = options;
   const waitCalls: unknown[] = [];
   let waitAnswer: Awaited<ReturnType<ConversationWaitTool["call"]>> = {
     outcome: "none_set",
@@ -149,7 +154,9 @@ function harness(
             }),
         ...(telemetry === undefined
           ? {}
-          : { telemetry: { claim: async () => telemetry } }),
+          : {
+              telemetry: { claim: async () => telemetry, engine: () => engine },
+            }),
         runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
@@ -466,6 +473,39 @@ describe("the conversation runtime's routes", () => {
     ]) {
       expect(turn).not.toHaveProperty("telemetry");
     }
+  });
+
+  test("a turn says what its engine is to send of itself only to a runtime that takes it, and only while that is something", async () => {
+    const engine: ClaimEngineTelemetry = {
+      ingest_url: "http://api:4319",
+      signals: ["logs"],
+      include_content: false,
+      metrics: null,
+    };
+    const take = async (
+      sends: ClaimEngineTelemetry | undefined,
+      takes: string[],
+    ) => {
+      const { post, enqueue } = harness({
+        telemetry: { enabled: false },
+        ...(sends && { engine: sends }),
+      });
+      await enqueue(["reply"]);
+      const response = await post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: runtimeId,
+        takes,
+      });
+      return conversationNextTurnResponseSchema.parse(await response.json())
+        .turn;
+    };
+    expect(
+      (await take(engine, ["engine_telemetry"]))?.engine_telemetry,
+    ).toEqual(engine);
+    for (const turn of [
+      await take(engine, ["telemetry"]),
+      await take(undefined, ["engine_telemetry"]),
+    ])
+      expect(turn).not.toHaveProperty("engine_telemetry");
   });
 
   test("a report from another runtime or under another lease is refused; one after the lease ended finds the turn closed", async () => {

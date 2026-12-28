@@ -5354,7 +5354,7 @@ describe.each(ENGINES)(
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
       const handed = await createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [] }),
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -9466,7 +9466,11 @@ describe.each(ENGINES)(
           queue: queue(),
           earlierReads: readStore.earlierReads,
           topicSessions: createTopicSessionChecks({
-            progress: async () => ({ threadOnly: false, leftOut: [] }),
+            progress: async () => ({
+              threadOnly: false,
+              leftOut: [],
+              unseen: [],
+            }),
             contexts,
             turns: readStore,
             instructions: () => Promise.resolve(""),
@@ -13351,7 +13355,7 @@ describe.each(ENGINES)(
       // The runtime takes it: the DM is the instruction and the current post.
       expect(taken.input.text).toBe("what changed this week");
       const handed = await createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [] }),
+        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),

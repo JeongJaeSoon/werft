@@ -45,9 +45,34 @@ type Seen = {
   internal: boolean;
   /** The `key` of the memory folders the session was started with; "" for none. */
   memory: string;
-  /** The session may hold how a task goes: its last turn could read one. */
-  tasks: boolean;
+  /** The session may hold answers of its agent that its thread was not shown. */
+  unposted: boolean;
+  /** The tasks no turn of the session could read; it may hold any other. */
+  unseen: TurnProgress["unseen"];
+  /** When the session's first turn was handed out. */
+  since: number;
 };
+
+/** How far the database's clock may be from this process's. */
+const CLOCKS_APART_MS = 60_000;
+
+/**
+ * Whether everyone the turn answers may see each task the session may hold.
+ * One made after the session's last turn ended is in none of it.
+ */
+function mayBeTold(
+  entry: Seen & { endedAt: number },
+  unseen: TurnProgress["unseen"],
+): boolean {
+  if (entry.unseen === "all") return true;
+  if (unseen === "all") return false;
+  const unread = new Set(entry.unseen.map(({ sessionId }) => sessionId));
+  const madeSince = entry.endedAt + CLOCKS_APART_MS;
+  return unseen.every(
+    ({ sessionId, createdAt }) =>
+      unread.has(sessionId) || createdAt.getTime() > madeSince,
+  );
+}
 
 /** Logged when a new session could not be given its agent's instructions. */
 export const INSTRUCTIONS_LEFT_OUT_EVENT =
@@ -95,8 +120,8 @@ function instructionsNotice(
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
  * once the channel is no longer known to be, nor one of a turn handed other
- * folders of the agent's memory, nor one of a turn told how tasks go by a turn
- * told only what its thread shows. A session whose agent's
+ * folders of the agent's memory, nor one that may hold a task by a turn that
+ * answers someone who may not see it. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -125,7 +150,7 @@ export function createTopicSessionChecks(deps: {
    */
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
   /** What of its tasks the turn is told; unread, no more than its thread shows. */
-  progress: (turnId: ConversationTurnId) => Promise<TurnProgress>;
+  progress: (turnId: ConversationTurnId, since: Date) => Promise<TurnProgress>;
   /** What the turn is told of the time now. Absent, or unread, nothing. */
   clockNote?: (turnId: ConversationTurnId) => Promise<string>;
   now?: () => number;
@@ -213,8 +238,9 @@ export function createTopicSessionChecks(deps: {
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
       sweep(at);
-      const { threadOnly, leftOut } = await deps
-        .progress(leased.turn_id)
+      const since = seen.get(leased.scope.topic_id)?.since ?? at;
+      const { threadOnly, leftOut, unseen } = await deps
+        .progress(leased.turn_id, new Date(since - CLOCKS_APART_MS))
         .catch(() => THREAD_ALONE);
       const turn: ConversationRuntimeTurn = {
         ...leased,
@@ -294,6 +320,10 @@ export function createTopicSessionChecks(deps: {
         })
         .catch(() => null);
       const internal = assembled?.outcome === "assembled" && assembled.internal;
+      const maySeeWhatItHolds =
+        entry !== undefined &&
+        entry.endedAt !== null &&
+        mayBeTold({ ...entry, endedAt: entry.endedAt }, unseen);
       const keep =
         held !== null &&
         instructions !== null &&
@@ -302,7 +332,8 @@ export function createTopicSessionChecks(deps: {
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
         (internal || entry?.internal !== true) &&
-        !(threadOnly && entry?.tasks === true);
+        !(threadOnly && entry?.unposted === true) &&
+        maySeeWhatItHolds;
       const merged =
         assembled?.outcome === "assembled"
           ? mergeSources([keep ? held : [], assembled.sources.keys])
@@ -354,7 +385,9 @@ export function createTopicSessionChecks(deps: {
           // Not told here, and its tools may still read as in an internal one.
           internal: true,
           memory,
-          tasks: !threadOnly,
+          unposted: !threadOnly,
+          unseen,
+          since: at,
         });
         return {
           ...turn,
@@ -383,7 +416,9 @@ export function createTopicSessionChecks(deps: {
         internal,
         memory,
         // One gone on with by a turn told less held no more itself.
-        tasks: !threadOnly,
+        unposted: !threadOnly,
+        unseen,
+        since: goesOn ? since : at,
       });
       return {
         ...turn,

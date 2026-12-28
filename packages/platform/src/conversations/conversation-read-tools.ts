@@ -245,12 +245,19 @@ export type TurnProgress = {
   threadOnly: boolean;
   /** The read tools it is given without. */
   leftOut: readonly ConversationTaskReadTool[];
+  /**
+   * The tasks around it that someone it answers may not see, as
+   * `ConversationReadToolStore.unseenTasks` has them; `all`, no task is known
+   * to be seen by each of them.
+   */
+  unseen: "all" | readonly { sessionId: string; createdAt: Date }[];
 };
 
 /** For a turn that answers someone who may see no task, or not known to. */
 export const THREAD_ALONE: TurnProgress = {
   threadOnly: true,
   leftOut: CONVERSATION_TASK_READ_TOOL_VALUES,
+  unseen: "all",
 };
 
 /** A read whose turn ended before its sources were kept. */
@@ -461,7 +468,8 @@ export function createConversationReadTools(deps: {
   ): Promise<ConversationReadToolOutcome> {
     // Told what the thread shows alone, as a channel others share is.
     const internal =
-      (await isInternal(turn)) && !(await progressOf(turn, member)).threadOnly;
+      (await isInternal(turn)) &&
+      !(await progressOf(turn, await taskReach(turn, member))).threadOnly;
     const records = await deps.store.endedTurns({
       turn,
       topicOnly: !internal,
@@ -548,9 +556,8 @@ export function createConversationReadTools(deps: {
   // than its thread shows, when someone it answers may not see the task there.
   async function progressOf(
     turn: ConversationToolTurn,
-    member: "member" | null,
-  ): Promise<TurnProgress> {
-    const reach = await taskReach(turn, member);
+    reach: TaskReach | null,
+  ): Promise<Omit<TurnProgress, "unseen">> {
     if (reach === null) return THREAD_ALONE;
     const forSomeone = reach.viewer !== null || reach.askers.length > 0;
     return forSomeone &&
@@ -772,13 +779,41 @@ export function createConversationReadTools(deps: {
   return {
     /**
      * What of its tasks the turn is told, as it is handed out. Each call of
-     * its tools judges it again.
+     * its tools judges it again. `since` is when the first turn began whose
+     * reads the turn's engine session may hold.
      */
-    async progress(turnId: ConversationTurnId): Promise<TurnProgress> {
+    async progress(
+      turnId: ConversationTurnId,
+      since: Date,
+    ): Promise<TurnProgress> {
       const turn = await deps.store.toolTurn(turnId);
       if (turn === null) return THREAD_ALONE;
       const member = await door(turn);
-      return member === "shut" ? THREAD_ALONE : progressOf(turn, member);
+      if (member === "shut") return THREAD_ALONE;
+      const reach = await taskReach(turn, member);
+      if (reach === null) return THREAD_ALONE;
+      const { viewer, askers } = reach;
+      // A DM answers its person, whatever woke the turn.
+      const alone: SessionViewer[] =
+        turn.place.kind === "dm"
+          ? [
+              {
+                userId: turn.place.personUserId,
+                apiKeyId: null,
+                agentIds: [turn.agentId],
+                privateChannels: [],
+              },
+            ]
+          : [];
+      const people = viewer === null ? askers : [viewer, ...askers];
+      return {
+        ...(await progressOf(turn, reach)),
+        unseen: await deps.store.unseenTasks({
+          turn,
+          people: people.length === 0 ? alone : people,
+          since,
+        }),
+      };
     },
 
     /**

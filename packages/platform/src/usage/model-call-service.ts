@@ -5,6 +5,7 @@ import {
   type ModelCallBusyResponse,
   type ModelCallConnectionsQuery,
   type ModelCallConnectionsResponse,
+  type ModelCallDetailQuery,
   type ModelCallDetailResponse,
   type ModelCallDurationResponse,
   type ModelCallFindQuery,
@@ -94,6 +95,10 @@ function periodOf(
     buckets: 1,
   };
 }
+
+/** Where a call is looked for by its number; everywhere when no time is given. */
+const dayOf = ({ from, to }: ModelCallDetailQuery) =>
+  from && to ? { since: from, until: to, daily: false } : undefined;
 
 const told = ({ since, until }: ModelCallPeriod) => ({
   since: since.toISOString(),
@@ -409,6 +414,17 @@ export function createModelCallService(deps: {
     return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
+  /**
+   * The first page with a call on it. One with none and others after it may
+   * hold calls the reader may not see, so neither it nor its end is told.
+   */
+  const numbered: ModelCallStore["numbered"] = async (reader, of, page) => {
+    const read = await store.numbered(reader, of, page);
+    return read.rows.length > 0 || read.next === null
+      ? read
+      : numbered(reader, of, { ...page, after: read.next });
+  };
+
   return {
     async getModelCallSummary(
       actor: Caller,
@@ -621,8 +637,10 @@ export function createModelCallService(deps: {
       query: ModelCallFindQuery,
     ): Promise<ModelCallFindResponse> {
       const { reader, everyAgent } = await readerFor(actor, "all");
+      const period = dayOf(query);
       for (const { found, of } of numbersOf(query.number, everyAgent)) {
-        const { rows, next } = await store.numbered(reader, of, {
+        const { rows, next } = await numbered(reader, of, {
+          period,
           limit: query.limit,
           ...(query.cursor !== undefined && { after: query.cursor }),
         });
@@ -631,18 +649,29 @@ export function createModelCallService(deps: {
           return { found, items, next_cursor: next };
         }
       }
-      return { found: null, items: [], next_cursor: null };
+      // The same whether there is no such call or the caller may not see it.
+      const movedThrough =
+        period === undefined
+          ? await store.movedThrough(reader.workspaceId)
+          : null;
+      return {
+        found: null,
+        items: [],
+        next_cursor: null,
+        ...(movedThrough !== null && { moved_through: movedThrough }),
+      };
     },
 
     async getModelCall(
       actor: Caller,
       id: string,
+      query: ModelCallDetailQuery,
     ): Promise<ModelCallDetailResponse> {
       const { reader, everyAgent } = await readerFor(actor, "all");
-      const { rows } = await store.numbered(
+      const { rows } = await numbered(
         reader,
         { exchangeId: id },
-        { limit: 1 },
+        { limit: 1, period: dayOf(query) },
       );
       const row = rows[0];
       if (row === undefined) {
@@ -654,7 +683,7 @@ export function createModelCallService(deps: {
           ? null
           : store.usual(reader, { connectionId, model }, now()),
         store.near(reader, row, NEAR),
-        store.tools(row),
+        store.tools(reader, row),
       ]);
       const names = await namesOf(actor, reader, [row, ...near.rows]);
       const own = names.get(row.exchangeId);

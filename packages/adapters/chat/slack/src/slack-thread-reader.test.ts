@@ -859,6 +859,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
+        unseenTasks: unused,
         postedReplies: unused,
         deletedReplyTurns: unused,
         previousTurn: unused,

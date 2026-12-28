@@ -524,7 +524,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
 
   test("it goes, with the lists read again, once the members are read", async () => {
     let told: Told | undefined = { cause: "unknown" };
-    const { api, services } = renderAt("/", {
+    const { api, services } = renderAt("/sessions", {
       [ME]: () =>
         json(200, {
           ...memberMe(),

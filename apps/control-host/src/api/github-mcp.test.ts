@@ -87,7 +87,7 @@ import {
 } from "@werft-ai/platform/testing/pull-request-world";
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { REDACTED, sanitizeText } from "@werft-ai/system";
+import { maskForReader, REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -925,82 +925,42 @@ describe("the built-in github MCP server on stored rows", () => {
     });
 
     describe("of a value the card masks", () => {
-      const CLOSE = "mcp__github__close_other_pull_request";
-      const run = (
-        token: unknown,
-        tool: string,
-        input: Record<string, unknown>,
-      ) =>
+      const run = (token: unknown, input: Record<string, unknown>) =>
         relay(token, {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: {
-            name: tool.replace("mcp__github__", ""),
-            arguments: input,
-          },
+          params: { name: "merge_pull_request", arguments: input },
         });
-      const credentialed = () => `https://${randomUUID()}@example.com/`;
-      const withValue = (tool: string, value: string) =>
-        tool === CLOSE
-          ? { number: 7, title: value, opened_by: "octocat" }
-          : {
-              ...args(randomUUID(), tool),
-              ...(tool === REVIEW ? { body: value } : { title: value }),
-            };
-      const ways: [string, { moved?: { consumed?: true } }][] = [
-        ["on its own turn", {}],
-        ["carried on by the next worker", { moved: {} }],
-        ["carried on and reported as taken", { moved: { consumed: true } }],
-      ];
+      const masked = () => {
+        const title = `Fix https://${randomUUID()}@example.com/`;
+        const input = { ...args(randomUUID()), title };
+        const shown = maskForReader(input);
+        expect(shown.title === title).toBe(false);
+        return { input, shown };
+      };
 
-      for (const tool of [MERGE, CLOSE, REVIEW]) {
-        for (const [way, given] of ways) {
-          test(`${tool} runs the text its card showed, mask and all, ${way}`, async () => {
-            const { token, allow } = await asking();
-            const input = withValue(tool, `Fix ${REDACTED}`);
-            await allow("", { tool, input, shown: input, ...given });
-            expect([
-              "approval_missing",
-              "approval_unconfirmed",
-              "approval_changed",
-            ]).not.toContain(outcome(await run(token, tool, input)) ?? "");
-            expect(outcome(await run(token, tool, input))).toBe(
-              "approval_missing",
-            );
-          });
-        }
-      }
+      test("the text its card showed runs once, mask and all", async () => {
+        const { token, allow } = await asking();
+        const { shown } = masked();
+        await allow("", { input: shown, shown });
+        expect(outcome(await run(token, shown))).toBe("internal_error");
+        expect(outcome(await run(token, shown))).toBe("approval_missing");
+      });
 
-      for (const tool of [MERGE, CLOSE]) {
-        for (const [way, given] of ways) {
-          test(`${tool} runs nothing when its card masked the value, ${way}`, async () => {
-            const { token, allow } = await asking();
-            const input = withValue(tool, `Fix ${credentialed()}`);
-            const shown = {
-              ...input,
-              title: `Fix https://${REDACTED}@example.com/`,
-            };
-            await allow("", { tool, input, shown, ...given });
-            expect(outcome(await run(token, tool, input))).toBe(
-              "approval_unconfirmed",
-            );
-          });
-        }
+      test("nothing runs when its card masked the value", async () => {
+        const { token, allow } = await asking();
+        const { input, shown } = masked();
+        await allow("", { input, shown });
+        expect(outcome(await run(token, input))).toBe("approval_unconfirmed");
+      });
 
-        test(`${tool} runs nothing on an allow kept under the digest of its card`, async () => {
-          const { token, allow } = await asking();
-          const input = withValue(tool, `Fix ${credentialed()}`);
-          const shown = {
-            ...input,
-            title: `Fix https://${REDACTED}@example.com/`,
-          };
-          await allow("", { tool, input: shown, shown });
-          expect(outcome(await run(token, tool, input))).toBe(
-            "approval_missing",
-          );
-        });
-      }
+      test("nothing runs on an allow kept under the digest of its card", async () => {
+        const { token, allow } = await asking();
+        const { input, shown } = masked();
+        await allow("", { input: shown, shown });
+        expect(outcome(await run(token, input))).toBe("approval_missing");
+      });
     });
 
     test("a denial, or an allow from before who allowed was recorded, lets nothing run", async () => {

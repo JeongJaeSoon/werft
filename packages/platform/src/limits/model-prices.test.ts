@@ -382,6 +382,31 @@ describe("a model name with a provider prefix", () => {
     }
   });
 
+  test("claude-opus-5-6 fast is 2x, $8 in and $40 out, but not on the name of a route Google sets the price of", () => {
+    const call = {
+      ...nothing,
+      speed: "fast",
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+    };
+    expect(
+      priceProviderUsage({ ...call, model: "claude-opus-5-6" }).costUsd,
+    ).toBe(48);
+    expect(CLAUDE_CARDS["claude-opus-5-6"]?.checked).toBe("2026-12-28");
+    const google = "vertex_ai/claude-opus-5-6";
+    expect(priceProviderUsage({ ...call, model: google })).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+    // An operator's rates there take the multiple of a route no card names.
+    const book = {
+      [google]: { input: 4, output: 20, setAt: "2026-12-01T00:00:00Z" },
+    };
+    expect(
+      priceProviderUsage({ ...call, model: google }, book).costUsd,
+    ).toBeCloseTo(24 * 2.5, 9);
+  });
+
   test("a name no hand table has a row for stays unknown: another region's id, a date no page confirmed, a changed case or an arbitrary prefix", () => {
     for (const model of [
       // Bedrock's page names no tier past 200K for sonnet-4-5, and the list has no row for the models before 4.1.

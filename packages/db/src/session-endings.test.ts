@@ -2533,6 +2533,19 @@ describe("a session cut off after its last save", () => {
       ]);
     });
 
+    test("[보안] with nothing that waited in line from a person no longer a member", async () => {
+      const s = await savedOnce(await world());
+      await s.finish("completed");
+      await says(s, "third input");
+      await cut(s);
+      await db
+        .update(memberships)
+        .set({ disabledAt: new Date() })
+        .where(eq(memberships.userId, s.requester.actor?.userId ?? ""));
+      expect((await nextWorker(s)).turn).toBeUndefined();
+      expect((await turnsOf(s)).at(-1)).not.toStartWith("running");
+    });
+
     test("over a turn whose outcome is unknown and that did nothing outside: it stays unknown and is not run again", async () => {
       const s = await savedOnce(await world());
       await s.finish("outcome_unknown");
