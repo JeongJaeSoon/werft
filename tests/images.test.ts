@@ -47,6 +47,7 @@ import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
+import { SESSION_TOOLS } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import {
   commandsOn,
   debianPackages,
@@ -67,6 +68,7 @@ import {
   GITLEAKS_XZ,
   NODE_VERSION,
   REMOVED_AFTER_INSTALL,
+  SARASA_VERSION,
   WORKER_GO,
 } from "../scripts/third-party-notices.ts";
 import {
@@ -538,7 +540,7 @@ describe("app Dockerfiles", () => {
       "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}",
     );
     expect(source).not.toMatch(/ADD --checksum[^\n]*\n[^\n]*github\.com/);
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(3);
+    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(5);
     expect(source.match(/^COPY --from=gh .*$/gm)).toEqual([
       "COPY --from=gh /tmp/gh/bin/gh /usr/local/bin/gh",
       "COPY --from=gh /tmp/gh/LICENSE /usr/local/share/doc/gh/LICENSE",
@@ -581,6 +583,22 @@ describe("app Dockerfiles", () => {
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       '/image-tools.sh" "$image"',
     );
+  });
+
+  // The image tools smoke makes a PDF and an image with them.
+  test("the worker carries the Korean and Japanese fonts with their license, where a session is told they are", () => {
+    const source = basePins.worker.source;
+    expect(source).toContain(`ARG SARASA_VERSION=${SARASA_VERSION}\n`);
+    const shipped = shippedStage(source);
+    const folder = "/usr/share/fonts/truetype/sarasa/";
+    expect(shipped).toMatch(
+      new RegExp(
+        `^COPY --from=fonts \\S+/SarasaUiJ-Regular\\.ttf \\S+/SarasaUiJ-Bold\\.ttf ${folder}$`,
+        "m",
+      ),
+    );
+    expect(shipped).toContain(" /usr/local/share/doc/sarasa/LICENSE\n");
+    expect(SESSION_TOOLS).toContain(`${folder}SarasaUiJ-Regular.ttf`);
   });
 
   // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
