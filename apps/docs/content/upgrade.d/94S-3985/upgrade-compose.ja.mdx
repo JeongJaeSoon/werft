@@ -19,4 +19,4 @@ docker exec -it '<postgres-container>' \
 
 3. env ファイルの `POSTGRES_PASSWORD` を同じ値に変えて `upgrade` を実行します。拒否された後なら、最初と同じコマンドをもう一度実行します。postgres コンテナは作り直されますが、volume はそのままです。
 
-設定を先に変えて migrate が `password authentication failed` で止まった場合は、今の設定の値で手順 2 を行い、止まったコマンド（`start` か `upgrade`）をもう一度実行します。前の版に戻すときも、新しいパスワードをそのまま使います。
+片方だけを変えたまま `upgrade` を実行すると、サービスを止める前に終了コード `3` で拒否し、残っている作業を表示します。DB だけを変えた場合は手順 3 を、設定だけを変えた場合は今の設定の値で手順 2 を行い、同じコマンドをもう一度実行します。設定だけを変えて `start` を実行し、migrate が `password authentication failed` で止まった場合も、今の設定の値で手順 2 を行い、`start` をもう一度実行します。前の版に戻すときも、新しいパスワードをそのまま使います。

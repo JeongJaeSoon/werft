@@ -52,6 +52,7 @@ import { createGitBundle } from "@werft-ai/testkit/git-bundle";
 import { Pool } from "pg";
 import { checkpointStorageConfigFromEnv } from "../apps/control-host/src/api/checkpoints.ts";
 import { refsOf } from "../scripts/lib/checkpoint-pins.ts";
+import { databaseTakesPassword } from "../scripts/lib/database-login.ts";
 import {
   checkRender,
   fetchReleaseManifest,
@@ -1214,9 +1215,53 @@ exit 0
         await rm(folder, { force: true, recursive: true });
     });
 
+    // The login of a PostgreSQL that takes `password`, and nothing after it.
+    function database(password: string) {
+      const db = { password, port: 0, stop: () => server.stop(true) };
+      const answer = (type: string, body: Buffer) => {
+        const head = Buffer.alloc(5);
+        head.write(type);
+        head.writeInt32BE(body.length + 4, 1);
+        return Buffer.concat([head, body]);
+      };
+      const server = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          data(socket, data) {
+            if (data[0] === 0)
+              socket.write(answer("R", Buffer.from([0, 0, 0, 3])));
+            else if (data[0] === 0x70)
+              socket.write(
+                data.subarray(5, -1).toString() === db.password
+                  ? Buffer.concat([
+                      answer("R", Buffer.alloc(4)),
+                      answer("Z", Buffer.from("I")),
+                    ])
+                  : answer(
+                      "E",
+                      Buffer.from(
+                        "SFATAL\0C28P01\0Mpassword authentication failed\0\0",
+                      ),
+                    ),
+              );
+            else socket.end();
+          },
+        },
+      });
+      db.port = server.port;
+      databases.push(db);
+      return db;
+    }
+    const databases: { stop: () => void }[] = [];
+    afterAll(() => {
+      for (const { stop } of databases) stop();
+    });
+
     async function installation(
       answers: Record<string, string>,
       bucket = BUCKET,
+      settings: Record<string, string> = {},
     ) {
       const { dir, env, calls } = await sandbox();
       folders.push(dir);
@@ -1243,34 +1288,47 @@ exit 0
       };
       for (const [name, value] of Object.entries(all))
         await writeFile(join(world, name), value === "" ? "" : `${value}\n`);
-      const render = JSON.stringify({
-        services: {
-          api: { environment: { S3_BUCKET: bucket } },
-          postgres: {
-            environment: { POSTGRES_DB: "sessions", POSTGRES_USER: "postgres" },
-          },
-          scheduler: { environment: { EXECUTION_INSTALLATION_ID: "t" } },
-        },
-      });
+      const set = (postgres: Record<string, string>) =>
+        writeFile(
+          join(world, "render"),
+          JSON.stringify({
+            services: {
+              api: { environment: { S3_BUCKET: bucket } },
+              postgres: {
+                environment: {
+                  POSTGRES_DB: "sessions",
+                  POSTGRES_USER: "postgres",
+                  ...postgres,
+                },
+              },
+              scheduler: { environment: { EXECUTION_INSTALLATION_ID: "t" } },
+            },
+          }),
+        );
+      await set(settings);
       await writeFile(
         join(dir, "bin", "docker"),
         docker
-          .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
+          .replace(/echo '\{"services".*' ;;/, `cat "${world}/render" ;;`)
           .replace(
             "esac\nexit 0",
             `esac
 case "$*" in
   *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
+  *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
+  *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
   *" ps -aq postgres") echo pg1 ;;
+  *" ps -q --status running "*) echo up1 ;;
   *" exec -T postgres sh -c "*)
     for n in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD; do
       case "$*" in *"$n"*) sed -n "s/^$n=//p" "${world}/inspect-env" | tr -d '\\n' ;; esac
     done ;;
   *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
   "inspect --format"*) cat "${world}/hash-running" ;;
+  "inspect -f {{.Config.Image}} "*|"inspect -f {{.Image}} "*) echo image1 ;;
   "inspect -f"*) cat "${world}/inspect-env" ;;
   *" port localstack 4566") cat "${world}/localstack-addr" ;;
   *" port postgres 5432") cat "${world}/postgres-addr" ;;
@@ -1291,6 +1349,16 @@ case "$*" in
   *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;;
 esac
 case "$*" in
+  *checkpoint-pins-cli.ts*)
+    if [ -e "${world}/takes" ]; then
+      case "$DATABASE_URL" in
+        *":$(cat "${world}/takes")@"*) ;;
+        *) echo 'password authentication failed for user "postgres"' >&2; exit 1 ;;
+      esac
+    fi ;;
+esac
+case "$*" in
+  *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check") exit 0 ;;
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
   *"object-store-cli.ts download "*)
     mkdir -p "$last/sessions/s1"
@@ -1334,6 +1402,8 @@ exec "${process.execPath}" "$@"
         world,
         carry,
         dockerCalls,
+        env,
+        set,
         upgrade,
         steps,
         pending,
@@ -1481,7 +1551,8 @@ exec "${process.execPath}" "$@"
         expect(result.exitCode).toBe(1);
         expect(await steps()).toEqual([
           ...before,
-          `up --no-recreate ${APPS.slice(3)}`,
+          "up --no-recreate postgres egress-proxy localstack",
+          `up --no-recreate --no-deps ${APPS.slice(3)}`,
         ]);
         expect(await exists(carry)).toBe(false);
         expect(await exists(`${carry}.new`)).toBe(false);
@@ -1525,6 +1596,7 @@ exec "${process.execPath}" "$@"
         );
         expect(again.exitCode).toBe(0);
         expect(await steps()).toEqual([
+          "up --no-recreate postgres",
           "stop writers",
           "up postgres",
           "object-store count",
@@ -1559,15 +1631,16 @@ exec "${process.execPath}" "$@"
           await writeFile(join(world, name), `${value}\n`);
         const again = await upgrade();
         expect(again.stderr).not.toContain("LocalStack is not recreated");
-        expect((await steps()).slice(0, 5)).toEqual(
+        expect((await steps()).slice(0, 6)).toEqual(
           [
+            "up --no-recreate postgres",
             "stop writers",
             "up postgres",
             ...("count" in rerun ? ["object-store count"] : []),
             "up --force-recreate localstack",
             "object-store upload",
             "checkpoint-pins repin",
-          ].slice(0, 5),
+          ].slice(0, 6),
         );
       },
       SHARED_MS,
@@ -1616,6 +1689,211 @@ exec "${process.execPath}" "$@"
       },
       SHARED_MS,
     );
+
+    // The owner's password changed as migrate and the upgrade page say: in the
+    // database, then in the setting. The container keeps the one it was made
+    // with until compose makes it again.
+    describe("once the database owner's password was changed", () => {
+      const secret = () => randomBytes(16).toString("hex");
+      async function changed(
+        passwords: { container: string; database: string; setting: string },
+        answers: Record<string, string> = {},
+      ) {
+        const db = database(passwords.database);
+        const box = await installation(
+          {
+            "hash-running": "old",
+            "inspect-env": [
+              "AWS_DEFAULT_REGION=r",
+              "AWS_ACCESS_KEY_ID=k",
+              "AWS_SECRET_ACCESS_KEY=s",
+              "POSTGRES_USER=postgres",
+              "POSTGRES_DB=sessions",
+              `POSTGRES_PASSWORD=${passwords.container}`,
+            ].join("\n"),
+            "postgres-addr": `127.0.0.1:${db.port}`,
+            takes: passwords.database,
+            ...answers,
+          },
+          BUCKET,
+          { POSTGRES_PASSWORD: passwords.setting },
+        );
+        // A new worker image, so the gate asks for the restore plans.
+        const target = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
+        target.images.worker = target.images.worker.replace(
+          /2{64}/,
+          "6".repeat(64),
+        );
+        await writeFile(join(box.dir, "release.json"), JSON.stringify(target));
+        const shown = async (result: { stderr: string; stdout: string }) => {
+          const said =
+            result.stdout + result.stderr + (await box.dockerCalls());
+          for (const value of Object.values(passwords))
+            expect(said).not.toMatch(new RegExp(`\\b${value}\\b`));
+        };
+        const listed = async () =>
+          (await readdir(join(box.dir, "state"))).filter((name) =>
+            name.endsWith(".sessions"),
+          );
+        return { ...box, db, listed, shown };
+      }
+
+      test(
+        "an installation with sessions goes up with no approval, its bucket carried over",
+        async () => {
+          const own = secret();
+          const { shown, steps, upgrade } = await changed({
+            container: secret(),
+            database: own,
+            setting: own,
+          });
+          const result = await upgrade();
+          expect(result.stderr).not.toContain("password authentication failed");
+          expect(result.stderr).not.toContain("fail-closed");
+          expect(result.stderr).toContain("upgrade: done");
+          expect(result.exitCode).toBe(0);
+          const asked = (await steps()).filter((step) =>
+            step.startsWith("checkpoint-pins"),
+          );
+          expect(asked).toEqual([
+            "checkpoint-pins plans",
+            "checkpoint-pins plans",
+            "checkpoint-pins capture",
+            "checkpoint-pins repin",
+          ]);
+          await shown(result);
+        },
+        SHARED_MS,
+      );
+
+      test.each([
+        [
+          "the database alone",
+          "the setting is left: set POSTGRES_PASSWORD to the value you typed into the database",
+          () => {
+            const old = secret();
+            return { container: old, database: secret(), setting: old };
+          },
+        ],
+        [
+          "the database alone, the setting at the public default",
+          "the database is already changed and the setting is left",
+          () => ({
+            container: COMPOSE_DEFAULT_OWNER_PASSWORD,
+            database: secret(),
+            setting: COMPOSE_DEFAULT_OWNER_PASSWORD,
+          }),
+        ],
+        [
+          "the setting alone",
+          "the database is left: type the setting's value at the prompt of: docker exec -it",
+          () => {
+            const old = secret();
+            return { container: old, database: old, setting: secret() };
+          },
+        ],
+      ])(
+        "changed in %s, it stops nothing and says what is left; the same upgrade goes through after that",
+        async (_, left, passwords) => {
+          const was = passwords();
+          const { db, listed, pending, set, shown, steps, upgrade, world } =
+            await changed(was);
+          const result = await upgrade();
+          expect(result.stderr).toContain(
+            "upgrade refused: the database does not take the owner's password in the setting (POSTGRES_PASSWORD)",
+          );
+          expect(result.stderr).toContain(left);
+          expect(result.stderr).toContain(
+            "the installation still runs the release it had",
+          );
+          expect(result.stderr.match(/upgrade refused/g)).toHaveLength(1);
+          // Not a session the new image cannot restore: none is listed.
+          expect(result.stderr).not.toContain("--approve-sessions");
+          expect(await listed()).toEqual([]);
+          expect(result.exitCode).toBe(3);
+          expect(await steps()).toEqual(["object-store versions"]);
+          expect(await pending()).toBe(false);
+          await shown(result);
+
+          if (left.startsWith("the database is left")) {
+            db.password = was.setting;
+            await writeFile(join(world, "takes"), was.setting);
+          } else await set({ POSTGRES_PASSWORD: was.database });
+          const again = await upgrade();
+          expect(again.stderr).toContain("upgrade: done");
+          expect(again.exitCode).toBe(0);
+          await shown(again);
+        },
+        SHARED_MS,
+      );
+
+      test(
+        "a database that cannot be asked is not called a wrong password, and nothing stops",
+        async () => {
+          const own = secret();
+          const { db, pending, shown, steps, upgrade } = await changed({
+            container: own,
+            database: own,
+            setting: own,
+          });
+          db.stop();
+          const result = await upgrade();
+          expect(result.stderr).toContain(
+            `could not log in to the database on port ${db.port}`,
+          );
+          expect(result.stderr).not.toContain("upgrade refused");
+          expect(result.exitCode).toBe(1);
+          expect(await steps()).toEqual(["object-store versions"]);
+          expect(await pending()).toBe(false);
+          await shown(result);
+        },
+        SHARED_MS,
+      );
+
+      test(
+        "a run that left the copy of the bucket is refused before it is touched",
+        async () => {
+          const own = secret();
+          const { calls, carry, db, steps, upgrade } = await changed(
+            { container: own, database: own, setting: own },
+            { count: "1" },
+          );
+          expect((await upgrade()).exitCode).toBe(1);
+          expect(await exists(carry)).toBe(true);
+          await writeFile(calls, "");
+          db.password = secret();
+          const result = await upgrade();
+          expect(result.stderr).toContain("the setting is left");
+          expect(result.stderr).toContain("may be stopped");
+          expect(result.exitCode).toBe(3);
+          expect(await steps()).toEqual(["up --no-recreate postgres"]);
+          expect(await exists(carry)).toBe(true);
+        },
+        SHARED_MS,
+      );
+
+      test.each([
+        ["both", true],
+        ["the setting alone", false],
+      ])(
+        "a backup with %s changed reads the checkpoints with the password the database takes",
+        async (_, inDatabase) => {
+          const [old, own] = [secret(), secret()];
+          const { env, shown, steps } = await changed({
+            container: old,
+            database: inDatabase ? own : old,
+            setting: own,
+          });
+          const result = await run(["backup"], env);
+          expect(result.stderr).not.toContain("password authentication failed");
+          expect(result.stderr).toContain("backup: done");
+          expect(result.exitCode).toBe(0);
+          expect(await steps()).toContain("checkpoint-pins capture");
+          await shown(result);
+        },
+        SHARED_MS,
+      );
+    });
 
     // The same fake compose, with the real bun scripts on a real LocalStack
     // bucket and a real PostgreSQL: an upgrade stopped at each point of the
@@ -1797,6 +2075,28 @@ exec "${process.execPath}" "$@"
                     at("seed");
                     const seeded = await seedCheckpoint(objects, pool);
                     const pg = new URL(database.url);
+                    const settings = {
+                      POSTGRES_DB: database.name,
+                      POSTGRES_PASSWORD: decodeURIComponent(pg.password),
+                      POSTGRES_USER: decodeURIComponent(pg.username),
+                    };
+                    // The real server's refusal is told from a failed login.
+                    expect(
+                      await databaseTakesPassword(
+                        {
+                          services: {
+                            postgres: {
+                              environment: {
+                                ...settings,
+                                POSTGRES_PASSWORD:
+                                  randomBytes(16).toString("hex"),
+                              },
+                            },
+                          },
+                        },
+                        Number(pg.port || "5432"),
+                      ),
+                    ).toBe(false);
                     const ls = new URL(bucket.env.endpoint);
                     const {
                       dir,
@@ -1815,7 +2115,9 @@ exec "${process.execPath}" "$@"
                           `AWS_ACCESS_KEY_ID=${bucket.env.accessKeyId}`,
                           `AWS_SECRET_ACCESS_KEY=${bucket.env.secretAccessKey}`,
                           `POSTGRES_USER=${decodeURIComponent(pg.username)}`,
-                          `POSTGRES_PASSWORD=${decodeURIComponent(pg.password)}`,
+                          // Changed since: the setting below has the one
+                          // the database takes.
+                          `POSTGRES_PASSWORD=${randomBytes(16).toString("hex")}`,
                           `POSTGRES_DB=${database.name}`,
                         ].join("\n"),
                         "localstack-addr": `127.0.0.1:${ls.port || "4566"}`,
@@ -1833,6 +2135,7 @@ exec "${process.execPath}" "$@"
                         [stop]: "1",
                       },
                       bucket.bucket,
+                      settings,
                     );
                     // The real scripts; each stop happens once, where a run
                     // interrupted there would have stopped.
@@ -2215,11 +2518,16 @@ exec "${bun}" "$@"
       const up = (await dockerCalls())
         .split("\n")
         .filter((line) => line.includes(" up -d"));
+      // migrate is not run again: what stopped needs nothing of it.
       expect(up).toEqual([
-        expect.stringContaining("--no-recreate"),
+        expect.stringMatching(
+          /--no-recreate postgres egress-proxy localstack$/,
+        ),
+        expect.stringContaining("--no-recreate --no-deps api "),
         expect.stringMatching(/--no-recreate conversation-runtime$/),
       ]);
-      expect(up[0]).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
+      for (const line of up)
+        expect(line).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
       // Reopening replaces nothing: the runtime that was answering stays.
       expect(await dockerCalls()).not.toMatch(/ (stop|rm -v) old1$/m);
       expect(

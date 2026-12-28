@@ -315,6 +315,9 @@ async function createJournalTable(client: SqlConnection): Promise<void> {
 /** What infra/compose.core.yml falls back to for POSTGRES_PASSWORD. */
 export const COMPOSE_DEFAULT_OWNER_PASSWORD = "dev";
 
+/** What asks for the owner's new password and puts it in the database. */
+const OWNER_PASSWORD_PROMPT = String.raw`docker exec -it <postgres container> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'`;
+
 /**
  * Why migrate refuses the environment of a Compose installation whose
  * database owner has a blank password or the one compose.core.yml ships,
@@ -332,7 +335,21 @@ export function ownerPasswordRefusal(
   const password = connectionPassword(environment.DATABASE_URL ?? "");
   if (password !== undefined && password !== COMPOSE_DEFAULT_OWNER_PASSWORD)
     return null;
-  return `the database owner's password (POSTGRES_PASSWORD) is blank or the compose file's public default. Change it in the database first, then in the setting; the setting alone leaves migrate unable to connect. 1) make a value: openssl rand -hex 16. 2) type it at the prompt of: docker exec -it <postgres container> sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\\password"'. 3) set POSTGRES_PASSWORD to the same value and run the same command again. No data is lost. A test stack sets INSTALLATION_PROFILE=test instead`;
+  return `the database owner's password (POSTGRES_PASSWORD) is blank or the compose file's public default. Change it in the database first, then in the setting; the setting alone leaves migrate unable to connect. 1) make a value: openssl rand -hex 16. 2) type it at the prompt of: ${OWNER_PASSWORD_PROMPT}. 3) set POSTGRES_PASSWORD to the same value and run the same command again. No data is lost. A test stack sets INSTALLATION_PROFILE=test instead`;
+}
+
+/**
+ * What is left to do where the database refused the owner's password in the
+ * setting: the change ownerPasswordRefusal asks for stopped halfway.
+ */
+export function ownerPasswordMismatch(
+  setting: string | null | undefined,
+): string {
+  const refused =
+    "the database does not take the owner's password in the setting (POSTGRES_PASSWORD)";
+  if (!setting || setting === COMPOSE_DEFAULT_OWNER_PASSWORD)
+    return `${refused}, which is still the compose file's public default: the database is already changed and the setting is left. Set POSTGRES_PASSWORD to the value you typed into the database and run the same command again. If that value is lost, make another (openssl rand -hex 16) and type it at the prompt of: ${OWNER_PASSWORD_PROMPT}; then set POSTGRES_PASSWORD to it. No data is lost`;
+  return `${refused}: only one of the two was changed. If the setting was changed, the database is left: type the setting's value at the prompt of: ${OWNER_PASSWORD_PROMPT}. If the database was changed, the setting is left: set POSTGRES_PASSWORD to the value you typed into the database. Then run the same command again. No data is lost`;
 }
 
 /** `db:migrate`, the one-shot step: its lines name it werft-migrate. */

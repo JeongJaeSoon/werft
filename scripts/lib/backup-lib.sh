@@ -224,7 +224,9 @@ object_store() {
 # scripts/lib/checkpoint-pins-cli.ts against the project's published
 # postgres port, with the credentials that container was started with, and
 # the chosen store. It is the one step that needs the production codec,
-# which only this checkout's bun has.
+# which only this checkout's bun has. SETTINGS_PG_PASSWORD, which test-ops.sh
+# exports for its own project once the database took it, goes before the
+# container's: a container keeps the password it was made with.
 checkpoint_pins() {
   local project="$1" bucket="$2"
   shift 2
@@ -233,6 +235,7 @@ checkpoint_pins() {
   pg_user="$(container_env "$project" postgres POSTGRES_USER)"
   pg_db="$(container_env "$project" postgres POSTGRES_DB)"
   pg_password="$(container_env "$project" postgres POSTGRES_PASSWORD)"
+  [ -z "${SETTINGS_PG_PASSWORD:-}" ] || pg_password="$SETTINGS_PG_PASSWORD"
   DATABASE_URL="postgresql://$(uri_escape "$pg_user"):$(uri_escape "$pg_password")@127.0.0.1:${pg_port}/$(uri_escape "$pg_db")" \
     with_object_store "$project" "$bucket" bun_script "${REPO_ROOT}/scripts/lib/checkpoint-pins-cli.ts" "$@"
 }

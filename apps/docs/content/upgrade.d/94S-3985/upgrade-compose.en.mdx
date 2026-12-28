@@ -19,4 +19,4 @@ docker exec -it '<postgres-container>' \
 
 3. Set `POSTGRES_PASSWORD` in the env file to the same value and run `upgrade`. After a refusal, run the same command again. The postgres container is recreated; its volume stays.
 
-If you changed the setting first and migrate stopped with `password authentication failed`, do step 2 with the value now in the setting and run the command that stopped (`start` or `upgrade`) again. When you go back to an earlier release, keep the new password.
+If you run `upgrade` with only one of the two changed, it refuses with exit code `3` before it stops any service and prints what is left. If only the database was changed, do step 3. If only the setting was changed, do step 2 with the value now in the setting. Then run the same command again. If you changed only the setting and ran `start`, and migrate stopped with `password authentication failed`, also do step 2 with the value now in the setting and run `start` again. When you go back to an earlier release, keep the new password.
