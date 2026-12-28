@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import {
@@ -185,6 +186,47 @@ describe("createWorkspaceMcpEgress", () => {
           place: ["web"],
         },
       },
+    ]);
+  });
+
+  test("a part goes to its own address on the one credential, judged there; a part the registered address has not is refused", async () => {
+    const judged: string[] = [];
+    const publicGate = {
+      judge: async (url: string) => {
+        judged.push(url);
+        return "public" as const;
+      },
+    } as PublicUpstreamGate;
+    const { decide, recorded, credentialCalls } = egress(
+      { url: GOOGLE_DRIVE_MCP.url, network: "public" },
+      { publicGate },
+    );
+    for (const [part, url] of [
+      [undefined, GOOGLE_DRIVE_MCP.url],
+      ...Object.entries(GOOGLE_DRIVE_MCP.parts),
+    ] as const) {
+      expect(await decide(fenced, { ...call("search"), part })).toMatchObject({
+        kind: "granted",
+        upstream: { url, target: "/mcp/v1" },
+      });
+    }
+    expect(judged).toEqual([
+      GOOGLE_DRIVE_MCP.url,
+      ...Object.values(GOOGLE_DRIVE_MCP.parts),
+    ]);
+    expect(credentialCalls).toHaveLength(3);
+    expect(
+      await decide(fenced, { ...call("search"), part: "calendar" }),
+    ).toMatchObject({ kind: "refused", code: "CREDENTIAL_UNBOUND" });
+
+    const other = egress();
+    expect(
+      await other.decide(fenced, { ...call("search"), part: "docs" }),
+    ).toMatchObject({ kind: "refused", code: "CREDENTIAL_UNBOUND" });
+    expect(other.credentialCalls).toEqual([]);
+    expect([...recorded, ...other.recorded].map((r) => r.result)).toEqual([
+      expect.objectContaining({ reason: "workspace_server_unavailable" }),
+      expect.objectContaining({ reason: "workspace_server_unavailable" }),
     ]);
   });
 

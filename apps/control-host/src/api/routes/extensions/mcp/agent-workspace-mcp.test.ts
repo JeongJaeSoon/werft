@@ -483,6 +483,8 @@ const connectionPath = (end: string, id = AGENT, server = TRACKER) =>
 
 const agentConnected = {
   id: TRACKER,
+  url: "https://mcp.example.com/v1/mcp",
+  iconVersion: null,
   authKind: "oauth",
   acceptedAuthKinds: ["bearer", "oauth"],
   connectionLayers: ["workspace", "agent"],
@@ -493,6 +495,7 @@ const agentConnected = {
     reauthReason: null,
     connectedBy: { userId: CONNECTOR, displayName: "Ada" },
     connectedAt: new Date("2026-12-01T00:00:00.000Z"),
+    account: null,
   },
 } as unknown as WorkspaceMcpServerRecord;
 
@@ -528,11 +531,49 @@ describe("the agent's own MCP connection API", () => {
         reauth_reason: null,
         connected_by: { user_id: CONNECTOR, display_name: "Ada" },
         connected_at: "2026-12-01T00:00:00.000Z",
+        sign_in_ready: true,
         tool_count: null,
       },
       undefined,
     ]);
     expect(saved.text).not.toContain(token);
+  });
+
+  test("a service account's key, its folders and what uses it go to the writer with the agent and the server", async () => {
+    const seen: unknown[][] = [];
+    const { call } = appWith([], {
+      async putAgentServiceAccount(_caller, agentId, serverId, body) {
+        seen.push(["put", agentId, serverId, body]);
+      },
+      async listAgentFolders(_caller, agentId, serverId) {
+        seen.push(["folders", agentId, serverId]);
+        return { folders: ["Desk"], more: false };
+      },
+      async getAgentImpact(_caller, agentId, serverId) {
+        seen.push(["impact", agentId, serverId]);
+        return { agents: 1, channels: 2, routines: 3 };
+      },
+    });
+    const cookie = cookieFor("admin");
+    const saved = await call("PUT", connectionPath("service-account"), {
+      cookie,
+      body: { key: "{}" },
+    });
+    expect(saved.status).toBe(200);
+    expect(
+      agentMcpConnectionResponseSchema.parse(saved.json).servers.items,
+    ).toHaveLength(2);
+    expect(
+      (await call("GET", connectionPath("folders"), { cookie })).json,
+    ).toEqual({ folders: ["Desk"], more: false });
+    expect(
+      (await call("GET", connectionPath("impact"), { cookie })).json,
+    ).toEqual({ agents: 1, channels: 2, routines: 3 });
+    expect(seen).toEqual([
+      ["put", AGENT, TRACKER, { key: "{}" }],
+      ["folders", AGENT, TRACKER],
+      ["impact", AGENT, TRACKER],
+    ]);
   });
 
   test("start answers where to sign in, complete hands on the code, disconnect says whether the token was revoked", async () => {
@@ -591,6 +632,9 @@ describe("the agent's own MCP connection API", () => {
     ] as const;
     const requests = [
       ["PUT", "token", { token: crypto.randomUUID() }],
+      ["PUT", "service-account", { key: "{}" }],
+      ["GET", "folders", undefined],
+      ["GET", "impact", undefined],
       ["POST", "oauth/start", undefined],
       ["POST", "oauth/complete", { code: "c", state: "s" }],
       ["POST", "tools/refresh", undefined],
@@ -600,7 +644,11 @@ describe("the agent's own MCP connection API", () => {
       const fail = async (): Promise<never> => {
         throw new SessionServiceError(code, "no");
       };
+      const no = () => Promise.reject(new SessionServiceError(code, "no"));
       const { call } = appWith([], {
+        putAgentServiceAccount: no,
+        listAgentFolders: no,
+        getAgentImpact: no,
         putAgentBearerToken: fail,
         startAgentOAuth: fail,
         completeAgentOAuth: fail,
@@ -645,9 +693,10 @@ describe("the agent's own MCP connection API", () => {
     for (const [end, bad] of [
       ["token", {}],
       ["token", { token: crypto.randomUUID(), extra: 1 }],
+      ["service-account", { key: "" }],
       ["oauth/complete", { code: "c" }],
     ] as const) {
-      const method = end === "token" ? "PUT" : "POST";
+      const method = end === "oauth/complete" ? "POST" : "PUT";
       expect(
         (await call(method, connectionPath(end), { cookie: owner, body: bad }))
           .status,

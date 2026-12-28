@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type AppendEventsRequest,
   type ClaimPrincipal,
   EGRESS_TURN_STOPPED_REASON,
   type FinalizeRequest,
@@ -5061,6 +5062,87 @@ describe("WorkerHost checkpoint publishing", () => {
       gateway.heartbeats.every((beat) => beat.transcript === undefined),
     ).toBe(true);
   });
+});
+
+describe("tool results larger than one request takes", () => {
+  const KB = 1024;
+  const media = (type: string, mediaType: string, bytes: number) => ({
+    type,
+    source: {
+      type: "base64",
+      media_type: mediaType,
+      data: Buffer.alloc(bytes, 7).toString("base64"),
+    },
+  });
+  const text = (id: string, bytes: number) =>
+    `${id} first\n${"x".repeat(bytes)}\n${id} last`;
+
+  test.each<[string, unknown[], string[]]>([
+    [
+      "a PDF over 128 KB",
+      [[media("document", "application/pdf", 358 * KB)]],
+      ["[PDF 358 KB]"],
+    ],
+    ["a text over 64 KB", [text("a", 70 * KB)], ["a first", "a last"]],
+    [
+      "many that fit alone and not together",
+      Array.from({ length: 12 }, (_, at) => text(`r${at}`, 12 * KB)),
+      Array.from({ length: 12 }, (_, at) => `r${at} last`),
+    ],
+  ])(
+    "%s: the turn goes to its end and the record holds each in order",
+    async (_, results, kept) => {
+      // Slow enough that what is published meanwhile goes out together.
+      const gateway = new (class extends FakeWorkerGateway {
+        override async appendEvents(request: AppendEventsRequest) {
+          await Bun.sleep(10);
+          return super.appendEvents(request);
+        }
+      })();
+      const { host } = harness(
+        [
+          { type: "await-input" },
+          ...results.map(
+            (content, at): ScriptedStep => ({
+              type: "emit",
+              message: {
+                type: "user",
+                message: {
+                  role: "user",
+                  content: [
+                    {
+                      type: "tool_result",
+                      tool_use_id: `toolu_${at}`,
+                      content,
+                    },
+                  ],
+                },
+                parent_tool_use_id: null,
+                session_id: "fake-session",
+              },
+            }),
+          ),
+          { type: "emit", message: resultMessage(uuidForTurn(1)) },
+          { type: "await-input" },
+        ],
+        { gateway },
+      );
+      gateway.enqueue("read them");
+
+      const summary = await host.runLoop();
+
+      expect(summary.outcome).toBe("idle");
+      expect(summary.turns).toMatchObject([{ status: "completed" }]);
+      const stored = gateway.events.filter(
+        ({ event }) => event === "tool_result",
+      );
+      expect(stored.map(({ data }) => data)).toMatchObject(
+        results.map((__, at) => ({ tool_use_id: `toolu_${at}` })),
+      );
+      const record = JSON.stringify(stored);
+      for (const words of kept) expect(record).toContain(words);
+    },
+  );
 });
 
 describe("secrets in what the engine prints", () => {

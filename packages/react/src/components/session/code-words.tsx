@@ -29,6 +29,10 @@ function labelsOf(
     failed: messages["code.failed"],
     cut: (characters) =>
       messages["code.cut"].replace("{characters}", number(characters)),
+    cutOf: (characters, total) =>
+      messages["code.cutOf"]
+        .replace("{characters}", number(characters))
+        .replace("{total}", number(total)),
   };
 }
 

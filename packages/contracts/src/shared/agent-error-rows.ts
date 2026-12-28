@@ -571,6 +571,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first"],
     actor: "service",
   }),
+  MCP_FILE_NOT_SENT: fixable("Werft did not send this call: {why}."),
+  MCP_NOT_CONFIRMED: told("forbidden", {
+    message:
+      "The MCP server did not do this call: it asks for a person's confirmation first, and none was given. {why}.",
+    next: ["stop", "ask_person", "fix_call", "retry_later"],
+    who: "requester",
+    actor: "werft",
+  }),
   MCP_TOOL_NOT_ALLOWED: told("forbidden", {
     message:
       "Werft did not send this call: this tool of the MCP server is turned off or not offered here. The server was not asked.",

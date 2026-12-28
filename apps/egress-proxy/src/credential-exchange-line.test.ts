@@ -600,8 +600,10 @@ describe("request body bytes in flight", () => {
     } as RequestInit);
   /** A JSON-RPC call of exactly `bytes` bytes. */
   const rpc = (bytes: number) => {
-    const head = '{"jsonrpc":"2.0","id":1,"method":"tools/list","pad":"';
-    return `${head}${"p".repeat(bytes - head.length - 2)}"}`;
+    const head =
+      '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"pad":"';
+    const tail = '"}}';
+    return `${head}${"p".repeat(bytes - head.length - tail.length)}${tail}`;
   };
   /** Holds every MCP question until `answer()`, then refuses it. */
   function heldTools(port: number) {

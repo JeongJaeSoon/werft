@@ -68,6 +68,57 @@ test("an allow handed to the worker is judged again as lasting only when it was 
   ]);
 });
 
+test("a choice an MCP server keeps is judged again with the account it is kept on", async () => {
+  const { policy, asked } = onceOnly();
+  const options = [
+    { value: "ALLOW_ONCE", label: "Allow once" },
+    { value: "ALLOW_TOOL_ALWAYS", label: "Always allow" },
+  ];
+  const handed = await standingAnswers(
+    policy,
+    SESSION,
+    options.map(({ value }) => ({
+      sequence: 1,
+      answer: {
+        kind: "permission",
+        request_id: value,
+        decision: "allow",
+        choice: value,
+      },
+      inputHash: "a".repeat(64),
+      allow: {
+        ownerScope: "owner-a",
+        subject: SUBJECT,
+        confirm: {
+          server: "google-drive",
+          message: "Edit the file?",
+          options,
+          key: "confirm",
+          field: "approval_choice",
+          state_sha256: null,
+          contents: [],
+          account: { owner: "agent" },
+          mark: "mark",
+          google: true,
+          call_sha256: "a".repeat(64),
+        },
+      },
+    })),
+    async () => {
+      throw new Error("neither is of a call auto mode refused");
+    },
+  );
+  expect(asked[0]).not.toHaveProperty("lasting_account");
+  expect(asked[1]).toMatchObject({
+    lasting: true,
+    lasting_account: { owner: "agent" },
+  });
+  expect(handed.map(({ answer }) => answer)).toMatchObject([
+    { decision: "allow" },
+    { decision: "deny" },
+  ]);
+});
+
 test("a call that runs on an allow is judged as lasting only when the allow was kept", async () => {
   const { policy, asked } = onceOnly();
   const allow = { requestId: "req_1", subject: SUBJECT };

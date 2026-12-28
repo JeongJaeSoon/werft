@@ -1,4 +1,5 @@
 import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   type ClaimedMcpServer,
   type SessionGitHubMcp,
@@ -17,7 +18,11 @@ import {
   createBuiltinMcpEgress,
 } from "./builtin-mcp-egress.ts";
 import { claimedGitHubMcp, githubMcpEgress } from "./github-mcp-egress.ts";
-import type { McpEgressDecision, McpEgressRequest } from "./mcp-egress.ts";
+import {
+  forbidden,
+  type McpEgressDecision,
+  type McpEgressRequest,
+} from "./mcp-egress.ts";
 import { claimedWerftMcp, werftMcpEgress } from "./werft-mcp-egress.ts";
 
 /** What a session pinned when it started, read by a claim. */
@@ -124,6 +129,12 @@ export function createMcpEgressRoute(deps: {
   );
   return async (fenced, request) => {
     if (builtin.has(request.server)) {
+      if (request.part !== undefined) {
+        return forbidden(
+          "A built-in MCP server has one address",
+          agentError("MCP_SERVER_UNAVAILABLE"),
+        );
+      }
       const decide = builtin.get(request.server) ?? null;
       return decide === null ? null : decide(fenced, request);
     }

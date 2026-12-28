@@ -1,9 +1,11 @@
-import type { PhotoContentType } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  OUTSIDE_IMAGE_MAX_BYTES,
+  OUTSIDE_IMAGE_TIMEOUT_MS,
   OutsideError,
   type Photo,
   type ProfileStore,
+  photoContentType,
 } from "@werft-ai/platform";
 import { WorkGate } from "./auth.ts";
 import { OidcUnavailableError } from "./oidc/errors.ts";
@@ -17,8 +19,6 @@ import {
 // The hosts Google serves account photos from. Not every name under
 // googleusercontent.com: Google Cloud gives those to its customers' machines.
 const PHOTO_HOST = /^lh[3-6]\.googleusercontent\.com$/;
-const PHOTO_MAX_BYTES = 256 * 1024;
-const PHOTO_TIMEOUT_MS = 5_000;
 const CONCURRENT_FETCHES = 4;
 const QUEUED_FETCHES = 32;
 
@@ -27,17 +27,6 @@ class PhotoRefusedError extends OutsideError {
   constructor(readonly reason: string) {
     super("http", `Photo not taken: ${reason}`);
   }
-}
-
-/** The format the bytes are in; null when it is none a photo may have. */
-function photoContentType(bytes: Uint8Array): PhotoContentType | null {
-  const head = Buffer.from(bytes.subarray(0, 12)).toString("latin1");
-  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
-  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
-  if (head.startsWith("RIFF") && head.startsWith("WEBP", 8)) {
-    return "image/webp";
-  }
-  return null;
 }
 
 async function fetchPhoto(
@@ -56,7 +45,10 @@ async function fetchPhoto(
   // Public addresses only, and a redirect comes back as the answer it is.
   const { status, bytes } = await request(
     url.href,
-    { timeoutMs: PHOTO_TIMEOUT_MS, maxBodyBytes: PHOTO_MAX_BYTES },
+    {
+      timeoutMs: OUTSIDE_IMAGE_TIMEOUT_MS,
+      maxBodyBytes: OUTSIDE_IMAGE_MAX_BYTES,
+    },
     { plainHttp: "refuse", privateHosts: [] },
   );
   if (status !== 200) throw new PhotoRefusedError(`status_${status}`);

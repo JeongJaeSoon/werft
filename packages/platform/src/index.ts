@@ -440,6 +440,7 @@ export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
 export * from "./access-control/workspace-emergency-stop.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
+export * from "./outside-image.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay, startPolling } from "./polling.ts";
@@ -620,6 +621,14 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export type { GivenMcpConfirm } from "./workers/mcp-egress/mcp-confirm.ts";
+export {
+  mcpChoiceMismatch,
+  mcpChoiceReach,
+  mcpConfirmOf,
+  mcpConfirmViewOf,
+  type StoredMcpConfirm,
+} from "./sessions/mcp-confirm.ts";
 export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,

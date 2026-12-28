@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
+  canonicalJson,
   quotedText,
   type SessionEvent,
   THREAD_POST_REQUEST_TOOL,
@@ -8,6 +9,7 @@ import {
   writesToAgent,
 } from "@werft-ai/contracts";
 import {
+  type AgentError,
   agentError,
   agentErrorJson,
   withOutsideText,
@@ -74,10 +76,12 @@ import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
   noteUndeliveredEvent,
+  personView,
   QUESTION_TOOL,
   rememberView,
   sdkAnswers,
 } from "./mapper.ts";
+import type { McpAsk, McpAskAnswer } from "./mcp-ask.ts";
 import {
   CLAUDE_PROFILE_DIGEST_SCHEME,
   CLAUDE_RESTORABLE_SCHEMES,
@@ -159,15 +163,16 @@ export function claudeProfileConfig(
       : { repositoryClaudeMd: { contents: bundle.repoInstructions.text } }),
     settingSources: [],
     tools: [...config.tools],
-    ...componentConfig(bundle),
+    ...componentConfig(bundle, config.cwd),
   };
 }
 
 function componentConfig(
   bundle: RuntimeStart["bundle"],
+  workspaceRoot: string,
 ): Pick<ClaudeProfileConfig, "identities" | "mcpServers" | "plugins"> {
   const mcp = withLocalTools(
-    mcpConfig(bundle.mcpServers),
+    mcpConfig(bundle.mcpServers, workspaceRoot),
     bundle.localToolServers ?? [],
   );
   const bundles = bundle.extensions ?? [];
@@ -225,6 +230,7 @@ function engineProfile(
 
 function mcpConfig(
   servers: RuntimeStart["bundle"]["mcpServers"],
+  workspaceRoot: string,
 ): Pick<ClaudeProfileConfig, "identities" | "mcpServers"> {
   if (servers.length === 0) return {};
   return {
@@ -237,9 +243,12 @@ function mcpConfig(
         remoteMcpRelay({
           name: s.name,
           url: s.url,
+          ...(s.parts === undefined ? {} : { parts: s.parts }),
           token: s.token,
           tools: exposedMcpTools(s),
-          ...(s.platform === true ? { platform: true } : {}),
+          ...(s.platform === true
+            ? { platform: true }
+            : { files: { workspaceRoot } }),
         }),
       ]),
     ),
@@ -514,6 +523,8 @@ class ClaudeContractRun implements AgentRun {
   private readonly awaitingCall: AwaitingCall[] = [];
   private readonly outbox: RuntimeEvent[] = [];
   private readonly unaskedCalls = new Map<string, number>();
+  /** Calls whose event went out and that a person was asked about. */
+  private readonly askedCalls = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
@@ -530,6 +541,7 @@ class ClaudeContractRun implements AgentRun {
   ) {
     this.driver = start({
       onPermission: (request) => this.ask(request),
+      onMcpAsk: (ask) => this.askForServer(ask),
       noteSettled: (toolUseId, delivered) => {
         const tool = this.notes.get(toolUseId);
         if (tool === undefined) return;
@@ -849,6 +861,71 @@ class ClaudeContractRun implements AgentRun {
       : decision;
   }
 
+  /** What an MCP server asks about a call that is already out. */
+  private async askForServer(ask: McpAsk): Promise<McpAskAnswer> {
+    const askedAt = performance.now();
+    const { confirm, input, signal, tool, toolUseId } = ask;
+    const inputHash = approvalInputHash(tool, input);
+    const { field, key, message, options } = confirm;
+    const whole = [input, [field, key, message, options]] as const;
+    let shown: typeof whole;
+    try {
+      shown = personView(whole);
+    } catch (error) {
+      if (!(error instanceof SecretFilterError)) throw error;
+      return {
+        refused: notConfirmed(
+          "The call or the question could not be checked for secrets, so nobody was asked. A call with less text can pass",
+          "fix_call",
+        ),
+      };
+    }
+    // What a person agrees to is the call as it goes out, and an option as
+    // the server wrote it.
+    if (canonicalJson(shown) !== canonicalJson(whole)) {
+      return {
+        refused: notConfirmed(
+          "Part of the call or of the question is hidden from people, as a password, key or token is, so nobody was asked",
+          "ask_person",
+        ),
+      };
+    }
+    const approval: ApprovalRequested = {
+      kind: "permission",
+      localId: randomUUID(),
+      toolCallId: toolUseId,
+      tool: { name: tool, input },
+      inputHash,
+      askedAt,
+      display: shown[0],
+      confirm,
+    };
+    const answered = this.channel.request(approval, signal);
+    this.offer(approval);
+    const answer = await answered;
+    this.unhold(approval.localId);
+    if (this.withdrawnByEngine(approval.localId)) {
+      this.push({
+        type: "approval.resolved",
+        localId: approval.localId,
+        outcome: "withdrawn",
+      });
+    }
+    if (answer.kind === "selected") {
+      if (answer.optionKind === "reject_once") {
+        return { refused: deniedBy(answer.message) };
+      }
+      if (answer.choice !== undefined) return { choice: answer.choice };
+    }
+    if (answer.kind === "cancelled" && answer.error !== undefined) {
+      return { refused: answer.error };
+    }
+    const { why, next } = unanswered(
+      answer.kind === "cancelled" ? answer : { reason: "refused" },
+    );
+    return { refused: notConfirmed(why, next) };
+  }
+
   private noteUndelivered(
     tool: string,
     toolUseId: string,
@@ -911,7 +988,13 @@ class ClaudeContractRun implements AgentRun {
   }
 
   private offer(request: ApprovalRequested): void {
-    if (this.takeCall(request.toolCallId)) {
+    // A server asks about a call that may have been asked about before it
+    // went out, so its event is known to be there.
+    const seen =
+      request.kind === "permission" &&
+      request.confirm !== undefined &&
+      this.askedCalls.has(request.toolCallId);
+    if (seen || this.takeCall(request.toolCallId)) {
       this.emit(request);
       return;
     }
@@ -1039,6 +1122,7 @@ class ClaudeContractRun implements AgentRun {
   private takeCall(toolCallId: string): boolean {
     const count = this.unaskedCalls.get(toolCallId) ?? 0;
     if (count === 0) return false;
+    this.askedCalls.add(toolCallId);
     if (count === 1) this.unaskedCalls.delete(toolCallId);
     else this.unaskedCalls.set(toolCallId, count - 1);
     return true;
@@ -1135,10 +1219,32 @@ function rememberedBy(
   return { updatedPermissions: sessionRuleUpdate(offer.offered) };
 }
 
-const notRun = (
-  why: string,
-  next: "stop" | "ask_person" | "fix_call" | "retry_later",
-): string =>
+type NotRunNext = "stop" | "ask_person" | "fix_call" | "retry_later";
+
+const notConfirmed = (why: string, next: NotRunNext) =>
+  agentError("MCP_NOT_CONFIRMED", {
+    fill: { why: why.replace(/\.$/, "") },
+    next,
+  });
+
+/** Why a request ended with no person's answer, and what is left to do. */
+const unanswered = ({
+  message,
+  reason,
+}: {
+  message?: string | undefined;
+  reason: CancelReason;
+}): { why: string; next: NotRunNext } => ({
+  why: message ?? CANCELLED[reason],
+  next:
+    reason === "expired"
+      ? "ask_person"
+      : reason === "refused"
+        ? "retry_later"
+        : "stop",
+});
+
+const notRun = (why: string, next: NotRunNext): string =>
   agentErrorJson(
     agentError("CALL_NOT_RUN", {
       fill: { why: why.replace(/\.$/, "") },
@@ -1149,31 +1255,28 @@ const notRun = (
 /** What the model is told of a call that got no allow. */
 function refusalOf(answer: ApprovalAnswer): string {
   if (answer.kind === "cancelled") {
-    return answer.error === undefined
-      ? notRun(
-          answer.message ?? CANCELLED[answer.reason],
-          answer.reason === "expired"
-            ? "ask_person"
-            : answer.reason === "refused"
-              ? "retry_later"
-              : "stop",
-        )
-      : agentErrorJson(answer.error);
+    if (answer.error !== undefined) return agentErrorJson(answer.error);
+    const { why, next } = unanswered(answer);
+    return notRun(why, next);
   }
-  const said = answer.kind === "selected" ? (answer.message?.trim() ?? "") : "";
   return agentErrorJson(
-    withOutsideText(
-      agentError("REQUEST_DENIED", {
-        fill: {
-          how:
-            said === ""
-              ? " without giving a reason"
-              : ". Their own words are in outside_text",
-        },
-      }),
-      said,
-      (text) => maskOrWithhold(text) ?? "",
-    ),
+    deniedBy(answer.kind === "selected" ? answer.message : undefined),
+  );
+}
+
+function deniedBy(reason: string | undefined): AgentError {
+  const said = reason?.trim() ?? "";
+  return withOutsideText(
+    agentError("REQUEST_DENIED", {
+      fill: {
+        how:
+          said === ""
+            ? " without giving a reason"
+            : ". Their own words are in outside_text",
+      },
+    }),
+    said,
+    (text) => maskOrWithhold(text) ?? "",
   );
 }
 

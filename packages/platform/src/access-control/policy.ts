@@ -58,6 +58,7 @@ import {
   type GuestStanding,
   type OutsiderStanding,
 } from "./guest-standing.ts";
+import { managesMcpAccount } from "./mcp-account-managers.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -475,11 +476,13 @@ export function createAuthorizationPolicy(
     sessionId: string,
     requestId: string,
     lasting: boolean,
+    account: AuthorizationResource["lasting_account"],
   ): Promise<
     | Awaited<ReturnType<typeof approval>>
     | "self_approval"
     | "not_found"
     | "member_approval_only"
+    | "lasting_choice"
   > {
     const { principal } = reading;
     if (principal.kind !== "user") {
@@ -529,18 +532,19 @@ export function createAuthorizationPolicy(
       guest !== undefined || externalUserId !== undefined || outsider.untold
         ? ((await sessions.codeChannels?.(workspaceId, sessionId)) ?? [])
         : [];
-    return approval(
+    const isAgentAdmin = async () =>
+      at.agentId !== null &&
+      (await agents.isAdmin(workspaceId, at.agentId, principal.id));
+    const answer = await approval(
       { ...at, channels: [...at.channels, ...moved] },
-      {
-        userId: principal.id,
-        role: principal.role,
-        isAgentAdmin: () =>
-          at.agentId === null
-            ? Promise.resolve(false)
-            : agents.isAdmin(workspaceId, at.agentId, principal.id),
-      },
+      { userId: principal.id, role: principal.role, isAgentAdmin },
       deps.channelMembers,
     );
+    return answer !== "ok" ||
+      account === undefined ||
+      (await managesMcpAccount(account, principal, isAgentAdmin))
+      ? answer
+      : "lasting_choice";
   }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
@@ -1075,6 +1079,7 @@ export function createAuthorizationPolicy(
         resource.id,
         resource.pending_request_id as string,
         resource.lasting === true,
+        resource.lasting_account,
       );
       // Someone the table does not name learns nothing of a session they
       // cannot see.

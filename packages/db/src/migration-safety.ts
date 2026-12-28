@@ -317,6 +317,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "skill_repositories",
     "skill_repository_skills",
     "workspace_mcp_connections",
+    "workspace_mcp_server_icons",
     "workspace_mcp_servers",
     "workspace_permission_policies",
     "workspaces",

@@ -302,7 +302,7 @@ test("each file that reads what a session said is listed with whom it is read fo
       ({ path, text }) =>
         /^(?:[\w-]+\/)+?src\//.test(path) &&
         !/\/(?:testing|node_modules|dist)\//.test(path) &&
-        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b/.test(
+        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\blastTextOfTurn\(/.test(
           text,
         ),
     )

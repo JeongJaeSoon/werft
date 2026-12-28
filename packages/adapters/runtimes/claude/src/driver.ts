@@ -14,6 +14,7 @@ import type {
   RepositoryEnvironment,
   SavedCost,
 } from "@werft-ai/runtime-core";
+import type { McpAsk, McpAskAnswer } from "./mcp-ask.ts";
 
 /** A message as the Claude Agent SDK emits it; nothing outside this adapter reads one. */
 export type NativeSdkMessage = {
@@ -104,6 +105,8 @@ export type PermissionDecision =
 
 export type RuntimeHooks = {
   onPermission(request: PermissionRequest): Promise<PermissionDecision>;
+  /** An MCP server asked a person about a call it was sent. */
+  onMcpAsk?: (ask: McpAsk) => Promise<McpAskAnswer>;
   /** An allow's note was handed to the model with its call's result, or its call ended without one. */
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */

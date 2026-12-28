@@ -12,6 +12,7 @@ import {
 import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import { SLACK_DOCKER_BLOCK_NOTICES } from "./slack-docker-block-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
@@ -24,6 +25,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly:
     "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+  lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -484,12 +486,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
-  // [Block] on the notice that a repository file turned Docker on.
-  dockerBlock: "막기",
-  dockerBlockAlready: "이미 막혀 있습니다",
-  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
-  dockerBlockUnavailable:
-    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  ...SLACK_DOCKER_BLOCK_NOTICES.ko,
   ...SLACK_ADDRESS_ASK_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
@@ -561,6 +558,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
+    lastingChoice: "常に許可できるのは、このアカウントの管理者だけです",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -890,12 +888,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
-    dockerBlock: "ブロック",
-    dockerBlockAlready: "すでにブロックされています",
-    dockerBlockNoRight:
-      "このエージェントのDockerをブロックする権限がありません",
-    dockerBlockUnavailable:
-      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
+    ...SLACK_DOCKER_BLOCK_NOTICES.ja,
     ...SLACK_ADDRESS_ASK_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
     routineAlreadyOn: "このルーティンはすでに動いています",
@@ -953,6 +946,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
+    lastingChoice: "Only whoever manages this account can always allow",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1278,12 +1272,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
-    dockerBlock: "Block",
-    dockerBlockAlready: "Docker is already blocked",
-    dockerBlockNoRight:
-      "You don't have permission to block Docker for this agent",
-    dockerBlockUnavailable:
-      "Docker couldn't be blocked right now. Press again in a moment",
+    ...SLACK_DOCKER_BLOCK_NOTICES.en,
     ...SLACK_ADDRESS_ASK_NOTICES.en,
     routineResumed: "The routine is back on",
     routineAlreadyOn: "This routine is already on",
@@ -1360,6 +1349,7 @@ const NOTICE_FOR: Record<
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
   member_approval_only: "memberApprovalOnly",
+  lasting_choice: "lastingChoice",
   code_channel_only: "codeChannelOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",

@@ -53,7 +53,7 @@ import {
   runtimeEnvironment,
   validateRuntimeConfig,
 } from "./profile.ts";
-import { relayedToolDescriptions } from "./remote-mcp.ts";
+import { askThrough, relayedToolDescriptions } from "./remote-mcp.ts";
 import {
   mountsHere,
   resumeNotice,
@@ -288,6 +288,14 @@ export class ClaudeSdkRuntime {
       this.processObserver,
       this.toolDecisions,
     );
+    if (hooks.onMcpAsk !== undefined) {
+      askThrough(launched.mcpServers, {
+        ask: hooks.onMcpAsk,
+        ...(config.responseLanguage === undefined
+          ? {}
+          : { language: config.responseLanguage }),
+      });
+    }
     const shell = startShellEnvironment(launched, options.env ?? {});
     if (hooks.repositoryEnvironments !== undefined) {
       options.hooks?.PostToolUse?.push({

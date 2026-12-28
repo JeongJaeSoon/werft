@@ -67,6 +67,7 @@ export const guides: MenuEntry[] = [
       "roles-and-permissions",
       "integrations/slack",
       "integrations/slack-data",
+      "integrations/google-drive",
       "usage-and-limits",
       "achievements",
     ],

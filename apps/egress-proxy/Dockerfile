@@ -43,7 +43,7 @@ COPY apps/egress-proxy/src ./src
 COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/
 COPY packages/contracts/src/shared/agent-error-rows.ts packages/contracts/src/shared/agent-error.ts packages/contracts/src/shared/agent-tool-rows.ts packages/contracts/src/shared/error-definitions.ts ./node_modules/@werft-ai/contracts/src/shared/
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
-COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/secret-filter.ts packages/system/src/secret-rules.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/values-after-names.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
+COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/mcp-confirm.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/secret-filter.ts packages/system/src/secret-rules.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/values-after-names.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

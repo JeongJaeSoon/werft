@@ -23,19 +23,25 @@ function AgentLink({ agent }: { readonly agent: UsingAgent }) {
   );
 }
 
-/** A table cell's agents. Undefined, not read or not told, shows nothing. */
+/**
+ * A table cell's agents. Undefined, not read or not told, shows nothing. In a
+ * phone's one line of facts (`short`) three or more go by the first's name.
+ */
 export function AgentNames({
   agents,
+  short = false,
 }: {
   readonly agents: readonly UsingAgent[] | undefined;
+  readonly short?: boolean;
 }) {
   const { t } = useI18n();
   if (agents === undefined) return null;
   if (agents.length === 0) return "—";
-  const more = agents.length - NAMED_IN_CELL;
+  const named = short && agents.length > NAMED_IN_CELL ? 1 : NAMED_IN_CELL;
+  const more = agents.length - named;
   return (
     <span className="min-w-0">
-      {agents.slice(0, NAMED_IN_CELL).map((agent, at) => (
+      {agents.slice(0, named).map((agent, at) => (
         <Fragment key={agent.id}>
           {at === 0 ? null : ", "}
           <AgentLink agent={agent} />
@@ -74,36 +80,18 @@ export function UsingAgentsSection({
   );
 }
 
-const SAID = {
-  losing: {
-    none: "usingAgents.losingNone",
-    all: "usingAgents.losing",
-    more: "usingAgents.losingMore",
-  },
-  affected: {
-    none: "usingAgents.affectedNone",
-    all: "usingAgents.affected",
-    more: "usingAgents.affectedMore",
-  },
-} as const;
-
-/**
- * Which agents lose what a dialog is about to take away; `affected` when some
- * of them keep another way to it.
- */
+/** Which agents lose what a dialog is about to take away. */
 export function losingText(
   t: Translate,
   agents: readonly UsingAgent[],
-  said: keyof typeof SAID = "losing",
 ): string {
-  const keys = SAID[said];
-  if (agents.length === 0) return t(keys.none);
+  if (agents.length === 0) return t("usingAgents.losingNone");
   const names = agents
     .slice(0, NAMED_IN_DIALOG)
     .map((agent) => agent.name)
     .join(", ");
   const more = agents.length - NAMED_IN_DIALOG;
   return more > 0
-    ? t(keys.more, { names, count: more })
-    : t(keys.all, { names });
+    ? t("usingAgents.losingMore", { names, count: more })
+    : t("usingAgents.losing", { names });
 }

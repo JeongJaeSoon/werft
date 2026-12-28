@@ -13,6 +13,12 @@ const root = join(import.meta.dir, "..");
 const ALLOWED_SOURCES: Record<string, string> = {
   "apps/web/src/routes/github-permission-table.ts":
     "a GitHub connection's owner field: the account the App is installed on",
+  "packages/adapters/chat/slack/src/slack-confirm-card.ts":
+    "a field name: whose connection a call to an MCP server uses",
+  "packages/contracts/src/access-control/authorization-requests.ts":
+    "a field name: whose connection a call to an MCP server uses",
+  "packages/platform/src/sessions/mcp-confirm.ts":
+    "a field name: whose connection a call to an MCP server uses",
   "packages/db/src/sessions/turn-projections.ts":
     "a JSON key of a turn's budget projection (who the budget is charged to)",
   "scripts/verify/web-user.mjs":

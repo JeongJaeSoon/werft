@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mcpPartUrl } from "@werft-ai/contracts";
 import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import {
   type SessionToolsGate,
@@ -30,6 +31,7 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
+import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
 import {
   ownAccountUnusedResult,
   usedConnectionMark,
@@ -170,6 +172,8 @@ export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
    */
   publicUpstream?: PublicUpstreamGate;
   tools: SessionToolsGate;
+  /** Absent, no call may carry a person's answer. */
+  confirms?: McpConfirmDeps;
   onReceiptError?: (error: unknown) => void;
 };
 
@@ -276,6 +280,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }
+    // The registered address, or the other server of it the route names.
+    const url = mcpPartUrl(state.url, request.part);
+    if (url === null) return refuse("workspace_server_unavailable");
     // One connection per exchange, chosen before anything goes out: whatever
     // the server answers, the call is not sent again on another's.
     const chosen = await usedMcpConnection(state, deps);
@@ -328,7 +335,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
-    const at = new URL(state.url);
+    const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
     if (state.network === "private") {
       // Marked, with the installation's own hosts to deny, for a proxy that
@@ -338,7 +345,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps.privateUpstream === undefined
           ? "egress_proxy_outdated"
           : await registeredUpstream(
-              { url: state.url, headers: [] },
+              { url, headers: [] },
               "private",
               request.registeredPrivateUpstream === true,
               deps.privateUpstream,
@@ -381,7 +388,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       // with one of the installation's own addresses, which the proxy's
       // public rules would let through. Told before the credential is read
       // (a refresh would send to it) or a call recorded.
-      const judged = await deps.publicUpstream.judge(state.url);
+      const judged = await deps.publicUpstream.judge(url);
       if (judged === "address_not_allowed") return refuse(judged);
       if (judged !== "public") {
         return {
@@ -393,7 +400,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     }
     let deny: readonly string[] | undefined;
     if (publicHttps) {
-      const fenced = await publicDenied({ url: state.url, headers: [] }, asked);
+      const fenced = await publicDenied({ url, headers: [] }, asked);
       if (fenced === "installation_hosts_pending") {
         return {
           kind: "unavailable",
@@ -432,6 +439,33 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           ? credential.token
           : credential.accessToken;
     if (method === "tools/call" && tool !== null && !request.regrant) {
+      // Last before the call goes out, so an answer is used up by the call
+      // it lets through and by nothing refused above.
+      if (
+        request.confirm !== undefined &&
+        (deps.confirms === undefined ||
+          !(await useMcpAnswer(deps.confirms, fenced, {
+            server: request.server,
+            url: state.url,
+            reply: request.confirm,
+            mark: account,
+          })))
+      ) {
+        return {
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message:
+            "No person gave this answer to the MCP server for this call, or a call has used it",
+          reasonCode: "mcp_answer_not_given",
+          agent: agentError("MCP_NOT_CONFIRMED", {
+            next: "ask_person",
+            fill: {
+              why: "The answer sent with it is nobody's to this call, or a call has used it",
+            },
+          }),
+        };
+      }
       const recorded = await store.recordCall({
         id: randomUUID(),
         ownerId: state.ownerId,
