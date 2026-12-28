@@ -1,21 +1,19 @@
 import {
   CLOSING_ADMISSION_STATES,
-  finalReplyText,
   type HandoffEndReason,
   type HandoffId,
   TURN_AGENT_DELETED_REASON,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
-  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  answersSaid,
   budgetRefusedOnTurn,
   cancelQueuedInput,
+  finalAnswers,
   mayGoOnFromCut,
   ownTurn,
   parkStanding,
@@ -97,16 +95,6 @@ type EndedWork = {
   terminal_reason: string | null;
   budget_refused: boolean;
 };
-
-/** What the turn answered last, as Slack posts a turn's answer. */
-async function answerOf(tx: Database, turnId: number): Promise<string> {
-  const said = await answersSaid(tx, [turnId]);
-  return finalReplyText(
-    said.map(({ payload, neutral }) => ({
-      payload: withStoredNeutralFields(payload, neutral),
-    })),
-  );
-}
 
 function endOf(work: EndedWork, answer: string): HandoffEndReason {
   if (work.source_deleted) return "source_deleted";
@@ -300,8 +288,12 @@ async function settleWork(
   );
   // One cut off since its session was looked at is ended at the next look.
   if (work === undefined || work.waits_on_person !== cutOff) return false;
+  // Postgres gives a bigint of a raw statement as a string.
+  const turnId = Number(work.turn_id);
   const answer =
-    work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
+    work.status === "completed"
+      ? ((await finalAnswers(tx, [turnId])).get(turnId) ?? "")
+      : "";
   const reason = endOf(work, answer);
   if (reason === "done") {
     await writeMessage(tx, id, {

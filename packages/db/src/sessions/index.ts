@@ -465,6 +465,7 @@ export {
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
+  finalAnswers,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,

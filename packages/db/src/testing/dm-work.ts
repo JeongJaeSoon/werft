@@ -209,20 +209,36 @@ export function dmWork(db: Database, world: World) {
     },
 
     /**
-     * The work's turn came to its end, with `result` as its answer. It was
-     * handed no folder of memory.
+     * The work's turn came to its end, its words as the engine's events have
+     * them and its result as the worker stores one, with `answer` as what it
+     * said last. It was handed no folder of memory.
      */
     async ended(
       sessionId: string,
       turn: number,
-      result: string | null,
+      answer: string | null,
       status = "completed",
     ) {
+      const attempt = `att-${sessionId}-${turn}`;
+      const call = { id: "call-1", name: "Read", input: {} };
       await db.execute(sql`
         UPDATE turns SET status = ${status}, started_at = now(),
-          ended_at = now(), memory_folder_ids = '{}',
-          result_json = ${JSON.stringify(result === null ? {} : { result })}::jsonb
+          ended_at = now(), memory_folder_ids = '{}', attempt_id = ${attempt},
+          result_json = ${JSON.stringify({ result: { subtype: "success", is_error: false } })}::jsonb
         WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
+      for (const [at, [type, neutral]] of [
+        ["assistant", { text: "Let me look." }] as const,
+        ["tool_use", { tool_call: call }] as const,
+        ...(answer === null ? [] : [["assistant", { text: answer }] as const]),
+      ].entries()) {
+        await db.execute(sql`
+          INSERT INTO events (session_id, type, payload, neutral, turn_id,
+            attempt_id, source_sequence)
+          SELECT t.session_id, ${type}, '{}'::jsonb,
+            ${JSON.stringify(neutral)}::jsonb, t.id, t.attempt_id, ${at}
+          FROM turns t
+          WHERE t.session_id = ${sessionId}::uuid AND t.sequence = ${turn}`);
+      }
       await db.execute(sql`
         UPDATE sessions SET status = 'idle' WHERE id = ${sessionId}::uuid`);
     },

@@ -28,6 +28,7 @@ import type { Database } from "../queries.ts";
 import {
   actionableOfSession,
   awaitingOfSession,
+  finalAnswers,
   fromSessions,
   handedFilesOf,
   LAST_TURN_CUT_OFF,
@@ -158,13 +159,14 @@ async function answersOf(
 ): Promise<Answers> {
   if (turns.length === 0) return new Map();
   const rows = rowsOf<{
+    id: string;
     session_id: string;
     sequence: number;
-    text: string | null;
+    completed: boolean;
     deleted: boolean;
   }>(
     await db.execute(sql`
-      SELECT t.session_id, t.sequence, t.result_json ->> 'result' AS text,
+      SELECT t.id, t.session_id, t.sequence, t.status = 'completed' AS completed,
         ${directSourceDeletedAt(sql`t.sources`, sql`${workspaceId}::uuid`)}
           IS NOT NULL AS deleted
       FROM turns t WHERE (t.session_id, t.sequence) IN (${sql.join(
@@ -177,6 +179,12 @@ async function answersOf(
   const filesOfTurn = await handedFilesOf(db, [
     ...new Set(rows.map((row) => row.session_id)),
   ]);
+  const said = await finalAnswers(
+    db,
+    rows.flatMap((row) =>
+      row.completed && !row.deleted ? [Number(row.id)] : [],
+    ),
+  );
   return new Map(
     rows.map((row) => {
       if (row.deleted) return [turnName(row), { text: null }];
@@ -184,7 +192,7 @@ async function answersOf(
       return [
         turnName(row),
         {
-          text: row.text || null,
+          text: said.get(Number(row.id)) ?? null,
           ...(sent_files.length > 0 && { sent_files }),
         },
       ];
@@ -306,14 +314,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
                 'session_id', t.session_id, 'sequence', t.sequence,
                 'at', t.ended_at, 'status', t.status)
             FROM work JOIN turns t ON t.session_id = work.session_id
-            WHERE t.ended_at IS NOT NULL
-              AND (t.status <> 'completed'
-                OR coalesce(t.result_json ->> 'result', '') <> ''
-                OR EXISTS (SELECT 1 FROM session_sent_files f
-                  WHERE f.session_id = t.session_id
-                    AND f.turn_sequence = t.sequence
-                    AND (f.link_id IS NULL OR f.object_key IS NOT NULL)))
-              AND ${NOT_RUN_AGAIN}
+            WHERE t.ended_at IS NOT NULL AND ${NOT_RUN_AGAIN}
               AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
             UNION ALL
             SELECT work.topic_id, ${idOf(sql`'request:' || p.request_id`)},
