@@ -70,7 +70,7 @@ export const workspaceKo = {
   "workspace.slackDescription":
     "에이전트가 쓰는 Slack과 GitHub의 연결입니다. 에이전트마다의 설정은 그 에이전트의 Slack, GitHub 탭에서 합니다.",
   "workspace.slackCardHint":
-    "이 콘솔이 Werft 앱 하나와 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
+    "이 콘솔이 Werft 알림 앱 하나와 에이전트마다 쓸 Slack 앱을 만듭니다. 앱을 만들려면 Slack의 App Configuration Token이 있어야 합니다.",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
   "workspace.slackOverdue.title": "Slack 기록 삭제가 기한을 지났습니다",
@@ -304,7 +304,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackDescription":
     "The Slack and GitHub connections agents use. Each agent's own settings are in its Slack and GitHub tabs.",
   "workspace.slackCardHint":
-    "This console makes one Werft app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
+    "This console makes one Werft Notifications app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
   "workspace.slackOverdue.title":
@@ -539,7 +539,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackDescription":
     "エージェントが使う Slack と GitHub の接続です。エージェントごとの設定は、そのエージェントの Slack・GitHub タブで行います。",
   "workspace.slackCardHint":
-    "このコンソールが Werft アプリ 1 つとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
+    "このコンソールが Werft 通知アプリ 1 つとエージェントごとの Slack アプリを作成します。作成には Slack の App Configuration Token が必要です。",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
   "workspace.slackOverdue.title": "Slack の記録の削除が期限を過ぎています",

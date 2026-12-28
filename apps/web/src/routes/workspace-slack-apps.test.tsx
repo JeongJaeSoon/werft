@@ -407,7 +407,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     ).toBe("https://api.slack.com/apps");
   });
 
-  test("Slack에 남은 Werft 앱은 Slack에 보이는 이름으로 부른다", async () => {
+  test("Slack에 남은 Werft 알림 앱은 그 이름과 앱 ID로 부른다", async () => {
     const link = {
       slack_app: { ...app("link", "deleting", "A0LINK01"), state: "deleted" },
       agent: null,
@@ -417,9 +417,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [link] }),
     });
     const row = await screen.findByText("A0LINK01");
-    expect(row.closest("li")?.textContent).toContain(
-      `Werft · ${me().workspace?.name}`,
-    );
+    expect(row.closest("li")?.textContent).toContain("Werft 알림");
   });
 
   test("구성원은 목록을 부르지 않는다", async () => {

@@ -107,9 +107,9 @@ export const shellKo = {
     "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 어드민에게 알리세요.",
   "shell.ownerGiven.close": "닫기",
   "shell.slackEnded.person":
-    "{when}에 {name} 님이 Slack에서 Werft 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
+    "{when}에 {name} 님이 Slack에서 Werft 알림 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
   "shell.slackEnded.slack":
-    "{when}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
+    "{when}에 Slack의 Werft 알림 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
   "shell.slackEnded.open": "Slack 설정 보기",
   "shell.slackEnded.close": "닫기",
   "shell.deletionsReleased.one":
@@ -270,9 +270,9 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "You transferred the primary owner role to {name} on {when}. If this wasn't you, check your account at the sign-in service now and tell another admin.",
   "shell.ownerGiven.close": "Close",
   "shell.slackEnded.person":
-    "{name} disconnected the Werft app from Slack on {when}. While there is no app, security notices show only in the console.",
+    "{name} disconnected the Werft Notifications app from Slack on {when}. While there is no app, security notices show only in the console.",
   "shell.slackEnded.slack":
-    "The Werft app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
+    "The Werft Notifications app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
   "shell.slackEnded.open": "See Slack settings",
   "shell.slackEnded.close": "Close",
   "shell.deletionsReleased.one":
@@ -434,9 +434,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにログインサービスのアカウントを確認し、別の管理者に知らせてください。",
   "shell.ownerGiven.close": "閉じる",
   "shell.slackEnded.person":
-    "{when}に{name} さんが Slack から Werft アプリを解除しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
+    "{when}に{name} さんが Slack から Werft 通知アプリを解除しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
   "shell.slackEnded.slack":
-    "{when}に Slack の Werft アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
+    "{when}に Slack の Werft 通知アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
   "shell.slackEnded.open": "Slack 設定を見る",
   "shell.slackEnded.close": "閉じる",
   "shell.deletionsReleased.one":

@@ -119,7 +119,7 @@ const open = (
     },
     locale,
   );
-const section = async (name = "Werft 앱") =>
+const section = async (name = "Werft 알림") =>
   within(await screen.findByRole("region", { name }));
 const posts = (api: ReturnType<typeof renderAt>["api"], path: string) =>
   api.calls.filter((call) => call.method === "POST" && call.path === path);
@@ -176,7 +176,7 @@ describe("the Werft app in the Slack settings", () => {
     const user = await setupUser();
     const app = await section();
     const again = await app.findByRole("button", { name: "다시 만들기" });
-    const name = `Werft · ${me().workspace?.name}`;
+    const name = "Werft 알림";
     expect(app.getByText("확인 필요")).toBeTruthy();
     expect(
       app.getByText(
@@ -246,6 +246,39 @@ describe("the Werft app in the Slack settings", () => {
     expect(app.getByText("활성 5명 중 4명")).toBeTruthy();
     expect(app.getByText(/ · 보냄$/)).toBeTruthy();
     expect(app.queryByRole("button", { name: "Slack에 설치" })).toBeNull();
+  });
+
+  test("the name it has in Slack, and whose language it follows", async () => {
+    open({
+      ...CONNECTED,
+      app_name: "Werft 알림 · 한빛",
+      manifest_sync: { error: null, checked_at: AT },
+    });
+    const app = await section();
+    expect(await app.findByText("Werft 알림 · 한빛")).toBeTruthy();
+    expect(
+      app.getByText(
+        "Slack에서 보이는 이름은 프라이머리 오너의 화면 언어를 따릅니다.",
+      ),
+    ).toBeTruthy();
+    expect(
+      app.queryByText(/앱 이름을 확인하거나 바꾸지 못했습니다/),
+    ).toBeNull();
+  });
+
+  test.each([
+    ["config_token_inactive", /위에서 다시 등록하면 한 시간 안에/],
+    ["slack_refused", /Slack이 이름을 바꾸는 요청을 거절했습니다/],
+    ["no_answer", /Slack에서 답을 받지 못했습니다/],
+  ] as const)("a name left as it was says why: %s", async (error, said) => {
+    open({ ...CONNECTED, manifest_sync: { error, checked_at: AT } });
+    const app = await section();
+    expect(
+      await app.findByText("Slack에서 앱 이름을 확인하거나 바꾸지 못했습니다"),
+    ).toBeTruthy();
+    expect(app.getByText(said).textContent).toContain(
+      "그때까지 알림은 지금 이름으로 갑니다.",
+    );
   });
 
   test("a test goes out once, and its result is asked after until it is known", async () => {
@@ -340,7 +373,7 @@ describe("the Werft app in the Slack settings", () => {
       ["프라이머리 오너가 됨", "넘겨받은 사람", "콘솔 위 알림 띠"],
       ["프라이머리 오너를 넘김", "넘긴 사람", "콘솔 위 알림 띠, 감사 기록"],
       [
-        "다른 어드민이 Werft 앱을 해제하거나 삭제함",
+        "다른 어드민이 Werft 알림 앱을 해제하거나 삭제함",
         "프라이머리 오너",
         "콘솔 위 알림 띠, 감사 기록",
       ],
@@ -408,7 +441,7 @@ describe("the Werft app in the Slack settings", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByRole("region", { name: "Slack" });
-    for (const name of ["Werft 앱", "보내는 알림"]) {
+    for (const name of ["Werft 알림", "보내는 알림"]) {
       expect(screen.queryByRole("heading", { name })).toBeNull();
     }
     expect(screen.queryByRole("button", { name: "알림 연결 해제" })).toBeNull();
@@ -416,8 +449,8 @@ describe("the Werft app in the Slack settings", () => {
   });
 
   test.each([
-    ["en", "Werft app", "4 of 5 active", "Send me a test"],
-    ["ja", "Werft アプリ", "有効な5名のうち4名", "自分にテスト通知"],
+    ["en", "Werft Notifications", "4 of 5 active", "Send me a test"],
+    ["ja", "Werft 通知", "有効な5名のうち4名", "自分にテスト通知"],
   ] as const)("reads in %s", async (locale, name, reach, button) => {
     open(CONNECTED, {}, locale);
     const app = await section(name);
@@ -442,7 +475,9 @@ describe("back from Slack's approval", () => {
     const { api, history } = back("state=state1&code=abc", () =>
       json(200, { receipt_id: RECEIPT_ID }),
     );
-    expect(await screen.findByText(/^Werft 앱을 설치했습니다\./)).toBeTruthy();
+    expect(
+      await screen.findByText(/^Werft 알림 앱을 설치했습니다\./),
+    ).toBeTruthy();
     expect(history.location.pathname).toBe(SLACK);
     await waitFor(() =>
       expect(history.location.state.slackSystemInstalled).toBeUndefined(),

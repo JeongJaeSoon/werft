@@ -307,12 +307,12 @@ describe("the banners each login closes for itself", () => {
     [
       "the Slack app taken out by a person",
       ended("김도현"),
-      `${WHEN}에 김도현 님이 Slack에서 Werft 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+      `${WHEN}에 김도현 님이 Slack에서 Werft 알림 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
     ],
     [
       "the Slack app ended in Slack",
       ended(null),
-      `${WHEN}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+      `${WHEN}에 Slack의 Werft 알림 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
     ],
   ])("%s", async (_label, told, text) => {
     open(told as Partial<User>);
