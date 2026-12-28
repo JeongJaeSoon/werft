@@ -58,7 +58,7 @@ API 컨테이너에서 `api.github.com:443`과 `github.com:443`으로, egress pr
 
 ### GitHub Enterprise Server
 
-콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) 어드민이 RSA private key PEM을 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 `POST /v1/installation/settings/repositories/{id}/credential`을 부른다.
+콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) 어드민이 **설정 > 시스템 설정 > 설정 내보내기·가져오기**의 **할 일이 남은 것**에서 RSA private key PEM 파일을 넣는다.
 
 ```json
 {

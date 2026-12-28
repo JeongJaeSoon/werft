@@ -87,7 +87,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: for releases after `v0.6.21`, both the upgrade floor and the rollback floor are `v0.6.21` ([The release that puts the migrations into one file](#migration-기록을-파일-하나로-합친-릴리스)). For `v0.6.21` itself, both are `v0.6.20` ([Release where a session cut off before its save goes on](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스)). For `v0.6.20` itself, both are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.21`, both the upgrade floor and the rollback floor are `v0.6.21` ([The release that puts the migrations into one file](#migration-기록을-파일-하나로-합친-릴리스)). From `v0.6.20` or earlier, upgrade to `v0.6.21` first. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -101,7 +101,7 @@ SDK upgrades change the runtime version shipped in the worker image. New session
 
 ## Per-release tasks [#릴리스별-작업]
 
-For releases up through `v0.6.13`, follow the corresponding version sections in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md). Operator tasks for releases after `v0.6.13` follow below.
+Operator tasks for releases after `v0.6.21` follow below.
 
 <a id="프로필-제거의-롤백-하한" />
 <a id="프로필-제거-릴리스의-업그레이드-순서" />
@@ -394,747 +394,137 @@ Only an installation with a Compose file of its own has something to do: add `TR
 - **If you roll back to `v0.6.21`**, the earlier release sends to the address in the environment variables again, and includes the text when the stored `trace_content_mode` is `full` (the default). To keep the text from being sent, set `OTEL_TRACES_EXPORTER` to `none` before you roll back.
 
 <a id="v0620-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.20`
-
-**From `v0.6.19` or earlier, upgrade to `v0.6.20` first, and roll back from this release only to `v0.6.20`.** Before you roll back, read these sections in this order: [handed work](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스), [deleted agents](#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스) and [sessions that were cut off](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
-
+<a id="upgrading-past-v0620" />
 <a id="v0620-다음-판의-migration" />
-#### The migrations of this release
-
-There are 16, named by the time they were made, `20261226090833`–`20261226193414`. When you roll back to `v0.6.20`, leave the tables and columns as they are.
-
-- **They can take long on large tables.** Indexes are built on `slack_outbox`, `routine_runs` and `mcp_account_asks`. Writes are not blocked while an index is built. To check widened constraints, `slack_outbox`, `egress_denials`, `mcp_account_asks` and `session_unread_files` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
-- migrate fails when one statement runs longer than `300` seconds. Some migrations wait no longer than `30` seconds for a lock and fail past that. In either case, run it again.
-- **What is deleted** is [the unused tables and rows](#쓰지-않는-표와-행을-지우는-릴리스). No existing row is changed or filled. The rest add tables, columns and indexes, or change constraints and functions.
-- migrate stops if [Codex records](#남은-codex-기록을-먼저-지우는-릴리스) are left.
-
+<a id="the-migrations-of-this-release" />
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
-#### Release to delete leftover Codex records before
-
-From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate fails with `Codex rows are left` and how many there are.** The table and rows this release deletes are still there at that point. Other migrations of this release that ran first may stay applied, and you do not need to undo them. Delete the records and upgrade again, and the upgrade continues from where it stopped. Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
-
-```sql
-WITH codex AS (
-  SELECT id FROM agent_releases
-  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-)
-SELECT
-  (SELECT count(*) FROM codex) AS codex_releases,
-  (SELECT count(*) FROM agent_activation_events
-    WHERE release_id IN (SELECT id FROM codex)
-      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
-  (SELECT count(*) FROM agents
-    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
-  (SELECT count(*) FROM sessions
-    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
-  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
-    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
-    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
-    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
-    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
-    AS other_rows;
-```
-
-- **If every number is 0**, upgrade as usual.
-- **If `codex_releases` is not 0, and `sessions` and `other_rows` are 0**, take a [backup](/run-server/self-hosting/backup-and-restore) first, then run the SQL below in one go on the earlier release. Only the backup brings the deleted records back. Afterwards, check with the SQL above that every number is 0, and upgrade.
-
-```sql
-BEGIN;
-SET LOCAL werft.codex_purge = 'on';
-UPDATE agents SET active_release_id = NULL, activation_revision = -1
-  WHERE active_release_id IN (
-    SELECT id FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
-DELETE FROM agent_activation_events e USING agent_releases r
-  WHERE r.id IN (e.release_id, e.previous_release_id)
-    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
-DELETE FROM agent_releases
-  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
-COMMIT;
-```
-
-The agents counted in `active_agents` were on a Codex release, so they already do not run. After this SQL they have no published settings. To keep using one, pick a model connection in the console and publish it again. If another record points at a Codex release, the SQL stops with a foreign key error and deletes nothing.
-
-- **If `sessions` or `other_rows` is not 0**, the SQL above cannot delete the records. Only the api of `v0.6.4` through `v0.6.7` has the cleanup that also deletes such sessions. To run it again you would have to restore a backup from before `v0.6.4` and upgrade from there, and **everything written after that backup is lost.** You may also stay on `v0.6.20` and not upgrade.
-
+<a id="release-to-delete-leftover-codex-records-before" />
 <a id="쓰지-않는-표와-행을-지우는-릴리스" />
-#### Release that deletes an unused table and unused rows
-
-- It drops `workspace_egress_destinations`, the old table of allowed addresses. Nothing has used it since `v0.6.17`, and the addresses open now stay as they are.
-- It deletes the records that tied secret value names directly to agents (rows of `credential_bindings` whose `target` is `agent`). Nothing has read them since `v0.6.17`. Names tied to an agent's Slack app stay.
-- "Reuse the disk left from before" is gone from Session rules. Also on an installation that had it off, a session that comes back after a rest keeps using its work volume when it matches the last checkpoint.
-
-You can roll back to `v0.6.20`. That release neither reads nor writes the dropped table or the deleted rows.
-
+<a id="release-that-deletes-an-unused-table-and-unused-rows" />
 <a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
-#### Release where an agent hands work to another agent
-
-From this release, an agent can hand work to another agent in the same workspace and go on when the answer comes back ([hand work to another agent](/sessions/waiting-and-resume#handoffs)). There is no setting to turn on. Put api on the new release before web.
-
-You can roll back to `v0.6.20`. Check the following first.
-
-- **Sessions whose returned answers must stay hidden.** After a rollback, the answers that came back from handed work are visible to everyone who can see the session that handed it over, including people who cannot see the session that did the work.
-  - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
-  - A private channel's session, and one no person started, such as one an agent key or a routine started, cannot be changed. If the answers handed work brought back to such a session must stay hidden, do not roll back.
-- **Work that must not go on.** While you are rolled back, handed work does not go on, and the session that took it is visible only to the person who first asked. It goes on when you upgrade again. To keep it from going on, stop the session that handed it over before you roll back.
-
+<a id="release-where-an-agent-hands-work-to-another-agent" />
 <a id="삭제한-에이전트의-bot-token을-잠시-남기는-릴리스" />
-#### Release that keeps a deleted agent's bot token for a short time
-
-From this release, when you delete an agent that has routines turned on in Slack, its bot token is kept for up to 10 minutes and then deleted. It is used only to mark the cards of those routines as ended ([Data handling and storage](/integrations/slack-data)). `v0.6.20` does not delete a token that is left.
-
-- **If you deleted an agent on this release, keep this release's servers running for 10 minutes before you roll back.** If you stop the servers and then wait, the token is not deleted.
-- If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a row of `secret_values`, look up the row by the id in the output.
-
-```sql
-SELECT purpose FROM secret_values WHERE id = '<row id>';
-```
-
-If it is `slack_card_token`, do the following in order.
-
-1. Put every row back under the old key as the master key section says, and start api and slack with the old key.
-2. Upgrade to this release again and keep the servers running for 10 minutes.
-3. Roll back to `v0.6.20` and change the key again from the start.
-
+<a id="release-that-keeps-a-deleted-agents-bot-token-for-a-short-time" />
 <a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
-#### The release that puts development tools in the worker image
-
-The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.
-
-- **Check the disk before you upgrade.** The download grows from about 490 MB to about 750 MB, and the unpacked image from about 1.1 GB to about 1.9 GB. The earlier release's image stays alongside until you delete it. `conversation-runtime` uses the same image, so `upgrade` downloads it.
-- Once the image is downloaded, a session starts as fast as in the earlier release.
-- **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries). Only a new installation of Werft starts with it on.
-- In a Docker session, a program placed in `/tmp` still does not run. A package built from source can fail because of this ([Where fetched packages go, and `noexec` on `/tmp`](/run-server/self-hosting/build-images#package-directories)).
-- You can roll back to the earlier release. Before you do, read what to check in [the release where an agent hands work to another](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스). Sessions then lose these tools, and new agents are made with package downloads off again.
-- **If a session cannot start after a rollback, make the package folders left on its volume writable.** A worker that was killed, or that had too many folders to get through before it ended, can leave folders that nothing can be deleted from, and the earlier release's worker fails to start because it cannot remove them. Any other worker that ends normally makes them writable itself, so there is nothing to do. [Find the session's volume name](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기), run this once, and continue the stopped session with `start_fresh` in [recovery](/run-server/self-hosting/recover). The session's work files do not change, but the agent continues without the context of the earlier conversation.
-
-```sh
-docker run --rm --network none -v <volume>:/workspace alpine \
-  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
-```
-
+<a id="the-release-that-puts-development-tools-in-the-worker-image" />
 <a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
-#### Release where a session cut off before its save goes on
-
-From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
-
-- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
-- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
-- **Before you start the upgrade, look for sessions that could not be saved.** There are such sessions when `werft_sessions_unsaved` is above 0, and a session opened in Slack also has a notice in its thread. Push the work you want to keep, or let it be saved, first. Changes that were not saved may be lost when the worker is replaced.
-- A session that was never saved does not go on this way. Press **Start over** on the screen; the earlier conversation context is left out. A session that stopped before its first answer [goes on with the next message in a new context](/sessions/lifecycle#turn-states).
-- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
-- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
-- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
-
+<a id="release-where-a-session-cut-off-before-its-save-goes-on" />
 <a id="가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스" />
-#### Release that refuses a workflow run with a masked input
-
-From this release, the server computes the value that identifies a tool approval. A GitHub workflow run that asks a person for approval is refused, without posting a card, when the approval card would mask any of its input values ([tool calls a person approved](/integrations/github#approved-tool-calls)).
-
-- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Case does not matter, and names written like `api-key`, `apiKey` or `access-key` count too. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
-- **If your agents run workflows, check the input names of `workflow_dispatch` before you upgrade.** Rename such an input in the repository's workflow file, or have a person run that workflow on GitHub. Use the new name everywhere else that calls the workflow.
-- A blocked call is refused again with the same input. The agent is told which field was masked and that a person can run it on GitHub.
-- This change has no database migration, and you can roll back to `v0.6.20`.
-
+<a id="release-that-refuses-a-workflow-run-with-a-masked-input" />
 <a id="slack-기능과-api가-바뀌는-릴리스" />
-#### The release that changes Slack features and the API
-
-- **Upgrade the api before the web.** Reload consoles that were open.
-- **After the upgrade, approve each agent's Slack app again.** The new permissions are `files:read`, `files:write`, `reactions:read`, `commands`, `code_channels:manage`, and `search:read.public` for apps with Slack channel search on. A workspace admin or that agent's admin presses the Slack app approval action in the agent list of the web console. Until then only the new features are off.
-- **If you restrict outbound addresses, open port `443` of `files.slack.com` and `hooks.slack.com` for the api.**
-- **There is a breaking API change.** In `GET /v1/workspace/egress-accesses` and `GET /v1/agents/{id}/egress-accesses`, `first_allowed_at` becomes `first_on` and `last_at` becomes `last_on`, and the values are UTC dates (`YYYY-MM-DD`). Update programs that read them.
-
+<a id="the-release-that-changes-slack-features-and-the-api" />
 <a id="v0619-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.19`
-
-**From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Before you return to `v0.6.18` or earlier, revoke the new API keys. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
-
+<a id="upgrading-past-v0619" />
 <a id="v0619-다음-판의-migration" />
-#### The migrations of this release
-
-There are 40: 9 numbered `0726`–`0734`, and 31 named by the time they were made, `20261225140257`–`20261226050127`. From this release a new migration file is named `<time made>_<name>.sql`, and migrate applies every one the DB does not have.
-
-- **They can take long on large tables.** Indexes are built on `slack_outbox`, `receipts`, `inbound_events`, `slack_post_authors`, `conversation_judgments`, `agent_waits`, `conversation_follow_ups`, `worker_launches`. Writes are not blocked while an index is built. To check widened constraints, `conversation_judgments`, `slack_outbox`, `agent_waits`, `conversation_follow_ups`, `conversation_turn_channel_reads`, `executions`, `worker_launches` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
-- migrate fails when one statement runs longer than `300` seconds or a lock is not granted within `30` seconds. Run it again.
-- **What is deleted** is [the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스). **Existing rows are changed or filled** in these places: agent budgets with no cost get 0, and the tables of team periods are made from the records of responsible team changes. The first-day mark left on agents that already answer when called is cleared. The rest add tables, columns, indexes and functions, or change constraints.
-
+<a id="the-migrations-of-this-release-1" />
 <a id="사용자-변수의-표와-열을-지우는-릴리스" />
-#### The release that drops the user variable tables and column
-
-The migration `drop_user_variable_structure` drops the two empty tables of the retired user variables and the column that kept variable names and version numbers on sessions. It also deletes the daily tool call totals that were added up per API key. No screen or API has read those rows since `v0.6.16`, and the overall and per-person totals stay. This cannot be undone. Audit records and conversations are not deleted.
-
-- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** Those releases read the dropped column with every session. migrate neither warns about this nor stops. No data is lost.
-- **With every old server taken down, you can upgrade directly from `v0.6.15` through `v0.6.18`.** Skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run `upgrade` once with the final release. An `upgrade` that changes the worker image stops the old `api`, `slack`, `scheduler`, `reconciler` and session workers before it runs migrate. The old egress proxy and response servers are replaced after that, so issue new API keys only once `upgrade` is done.
-- **If you already upgraded directly**, take down the old servers that are left and finish the move to the new release. If `upgrade` stopped partway, run it again with the same release file.
-- To return to a release before `v0.6.19`, restore the database from the backup taken before the upgrade.
-- migrate locks `sessions`, `agents` and `workspaces`. While it waits for a lock (30 seconds at most each time), new reads and writes of these tables can wait behind it. If it does not get a lock within 30 seconds, migrate fails. Run it again and it drops what is left.
-
+<a id="the-release-that-drops-the-user-variable-tables-and-column" />
 <a id="세션-규칙으로-옮긴-일곱-env를-버리는-릴리스" />
-#### Release that drops the seven envs moved to Session rules
-
-From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC` and `SLACK_ROLE_TASK_REPLY_WAIT_SEC`. The console's Session rules have set the seven values since `v0.6.15`.
-
-- **From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.** The migrate of `v0.6.15` carries the old values in. If you upgrade straight to this release and the installation has a model connection, migrate stops with `Upgrade to v0.6.15 first`. Without a model connection it does not stop, and the seven run on their defaults.
-- `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS` are carried in up to this release: once, when the console has no saved value. From the next release they are not.
-- A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
-- If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.19`: that release uses the saved value.
-
+<a id="release-that-drops-the-seven-envs-moved-to-session-rules" />
 <a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
-#### Release that renames agent settings in the API and sizes the api's DB connections
-
-- **Reload open console tabs after you upgrade or roll back.** An earlier api answers `400` when the new console publishes, reverts or previews an agent. If you serve the console separately from the api, upgrade the api first, and roll the console back first.
-- **Change programs that call the API.** A program that creates sessions sends `agent_id`. Responses carry the earlier names beside the new ones in this release only. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
-- `GET` and `PUT /v1/teams/{team_id}/budget-limit` are gone. Budgets are set per agent ([Agent monthly budget](/usage-and-limits)).
-- With `max_connections` above 100, the api may open more DB connections than before under load. If another app uses the same DB server, check the [formula for the api pool](/run-server/self-hosting/reference/database) first.
-- The migration `budget_limits_agent_cost` writes 0 into agent budgets that had no cost and keeps them from being empty again. Earlier releases read an empty budget as 0, so no running agent changes.
-- You can roll back to `v0.6.19`. Before you do, put programs that read only the new names back on the earlier ones.
-
+<a id="release-that-renames-agent-settings-in-the-api-and-sizes-the-apis-db-connections" />
 <a id="외부-접속-추적-번호의-모양이-바뀌는-릴리스" />
-#### The release that changes the shape of the egress trace ID
-
-Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.16` or earlier, an attempt that starts while the api is on the new release and the egress proxy is still on the old one does not get the addresses the workspace allows. They open again from the session's next attempt. To avoid this, upgrade to `v0.6.19` first.
-
+<a id="the-release-that-changes-the-shape-of-the-egress-trace-id" />
 <a id="새-api-키가-werft_로-시작하는-릴리스" />
-#### The release whose new API keys start with `werft_`
-
-A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
-
-- From `v0.6.18` or earlier, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
-- Before you return to `v0.6.18` or earlier, revoke the new keys.
-- If a log filter or a secret scanner looks for `csp_`, add `werft_`.
-
+<a id="the-release-whose-new-api-keys-start-with-werft_" />
 <a id="브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스" />
-#### The release that leaves protecting branches to GitHub's rules
-
-The server of `v0.6.19` refused the default branch, the branch set for the repository, tags, branch deletions and forced pushes. From this release it no longer does, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens pushes to the default branch, tags, branch deletions and forced pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** Tags and deployment environments are protected by GitHub's rules too. The server still checks [four things](/integrations/github#git-push).
-
-- **`git push` and `gh` work in the GitHub App's name in direct messages and "Only me" sessions too.** Earlier releases allowed it in shared sessions only. Who asked and what was pushed is shown only to people who can see that session.
-- In a session whose permission mode is `default`, the usual forms of a forced push and of a push that deletes a branch or tag ask a person first. Not every form is caught, so protect branches with GitHub's rules. In a session whose mode is `auto`, Claude Code's own rules decide.
-- An uploaded skill goes through the same checker as a push.
-- The set limits on the size of a push and on its number of branches are gone. A push is held in the api container's new volume, `push-scratch`, where all pushes together take up to `8` GiB. Check that the host's disk has that much room. It is not held in memory.
-
+<a id="the-release-that-leaves-protecting-branches-to-githubs-rules" />
 <a id="push-요청이-없어지는-릴리스" />
-#### The release that removes push requests
-
-An agent now pushes with `git push` inside the session and opens the PR with a built-in tool. Push requests, which the server pushed after a turn ended, and PRs scheduled to open after such a push are gone.
-
-- **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. What was left shows in the console and on its Slack card as not pushed because of the update, and the agent pushes it again when someone carries the conversation on. An approval given earlier does not carry over. For one that was on its way to GitHub during the upgrade, the server reads GitHub to see whether it arrived, and records it as unknown when it cannot tell.
-- **Seven built-in tools are gone.** Change saved instructions and skills that name them. When a session started on an earlier release calls one, the answer says what to use instead.
-
-| Removed tool | Use instead |
-| --- | --- |
-| `request_push`, `get_push_request` | `git push` |
-| `get_pull_request`, `get_ci_status`, `get_workflow_run` | `gh api` (read only) |
-| `close_pull_request`, `reopen_pull_request` | `state` of `update_pull_request` |
-
-- **The API paths under `/v1/sessions/{id}/push-requests` are gone.** Read the push records with `GET /v1/sessions/{id}/pushes`, and open and change PRs under `/v1/sessions/{id}/pull-requests`. Change scripts that call the old paths before you upgrade ([API guide](/reference/api-guide)).
-
+<a id="the-release-that-removes-push-requests" />
 <a id="올리는-순서와-되돌리기" />
-#### Order and rollback
-
-Follow the [order](#2-control-host--egress-proxy--worker-순서) above: the api before the egress proxy and the worker. Until the api runs the new version, an egress proxy and a worker behave as in the earlier release. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot read a session's list of pushes. Even while an old and a new api run side by side, the same push request is not pushed twice.
-
-The migration of this change is `20261225231808_session_pushes`. It creates the table of push records, adds one column each to `agent_pushed_branches` and `agent_waits`, and widens the checks on `agent_waits`. Nothing is deleted, and the earlier release's push request tables stay.
-
-This change can be rolled back to `v0.6.19`, and there is nothing to delete when you do. If any conversation is hidden, read [the section below](#대화를-숨기고-삭제하는-릴리스) first. The following changes.
-
-- The default branch, tags, deletions and forced pushes are refused again, and so is `git push` in a private session.
-- A push request that ended in this release does not come back. Ask the agent again if you still need it.
-- A session that finished a turn in this release may go on as a new conversation, without the earlier one. The files of its workspace stay.
-- A session waiting for the CI of a commit with no PR may never be woken. Carry the conversation on to have the agent check again.
-
+<a id="order-and-rollback" />
 <a id="대화를-숨기고-삭제하는-릴리스" />
-#### The release that hides and deletes conversations
-
-From this release, an admin hides a conversation in the console and the primary owner deletes a hidden one ([what hiding and deleting do](/run-server/self-hosting/reference/storage#숨기면)). Earlier releases do not know that a conversation is hidden. **Do not roll back while any conversation is hidden or being deleted.**
-
-The primary owner sees whether there are hidden conversations and scheduled deletions in the console, under **Sessions > Hidden conversations**. A conversation being deleted shows as **Deleting**. Another admin's list leaves out some of the conversations that admin cannot see.
-
-If you have to roll back anyway, know this first.
-
-| | While rolled back | After you upgrade again |
-| --- | --- | --- |
-| Hidden conversation | Everyone who could see it sees it again, in the list and in full, and the agent answers in its thread again | Hidden again |
-| Scheduled deletion | The conversation shows again. It is not deleted when its time passes, and there is no screen to cancel it on | Hidden again. If its time has passed, the deletion starts at once and cannot be cancelled |
-| Deleted conversation | Its content does not come back. The agent answers a new message in its thread | The thread is closed again |
-
-- Cancel the deletions you want to cancel before you roll back.
-- Restoring the DB or restarting the DB server can release a scheduled deletion. The primary owner is told when it does; schedule it again.
-- A session opened in one of these threads while rolled back still shows after you upgrade again. In a hidden thread, restore the conversation and hide it again to hide that session with it. In a deleted thread, hide and delete it like any other conversation; it is never deleted by itself, and the record of the earlier deletion stays separate.
-
+<a id="the-release-that-hides-and-deletes-conversations" />
 <a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
-#### Release that cuts what is not picked when the responsible team changes
-
-From this release, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. For all the rules, see [When the responsible team changes](/agents/permissions#change-team). The upgrade itself changes the following at once.
-
-- **Who sees past sessions shared with the responsible team.** A session belongs to the team that was responsible when it was shared. On an agent whose team changed before, the present team no longer sees the former team's sessions, and the former team sees them again. The team of that time comes from the records of the change. With no record it is the present team, and a session from when the agent had no responsible team goes to the first team given it afterwards. If the team of that time was deleted, only whoever started the session sees it.
-- **The team past usage and cost count for.** In the same way, the team of that time. The cost of a session that went on after the responsible team changed is split between the two teams. The monthly budget and this month's spending do not change.
-- **A routine's figures for this month, and the records of refused and reached addresses.** On an agent whose responsible team changed before, they show only what came after the present team took it. A workspace admin still sees every record of refused and reached addresses.
-- **Routines made before the responsible team changed.** One that is on keeps running. Only the agent's present administrators can turn a paused one on again; whoever made it can pause and delete it.
-- **API keys of an agent whose responsible team changed before.** The upgrade revokes none. If the agent has keys made before the change, the list to check on its **Access** tab shows how many. Open it there and revoke the ones you will not use, or press **Keep using** to leave the rest as they are. The line stays until one of the two is done.
-
-Change a responsible team only after every api is on the new release and you have reloaded the console. `PUT /v1/agents/{id}/managing-team` without `keep` cuts everything, and a console tab opened before the upgrade does not send it. An api on an earlier release refuses a request that has `keep` with `400`.
-
-The migration `agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams`, `routines` and `egress_allow_requests`. Past that it fails without changing anything; run it again.
-
-Before rolling back to an earlier release, change the reason on the routines this rule paused to one that release knows. Otherwise it cannot read that agent's routines. While you are rolled back, the rules of this release do not apply. Changes of the responsible team are still recorded in the meantime and carry on when you upgrade again.
-
-```sql
-UPDATE routines SET paused_reason = 'person'
-WHERE paused_reason = 'managing_team_changed';
-```
-
+<a id="release-that-cuts-what-is-not-picked-when-the-responsible-team-changes" />
 <a id="로그인-방법이-확인됐는지-보는-릴리스" />
-#### The release that looks at whether a sign-in method is confirmed
-
-Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role or delete a hidden conversation in the console with it.
-
-- **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
-- If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
-- After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
-- When a sign-in method is connected or disconnected, the band in the console shows those of the last 14 days. With the Werft app installed and a Slack account linked, a Slack DM is sent too, and right after the upgrade the person may get one for those of the last 7 days.
-
+<a id="the-release-that-looks-at-whether-a-sign-in-method-is-confirmed" />
 <a id="모든-에이전트가-부르면-답하는-릴리스" />
-#### The release in which every agent answers when called
-
-On an installation with a response server, every agent answers when called after the upgrade, and the only choice is the "Suggest first" switch. An agent that was "Off" or "Listen quietly" is moved with suggesting first off, and the move is kept in the audit log. An installation with no response server is not moved.
-
-- For an agent that should not answer, turn off the switch on its channel row or turn the agent off.
-- To remove the response server, remove it first, then about 3 minutes 20 seconds later lower the agents through the API ([an install that removed its response server](/integrations/slack-use#no-response-server)).
-- After a rollback, the moved agents still answer when called. A new agent that was in its first day can suggest first at once, so if you do not want that, turn off its "Suggest first" before you roll back.
-- The server commands `budget-unknown` and `slack-app` are gone. Remove scripts that call them. A model call of unknown cost is settled at the held amount after a day, and a workspace admin makes an interrupted Slack app again in the console.
-
+<a id="the-release-in-which-every-agent-answers-when-called" />
 <a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
-#### The release that refuses more secret env file names
-
-The secret env files refused by name now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
-
-- A push is refused when a new commit adds or changes a file of such a name, also when it only moves one that was there or changes its permissions. A file that was in the repository before and is left alone does not stop a push. When such a file has to go in, a person pushes it ([secret check](/integrations/github#secret-check)).
-- In a repository where an agent needs to see such a file, keep a sample without the values (`.env.example`). Samples are not refused.
-- After a rollback only the earlier release's names are refused. A rollback needs no other step.
-
+<a id="the-release-that-refuses-more-secret-env-file-names" />
 <a id="v0618-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.18`
-
+<a id="upgrading-past-v0618" />
 <a id="세션-안의-git-push가-열리는-릴리스" />
-#### The release that opens `git push` inside sessions
-
-Earlier releases refused every `git push` inside a session. From this release, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Only agents whose pushes are blocked are still refused. A push does not ask a person: it passes the server's checks and goes out in the GitHub App's name ([`git push` inside a session](/integrations/github#git-push)).
-
-- **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** The server refuses the default branch, the branch set for the repository, tags, branch deletions, and pushes that would drop commits of the remote. It does not block branches of any other name, such as `release/*`.
-- To block pushes, turn the repository off in the agent's **GitHub** tab or use GitHub's repository rules.
-- If a firewall narrows where the egress proxy may connect, open `api.github.com:443`. Otherwise `gh` in shared sessions cannot reach GitHub.
-
+<a id="the-release-that-opens-git-push-inside-sessions" />
 <a id="api를-먼저-올리고-migration을-확인하는-릴리스" />
-#### The release that puts api first and has migrations to check
-
-Follow the [order](#2-control-host--egress-proxy--worker-순서) above. In another order, the following does not work in the meantime.
-
-| First | Then | If the second goes first |
-| --- | --- | --- |
-| api | Console | The workspace name, the sign-in rule "Invited people only", and an MCP server's tool access, sign-in methods and connection levels cannot be saved, and the Slack app approvals screen does not open |
-| api | Egress proxy | `git push` inside a session is refused, and how a request to an API connection ended is not recorded |
-| api | worker | `git push` inside a session is refused |
-
-The console is in the same image as the api, so they change together. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot save the MCP server settings above. If a script saves them over the API, change it to also send the values it last read in the fields that start with `expected_` ([workspace MCP servers](/agents/permissions#workspace-mcp-servers)). If you serve the console separately, upgrade the api first.
-
-- **slack, scheduler and reconciler are unhealthy until the new api is up.** They wait for it to carry out the recorded deletions again, and start on their own once it has. If they stay unhealthy, look at the api log first ([Content deleted after the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
-- After the upgrade, Slack messages that were held up may go out all at once.
-
-The migrations only add tables, columns and indexes and widen checks. Nothing is deleted.
-
-| Migration | What it does |
-| --- | --- |
-| `0717_github_webhook_deliveries` | Two tables for the GitHub webhooks received |
-| `0718_api_connection_refusals` | A column for why a request to an API connection was refused, and an index on `egress_requests` |
-| `0719_model_call_days` | Four tables that add up model calls by day, and an index on `model_calls` |
-| `0720_egress_request_identity` | A column for whose name a request to GitHub went out in |
-| `0721_push_request_pr_ended_at` | A column for when a PR ended |
-| `0722_agent_pushed_branches` | A table for the branches agents pushed |
-| `0723_slack_app_approvals` | Columns for who approved a Slack app and when |
-| `0724_deletion_replay` | A table for the deletions carried out again |
-| `0725_judgment_unread_replies` | A column that counts the judgment model's answers that could not be read, and two checks on `conversation_judgments` widened to accept the record of a reply answered even so |
-
-- **`0718` and `0719` can take long on large tables.** They build an index on `egress_requests` and on `model_calls`. Writes are not blocked while they do. How long it takes has not been measured. migrate gives one statement up to 300 seconds, and past that it fails at that migration. The two tables have been filling since `v0.6.17` and `v0.6.18` respectively, so look at their row counts before you upgrade, and if there are many, upgrade when you have time to spare.
-- **`0725` reads all of `conversation_judgments` twice.** It confirms that the rows already there pass the widened checks. Writes are not blocked while it reads, and no row is rewritten. This can also take long if the table is large, and how long has not been measured. The same limit of 300 seconds applies. It waits up to 30 seconds for the lock it needs at the moment a check changes, and past that it fails.
-- If it stops partway, run migrate again. Migrations that finished are skipped, and an index left half built is built again from the start.
-
-You can roll back to `v0.6.18`, and there is nothing to delete when you do. `git push` inside a session is then refused again. A PR scheduled with a named base branch that has not been opened yet will not open, so ask the agent for it again. Once an agent has read another channel, do not roll back to an image older than `v0.6.18`.
-
+<a id="the-release-that-puts-api-first-and-has-migrations-to-check" />
 <a id="턴-시간이-60분으로-고정되는-릴리스" />
-#### Release that fixes the turn time at 60 minutes
-
-From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
-
-- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
-- The saved value is not deleted. If you roll back to the previous release, it is used again.
-- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
-
+<a id="release-that-fixes-the-turn-time-at-60-minutes" />
 <a id="서버-컨테이너의-권한을-줄이고-응답-서버의-공용-토큰을-없애는-릴리스" />
-#### The release that narrows the server containers and drops the response server's shared token
-
-With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. This change has no migration.
-
-Whichever files you use, if you run the response server on `v0.6.15` or earlier, go through `v0.6.16` or later first. The response server of `v0.6.15` and earlier does not know enrolment, so upgrading straight to this release leaves mentions and direct messages unanswered until the response server is on its new image.
-
-- **An installation that runs the response server needs the enrolment volume.** The api and the response server no longer read `CONVERSATION_RUNTIME_TOKEN` and `CONVERSATION_RUNTIME_TOKEN_PREVIOUS`. If yours ran on that value alone, mount the [enrolment volume](#대화-런타임이-등록으로-bearer를-받는-릴리스) before you upgrade. Without it the response server ends with an error saying it has nowhere to enrol, and mentions and direct messages get no answer. A value left in the settings is ignored. The repository's compose files do not pass it to a container; if a file of your own does, the startup log names it once.
-- **Nothing can be written to the image's app folder.** Change a script that wrote there to write to `/tmp`.
-- **Put the same limits in your own file.** Give each service of the control-host image `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]` and a `/tmp` tmpfs (`uid=1000,gid=1000`), of 1536 MiB for the `api` and 256 MiB for the others. Without them the services still run, but without the limits.
-- **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
-- There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
-
+<a id="the-release-that-narrows-the-server-containers-and-drops-the-response-servers-shared-token" />
 <a id="감사-기록의-사본을-만들-수-있는-릴리스" />
-#### The release that can keep a copy of the audit log
-
-The [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) is off by default, and nothing changes until it is turned on. There is no value to enter. Only an installation with a compose file of its own that wants the copy adds the following. Turned on without it, the copy stays stopped with "The reconciler has no export key", and everything else runs as before.
-
-- Make a volume `audit-export-key` and mount it at `/run/werft/audit-export`, writable in migrate and read-only in the reconciler. Mount it in no other service.
-- End the migrate command with `bun run packages/db/src/sessions/audit-export-key.ts --create`.
-
-Do not back this volume up. If it is lost, migrate makes a new key and aligns the database.
-
+<a id="the-release-that-can-keep-a-copy-of-the-audit-log" />
 <a id="v0617-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.17`
-
+<a id="upgrading-past-v0617" />
 <a id="사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스" />
-#### Release to check for "Only me" sessions no person started
-
-From this release, only the person who started an "Only me" session answers its requests. A session an agent key or a routine started has no such person, so nobody can answer. Connect to the database to find these sessions. The query only reads, and you can run it before or after the upgrade.
-
-```sql
-SELECT s.id, s.admission_state, s.revision, s.created_at
-FROM sessions s
-JOIN session_shares sh ON sh.session_id = s.id
-WHERE sh.scope = 'private' AND s.created_by_user_id IS NULL
-ORDER BY s.created_at DESC;
-```
-
-- New requests are refused at once, and requests that were already open expire when their time is up. The session stays paused after that, without holding an execution slot.
-- "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
-- To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
-
+<a id="release-to-check-for-only-me-sessions-no-person-started" />
 <a id="작업에-전해진-글의-글쓴이를-남기는-릴리스" />
-#### Release that keeps the writers of messages work is given
-
-From this release, the writer of each Slack message a turn is given is kept. Running the command in [Write the cut-off turn retry time](#4-끊긴-턴-재시도-시각-적기) after the upgrade also writes the time from which every writer is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running the command again leaves the time first written. Add `--after-older-release` to write it anew only when you went back to a release that kept no writers and upgraded again.
-
+<a id="release-that-keeps-the-writers-of-messages-work-is-given" />
 <a id="세션-인수가-없어지는-릴리스" />
-#### Release that removes session takeover
-
-- Session takeover (`POST /v1/sessions/{id}/takeover`) is gone. Nobody carries on the frozen session of a person who left; an admin ends it and closes its open pull requests without opening its content. Change any script that calls takeover.
-- `GET /v1/takeovers` is now `GET /v1/admin/frozen-sessions`.
-- A new message to a frozen session gets `403 FORBIDDEN` (`details.reason_code: requester_inactive`).
-- In a console tab opened before the upgrade, the takeover dialog fails. Reload the tab.
-- This change has no database migration and deletes nothing from the database.
-
+<a id="release-that-removes-session-takeover" />
 <a id="v0616-다음-판으로-올릴-때" />
 <a id="api를-먼저-올리고-서버-명령을-확인하는-릴리스" />
-#### Release that puts api first and removes server commands
-
-- Upgrade api before web, the slack role, the conversation runtime and the workers.
-- The server commands for work the console and the API can do are gone. A script that calls one now exits with a non-zero code, so change it before upgrading. The [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md#v0618) lists what to use instead.
-- Model call records (`model_calls`) start to accumulate. Each takes about 800 bytes and they have no retention period, so check the free disk space of PostgreSQL.
-- Once an agent has read another channel even once (in a conversation or a look-around), do not go back to an earlier image.
-
-### Upgrading past `v0.6.16`
-
+<a id="release-that-puts-api-first-and-removes-server-commands" />
+<a id="upgrading-past-v0616" />
 <a id="게스트가-에이전트를-쓸-수-없는-릴리스" />
-#### The release where guests cannot use agents
-
-From this release, Slack guests cannot call or answer agents. Tell teams that work with guests before you upgrade ([guest use](/integrations/slack#guest-use)).
-
-Upgrade the api before the web. If the web changes first, the "costliest sessions" and seat-time cards on the usage page report that they could not load until the api is upgraded.
-
+<a id="the-release-where-guests-cannot-use-agents" />
 <a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
-#### The release that stops agents with no budget
-
-From this release every agent has a monthly budget in US dollars, and it is $0 until someone sets it. **An agent with no monthly cost budget does not run for anyone after the upgrade.** Monthly token budgets are gone, so an agent that has only a token budget stops too ([Agent monthly budget](/usage-and-limits)).
-
-1. Before you upgrade, check which agents will stop. The command below exists only in the `v0.6.17` control-host image, so keep this tag even when you upgrade straight to a newer release. It only reads the current database and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
-2. For each agent you want to keep, enter an amount in **Settings** › **Monthly cost budget (USD)**. Amounts set in the previous release carry over.
-3. Upgrade. If you missed an agent, find it with the **Budget** filter in the agent list and set its budget. It runs right away.
-
-For a Compose installation:
-
-```bash
-export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
-docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
-  ghcr.io/jeongjaesoon/werft-control-host:v0.6.17 \
-  bun run apps/control-host/src/cli/agents-without-budget.ts
-unset DATABASE_URL
-```
-
-For a Kubernetes installation, apply the Job below, read the result with `kubectl -n werft logs job/agents-without-budget`, then delete the Job. Set `secretKeyRef.name` to `secrets.name` from your chart values (`werft` by default).
-
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: agents-without-budget
-  namespace: werft
-spec:
-  backoffLimit: 0
-  template:
-    spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: agents-without-budget
-          image: ghcr.io/jeongjaesoon/werft-control-host:v0.6.17
-          args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: werft
-                  key: APP_DATABASE_URL
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-```
-
-After the upgrade, calls on `billing: none` connections also come out of the budget, converted at the model's price. Allow for this when you set a budget for an agent that relies on a subscription or an in-house model. Earlier calls are not converted.
-
-If you roll back, the previous release reads a $0 budget and converted costs by its own rules. **An agent that is at $0 because nobody ever set its budget has no limit on the calls people make in the previous release**, so set an amount before you roll back. In a month that already has converted costs, it counts them as budget used.
-
+<a id="the-release-that-stops-agents-with-no-budget" />
 <a id="권한-판정이-달라지는-릴리스" />
-#### Release that changes permission decisions
-
-The `v0.6.16` migration `0676_workspace_permissions` added the table for roles, permission groups and assignments. Existing members, teams and limits do not change, and a workspace with no saved assignments is judged by base roles. On top of that, this release changes these decisions.
-
-- **Usage.** An agent's usage is for its responsible team, its admins and workspace admins. After the responsible team changes, the new team sees past usage too. Usage by person is for workspace admins only.
-- **Running turns.** A turn stops when the person or key that requested it could no longer send that input. This covers a revoked or expired API key, an ended session share, lost use of the agent and a disconnected Slack account.
-- **Deleted agents.** Their sessions can no longer be given work, and a running turn stops. Writing to GitHub from them is refused too. Their title and sharing can still change.
-- **Primary owner.** Assigned denials do not apply to them.
-
-Upgrade in this order.
-
-1. When upgrading from `v0.6.16`, open **Roles and permissions** in the console and save the current permission document with **Export**.
-2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
-3. In **Access by member**, check the results for a few admins and members.
-4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
-
+<a id="release-that-changes-permission-decisions" />
 <a id="단일-서버-설치에서-응답-서버가-기본으로-켜지는-릴리스" />
-#### Release that turns the response server on by default on a single server
-
-From `v0.6.17`, an installation run with `scripts/test-ops.sh` has the response server (`conversation-runtime`) on by default. An installation that never turned it on gets it at the next `upgrade` or `start`, and each container uses `2560m` more memory. There is nothing to add to the env file.
-
-- To upgrade without it, add `--no-conversation-runtime` to `upgrade`. If you have already upgraded, turn it off with `start --no-conversation-runtime`. Later `upgrade` and `start` runs keep the choice.
-- Before you turn it off, set agents that are `on` or `shadow` to **Off** ([how to find them](/run-server/self-hosting/upgrade-kubernetes#대화-런타임이-기본으로-켜지는-릴리스)). Without a response server, mentions and direct messages get no answer, and the person who called is told so after about 2 minutes.
-- To turn it back on, use `start --conversation-runtime`.
-
-Compose files you run yourself do not change. They have a response server only when you add `infra/compose.conversation-runtime.yml`.
-
+<a id="release-that-turns-the-response-server-on-by-default-on-a-single-server" />
 <a id="v0615-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.15`
-
+<a id="upgrading-past-v0615" />
 <a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
-#### The release that stops passing the old egress env variables
-
-From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`. A value left in the env is ignored, with no warning. The release's compose file and chart no longer pass either name, and the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` are gone. If you still keep them in the env, check the allowed addresses in the console under [Network access](/agents/network-access), add what is missing, then remove them from the env and the values. An upgrade that skips `v0.6.15` never carried the private list, and one that comes straight from before `v0.6.13` never carried the public list either. There is no migration.
-
+<a id="the-release-that-stops-passing-the-old-egress-env-variables" />
 <a id="사용자-변수-값을-지우는-릴리스" />
-#### The release that deletes user variable values
-
-This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
-
-The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay until [the release after `v0.6.19`](#사용자-변수의-표와-열을-지우는-릴리스) deletes them. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
-
+<a id="the-release-that-deletes-user-variable-values" />
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
-#### The release that removes the LiteLLM price snapshot
-
-This release removes the LiteLLM price snapshot that releases carried. A model absent from the price tables (the Claude and OpenAI price tables, the length-tier price table and the route price table) and without operator rates is refused before the call on a public endpoint, and costs nothing (`priced_by=unmetered`) on a private network. There is no migration.
-
-- **Upgrade through `v0.6.15`.** Its migrate carries the snapshot's rates into operator rates. Upgrading without it makes this release's migrate stop with `Upgrade to v0.6.15 first: …` before it touches the schema. An install whose only model connection is the achievement judge connection, or that has no model connection, does not stop. If it stops, apply `v0.6.15`, then this release.
-- **Route names are looked up as they come.** Earlier releases retried a routed name such as `azure/gpt-5.5` without what is before the first `/` when the price tables did not know it. From this release only `anthropic/` and `openai/` are taken off; any other route has a price only when the length-tier or route price table has a row for that route name. The judge model is looked up by its exact name too.
-- **Models to enter rates for before upgrading.** The route names whose rates could not be confirmed on an official price page are in the table in [AI models](/run-server/self-hosting/model-connections#모델별-과금-설정하기). For those models, and for any model that showed "Not carried (length tiers)" in the `v0.6.15` console and is not in this release's price tables, enter rates in the console's **Cost per model**. Otherwise calls on a public endpoint are refused, and calls on a private network cost nothing with no warning.
-- `model_billing[]` in the API no longer sends `not_carried`, and `basis` no longer returns `litellm`. Ledger and metric rows already recorded with `priced_by=litellm` stay as they are.
-- Rolling back needs no cleanup. `v0.6.15` charges from the snapshot again.
-
+<a id="the-release-that-removes-the-litellm-price-snapshot" />
 <a id="v0615로-올릴-때" />
-### Upgrading to `v0.6.15`
-
+<a id="upgrading-to-v0615" />
 <a id="대화-런타임이-등록으로-bearer를-받는-릴리스" />
-#### The release where the response server gets its bearer by enrolling
-
-From this release the response server enrols with the api as it starts and gets a bearer of its own. `CONVERSATION_RUNTIME_TOKEN` stays on the api and the runtime in this release and is removed in the next. An installation that does not run the response server sees no change.
-
-- **Upgrade the api before the runtime.** Against an older api that does not know enrolment, the runtime runs on `CONVERSATION_RUNTIME_TOKEN` and writes one warning line.
-- **With `infra/compose.conversation-runtime.yml` there is nothing to do.** That file creates the memory volume `conversation-runtime-enroll` and mounts it on the api at `/run/werft-conversation-runtime` and on the runtime at the same path, read-only. In a compose file of your own, mount the same volume (`type: tmpfs`, `o: uid=1000,gid=1000,mode=0700`) on these two services only, and give the runtime `depends_on: api: condition: service_healthy`. Any other service that mounts it could enrol as the runtime.
-- Without the volume the api opens no enrolment socket and the runtime runs on `CONVERSATION_RUNTIME_TOKEN`.
-- There is nothing to delete when rolling back. The earlier release does not know enrolment and runs on `CONVERSATION_RUNTIME_TOKEN`.
-
+<a id="the-release-where-the-response-server-gets-its-bearer-by-enrolling" />
 <a id="작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스" />
-#### The release that removes the workspace of a session its worker left 24 hours ago
-
-From this release the scheduler removes the workspace (a Docker volume; a PVC on Kubernetes) of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new workspace (files `.gitignore` leaves out are installed again). Only a session whose checkpoint covers its last turn and never failed a restore loses its workspace, and the 24 hours are not a setting. Upgrading and rolling back need nothing done, and there is no migration.
-
+<a id="the-release-that-removes-the-workspace-of-a-session-its-worker-left-24-hours-ago" />
 <a id="스냅샷-단가를-운영자-단가로-옮겨-적는-릴리스" />
-#### The release that carries the snapshot's rates into operator rates
-
-This release's migrate copies, once, the LiteLLM snapshot's rates into operator rates for each connection model the snapshot priced. The next release drops the snapshot, so a carried model keeps being charged at the same rates. There is no migration.
-
-- **Which models.** A connection's allowed models that no admin has set and that the snapshot prices (`model_billing[].basis` is `litellm` in the API). When calls asked for an alias the snapshot does not know and the answer named a model it does, the asked-for name (when the connection lists it) takes the dearest part of those answers' rates. Disabled connections are carried too. A connection whose definition says `billing: none`, the achievement judge connection, a model an admin already set, and a model the Claude or OpenAI price tables or the length-tier price table know by that exact name are left as they are. A name with a prefix, such as `azure/claude-…`, is not a name those tables know: when the snapshot has a row for that exact name, its rates are carried.
-- A carried model's basis becomes `admin` with no person set, and its stored entry gets the snapshot's `price_version` as `carried_from`. Each connection gets a `set_connection_model_billing` receipt with `by: price_snapshot_carry`. Calls after it are recorded `priced_by=admin`, `price_version=admin@<when carried>`, at the same amount. A snapshot rate with more than 6 decimal places is rounded up to 6.
-- **A model whose rates change with the prompt length is not carried.** Operator rates have no length tiers. From this release, Werft's length-tier price table charges each route, such as a Bedrock region, an Azure data zone or a reseller, the tier rates read from that route's official price page (basis `table`). A route whose confirmed rates differ from the snapshot is charged the confirmed ones, so its amounts change (for example, `us.openai.gpt-5.6-sol` output goes from 22 to 33 USD per million tokens). A route whose tier rates, or the token count where a tier starts, the official pages did not confirm is still charged by the snapshot's tiers during this release. Its row in the console's **Cost per model** shows "Not carried (length tiers)", and in the API it has `not_carried: "prompt_tiers"` in `model_billing[]`. Enter its rates in that row's rate fields before upgrading to the next release. Otherwise, from the next release, its calls are refused before they run on a public endpoint and cost nothing inside the operator's network.
-- After upgrading, read the result in migrate's `note:` lines. `The LiteLLM snapshot's rates were carried into the operator's rates of N models on M connections` means it ran. The number of models not carried is on the `prices by prompt length were not carried` line, and the number of calls whose connection or asked-for name is unknown on the `were not read for names to carry` line. The carry runs once (`model_rates_carried` in `installation_config`), and later migrates leave no line. Rates an admin removes later do not come back.
-- **While an earlier api is still running, do not change a carried model's value in the console.** An earlier api drops the model's entry when it saves `per_token` that matches the connection definition, which removes the carried rates. An earlier release still charges a carried model at the snapshot's rates, so the amount is the same while versions are mixed.
-- Rolling back needs no cleanup. An earlier release does not read the rates and charges from the snapshot.
-
+<a id="the-release-that-carries-the-snapshots-rates-into-operator-rates" />
 <a id="routine정해진-시간-실행의-회차가-도는-릴리스" />
-#### The release that runs routines
-
-From this release the slack role opens the runs of routines that are on. At a routine's scheduled time it posts one line at the top of the routine's channel and runs a new work session in the thread under it. There is no migration. An installation with no routine turned on sees no change.
-
-- **Go through the release that carries migration `0521_routine_queue_values`.** This release's runs write rows to the conversation turn queue with the values that migration allows (`routine_run`, `scheduled`). Upgrading straight from a release that cannot read those values lets its conversation turn handling mishandle these rows. A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone.
-- **Roll back no further than the `0521` release.** On that release routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
-- A run takes one place in its thread's conversation turn line. Held at the front for more than 30 seconds, it queues again at the back until 10 minutes after its scheduled time; after that it is skipped as "server was down" and leaves one grey line in the thread.
-
+<a id="the-release-that-runs-routines" />
 <a id="이벤트-다시-보내기와-트레이스-크기를-실행-설정으로-옮기는-릴리스" />
-#### Release that moves the event replay and trace sizes into Session rules
-
-From this release, six values are set by installation settings in the console's Session rules. Their defaults are the protective values the earlier api used, moved over; the top ends of the ranges are new in this release: "Event replay batch" `event_replay_batch_bytes` (1–16777216 bytes, default 1048576), "Trace content" `trace_content_mode` (`full` or `metadata`, default `full`), "Size of one trace content" `trace_content_bytes` (1–1048576, default 32768), "Size of one trace request" `trace_ingest_request_bytes` (1–67108864, default 4194304), "One worker's traces a minute" `trace_ingest_bytes_per_minute` (1–1073741824, default 33554432), and "Size of one trace" `trace_bytes_per_trace` (1–1073741824, default 20971520). migrate reads `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, and `TRACE_MAX_BYTES_PER_TRACE` once and carries them in only while nothing is saved. The api reads the settings each time a stream opens, on each ingest request, and each time it gives a worker a claim or a next-input answer; it does not read the old env. `OTEL_*`, `TRACE_INGEST_URL`, `TRACE_INGEST_PORT`, and the tenant keys stay env. There is no migration.
-
-- **Nothing to do when upgrading.** The release's compose file passes the five `TRACE_*` to migrate. An installation that runs migrate from its own Compose file adds these five to migrate's `environment` in the form `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}`. Without them the defaults apply. Leaving out `TRACE_CONTENT_MODE=metadata` in particular sends content to the collector, so add the lines and run migrate again, or save metadata only in the console. Compose never passed `SSE_REPLAY_MAX_BYTES` to the api, so it does not pass it to migrate either; if an override file set it on the api, save it in the console. On Kubernetes the chart takes all six from `api.extraEnv`, then `config.limits`, and passes them to the migrate Job.
-- After upgrading, `<name> was carried into Settings > System > Session rules and is no longer read; remove it` in the migrate log means it was carried. A value the earlier api refused, or one outside the ranges above (including one the earlier api took with no top end), is not carried and blocks the key; it does not fall back to the default. While it is blocked, the event replay batch answers new event streams a retryable `503`, the two trace content settings put no content on traces (`metadata`), and the three ingest sizes answer every trace request `503` (`Retry-After: 30`). Save a value in the console.
-- **Keep the Compose api lines and the values in your values file.** This release's api does not read them, but after a rollback the earlier api does. Before rolling back, write a value changed in the console back into the env (Helm: the values).
-- **Upgrade the api before or with the web.** A new web still shows and saves the other session rules when an older api answers without these keys, but the six rows appear only once the api is upgraded.
-
+<a id="release-that-moves-the-event-replay-and-trace-sizes-into-session-rules" />
 <a id="slack-기다림-둘과-패키지-나이를-실행-설정으로-옮기는-릴리스" />
-#### Release that moves the two Slack waits and the package age into Session rules
-
-From this release these three are installation settings (Session rules in the console): "Slack wait for a web input's post" `slack_input_hold_sec` (1–86400 seconds, default 3600), "Judgment wait for a reply to work going on" `slack_task_reply_wait_sec` (0–3600 seconds, default 30), and "New package versions held back" `packages_min_release_age_days` (0–3650 days, default 7). The defaults are the values the roles before used. The slack role before took both waits with no top end; this release adds one. They are ranges for a setting's value: no Slack post is worth holding past a day, and no thread is worth standing still for more than an hour. migrate reads `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` and `PACKAGES_MIN_RELEASE_AGE_DAYS` once and carries each in only while that setting has nothing saved. The slack role reads the settings each pass and the api at each packages grant; neither reads the old env. There is no migration.
-
-- **If an old env value is outside these ranges, fix it before upgrading.** A value outside the range, or one the role before refused, is not carried: its key is blocked, not run on its default. While blocked, the slack role closes no held Slack post and ends the pass failed, a reply in an open work's thread is put off, neither judged nor handed on (logged with `slack_task_reply_wait_sec`; how many in `deferred` of `Slack inbox pass`), and the api refuses packages grants with `503`. Saving a value in the console lifts it.
-- After the upgrade, `<name> was carried into Settings > System > Session rules and is no longer read; remove it` in the migrate log means it was carried.
-- **The release's compose file hands the three to migrate.** An installation that starts migrate from its own Compose file adds the three to migrate's `environment` in the form `SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}`; leave them out and the defaults run. On Kubernetes the chart picks the two waits in the order `slack.extraEnv`, `config.limits` (then `slack.inputHoldSec` for the input wait), and the package age in the order `api.extraEnv`, `config.limits`, and hands them to the migrate Job. `slack.inputHoldSec` is now unset by default.
-- **Keep the slack and api lines in Compose and the values.** This release's roles do not read them, but the roles before do after a rollback. If you changed a value in the console, write it back into env (values on Helm) before rolling back.
-- **Upgrade the api before the web, or together.** The new web shows and saves the other session rules even when the api before answers without these keys, but the three fields appear only once the api is upgraded.
-
+<a id="release-that-moves-the-two-slack-waits-and-the-package-age-into-session-rules" />
 <a id="egress-proxy가-자기-패키지-다운로드-주소-목록을-버리는-릴리스" />
-#### Release where the egress proxy drops its own package download host list
-
-This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Registry redirects and Git LFS objects are followed only to the session rule "Package download hosts" (`packages_redirect_hosts`), which the API puts on every packages and repository grant. A grant that carries no list is followed nowhere. migrate no longer carries this env either. There is no migration.
-
-- **Upgrading straight from a release before `v0.6.13` carries no old value.** Save the hosts in the console after upgrading. Until then, redirecting registries and LFS objects get `502`.
-- **Upgrade the api before the egress proxy, or together.** An api before `v0.6.13` puts no list on its grants, so this release's proxy attached to it follows nothing.
-- If a value is left, the migrate log and the egress proxy's start log show `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Remove it from the Compose env and from Helm `config.egress.packagesRedirectAllowlist`. The release's compose file passes the name to migrate alone, one release more, for this warning.
-
+<a id="release-where-the-egress-proxy-drops-its-own-package-download-host-list" />
 <a id="egress-proxy가-credential-목록-둘을-버리는-릴리스" />
-#### Release where the egress proxy drops both credential lists
-
-This release's egress proxy reads neither `EGRESS_CREDENTIAL_ALLOWLIST` nor `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`. A credential route opens only by the mark the API puts on each grant: model connections, repositories and MCP servers by their registered network (private ones to the private address rules, the rest as public https), the object store by the object store setting, and package registries by the packages route. A grant with no mark is refused. The console does not take these hosts as a workspace's allowed addresses. There is no migration.
-
-- **A row with an empty network is judged as public.** Unless it is https resolving to public addresses alone, no key goes to it. Connections and MCP servers registered in the console, and repositories in a settings document imported through the API, are judged as they are added, so there is nothing to do for them.
-- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with a settings document import (**Settings > System > Export & import** in the console) and this environment variable stays supported.
-- **The object store opens once the api has judged its address.** An object store on plain `http` at a public address is refused. While there is no judgment yet (the api has just started, or cannot tell the installation's own addresses for a moment), a worker's object store request is not refused: it gets a `503` to send again (`object_store_unjudged`), and the api judges again every 5 seconds. If no judgment ever comes, the worker stops at its startup wait limit and says why in the `worker.checkpoint.store_wait_ended` log line.
-- **Where the local stack's `localstack` service is the object store, do not upgrade the egress proxy alone first.** The scheduler reports that container's addresses in its place, so they count as the installation's own; this release's api opens the address that name answers with now for the object store grant alone, at the object store's `host:port`. Every other grant, and registering a connection or an MCP server, still refuses that address. An earlier api puts no mark on this object store's grant, and this release's proxy refuses it. That order is not supported: upgrade the api first, or both together.
-- **`EGRESS_CREDENTIAL_ALLOWLIST` opens nothing.** The api reads it only to leave its hosts out of the private list's carry.
-- A value left shows `Ignored removed settings` in the egress proxy's start log and an `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` warning in the api's. Do not remove the private list (the Compose env `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and Helm `config.egress.credentialPrivateAllowlist`): the api keeps reading it while you use connections or repositories on private addresses. The chart passes `credentialPrivateAllowlist` to the api alone and `credentialAllowlist` to nothing. The release's compose file passes the private list to the api alone, to keep the local fake servers private.
-- **Upgrade the api before the egress proxy, or together.** This release's proxy refuses a grant the earlier api gave with no mark. Kubernetes upgrades the egress proxy first, so such grants are refused between the two `helm upgrade` runs.
-- On a rollback the earlier proxy reads both lists again. Write back the lists you removed before rolling back.
-
+<a id="release-where-the-egress-proxy-drops-both-credential-lists" />
 <a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
-#### Release where the egress proxy drops both forward lists
-
-This release's egress proxy reads neither `EGRESS_ALLOWLIST` nor `EGRESS_PRIVATE_ALLOWLIST`. A worker reaches without asking the API only the host and port of `WORKER_GATEWAY_URL` and, when set, those of `TRACE_INGEST_URL`; every other forward connection opens only by the workspace's [allowed addresses](/agents/network-access). There is no migration.
-
-- **The egress proxy does not start without `WORKER_GATEWAY_URL`.** The release's compose file and the chart already pass it. An installation that runs the egress proxy from its own Compose file adds `WORKER_GATEWAY_URL: ${WORKER_GATEWAY_URL:-http://api:3200}` to its `environment`. If the api runs on the host, write `WORKER_GATEWAY_URL=http://host.docker.internal:3200` in `.env`.
-- **The api carries `EGRESS_PRIVATE_ALLOWLIST` once at start into every workspace's allowed addresses as private ones.** The carried rows apply to all agents, with source `env_import`: the same scope the old list had across the installation. The worker gateway's old compose defaults `api:3200` and `host.docker.internal:3200` and the trace ingest (the host and port of `TRACE_INGEST_URL`) are left out quietly. A worker gateway entry that `WORKER_GATEWAY_URL` points at (the old Helm default among them) is refused as the installation's own address and named in the warning by its place in the list. Entries the console would not take as a private address (anything that is no host:port, the trace collector's host, loopback, the installation's own addresses, names that do not resolve or resolve to public addresses, one that overlaps a package download host, a credential route host) are not carried, and the log names them by their place in the list alone. A credential route host is left out only of the workspaces where it is a credential route upstream. Once carried, nothing is carried again, so an address removed in the console stays removed.
-- **An installation with OTLP traces on has nothing to do.** The trace ingest (`api:4319` or the like) that `EGRESS_PRIVATE_ALLOWLIST` opened so far the proxy opens by `TRACE_INGEST_URL`. The release's compose file and the chart (`api.extraEnv`) pass the proxy the same value. An installation that runs the egress proxy from its own Compose file also adds `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` to its `environment`.
-- **migrate has carried `EGRESS_ALLOWLIST` since `v0.6.13`.** Upgrading straight from an earlier release, this release's migrate carries it. An entry the console would refuse in a workspace (the address of a model connection, a repository's Git host, an MCP server or a package registry, or one that overlaps a package download host) is not carried there, and the log names it by its place in the list alone. Such allowed addresses already saved, public or private, including the object store's host, which migrate does not know, are not removed: the Session rules screen shows them as a warning at the package download hosts. Remove them from that workspace's allowed addresses.
-- When the api log shows `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it` and the migrate log `EGRESS_ALLOWLIST … is no longer read; remove it`, remove them from the Compose env and from Helm `config.egress.allowlist` and `config.egress.privateAllowlist`. For the carry, the release's compose file passes `EGRESS_ALLOWLIST` to migrate and `EGRESS_PRIVATE_ALLOWLIST` to the api one release more. A value left on the egress proxy shows `Ignored removed settings` in its start log.
-- **Credential route upstreams that were only on a forward list are opened by the setting rows.** The earlier proxy also took the Git hosts, object stores and providers on the forward lists on its credential route. This release follows only the mark the API puts on the grant by the model connection, repository and object store settings ([Release where the egress proxy drops both credential lists](#egress-proxy가-credential-목록-둘을-버리는-릴리스)).
-- **Upgrade the api before the egress proxy, or together.** The private list is carried when the api starts; until then this release's proxy refuses the old list's private addresses. Kubernetes upgrades the egress proxy first, so those addresses are refused between the two `helm upgrade` runs.
-
+<a id="release-where-the-egress-proxy-drops-both-forward-lists" />
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
-#### Release that drops the five env variables moved into Session rules
-
-This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` or `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`. Since `v0.6.14` the five are set by the console's Session rules ("Idle worker", "Checkpoint cleanup dry run", "Reconciler dry run", "Slack thread links of closed sessions", "New workspace protection"), and no role has read the env since. The release's compose file and chart no longer pass these names to the scheduler, maintenance, slack or the checkpoint GC CronJob. There is no migration.
-
-- **Upgrading straight from a release before `v0.6.14` carries no old value.** The defaults run instead (120 s, off, off, on, 3600 s). Save the values in the console after upgrading.
-- If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env, from Helm `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec` and `checkpointGc.dryRun`, and from the same names in `extraEnv` or `config.limits`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning. As before, compose does not pass `RECONCILER_DRY_RUN`.
-- An installation that starts the roles from its own Compose file removes those lines from the scheduler, maintenance and slack. Left in place, nothing reads them.
-
+<a id="release-that-drops-the-five-env-variables-moved-into-session-rules" />
 <a id="처음-실행-설정으로-옮긴-열한-env를-버리는-릴리스" />
-#### Release that drops the eleven env variables first moved into Session rules
-
-From this release migrate no longer carries `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC` or `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`. Since `v0.4.0` the eleven are set by the console's Session rules ("Human answers", "Kept input", "Session cost", "Session tokens", "Workspace size", "Turn time", "Model request retries", the two session event archive settings, "Stopped sessions' workspaces", "Paused sessions' workspaces"), and no role has read the env since. There is no migration.
-
-- **An old value is carried only if the installation was upgraded once, before this release, to `v0.4.0` or later.** That release's migrate carried it in once into each key with nothing saved. Upgrading straight from a release before `v0.4.0` carries no old value: the defaults run instead (1800 s, 1073741824 bytes, 25 USD, tokens not checked, `warn`, 3600 s, 2 retries, 180 days, count only, 86400 s, 86400 s). Save the values in the console after upgrading. `saved` on each key in `GET /v1/installation-config` shows whether a value is saved.
-- A key an earlier migrate blocked, because its value was out of range and could not be carried, stays blocked in this release. Saving a value in the console unblocks it.
-- If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays` and `sessionArchive.dryRun`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning.
-
+<a id="release-that-drops-the-eleven-env-variables-first-moved-into-session-rules" />
 <a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
-#### Release that lowers the idle worker default to 120 seconds
-
-From this release the default of the session rule "Idle worker" (`worker_idle_sec`) is 120 seconds instead of 1800. An installation that saved a value keeps it. In one that never saved one, each worker started after the upgrade ends when no input comes for two minutes after an answer. A running worker keeps the value it started with. There is no migration.
-
-- A message that comes after the worker ended carries on from where it was saved, and its first response comes about 3 seconds later.
-- A background command left running at the end of a turn (a build, a dev server) also stops when the worker ends. If the last turn is not saved yet, the worker waits thirty more minutes before it stops it.
-- **To keep 30 minutes, save 1800 in the console under Settings > System > Session rules, "Idle worker".** `worker_idle_sec.saved` in `GET /v1/installation-config` shows whether a value is saved.
-- After a rollback, newly started workers use 1800 seconds again. Nothing else to do.
-
+<a id="release-that-lowers-the-idle-worker-default-to-120-seconds" />
 <a id="로그인과-api-key에-최대-수명을-두는-릴리스" />
-#### Release that sets a maximum lifetime for sign-ins and API keys
-
-From this release the installation has a maximum lifetime, in days, for a sign-in and for each kind of API key: 90 days for a sign-in, 365 for a personal, agent or operator key ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). Migration `0537_credential_lifetimes` adds the values to the one settings row; it writes no key and no sign-in.
-
-- **A sign-in made more than 90 days before the upgrade signs in again on its next request.** Agent sessions keep running on the server, so nothing is lost.
-- **A key issued without an expiry now expires 90 days later**, from the API, the console and `keys create` alike, and an expiry more than 365 days out is refused with `400`. A script that issues keys and relies on one never expiring sets a date, or `--expires-in-days`, inside the maximum.
-- **Keys that exist are not touched**, with or without an expiry.
-- To keep the earlier behavior for a kind, an admin sets it to **No maximum** in **Maximum lifetime of sign-ins and API keys** under **Settings > Organization > Login**.
-- After a rollback the earlier release does not read the values: sign-ins slide as before and keys are issued with the expiry asked for. Keys issued meanwhile keep the expiry they got.
-
+<a id="release-that-sets-a-maximum-lifetime-for-sign-ins-and-api-keys" />
 <a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
-#### Release in which started sessions follow skill attachments from their next turn
-
-From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
-
-- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in the session response as the reason the settings were not applied. An earlier web does not know the value and shows no reason on the session screen.
-- Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
-
+<a id="release-in-which-started-sessions-follow-skill-attachments-from-their-next-turn" />
 <a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />
-#### Release that no longer deletes audit rows after their retention
-
-From this release authorization decisions (`authz_decisions`), tool call audits (`tool_call_audits`) and refused addresses (`egress_denials`) are not deleted from the database when the workspace's audit retention (`audit_retention_days`) passes. The retention only sets the period the audit screens show. Migration `0582_audit_rows_kept` turns the cleanup functions `authz_decisions_expire` and `tool_call_audits_expire` into functions that delete no row, and the apps' role step of migrate takes back the role's `DELETE` on `egress_denials`. The two functions stay by name and are dropped in the next release.
-
-- **Bring control-host up right after migrate finishes.** In between, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed. While a pass has failed the reconciler's healthcheck is unhealthy, and when three in a row fail the role restarts and repeats it. A new control-host ends it.
-- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
-- **The audit tables keep growing.** The database and its backups grow by the audit rows, so watch disk and backup size.
-
+<a id="release-that-no-longer-deletes-audit-rows-after-their-retention" />
 <a id="v0614로-올릴-때" />
-### Upgrading to `v0.6.14`
-
+<a id="upgrading-to-v0614" />
 <a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
-#### Release that moves the idle worker time into Session rules
-
-From this release, how long a worker with no input waits before it ends is set by the installation setting `worker_idle_sec` ("Idle worker" in the console's Session rules, 60–7200 seconds, default 1800). migrate reads `WORKER_IDLE_TIMEOUT_SEC` once and carries it in only while nothing is saved. The scheduler reads the setting every pass and hands it to the workers it starts; it no longer reads `WORKER_IDLE_TIMEOUT_SEC`. A changed value applies from the next worker that starts. A running worker keeps the value it started with and is not stopped because the value changed. There is no migration.
-
-- **Nothing extra to do when upgrading.** The release's compose file passes `WORKER_IDLE_TIMEOUT_SEC` to migrate. An installation that runs migrate from its own Compose file adds `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}` to migrate's `environment`. Without it the default of 1800 seconds applies; add the line and run migrate again, or save the value in the console. On Kubernetes the chart passes the same name from `scheduler.extraEnv` or `config.limits`, or else `worker.idleTimeoutSeconds`, in that order, to the migrate Job.
-- After upgrading, `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > System > Session rules and is no longer read; remove it` in the migrate log means it was carried. A value that is not a whole number from 60 to 7200 is not carried and blocks the key. While it is blocked the scheduler starts no new worker, so save a value in the console. Running workers keep going.
-- Helm `worker.idleTimeoutSeconds` is now empty by default, and the chart no longer checks its range (migrate does). A value set there still goes to the migrate Job and, for a rollback, to the scheduler.
-- **Keep the Compose scheduler line and the value in your values file.** This release's scheduler does not read them, but after a rollback the earlier scheduler does. Before rolling back, write a value changed in the console back into the env (Helm: `worker.idleTimeoutSeconds`).
-- **Upgrade the api before or with the web.** A new web still shows and saves the other session rules when an older api answers without this key, but the Idle worker row appears only once the api is upgraded.
-
+<a id="release-that-moves-the-idle-worker-time-into-session-rules" />
 <a id="시험-실행-스위치와-새-작업-공간-보호를-실행-설정으로-옮기는-릴리스" />
-#### Release that moves the dry run switches and new workspace protection into Session rules
+<a id="release-that-moves-the-dry-run-switches-and-new-workspace-protection-into-session-rules" />
 
-From this release, four values are set by installation settings in the console's Session rules: "Checkpoint cleanup dry run" `checkpoint_gc_dry_run` (default off), "Reconciler dry run" `reconciler_dry_run` (default off), "Slack thread links of closed sessions" `slack_close_links` (default on), and "New workspace protection" `workspace_gc_min_age_sec` (0–315360000 seconds, default 3600). migrate reads `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` once and carries them in only while nothing is saved. Checkpoint GC reads its setting on each run, the reconciler and the slack role on each pass, and the scheduler on each reclaim; none reads the old env. There is no migration.
+### Upgrading from before `v0.6.21` [#v0621보다-옛-판에서-올릴-때]
 
-- **A command that ran a dry run with `docker exec -e CHECKPOINT_GC_DRY_RUN=1 …` or `-e RECONCILER_DRY_RUN=true` now deletes and fixes for real.** Both take a `--dry-run` argument instead of the env (`checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`). The argument makes that run a dry run even with the setting off, and cannot turn an on setting off. Fix such scripts before upgrading.
-- **Nothing else to do when upgrading.** The release's compose file passes `CHECKPOINT_GC_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` to migrate. An installation that runs migrate from its own Compose file adds these three to migrate's `environment` in the form `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}`. Without them the defaults apply; add the lines and run migrate again, or save the values in the console. Compose never passed `RECONCILER_DRY_RUN` to the reconciler, so it does not pass it to migrate either; if an override file set it on the reconciler, turn it on in the console. On Kubernetes the chart takes new workspace protection from `scheduler.extraEnv`, `config.limits`, then `worker.workspace.gcMinAgeSec`, and the Slack thread links from `slack.extraEnv`, then `config.limits`, in that order; the reconciler dry run from `reconciler.extraEnv`, and the checkpoint cleanup dry run from `checkpointGc.dryRun`; and passes them to the migrate Job.
-- After upgrading, `<name> was carried into Settings > System > Session rules and is no longer read; remove it` in the migrate log means it was carried. A switch value other than `true`, `false`, `1`, or `0`, or a new workspace protection that is not a whole number from 0 to 315360000, is not carried and blocks the key. While it is blocked, checkpoint GC deletes nothing and exits 1, the reconciler writes nothing and ends its pass failed, the slack role closes no thread link, does the rest of its work, and ends the pass failed, and the scheduler reclaims no workspace it finds in the listing, does the rest of its work, and ends the pass failed. Three failed passes in a row restart that role. Save a value in the console.
-- Helm `checkpointGc.dryRun` and `worker.workspace.gcMinAgeSec` are now empty by default. A value set there still goes to the migrate Job and, for a rollback, to the CronJob and the scheduler.
-- **Keep the Compose role lines and the values in your values file.** This release's roles do not read them, but after a rollback the earlier roles do. Before rolling back, write a value changed in the console back into the env (Helm: the values).
-- **Upgrade the api before or with the web.** A new web still shows and saves the other session rules when an older api answers without these keys, but the four rows appear only once the api is upgraded.
+Upgrade an install older than `v0.6.21` to `v0.6.21` first. The steps are in [the documentation as of `v0.6.21`](https://github.com/JeongJaeSoon/werft/blob/v0.6.21/apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx).
 
 ## Verify [#확인]
 
