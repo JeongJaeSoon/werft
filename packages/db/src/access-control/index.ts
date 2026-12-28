@@ -93,6 +93,7 @@ export {
   oldMemoryOfChannel,
   oldMemoryToldTo,
 } from "./memory-source-readers.ts";
+export { newAdminTold } from "./new-admins.ts";
 export {
   actorStillMember,
   holdWorkspaceSettings,

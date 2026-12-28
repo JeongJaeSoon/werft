@@ -75,6 +75,7 @@ export const ACTION_REFUSAL_CODES = {
   catalog_changed: byServer,
   github_settings_unsupported: byServer,
   pull_request_merged: byServer,
+  pull_request_differs: byServer,
   session_stopped: byServer,
   lease_expired: byServerForNow,
   // The branch's commit is not one this session pushed; the same call can

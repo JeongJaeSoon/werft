@@ -43,6 +43,8 @@ export type ForgePullRequestDetail = ForgePullRequest & {
   title: string;
   /** As GitHub holds it; "" when it has none. */
   body: string;
+  /** The login of who opened it; null when GitHub names nobody. */
+  openedBy?: string | null;
   mergeCommitSha: string | null;
   /** GitHub's `mergeable_state`; absent or null reads as not mergeable. */
   mergeableState?: string | null;
@@ -73,6 +75,8 @@ export class ForgeCredentialError extends OutsideError {
   constructor(
     message: string,
     readonly receiptId: string | null = null,
+    /** Asking again may mend it: no answer, a 5xx or a rate limit. */
+    readonly retryable = false,
   ) {
     super("github", message);
   }

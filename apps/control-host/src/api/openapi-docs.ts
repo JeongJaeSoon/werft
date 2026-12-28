@@ -178,7 +178,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
   SESSION_RESUMING: "The session is resuming; wait for the resume receipt.",
-  SESSION_STOPPED: "The session is stopping or stopped; resume it first.",
+  SESSION_STOPPED:
+    "The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.",
   SESSION_CLOSED: "The session is closed and accepts no further commands.",
   SESSION_CLOSING:
     "The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.",
@@ -264,11 +265,11 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PULL_REQUEST_MERGED:
     "The pull request was merged; a merged pull request is neither closed nor reopened.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub will not merge the pull request now: a required check is pending or failed, a review or conversation is open, it is a draft or it conflicts. Try again once that changes.",
+    "The pull request is not merged now. GitHub holds it while a required check is pending or failed, a review or conversation is open, it is a draft or it conflicts; Werft holds it when its base changed, it stands on another open pull request or it changes the settings of the secret check. Try again once that changes.",
   PULL_REQUEST_CLOSED:
     "The pull request was closed without being merged; reopen it before merging.",
   GITHUB_REFUSED:
-    "The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+    "The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
   GITHUB_APP_CONFLICT:
     "The App would clash with the workspace's other GitHub App. `error.details.reason_code` says how: `same_app` (the other role already holds this App; GitHub refuses an approval from the App that opened the pull request) or `no_author_app` (a reviewer App needs the author App first).",
   GITHUB_UNAVAILABLE:

@@ -12,6 +12,7 @@ import {
 import { hasRestorePoint } from "./pause-policy.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import { CONTEXT_GAP_RECEIPT_ERROR } from "./start-failures.ts";
 import { turnRan } from "./status-sets.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -159,11 +160,7 @@ export async function raiseContextGap(
     .update(receipts)
     .set({
       status: "failed",
-      error: {
-        code: "RECOVERY_REQUIRED",
-        message:
-          "The checkpoint does not cover the last turn that ran; an operator decides how to go on",
-      },
+      error: CONTEXT_GAP_RECEIPT_ERROR,
       updatedAt: now,
     })
     .where(openResumeReceipt(session.id));

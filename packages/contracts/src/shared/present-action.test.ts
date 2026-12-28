@@ -269,6 +269,9 @@ describe("presentPendingRequest", () => {
       "mergePullRequest",
       "acme/app #7",
     ]);
+    expect(line("close_other_pull_request", { number: 7 }, "acme/app")).toEqual(
+      ["closePullRequest", "acme/app #7"],
+    );
     // A question an earlier version's session still asks.
     expect(line("request_push", {}, "acme/app")).toEqual(["useMcpTool", null]);
   });
@@ -316,6 +319,18 @@ describe("presentPendingRequest", () => {
     expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
       { name: "change", value: "a branch: main" },
     ]);
+    for (const tool of ["close_other_pull_request", "merge_pull_request"]) {
+      expect(
+        details(`mcp__github__${tool}`, {
+          number: 7,
+          title: "Try it",
+          opened_by: "octocat",
+        }),
+      ).toEqual([
+        { name: "title", value: "Try it" },
+        { name: "openedBy", value: "octocat" },
+      ]);
+    }
     expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
       { name: "change", value: `${"x".repeat(199)}…` },
     ]);

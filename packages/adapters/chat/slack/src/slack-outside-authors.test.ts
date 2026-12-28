@@ -126,6 +126,9 @@ async function readThread(
   const unused = () => Promise.reject(new Error("not asked here"));
   const tools = createConversationReadTools({
     store: {
+      toolTurn: unused,
+      askersOf: unused,
+      threadHoldsTask: unused,
       admit: async () => ({ outcome: "admitted", turn }),
       recordDecision: unused,
       closeThreadReads: unused,
@@ -136,6 +139,7 @@ async function readThread(
       endedTurns: unused,
       openTasks: unused,
       threadTask: unused,
+      unseenTasks: unused,
       postedReplies: unused,
       deletedReplyTurns: unused,
       previousTurn: unused,

@@ -10,14 +10,11 @@ import { CONFIG_TOKEN_STATE_VALUES } from "./slack-apps.ts";
 // tells members of security events in a direct message.
 
 /**
- * All the bot may do: write. Its notices go as the app itself, so
- * `chat:write.customize` is asked for and not used. It reads nothing, and a
- * test pins the list.
+ * All the bot may do: write, as the app itself. It reads nothing, and a test
+ * pins the list. An install that was granted more stays as it is: Slack takes
+ * no scope back from a token it issued.
  */
-export const SLACK_SYSTEM_BOT_SCOPES = [
-  "chat:write",
-  "chat:write.customize",
-] as const;
+export const SLACK_SYSTEM_BOT_SCOPES = ["chat:write"] as const;
 
 /**
  * `not_installed`: never installed, or an admin disconnected it.

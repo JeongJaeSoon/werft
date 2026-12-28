@@ -1,5 +1,5 @@
 import type {
-  AgentGitHub,
+  AgentGitHubSettings,
   GitHubCeiling,
   GitHubPolicySource,
   ReceiptActor,
@@ -17,7 +17,7 @@ export type GitHubMcpSessionState = {
    * `effectiveGitHubPolicy`'s settings. Null when there are none to read,
    * or none this image can: the server then serves nothing.
    */
-  github: AgentGitHub | null;
+  github: AgentGitHubSettings | null;
   /** `agents.github_enabled` now. */
   enabled: boolean;
   /**

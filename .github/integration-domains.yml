@@ -248,6 +248,7 @@ domains:
       - apps/control-host/src/cli/database-command.test.ts
       - apps/control-host/src/ingest/lanes.test.ts
       - apps/control-host/src/wiring/authorization.test.ts
+      - packages/adapters/forge/github/src/github-writes.test.ts
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/cli/
@@ -783,6 +784,8 @@ domains:
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
       - tests/error-output.
+      - tests/github-agent-docs.
+      - tests/github-merge-words.
       - tests/github-writes.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.

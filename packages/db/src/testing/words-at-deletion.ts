@@ -46,7 +46,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
@@ -307,6 +307,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_config_tokens: "issuer_user_id issuer_team_id previous_issuer_user_id",
   slack_install_states: "state_hash team_id redirect_url return_to",
   slack_installations: "app_id team_id bot_user_id",
+  slack_member_check_failures: "channel_id",
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",
