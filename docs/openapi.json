@@ -18071,6 +18071,12 @@
                           "additionalProperties": false,
                           "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
                         },
+                        "lasting_days": {
+                          "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "lasting_answerable": {
                           "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
                           "type": "boolean"
@@ -18557,6 +18563,12 @@
                           "additionalProperties": false,
                           "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
                         },
+                        "lasting_days": {
+                          "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "lasting_answerable": {
                           "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
                           "type": "boolean"
@@ -19042,6 +19054,12 @@
                               "additionalProperties": false,
                               "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
                             },
+                            "lasting_days": {
+                              "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "lasting_answerable": {
                               "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",
                               "type": "boolean"
@@ -19322,6 +19340,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "choice": {
+                  "description": "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+                  "type": "string"
                 }
               },
               "required": [
@@ -19652,6 +19674,12 @@
                               ],
                               "additionalProperties": false,
                               "description": "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person."
+                            },
+                            "lasting_days": {
+                              "description": "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
                             },
                             "lasting_answerable": {
                               "description": "Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`).",

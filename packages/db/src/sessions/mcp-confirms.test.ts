@@ -391,6 +391,12 @@ describe("the choice", () => {
     expect(await answer(run, asked, lasting, admin)).toBe("ok");
     expect(await sent(run)).toBe(NOT_GIVEN);
     expect(await sent(run, { choice: lasting })).toBe("sent");
+    expect(
+      await createPostgresPendingRequests(db).listSettled(
+        world.workspaceId,
+        run.sessionId,
+      ),
+    ).toMatchObject([{ outcome: "allowed", choice: lasting }]);
   });
 
   test("a lasting one given by an admin who is one no more goes out with nothing", async () => {

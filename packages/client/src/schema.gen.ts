@@ -14275,6 +14275,8 @@ export interface components {
                         /** @enum {string} */
                         owner: "workspace" | "agent" | "user";
                     };
+                    /** @description How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of. */
+                    lasting_days?: number;
                     /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
                     lasting_answerable?: boolean;
                 };
@@ -14414,6 +14416,8 @@ export interface components {
                         /** @enum {string} */
                         owner: "workspace" | "agent" | "user";
                     };
+                    /** @description How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of. */
+                    lasting_days?: number;
                     /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
                     lasting_answerable?: boolean;
                 };
@@ -14552,6 +14556,8 @@ export interface components {
                             /** @enum {string} */
                             owner: "workspace" | "agent" | "user";
                         };
+                        /** @description How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of. */
+                        lasting_days?: number;
                         /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
                         lasting_answerable?: boolean;
                     };
@@ -14632,6 +14638,8 @@ export interface components {
                     /** @description Whether an answer was typed; its text is not listed here. */
                     typed: boolean;
                 }[];
+                /** @description Only for `allowed`, of a request with `confirm`: the `value` of the option chosen. */
+                choice?: string;
             }[];
         };
         ListAnswerablePendingRequestsResponse: {
@@ -14728,6 +14736,8 @@ export interface components {
                             /** @enum {string} */
                             owner: "workspace" | "agent" | "user";
                         };
+                        /** @description How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of. */
+                        lasting_days?: number;
                         /** @description Whether this caller may give a `lasting` choice: a workspace admin for the workspace's account, an admin of the agent for the agent's, and only that person for a person's own. A hint; the answer is judged again (403, `error.details.reason_code` `lasting_choice`). */
                         lasting_answerable?: boolean;
                     };

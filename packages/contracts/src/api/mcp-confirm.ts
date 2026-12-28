@@ -51,6 +51,12 @@ export const mcpConfirmRequestSchema = z
 
 export const MCP_CHOICE_KINDS = ["once", "lasting", "refusal"] as const;
 
+const GOOGLE_CHOICE_FIELD = "approval_choice";
+
+/** How long the server keeps a choice that lasts, where that is known. */
+export const mcpChoiceDays = (field: string): number | undefined =>
+  field === GOOGLE_CHOICE_FIELD ? 90 : undefined;
+
 /**
  * What an option of the server's does. Google's are known by their field: a
  * value of its this version does not know is taken for one that lasts. Any
@@ -60,7 +66,7 @@ export function mcpChoiceKind(
   field: string,
   option: { value: string; label: string },
 ): (typeof MCP_CHOICE_KINDS)[number] {
-  if (field === "approval_choice") {
+  if (field === GOOGLE_CHOICE_FIELD) {
     if (option.value === "ALLOW_ONCE") return "once";
     return /^DENY(?:_|$)/.test(option.value) ? "refusal" : "lasting";
   }
@@ -89,6 +95,10 @@ export const mcpConfirmViewSchema = z.object({
   account: z.object({ owner: z.enum(["workspace", "agent", "user"]) }).meta({
     description:
       "Whose account the call goes out on, so whom a `lasting` choice reaches: every agent of the workspace, the agent, or one person.",
+  }),
+  lasting_days: z.number().int().positive().optional().meta({
+    description:
+      "How many days the server keeps a `lasting` choice, by its own rule. Only for Google's servers, the ones it is known of.",
   }),
   lasting_answerable: z.boolean().optional().meta({
     description:

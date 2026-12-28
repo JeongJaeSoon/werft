@@ -51,7 +51,11 @@ import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { PermissionRow, QuestionRow } from "./request-row.tsx";
+import {
+  type PermissionAllow,
+  PermissionRow,
+  QuestionRow,
+} from "./request-row.tsx";
 import { requestTitle, waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
@@ -751,12 +755,12 @@ export function PendingAnswers({
   );
   const allow =
     (request: PendingRequest) =>
-    (forSession = false) =>
+    (how: PermissionAllow = {}) =>
       send({
         request_id: request.request_id,
         kind: "permission",
         action: "allow",
-        ...(forSession ? { remember: "session" as const } : {}),
+        ...how,
       });
   const deny = (request: PendingRequest) => () =>
     send({
@@ -903,7 +907,11 @@ export function PendingAnswers({
                   {notAnswerer}
                 </p>
               )}
-              {request.kind === "permission" ? (
+              {request.kind === "permission" &&
+              request.confirm !== undefined ? (
+                // Its server's options stand behind the row's allow.
+                stackedRow(request)
+              ) : request.kind === "permission" ? (
                 <Approval
                   request={request}
                   subject={subject}

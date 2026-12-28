@@ -1,6 +1,7 @@
 import {
   type AuthorizationResource,
   type McpConfirmView,
+  mcpChoiceDays,
   mcpChoiceKind,
   mcpConfirmRequestSchema,
   sha256HexSchema,
@@ -69,6 +70,7 @@ export function mcpChoiceReach(
 }
 
 export function mcpConfirmViewOf(confirm: StoredMcpConfirm): McpConfirmView {
+  const days = mcpChoiceDays(confirm.field);
   return {
     server: confirm.server,
     message: confirm.message,
@@ -77,5 +79,6 @@ export function mcpConfirmViewOf(confirm: StoredMcpConfirm): McpConfirmView {
       kind: mcpChoiceKind(confirm.field, option),
     })),
     account: { owner: confirm.account.owner },
+    ...(days === undefined ? {} : { lasting_days: days }),
   };
 }

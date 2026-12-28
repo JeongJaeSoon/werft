@@ -192,6 +192,10 @@ export const settledRequestSchema = z.object({
     )
     .optional()
     .meta({ description: "Only for `answered`: what was picked." }),
+  choice: z.string().optional().meta({
+    description:
+      "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+  }),
 });
 export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
