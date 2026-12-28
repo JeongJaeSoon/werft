@@ -6,6 +6,7 @@ import {
   mcpServerOf,
   type PendingSettlement,
   postSessionAnswerRequestSchema,
+  type RequesterAuth,
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -325,6 +326,7 @@ export function createPostgresWorkerPendingStore(
                 status: turns.status,
                 sequence: turns.sequence,
                 requesterKind: turns.requesterKind,
+                requesterAuth: turns.requesterAuth,
               })
               .from(turns)
               .where(
@@ -383,6 +385,10 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.switchedOff === true) return { outcome: "switched_off" };
+        const auth = turn.requesterAuth as RequesterAuth | null;
+        if (auth?.method === "person_routine") {
+          return { outcome: "no_approver", scheduled: true };
+        }
         // A call the auto mode blocked, told to a person or not. Only a
         // registration that is new gets here, so a retry counts none.
         const blocked =

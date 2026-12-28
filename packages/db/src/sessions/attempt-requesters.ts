@@ -50,7 +50,8 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   if (
     parsed.data.method === "push_decision" ||
     parsed.data.method === "wait" ||
-    parsed.data.method === "follow_up"
+    parsed.data.method === "follow_up" ||
+    parsed.data.method === "person_routine"
   ) {
     return rootSlackKindOf(parsed.data.root);
   }
@@ -920,7 +921,11 @@ function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   ) {
     return false;
   }
-  if (data.method === "push_decision" || data.method === "wait") {
+  if (
+    data.method === "push_decision" ||
+    data.method === "wait" ||
+    data.method === "person_routine"
+  ) {
     const { root } = data;
     return (
       root !== undefined &&

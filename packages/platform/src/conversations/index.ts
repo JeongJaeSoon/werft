@@ -13,6 +13,7 @@ export {
   callerOf,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
+export type { DmRequester } from "./direct-message-writes.ts";
 export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,

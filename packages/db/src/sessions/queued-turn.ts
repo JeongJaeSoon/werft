@@ -75,9 +75,17 @@ export async function insertQueuedTurn(
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");
-  if (turnPersonFlags(input).sentByPerson) {
-    await keepSentAddresses(tx, input, [input.message]);
-  }
+  // A person's routine says what they wrote, or started as it was shown them.
+  const writerId = turnPersonFlags(input).sentByPerson
+    ? input.requesterId
+    : input.requesterAuth?.method === "person_routine"
+      ? input.requesterAuth.root.requester_id
+      : null;
+  await keepSentAddresses(
+    tx,
+    { sessionId: input.sessionId, requesterId: writerId ?? null },
+    [input.message],
+  );
   await enqueueWithin(tx, {
     sessionId: input.sessionId,
     turnId: turn.id,

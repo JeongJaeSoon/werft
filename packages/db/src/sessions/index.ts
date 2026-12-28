@@ -522,6 +522,8 @@ export {
 } from "./unconfirmed-authors.ts";
 export {
   lastTurnStatus,
+  personRoutineBudgetRefused,
+  personRoutineTurnStatuses,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";

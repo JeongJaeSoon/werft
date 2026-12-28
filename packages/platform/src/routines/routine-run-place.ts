@@ -149,18 +149,38 @@ export function routineRunPlaces(deps: {
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };
-    const budget = await deps.budgets.get(workspaceId, agentId);
-    if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
-    if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
-    const { model } = release.runtime_config_snapshot;
-    if (
-      await deps.providerRefused({
-        connectionId: release.connection_id,
-        model: typeof model === "string" ? model : "",
-      })
-    ) {
-      return { block: "provider_refused" };
-    }
-    return { block: null, place: at };
+    return (
+      (await agentRunBlock(deps, workspaceId, agentId, release)) ?? {
+        block: null,
+        place: at,
+      }
+    );
   };
+}
+
+/** Why the agent's own budget or its model connection opens no run now. */
+export async function agentRunBlock(
+  deps: Pick<
+    Parameters<typeof routineRunPlaces>[0],
+    "budgets" | "providerRefused"
+  >,
+  workspaceId: string,
+  agentId: string,
+  release: {
+    connection_id: string;
+    runtime_config_snapshot: { model?: unknown };
+  },
+): Promise<{
+  block: "budget_zero" | "budget_refused" | "provider_refused";
+} | null> {
+  const budget = await deps.budgets.get(workspaceId, agentId);
+  if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
+  if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
+  const { model } = release.runtime_config_snapshot;
+  return (await deps.providerRefused({
+    connectionId: release.connection_id,
+    model: typeof model === "string" ? model : "",
+  }))
+    ? { block: "provider_refused" }
+    : null;
 }

@@ -403,7 +403,9 @@ export type RegisterPendingResult =
   | { outcome: "turn_not_found" }
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
-  | { outcome: "no_approver" }
+  // `scheduled`: the turn is a run of a person's routine, which asks no one,
+  // and nobody is told of the refusal but its result.
+  | { outcome: "no_approver"; scheduled?: true }
   | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }

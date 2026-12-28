@@ -102,6 +102,9 @@ export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 export type WokenBy =
   | { method: "follow_up"; follow_up_id: string }
   | { method: "handoff_turn"; handoff_turn_id: string }
+  // A run of a person's own routine: it came in on no login, so its root is
+  // that person with the credential they last set the routine's words on.
+  | { method: "person_routine"; routine_id: string; asked_on: RequesterAuth }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 export type AcceptSessionInput = {

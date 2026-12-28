@@ -270,6 +270,8 @@ export * from "./routines/look-around-target-change.ts";
 export * from "./routines/look-around-target-check.ts";
 export * from "./routines/look-around-targets.ts";
 export * from "./routines/look-around-watch.ts";
+export * from "./routines/person-routine-pass.ts";
+export * from "./routines/ports/person-routine-store.ts";
 export * from "./routines/ports/routine-store.ts";
 export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";

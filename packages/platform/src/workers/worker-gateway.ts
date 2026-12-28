@@ -2769,7 +2769,9 @@ export function createWorkerGateway(
         throw new WorkerGatewayError(
           409,
           "NO_APPROVER",
-          "No one may answer this request where its session was asked, so it is refused without waiting",
+          result.scheduled
+            ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send or ask."
+            : "No one may answer this request where its session was asked, so it is refused without waiting",
         );
       }
       if (result.outcome === "turn_not_found") {

@@ -349,6 +349,18 @@ describe("the key and the hash a write is handed", () => {
   });
 });
 
+test("a run of a person's routine came in on no surface, so it is posted as nobody's message", async () => {
+  const { service, accepted } = setup({});
+  const wokenBy = {
+    method: "person_routine",
+    routine_id: "019a0000-0000-7000-8000-0000000000d1",
+    asked_on: { method: "web_session", web_session_id: RECEIPT },
+  } as const;
+  await service.createSession(actor, { ...start, wokenBy } as never);
+  expect(accepted[0]).toMatchObject({ wokenBy });
+  expect(accepted[0]).not.toHaveProperty("channel");
+});
+
 describe("a write Slack's side of the acceptance refuses, in the words the API gives", () => {
   const STOPPED =
     "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again";
