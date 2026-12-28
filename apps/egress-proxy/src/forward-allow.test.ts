@@ -34,10 +34,10 @@ function recordingLogger() {
   return { lines, logger };
 }
 
-const reportToken = () => `wed_${crypto.randomUUID()}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 const question = (over: Partial<ForwardQuestion> = {}): ForwardQuestion => ({
-  token: reportToken(),
+  token: traceId(),
   host: "api.example.com",
   port: 443,
   client: "172.30.4.7",

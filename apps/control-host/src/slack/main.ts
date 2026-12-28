@@ -54,7 +54,6 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUnsureAnswerStore,
   createPostgresWaitAuthorStore,
-  createPostgresWebTasks,
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
@@ -100,7 +99,6 @@ import {
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
-  spawnWebTask,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
@@ -151,6 +149,7 @@ import {
   setMentionThreadStatus,
   settleUnsureAnswers,
   slackWerftNoticeEphemeral,
+  withEditedText,
 } from "../wiring/chat-slack.ts";
 import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
@@ -221,6 +220,7 @@ import {
 import { slackSessionServices } from "./session-services.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
+import { webTaskSpawn } from "./web-tasks.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -401,8 +401,12 @@ export async function slackRoutinesThenOutbox(
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  secretKey: SecretBox,
 ) {
-  return createPostgresSlackInboundEventStore(db, { logger });
+  return createPostgresSlackInboundEventStore(db, {
+    logger,
+    editedTexts: { secretKey, rewrite: withEditedText },
+  });
 }
 
 type OpenedBox = {
@@ -746,13 +750,6 @@ export function slackConversationTasks(deps: {
       });
     },
   };
-  const webTasks = {
-    ...tasks,
-    sessions,
-    store: createPostgresWebTasks(db),
-    roleOf: (userId: string, workspaceId: string) =>
-      findLiveRole(db, userId, workspaceId),
-  };
   const routes = {
     ...shared,
     codeChannels: codeChannels.gate,
@@ -760,7 +757,7 @@ export function slackConversationTasks(deps: {
   };
   return {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
-    spawnWeb: (turnId) => spawnWebTask(webTasks, turnId),
+    spawnWeb: webTaskSpawn(db, { ...tasks, sessions }),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
 }
@@ -1166,7 +1163,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       neutralize: eventNeutralizer(logger),
     });
     const drain = await drainSlackInbox({
-      inbox: slackInbox(db, logger),
+      inbox: slackInbox(db, logger, secretKey),
       handler: tracedSlackInbound(
         tracer,
         slackSessionHandler({

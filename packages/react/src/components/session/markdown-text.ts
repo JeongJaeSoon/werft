@@ -97,6 +97,85 @@ export function markdownPlainText(source: string, max?: number): string {
   return `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
+/** A part of a text that can be taken out of it on its own. */
+export interface MarkdownPiece {
+  readonly kind: "heading" | "text" | "item" | "row";
+  /** What it says, on one line and without its marks. */
+  readonly text: string;
+  /** Its first and last line, counted from 1. */
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * A text as its headings, paragraphs, list items and table rows, in order. A
+ * list inside an item is pieces of its own, and a table's head is none: it has
+ * no meaning without a row.
+ */
+export function markdownPieces(source: string): readonly MarkdownPiece[] {
+  // A lone carriage return ends a line for the parser and for nobody else.
+  const root = parseMarkdown(source.replace(/\r(?!\n)/g, " "));
+  const definitions = collectDefinitions(root);
+  const lines = source.split("\n");
+  const found: MarkdownPiece[] = [];
+  const add = (
+    kind: MarkdownPiece["kind"],
+    node: Nodes,
+    said: string,
+    to = node.position?.end.line ?? lines.length,
+  ) => {
+    const from = node.position?.start.line ?? 1;
+    if (to < from) return;
+    const text = said.replace(/\s+/g, " ").trim();
+    found.push({
+      kind,
+      from,
+      to,
+      text:
+        text ||
+        lines
+          .slice(from - 1, to)
+          .join(" ")
+          .trim(),
+    });
+  };
+  const items = (node: Nodes) => {
+    if (node.type !== "list") return;
+    for (const item of node.children) {
+      const inner = item.children.findIndex((child) => child.type === "list");
+      const nested = item.children[inner];
+      const own = inner < 0 ? item.children : item.children.slice(0, inner);
+      add(
+        "item",
+        item,
+        own.map((child) => plain(child, definitions)).join(" "),
+        nested?.position ? nested.position.start.line - 1 : undefined,
+      );
+      if (inner >= 0) item.children.slice(inner).forEach(piece);
+    }
+  };
+  const piece = (node: Nodes) => {
+    if (node.type === "list") items(node);
+    else if (node.type === "table") {
+      for (const row of node.children.slice(1)) {
+        add(
+          "row",
+          row,
+          row.children.map((cell) => plain(cell, definitions)).join(" · "),
+        );
+      }
+    } else if (node.type !== "thematicBreak") {
+      add(
+        node.type === "heading" ? "heading" : "text",
+        node,
+        plain(node, definitions),
+      );
+    }
+  };
+  root.children.forEach(piece);
+  return found;
+}
+
 /** A reply longer than this many characters of source folds. */
 export const FOLD_AT = 3000;
 // How much source a folded reply still shows, in whole top-level blocks.

@@ -35,6 +35,7 @@ import type {
   SessionInputOrigin,
   WokenBy,
 } from "./ports/session-unit-of-work.ts";
+import { sessionCarry } from "./session-carry.ts";
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
   CLOSE_REJECTIONS,
@@ -97,8 +98,12 @@ export function createSessionService(deps: SessionServiceDeps) {
     }).response;
   }
 
+  const reads = sessionReads(deps, details);
+  const start = sessionStart(deps, kit, refusals);
+
   return {
-    ...sessionStart(deps, kit, refusals),
+    ...start,
+    ...sessionCarry(deps, reads, start),
 
     async appendMessage(
       actor: Caller,
@@ -461,7 +466,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       }).response;
     },
 
-    ...sessionReads(deps, details),
+    ...reads,
   };
 }
 

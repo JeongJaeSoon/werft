@@ -1,4 +1,4 @@
-import type { HandoffId, SessionId } from "@werft-ai/contracts";
+import { type HandoffId, INT4_MAX, type SessionId } from "@werft-ai/contracts";
 import { type HandoffReturnRef, textAuthorsOf } from "@werft-ai/platform";
 import type {
   HandedInput,
@@ -15,6 +15,7 @@ import {
   markTaken,
   moveHandoff,
   onceEachAuthor,
+  readInSession,
   untakenMessage,
 } from "./handoff-rows.ts";
 import { toldToTurn } from "./handoff-wakes.ts";
@@ -115,5 +116,9 @@ export const handedSessions: HandedSessionParticipation = {
     const words = wordsBack(await toldToTurn(tx, turnId));
     if (words === null) throw new Error(`no handoff woke turn ${turnId}`);
     return words;
+  },
+
+  async heardIn(tx, sessionId) {
+    return (await readInSession(tx, sessionId, INT4_MAX)).textAuthors;
   },
 };

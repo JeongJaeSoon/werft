@@ -26,7 +26,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 
 type Served = { status: number; body?: unknown };
 
@@ -98,7 +98,7 @@ beforeEach(() => {
   dialled.length = 0;
 });
 
-const reportToken = () => mint("egressTraceId");
+const traceId = () => mint("egressTraceId");
 
 /** One request straight to the proxy, as the worker sends its bind. */
 async function bind(
@@ -120,7 +120,7 @@ async function bind(
 
 describe("a worker's POST /egress-bind", () => {
   test("is sent on with the peer the proxy saw, and 200 once bound", async () => {
-    const token = reportToken();
+    const token = traceId();
     const answer = await bind(proxy, { "proxy-authorization": basic(token) });
     expect(answer.status).toBe(200);
     expect(authority.asked).toEqual([
@@ -137,7 +137,7 @@ describe("a worker's POST /egress-bind", () => {
     ] as const) {
       authority.forward = () => ({ status: 200, body });
       const answer = await bind(proxy, {
-        "proxy-authorization": basic(reportToken()),
+        "proxy-authorization": basic(traceId()),
       });
       expect(answer.status).toBe(status);
     }
@@ -153,23 +153,23 @@ describe("a worker's POST /egress-bind", () => {
     ]) {
       authority.forward = () => served;
       const answer = await bind(proxy, {
-        "proxy-authorization": basic(reportToken()),
+        "proxy-authorization": basic(traceId()),
       });
       expect([answer.status, answer.retry]).toEqual([503, "1"]);
     }
   });
 
-  test("no report token, or a body, is refused unasked", async () => {
+  test("no trace id, or a body, is refused unasked", async () => {
     expect((await bind(proxy, {})).status).toBe(403);
     expect(
       (
         await bind(proxy, {
-          "proxy-authorization": basic("not-a-report-token"),
+          "proxy-authorization": basic("not-a-trace-id"),
         })
       ).status,
     ).toBe(403);
     expect(
-      (await bind(proxy, { "proxy-authorization": basic(reportToken()) }, "{}"))
+      (await bind(proxy, { "proxy-authorization": basic(traceId()) }, "{}"))
         .status,
     ).toBe(400);
     expect(authority.asked).toEqual([]);
@@ -177,7 +177,7 @@ describe("a worker's POST /egress-bind", () => {
 
   test("a proxy that asks no authorizer has nothing to bind", async () => {
     const answer = await bind(bare, {
-      "proxy-authorization": basic(reportToken()),
+      "proxy-authorization": basic(traceId()),
     });
     expect(answer.status).toBe(404);
     expect(authority.asked).toEqual([]);

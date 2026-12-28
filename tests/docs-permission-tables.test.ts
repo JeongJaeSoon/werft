@@ -300,6 +300,12 @@ test("what someone who sees a session may do on it", async () => {
       }),
     );
   const others = [...made(randomUUID()), ...made(null)];
+  const viewOnly = others.map(
+    (world): World => ({
+      ...world,
+      sessions: { ...world.sessions, shareAccess: async () => "view" },
+    }),
+  );
   holds(
     "session-acts",
     await Promise.all(
@@ -317,6 +323,7 @@ test("what someone who sees a session may do on it", async () => {
         return [
           await across("outside", made(PEOPLE.outside), ask),
           ...(await cellsOf(["outside", "agent_admin", "admin"], others, ask)),
+          await across("outside", viewOnly, ask),
         ];
       }),
     ),

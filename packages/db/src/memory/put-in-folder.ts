@@ -36,7 +36,7 @@ export async function putInFolder(
             WHERE r.document_id = d.id AND r.revision > ${last}::int)
           AND NOT EXISTS (SELECT 1 FROM memory_documents o
             WHERE o.folder_id = ${folder.id}::uuid AND o.path = d.path
-              AND o.id <> d.id)
+              AND o.state = 'active' AND o.id <> d.id)
           AND (SELECT count(*) < ${MEMORY_FOLDER_MAX_FILES}::int
               AND COALESCE(sum(octet_length(b.body)), 0)
                 + octet_length(now.body) <= ${MEMORY_FOLDER_MAX_BYTES}::int

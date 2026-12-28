@@ -41,8 +41,8 @@ import {
 } from "./proxy.ts";
 
 const bearer = randomBytes(24).toString("base64url");
-const reportToken = () => `wed_${randomBytes(32).toString("base64url")}`;
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const traceId = () => `egress-trace-${randomBytes(32).toString("base64url")}`;
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 const identity: EgressIdentity = {
   workspace_id: crypto.randomUUID(),
   session_id: crypto.randomUUID(),
@@ -226,7 +226,7 @@ const NAMED = {
 
 describe("an allowed line names whose attempt it is", () => {
   test("on a listed destination, tunnelled or forwarded", async () => {
-    const token = reportToken();
+    const token = traceId();
     expect(
       await through(
         proxy.port,
@@ -276,7 +276,7 @@ describe("an allowed line names whose attempt it is", () => {
         credential_hosts: [],
       },
     });
-    const token = reportToken();
+    const token = traceId();
     expect(
       await through(proxy.port, connect("api.example.com:443", basic(token))),
     ).toStartWith("HTTP/1.1 200");
@@ -327,7 +327,7 @@ describe("an unnamed line says why", () => {
     ],
     [
       "another user's credentials",
-      () => `Basic ${btoa(`operator:${reportToken()}`)}`,
+      () => `Basic ${btoa(`operator:${traceId()}`)}`,
     ],
   ];
   for (const [name, auth] of tokenless) {
@@ -343,7 +343,7 @@ describe("an unnamed line says why", () => {
     authority.who = () => ({ status: 200, body: { identity: null } });
     await through(
       proxy.port,
-      connect("listed.example.com:443", basic(reportToken())),
+      connect("listed.example.com:443", basic(traceId())),
     );
     await until(() => allowedLines().length === 1);
     expectUnnamed("not_named");
@@ -359,7 +359,7 @@ describe("an unnamed line says why", () => {
         kind: "connect",
         host: "listed.example.com",
         port: 443,
-        proxyAuthorization: () => basic(reportToken()),
+        proxyAuthorization: () => basic(traceId()),
       },
       "",
       "93.184.216.34",
@@ -382,7 +382,7 @@ describe("an unnamed line says why", () => {
       arrange();
       await through(
         proxy.port,
-        connect("listed.example.com:443", basic(reportToken())),
+        connect("listed.example.com:443", basic(traceId())),
       );
       await until(() => allowedLines().length === 1);
       expectUnnamed("unanswered");
@@ -395,7 +395,7 @@ describe("an unnamed line says why", () => {
         kind: "connect",
         host: "listed.example.com",
         port: 443,
-        proxyAuthorization: () => basic(reportToken()),
+        proxyAuthorization: () => basic(traceId()),
       },
       "10.0.3.2",
       "93.184.216.34",
@@ -418,7 +418,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       token: string,
       environment: Record<string, string>,
     ): Promise<void> {
-      const via = `http://werft:${token}@127.0.0.1:${proxy.port}`;
+      const via = `http://${token}:none@127.0.0.1:${proxy.port}`;
       const child = Bun.spawn(
         ["git", "ls-remote", "https://listed.example.com/repository.git"],
         {
@@ -441,7 +441,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
     }
 
     test("told Basic, as the engine's environment tells it: the line is named", async () => {
-      const token = reportToken();
+      const token = traceId();
       await gitThrough(token, { GIT_HTTP_PROXY_AUTHMETHOD: "basic" });
       expect(allowedLines()).toHaveLength(1);
       expect(allowedLines()[0]).toMatchObject({
@@ -464,7 +464,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
         decision: "allow",
         marked: body.token === undefined ? "address" : "token",
       });
-      await gitThrough(reportToken(), {});
+      await gitThrough(traceId(), {});
       expect(authority.asked).toEqual([]);
       expect(allowedLines()).toHaveLength(1);
       expect(allowedLines()[0]?.fields).toEqual({
@@ -500,7 +500,7 @@ describe("the question changes nothing about the connection", () => {
   for (const [name, arrange] of cases) {
     test(`an authorizer that ${name}: the same bytes, before any answer`, async () => {
       arrange();
-      const token = reportToken();
+      const token = traceId();
       const before = await through(
         plain.port,
         connect("listed.example.com:443", basic(token)),
@@ -528,7 +528,7 @@ describe("no token, and no digest of one, is written anywhere", () => {
     const tokens: string[] = [];
     for (const arrange of [() => {}, answering({ status: 500 }), down]) {
       arrange();
-      const token = reportToken();
+      const token = traceId();
       tokens.push(token);
       await through(
         proxy.port,
@@ -544,8 +544,8 @@ describe("no token, and no digest of one, is written anywhere", () => {
     for (const token of tokens) {
       for (const secret of [
         token,
-        token.slice(4),
-        btoa(`werft:${token}`),
+        token.slice("egress-trace-".length),
+        btoa(`${token}:none`),
         createHash("sha256").update(token).digest("hex"),
         createHash("sha256").update(`${token}\n127.0.0.1`).digest("hex"),
         bearer,
@@ -565,7 +565,7 @@ describe("the question's memory", () => {
       logger,
       now: () => at,
     });
-    const token = reportToken();
+    const token = traceId();
     const burst = await Promise.all(
       Array.from({ length: 8 }, () => counted(token, "10.0.3.2")),
     );
@@ -586,7 +586,7 @@ describe("the question's memory", () => {
       authority.who = () => ({ status });
       expect(
         await whoAt(`http://127.0.0.1:${authorizer.port}`)(
-          reportToken(),
+          traceId(),
           "10.0.3.2",
         ),
       ).toBe("unanswered");
@@ -597,7 +597,7 @@ describe("the question's memory", () => {
       authority.who = () => served;
       expect(
         await whoAt(`http://127.0.0.1:${authorizer.port}`)(
-          reportToken(),
+          traceId(),
           "10.0.3.2",
         ),
       ).toBe("unanswered");
@@ -658,18 +658,12 @@ describe("an unnamed line's source, by a peer address it never carries", () => {
     expect((await sourceFor(workers, peer))?.source).toBe("unknown");
 
     for (const bound of ["refused", "elsewhere", "unread"] as const) {
-      const reply = await binding(workers, bound)(
-        () => basic(reportToken()),
-        peer,
-      );
+      const reply = await binding(workers, bound)(() => basic(traceId()), peer);
       expect(reply.status).not.toBe(200);
       expect((await sourceFor(workers, peer))?.source).toBe("unknown");
     }
 
-    const reply = await binding(workers, "bound")(
-      () => basic(reportToken()),
-      peer,
-    );
+    const reply = await binding(workers, "bound")(() => basic(traceId()), peer);
     expect(reply.status).toBe(200);
     const line = await sourceFor(workers, peer);
     expect(line?.source).toBe("worker");
@@ -681,34 +675,29 @@ describe("an unnamed line's source, by a peer address it never carries", () => {
   test("a token the authorizer names from that peer renews it; one it does not name, or merely carried, does not", async () => {
     const workers = createWorkerAddresses(() => clock);
     for (const missing of ["not_named", "unanswered"] as const) {
-      const line = await sourceFor(
-        workers,
-        peer,
-        basic(reportToken()),
-        missing,
-      );
+      const line = await sourceFor(workers, peer, basic(traceId()), missing);
       expect(line?.identity_missing).toBe(missing);
       expect(line?.source).toBe("unknown");
     }
     expect((await sourceFor(workers, peer))?.source).toBe("unknown");
 
-    const named = await sourceFor(workers, peer, basic(reportToken()));
+    const named = await sourceFor(workers, peer, basic(traceId()));
     expect(named?.attempt_id).toBe(identity.attempt_id);
     expect((await sourceFor(workers, peer))?.source).toBe("worker");
   });
 
   test("ten minutes after the last bind or naming the peer is unknown again; either renews it", async () => {
     const workers = createWorkerAddresses(() => clock);
-    await binding(workers, "bound")(() => basic(reportToken()), peer);
+    await binding(workers, "bound")(() => basic(traceId()), peer);
     clock += WORKER_ADDRESS_MS - 1;
     expect((await sourceFor(workers, peer))?.source).toBe("worker");
     clock += 1;
     expect((await sourceFor(workers, peer))?.source).toBe("unknown");
 
-    await sourceFor(workers, peer, basic(reportToken()));
+    await sourceFor(workers, peer, basic(traceId()));
     clock += WORKER_ADDRESS_MS - 1;
     expect((await sourceFor(workers, peer))?.source).toBe("worker");
-    await binding(workers, "bound")(() => basic(reportToken()), peer);
+    await binding(workers, "bound")(() => basic(traceId()), peer);
     clock += WORKER_ADDRESS_MS - 1;
     expect((await sourceFor(workers, peer))?.source).toBe("worker");
     clock += 1;
@@ -759,7 +748,7 @@ describe("the line's deadline", () => {
         kind: "connect",
         host: "listed.example.com",
         port: 443,
-        proxyAuthorization: () => basic(reportToken()),
+        proxyAuthorization: () => basic(traceId()),
       },
       "10.0.3.2",
       "93.184.216.34",

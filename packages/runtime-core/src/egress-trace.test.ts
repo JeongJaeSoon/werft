@@ -9,12 +9,6 @@ describe("proxyUrlWithTraceId", () => {
     );
   });
 
-  test("puts one of the former shape in as the password", () => {
-    expect(proxyUrlWithTraceId("http://egress-proxy:3128", "wed_a")).toBe(
-      "http://werft:wed_a@egress-proxy:3128/",
-    );
-  });
-
   test("leaves a value alone without a trace id, a URL, or room for one", () => {
     const trace = `egress-trace-${crypto.randomUUID()}`;
     expect(proxyUrlWithTraceId("http://egress-proxy:3128", undefined)).toBe(

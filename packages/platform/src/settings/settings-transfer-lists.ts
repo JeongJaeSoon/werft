@@ -341,11 +341,12 @@ const apiConnections: TransferList<ApiConnectionFile> = {
           const named =
             field.placement === "header"
               ? apiConnectionHeaderSchema.safeParse(field.param_name).success
-              : field.placement === "query"
-                ? /^[^&=# ]+$/.test(field.param_name ?? "")
-                : field.param_name === null;
+              : field.placement === "bearer" && field.param_name === null;
           if (!named)
-            throw invalid(`${path}.fields`, "param_name does not fit");
+            throw invalid(
+              `${path}.fields`,
+              "a key goes as `bearer`, with no param_name, or in the `header` that param_name names",
+            );
           if (
             field.fake_length !== null &&
             field.fake_length < field.fake_prefix.length + 14

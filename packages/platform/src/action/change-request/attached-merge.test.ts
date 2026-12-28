@@ -103,7 +103,6 @@ function attached(
               releasePin: null,
               agentRow: {
                 repositories: ["app"],
-                pushApproval: false,
                 features: features(options.agentMerge),
                 actionsAllow: [],
                 startRepositoryId: null,

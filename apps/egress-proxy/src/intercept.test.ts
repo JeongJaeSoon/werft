@@ -61,7 +61,7 @@ const roots = testAuthority("test public root");
 const site = roots.server("api.example.com");
 
 const token = mint("egressTraceId");
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 
 const READ_ONLY = {
   kind: "allow",
@@ -111,6 +111,8 @@ const authority = {
   features: [] as string[][],
   /** The asking attempt only reads. */
   readsOnly: false,
+  /** The network of every allowed row; a private one is judged again. */
+  network: "public" as "public" | "private",
 };
 
 /** The key the fake authorizer hands out; no service's shape. */
@@ -249,7 +251,8 @@ beforeAll(async () => {
       authority.features.push(body?.features ?? []);
       return Response.json({
         decision: "allow",
-        network: "public",
+        network: authority.network,
+        ...(authority.network === "private" ? { recheck: true } : {}),
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
@@ -323,6 +326,7 @@ beforeEach(() => {
   authority.leaf = null;
   authority.denied = [];
   authority.readsOnly = false;
+  authority.network = "public";
   authority.leafAsked.length = 0;
   authority.connections = {};
   authority.asksBeyondRules = false;
@@ -871,6 +875,25 @@ describe("a tunnel to an API connection's address", () => {
     const cut = await startProxy(to(headless.port));
     const closed = await startProxy(to(closeEnded.port));
     const turned = await startProxy({ ends, selfAddresses: () => own });
+    const failing = await startProxy({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: closeEnded.port,
+          socket: {
+            ...options.socket,
+            data(socket) {
+              options.socket.error?.(socket, new Error("connection reset"));
+            },
+          },
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    const rejudged = await startProxy({ ends });
+    const publicAddresses = names["api.example.com"] ?? [];
     const sent = async (proxied: EgressProxyServer) => {
       const { raw } = await tunnel("api.example.com:443", proxied);
       const socket = await secured(raw, "api.example.com");
@@ -910,13 +933,33 @@ describe("a tunnel to an API connection's address", () => {
       await until(() => authority.ends.length === 4);
       refused.socket.destroy();
 
+      // The connection fails once the upstream starts to answer.
+      authority.swap = answered;
+      const failed = await sent(failing);
+      await failed.answer;
+      await until(() => authority.ends.length === 5);
+      failed.socket.destroy();
+
+      // A private address the installation's hosts cannot be told for again.
+      authority.network = "private";
+      names["api.example.com"] = ["10.0.0.8"];
+      const unsettled = await sent(rejudged);
+      expect(await unsettled.answer).toStartWith("HTTP/1.1 503 ");
+      await until(() => authority.ends.length === 6);
+      unsettled.socket.destroy();
+
       expect(authority.ends).toMatchObject([
         { request_id: "row-1", status: null, end_reason: "upstream_failed" },
         { request_id: "row-2", status: 200, end_reason: "done" },
         { request_id: "row-3", status: null, end_reason: "client_closed" },
         { request_id: "row-4", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-5", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-6", status: null, end_reason: "upstream_failed" },
       ]);
     } finally {
+      names["api.example.com"] = publicAddresses;
+      failing.stop();
+      rejudged.stop();
       cut.stop();
       closed.stop();
       turned.stop();

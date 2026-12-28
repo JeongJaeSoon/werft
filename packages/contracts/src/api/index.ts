@@ -46,6 +46,7 @@ export * from "./receipt.ts";
 export * from "./repository-ceiling.ts";
 export * from "./routines.ts";
 export * from "./session.ts";
+export * from "./session-carry.ts";
 export * from "./session-outcome.ts";
 export * from "./session-push.ts";
 export * from "./session-requests.ts";

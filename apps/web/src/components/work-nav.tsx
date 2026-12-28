@@ -53,7 +53,8 @@ export function isWorkPath(pathname: string): boolean {
   return (
     /^\/(inbox|my-sessions|dm|teams)(\/|$)/.test(pathname) ||
     isAccountPath(pathname) ||
-    SESSION_PATH.test(pathname)
+    SESSION_PATH.test(pathname) ||
+    CARRY_PATH.test(pathname)
   );
 }
 
@@ -73,6 +74,9 @@ export const isAccountPath = (pathname: string): boolean =>
  */
 export const SESSION_PATH =
   /^\/sessions\/(?!(?:cleanups|hidden)\/?$)([^/]+)\/?$/;
+
+/** Where a session's conversation is carried on in a new one. */
+export const CARRY_PATH = /^\/sessions\/([^/]+)\/carry\/?$/;
 const AGENT_PATH = /^\/dm\/([^/]+)/;
 
 // What waits on a person, then what runs, then the rest in the list's order.

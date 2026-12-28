@@ -28,6 +28,7 @@ import { deliverTurn, testWorkerGateway } from "../testing/gateway.ts";
 import {
   actIn,
   besideAgent,
+  carriedOn,
   copyOf,
   HIDING_CHANNEL,
   HIDING_TEAM,
@@ -107,56 +108,86 @@ const hiddenNow = async (...ids: string[]) => {
 const one = async <T>(statement: ReturnType<typeof sql>) =>
   rowsOf<T>(await db.execute(statement))[0];
 
+/** The two ways a session is opened with what another holds. */
+const COPIED = [
+  ["forked", copyOf],
+  ["carried on", carriedOn],
+] as const;
+
 describe("what is hidden with a conversation", () => {
   test("every agent's session of the thread, and every copy of one, from any of its sessions", async () => {
     const ts = thread();
     const mine = await hidingThread(db, world, ts);
     const beside = await besideAgent(db, world);
     const theirs = await hidingThread(db, beside, ts);
-    const copy = await copyOf(db, world, mine.sessionId, world.admin);
-    const copyOfCopy = await copyOf(db, world, copy, world.admin);
     const another = await hidingThread(db, world, thread());
+    const copies = new Map<string, string>();
+    for (const [first, open] of COPIED) {
+      const copy = await open(db, world, mine.sessionId, world.admin);
+      copies.set(copy, first);
+      for (const [then, openAgain] of COPIED) {
+        copies.set(
+          await openAgain(db, world, copy, world.admin),
+          `${first}, then ${then}`,
+        );
+      }
+    }
 
     await hide(byId(theirs.sessionId), world.primaryOwner);
 
     expect(
-      await hiddenNow(
+      await hiddenNow(mine.sessionId, theirs.sessionId, another.sessionId),
+    ).toEqual([true, true, false]);
+    const shown: string[] = [];
+    for (const [id, how] of copies) {
+      if ((await sessionHidingOf(db, id)) === null) shown.push(how);
+    }
+    expect(shown).toEqual([]);
+  });
+
+  test.each(COPIED)(
+    "a copy %s is left out when the admin sees it, and one they do not see goes with the rest unsaid",
+    async (_, open) => {
+      const mine = await hidingThread(db, world, thread());
+      const seen = await open(db, world, mine.sessionId, world.admin);
+      const dm = await hidingDm(db, world);
+      const unseen = await open(
+        db,
+        world,
         mine.sessionId,
-        theirs.sessionId,
-        copy,
-        copyOfCopy,
-        another.sessionId,
-      ),
-    ).toEqual([true, true, true, true, false]);
-  });
+        world.member,
+        dm.conversationId,
+      );
+      const beneath = await open(db, world, seen, world.admin);
 
-  test("a copy is left out when the admin sees it, and one they do not see goes with the rest unsaid", async () => {
-    const mine = await hidingThread(db, world, thread());
-    const seen = await copyOf(db, world, mine.sessionId, world.admin);
-    const dm = await hidingDm(db, world);
-    const unseen = await copyOf(
-      db,
-      world,
-      mine.sessionId,
-      world.member,
-      dm.conversationId,
-    );
-    const beneath = await copyOf(db, world, seen, world.admin);
+      const before = await store.preview({
+        ...actIn(world, world.admin),
+        ref: byId(mine.sessionId),
+      });
+      if (before.outcome !== "found") throw new Error(before.outcome);
+      expect(before.conversation?.sessions.map((s) => s.id)).toEqual([
+        mine.sessionId,
+        seen,
+        beneath,
+      ]);
+      const { hiddenId } = await hide(byId(mine.sessionId), world.admin, [
+        seen,
+        unseen,
+      ]);
 
-    const before = await store.preview({
-      ...actIn(world, world.admin),
-      ref: byId(mine.sessionId),
-    });
-    if (before.outcome !== "found") throw new Error(before.outcome);
-    expect(before.conversation?.sessions.map((s) => s.id)).toEqual([
-      mine.sessionId,
-      seen,
-      beneath,
-    ]);
-    await hide(byId(mine.sessionId), world.admin, [seen, unseen]);
-
-    expect(await hiddenNow(seen, unseen, beneath)).toEqual([false, true, true]);
-  });
+      expect(await hiddenNow(seen, unseen, beneath)).toEqual([
+        false,
+        true,
+        true,
+      ]);
+      await store.restore({ ...actIn(world, world.admin), hiddenId });
+      expect(await hiddenNow(seen, unseen, beneath)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    },
+  );
 
   test("a session no thread holds is hidden alone, and so is a DM's topic", async () => {
     const alone = await openedSession(db, world, world.member, null);

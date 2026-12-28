@@ -48,6 +48,8 @@ import {
   folderOfDocument,
   folderRows,
   lockFolder,
+  lockFolderOfSession,
+  nameTaken,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -290,10 +292,16 @@ export function createMemoryStoreWith(
 
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {
+        const names =
+          files.length > 0 &&
+          (await lockFolderOfSession(
+            tx,
+            sql`(SELECT a.session_id FROM attempts a WHERE a.id = ${attemptId})`,
+          ));
         // Empty folders are a mount too: its attempt's turns write their
         // first files.
         await markMemoryMounted(tx, attemptId, folderIds);
-        if (files.length === 0) return;
+        if (!names) return;
         await tx
           .insert(memoryMounts)
           .values(
@@ -359,6 +367,9 @@ export function createMemoryStoreWith(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
+        if (nameTaken(rows, doc)) {
+          return { outcome: "refused", reason: "name_taken" };
+        }
         const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
@@ -414,6 +425,9 @@ export function createMemoryStoreWith(
         }
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
+        }
+        if (nameTaken(rows, doc)) {
+          return { outcome: "refused", reason: "name_taken" };
         }
         const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };

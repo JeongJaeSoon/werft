@@ -69,6 +69,24 @@ export const sessionShareSchema = z
   })
   .strict();
 
+const targetAccessSchema = z.enum(["continue", "view"]);
+
+export const sessionShareAccessSchema = z
+  .object({
+    users: z.array(
+      z.object({ user_id: userIdSchema, access: targetAccessSchema }).strict(),
+    ),
+    teams: z.array(
+      z.object({ team_id: teamIdSchema, access: targetAccessSchema }).strict(),
+    ),
+    memory_team_ids: z.array(teamIdSchema).meta({
+      description:
+        "The teams whose memory the session has read. People who cannot read that memory only view the session.",
+    }),
+  })
+  .strict();
+export type SessionShareAccess = z.infer<typeof sessionShareAccessSchema>;
+
 export const setSessionShareResponseSchema = z
   .object({
     share: sessionShareSchema,

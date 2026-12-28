@@ -11,6 +11,7 @@ import {
   agentReleaseIdSchema,
   paginationQuerySchema,
 } from "../shared/index.ts";
+import { messageInputSchema } from "../shared/message-text.ts";
 import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
@@ -146,6 +147,14 @@ export const createSessionRequestSchema = createSessionFieldsSchema
       path: ["settings_id"],
     },
   );
+export const carrySessionRequestSchema = z.strictObject({
+  message: messageInputSchema,
+  share_scope: newSessionShareScopeSchema.optional().meta({
+    description:
+      "Who sees the new session: `private`, the caller alone, or `workspace`, the team that manages the agent. `workspace` is taken only of a session that is itself private, from someone in that team. Omitted, `private`. It is not remembered as the caller's choice for new sessions.",
+  }),
+});
+export type CarrySessionRequest = z.infer<typeof carrySessionRequestSchema>;
 export const updateSessionRequestSchema = z
   .object({ title: sessionTitleSchema })
   .strict();

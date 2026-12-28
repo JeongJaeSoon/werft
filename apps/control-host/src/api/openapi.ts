@@ -76,6 +76,7 @@ import {
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  carrySessionRequestSchema,
   channelReadingRequestSchema,
   channelReadingResponseSchema,
   checkSkillRepositoryResponseSchema,
@@ -140,8 +141,10 @@ import {
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
-  deleteMemoryUnplacedFilesRequestSchema,
-  deleteMemoryUnplacedFilesResponseSchema,
+  deleteMemoryFileLinesRequestSchema,
+  deleteMemoryFileLinesResponseSchema,
+  deleteMemoryFilesRequestSchema,
+  deleteMemoryFilesResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -162,6 +165,8 @@ import {
   dmMessageParamsSchema,
   dmTaskDraftParamsSchema,
   dmTopicParamsSchema,
+  editMemoryFileRequestSchema,
+  editMemoryFileResponseSchema,
   editRoutineRequestSchema,
   effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
@@ -255,6 +260,7 @@ import {
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
   listAuditTargetsResponseSchema,
+  listCarriedTurnsResponseSchema,
   listConnectionOptionsResponseSchema,
   listConversationHideRequestsResponseSchema,
   listConversationRepliesQuerySchema,
@@ -288,6 +294,8 @@ import {
   listMemberApiKeysResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
+  listMemoryFilesQuerySchema,
+  listMemoryFilesResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
   listMemoryHarvestRefusalsResponseSchema,
   listMemoryHeldRevisionsQuerySchema,
@@ -348,18 +356,19 @@ import {
   memberUserParamsSchema,
   memberViewSchema,
   memoryCeilingSchema,
+  memoryFileParamsSchema,
+  memoryFileResponseSchema,
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
-  memoryUnplacedFileParamsSchema,
   memoryUnplacedFileResponseSchema,
   modelCallIdParamsSchema,
   monitoringEngineParamsSchema,
   monitoringResponseSchema,
   moveMemoryFilesBackRequestSchema,
   moveMemoryFilesBackResponseSchema,
-  moveMemoryUnplacedFilesRequestSchema,
-  moveMemoryUnplacedFilesResponseSchema,
+  moveMemoryFilesRequestSchema,
+  moveMemoryFilesResponseSchema,
   myLoginMethodParamsSchema,
   newAgentPackagesRequestSchema,
   newAgentPackagesResponseSchema,
@@ -395,8 +404,8 @@ import {
   previewConversationHidingQuerySchema,
   previewConversationHidingResponseSchema,
   previewManagingTeamChangeQuerySchema,
-  previewMemoryUnplacedFilesRequestSchema,
-  previewMemoryUnplacedFilesResponseSchema,
+  previewMemoryFilesRequestSchema,
+  previewMemoryFilesResponseSchema,
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
@@ -532,6 +541,8 @@ import {
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
   sessionRepositorySchema,
+  sessionShareAccessQuerySchema,
+  sessionShareAccessSchema,
   sessionShareSchema,
   sessionSummarySchema,
   sessionUsageResponseSchema,
@@ -557,6 +568,7 @@ import {
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   settingsDocumentSchema,
+  settingsExportCountsSchema,
   settingsIdParamsSchema,
   settingsTodoSchema,
   setupLinkCheckRequestSchema,
@@ -747,6 +759,7 @@ const requestComponents = {
   PermissionPreviewRequest: permissionPreviewRequestSchema,
   ReplaceWorkspacePermissionsRequest: permissionPolicySnapshotSchema,
   CreateSessionRequest: createSessionRequestSchema,
+  CarrySessionRequest: carrySessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
   ListUsableAgentsQuery: listUsableAgentsQuerySchema,
@@ -780,6 +793,7 @@ const requestComponents = {
   ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
   ConversationHidingQuery: conversationHidingQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
+  SessionShareAccessQuery: sessionShareAccessQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   OverviewQuery: overviewQuerySchema,
   ListConversationRepliesQuery: listConversationRepliesQuerySchema,
@@ -956,6 +970,7 @@ const responseComponents = {
   SessionDurability: sessionDurabilitySchema,
   PostSessionMessageResponse: postSessionMessageResponseSchema,
   ListTurnsResponse: listTurnsResponseSchema,
+  ListCarriedTurnsResponse: listCarriedTurnsResponseSchema,
   TurnSummary: turnSummarySchema,
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
@@ -967,6 +982,7 @@ const responseComponents = {
     listDepartedRequesterSessionsResponseSchema,
   ListFrozenSessionsResponse: listFrozenSessionsResponseSchema,
   SessionShare: sessionShareSchema,
+  SessionShareAccess: sessionShareAccessSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
   ListAdminSessionsResponse: listAdminSessionsResponseSchema,
@@ -1182,6 +1198,7 @@ const responseComponents = {
   AchievementJudgeChangeResponse: achievementJudgeChangeResponseSchema,
   SettingsDocument: settingsDocumentSchema,
   SettingsTodo: settingsTodoSchema,
+  SettingsExportCounts: settingsExportCountsSchema,
   ExportSettingsResponse: exportSettingsResponseSchema,
   ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
@@ -1348,12 +1365,17 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
+  ListMemoryFilesQuery: listMemoryFilesQuerySchema,
+  ListMemoryFilesResponse: listMemoryFilesResponseSchema,
+  MemoryFileResponse: memoryFileResponseSchema,
+  EditMemoryFileResponse: editMemoryFileResponseSchema,
+  DeleteMemoryFileLinesResponse: deleteMemoryFileLinesResponseSchema,
   ListMemoryUnplacedFilesResponse: listMemoryUnplacedFilesResponseSchema,
   MemoryUnplacedFileResponse: memoryUnplacedFileResponseSchema,
-  PreviewMemoryUnplacedFilesResponse: previewMemoryUnplacedFilesResponseSchema,
-  MoveMemoryUnplacedFilesResponse: moveMemoryUnplacedFilesResponseSchema,
+  PreviewMemoryFilesResponse: previewMemoryFilesResponseSchema,
+  MoveMemoryFilesResponse: moveMemoryFilesResponseSchema,
   MoveMemoryFilesBackResponse: moveMemoryFilesBackResponseSchema,
-  DeleteMemoryUnplacedFilesResponse: deleteMemoryUnplacedFilesResponseSchema,
+  DeleteMemoryFilesResponse: deleteMemoryFilesResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
@@ -1382,10 +1404,12 @@ const responseComponents = {
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
   PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
-  PreviewMemoryUnplacedFilesRequest: previewMemoryUnplacedFilesRequestSchema,
-  MoveMemoryUnplacedFilesRequest: moveMemoryUnplacedFilesRequestSchema,
+  EditMemoryFileRequest: editMemoryFileRequestSchema,
+  DeleteMemoryFileLinesRequest: deleteMemoryFileLinesRequestSchema,
+  PreviewMemoryFilesRequest: previewMemoryFilesRequestSchema,
+  MoveMemoryFilesRequest: moveMemoryFilesRequestSchema,
   MoveMemoryFilesBackRequest: moveMemoryFilesBackRequestSchema,
-  DeleteMemoryUnplacedFilesRequest: deleteMemoryUnplacedFilesRequestSchema,
+  DeleteMemoryFilesRequest: deleteMemoryFilesRequestSchema,
   MemoryCeiling: memoryCeilingSchema,
   EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
@@ -6532,6 +6556,35 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/sessions/{id}/share/access",
+    operationId: "getSessionShareAccess",
+    tag: "Sessions",
+    summary: "What the people and teams it could be shared with may do",
+    description:
+      "For whoever may change who sees the session (POST /v1/sessions/{id}/share), before they do. Name people in `user_ids` and teams in `team_ids`, comma-separated. `continue` is that they could send the session more work once it is shared with them; `view` that they could only read it, because the session has read memory they cannot read or they may not use its agent. A team is `continue` when all its current members are. A person or team the session cannot be shared with is left out of the answer. `memory_team_ids` names the teams whose memory the session has read. The answer is of now: each message is judged again when it is sent.",
+    auth: "session",
+    query: "SessionShareAccessQuery",
+    success: {
+      status: 200,
+      schema: "SessionShareAccess",
+      description: "What each may do.",
+      example: {
+        users: [
+          { user_id: "019a0000-0000-7000-8000-0000000000c2", access: "view" },
+        ],
+        teams: [
+          {
+            team_id: "019a0000-0000-7000-8000-00000000b0a1",
+            access: "continue",
+          },
+        ],
+        memory_team_ids: ["019a0000-0000-7000-8000-00000000b0a1"],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/sessions/{id}/audit-read",
     operationId: "auditReadSession",
@@ -7393,6 +7446,112 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/carry",
+    operationId: "carrySession",
+    timeZone: true,
+    tag: "Sessions",
+    summary: "Carry a session on in a new one",
+    description:
+      "Starts a new session of the same agent that takes along what was said in this one, and queues `message` as its turn `1`. Whoever can read the session may carry it on, those who may only view it included; the new session is the caller's own, and the session it carries on is left as it is. Only what people wrote and the agent answered goes along, since the session was last started over; its files, tool calls, results, model and repositories do not. The new session's agent is given the last 100,000 characters of it, and is told when there was more. `GET /v1/sessions/{id}/carried-turns` on the new session reads what went along, and its detail names this one in `carried_from`. This session's detail says in `carry_on` whether the caller could carry it on now.",
+    scope: "write",
+    body: "CarrySessionRequest",
+    requestExample: {
+      message: "Go on from here and write the summary for the team.",
+      share_scope: "private",
+    },
+    success: {
+      status: 201,
+      schema: "CreateSessionResponse",
+      description:
+        "The new session and its first turn are stored; `receipt_id` tracks the acceptance.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        turn_id: "1",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        receipt_status: "accepted",
+        status: "queued",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 422, 503],
+    errorCodes: {
+      400: ["BAD_REQUEST"],
+      403: ["FORBIDDEN", "GITHUB_REFUSED"],
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "RELEASE_SPEC_UNAVAILABLE",
+        "AGENT_NOT_RUNNABLE",
+        "SOURCE_DELETED",
+        "REQUEST_STALE",
+      ],
+      413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
+    },
+    errorNotes: {
+      FORBIDDEN:
+        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `admin_terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.",
+      SOURCE_DELETED:
+        "The Slack message the session began from, or one its words rest on, was deleted.",
+      REQUEST_STALE:
+        "`details.reason_code` is `nothing_said`: nothing was said since the session was last started over.",
+      UNSUPPORTED_CAPABILITY:
+        "Another agent handed the session its work (`handed_work`), or the agent's settings cannot run a new session, as for `POST /v1/sessions`.",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/carry",
+    operationId: "previewSessionCarry",
+    tag: "Sessions",
+    summary: "What carrying a session on would take along",
+    description:
+      "Lists, oldest first, what `POST /v1/sessions/{id}/carry` would take along now: what people wrote and the agent answered since the session was last started over, with what it was itself carried on with ahead of it when it never was. Whoever can read the session reads it. It does not say whether the session can be carried on; its detail does, in `carry_on`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListCarriedTurnsResponse",
+      description: "Everything that would go along.",
+      example: {
+        items: [
+          {
+            asked: "Which of these reports is still missing?",
+            asked_by: "Example User",
+            answered: "The one for the second week.",
+            said_at: "2026-10-11T08:12:00Z",
+            withheld: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/carried-turns",
+    operationId: "listCarriedTurns",
+    tag: "Messages & turns",
+    summary: "What a session carries on from another",
+    description:
+      "Lists, oldest first, what was said in the session this one carries on: a copy taken when it was started, so it stays when that session goes on, is hidden or is deleted. Whoever can read this session reads it. Empty for a session that carries none on. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListCarriedTurnsResponse",
+      description: "Everything that went along.",
+      example: {
+        items: [
+          {
+            asked: "Which of these reports is still missing?",
+            asked_by: "Example User",
+            answered: "The one for the second week.",
+            said_at: "2026-10-11T08:12:00Z",
+            withheld: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
   },
   {
     method: "get",
@@ -9318,7 +9477,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Delete an agent",
     description:
-      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its Slack app stays in Slack, cut off from Werft: call `deleteSlackApp` before this to delete the app too, along with what came from Slack through it. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
+      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its Slack app stays in Slack, cut off from Werft: call `deleteSlackApp` before this to delete the app too, along with what came from Slack through it. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. All of its memory is deleted for good in the same transaction, that in folders the caller does not see included; the answer is the same whether there was any. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt, whose `memory_files`, how many memory files went, is shown to the primary owner alone.",
     auth: "session",
     success: {
       status: 200,
@@ -12085,12 +12244,166 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/memory/files",
+    operationId: "listMemoryFiles",
+    tag: "Agents",
+    summary: "The folders of an agent's memory the caller may read",
+    description:
+      "The folders of the agent's memory with every file in them, and where the agent uses which. Someone who manages the agent is given everyone's folder, the managing team's while they are among its readers, those of the private channels they are in now, and their own; anyone else who may see the agent is given only their own, made of their one-to-one conversations with it. A folder the caller may not read is not in the list and is not counted. `people_count` counts those the agent answers with the folder and `people` names the first 20 of them; it is null for a channel whose people are not known now. A private channel has two folders, `channel` while everyone in it is of the company and `shared_channel` while someone is not, and `in_use` says which of them is used now. `places` says, for each place the agent answers in, the folders it reads there (`reads`) and the one what it learns there goes to (`writes`); it is empty for someone who does not manage the agent. `q` keeps only the files with it in their path or text, whatever its case, and the folders that have one. No body: read one file at a time with `GET /v1/agents/{id}/memory/files/{document_id}`. Files in no folder are in `GET /v1/agents/{id}/memory/unplaced`. API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListMemoryFilesQuery",
+    success: {
+      status: 200,
+      schema: "ListMemoryFilesResponse",
+      description: "The folders, their files, and where each is used.",
+      example: {
+        folders: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000f1",
+            kind: "everyone",
+            team: null,
+            channel: null,
+            in_use: null,
+            people_count: 1,
+            people: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000a1",
+                name: "Dana Kim",
+              },
+            ],
+            files: [
+              {
+                document_id: "019a0000-0000-7000-8000-0000000000d1",
+                path: "notice-tone.md",
+                revision: 3,
+                name: "How notices are written",
+                description: "Short, never an apology first",
+                first_written_at: "2026-12-01T00:00:00.000Z",
+                written_at: "2026-12-05T00:00:00.000Z",
+              },
+            ],
+          },
+        ],
+        places: [
+          {
+            kind: "workspace",
+            channel: null,
+            reads: ["everyone"],
+            writes: "everyone",
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/files/{document_id}",
+    operationId: "getMemoryFile",
+    tag: "Agents",
+    summary: "One file of an agent's memory, with its body and its changes",
+    description:
+      "A file `GET /v1/agents/{id}/memory/files` lists, with its `body` as it stands, front matter included, and what was done to it, newest first. `by` is the person who made a change, null for one a session made. `session` is the session that wrote a revision, null when the caller may not open it. A move's `folder` is where the file went, null when it went back to no folder and when the caller is not among the readers of that folder. 404 when the file is gone, is in no folder, or is not the caller's to see. API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryFileResponse",
+      description: "The file, its body and its changes.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        folder_id: "019a0000-0000-7000-8000-0000000000f1",
+        path: "notice-tone.md",
+        revision: 3,
+        name: "How notices are written",
+        description: "Short, never an apology first",
+        first_written_at: "2026-12-01T00:00:00.000Z",
+        written_at: "2026-12-05T00:00:00.000Z",
+        body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
+        changes: [
+          {
+            change: "edited",
+            at: "2026-12-05T00:00:00.000Z",
+            revision: 3,
+            by: {
+              id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Dana Kim",
+            },
+            session: null,
+            parts: null,
+            folder: null,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/memory/files/{document_id}",
+    operationId: "editMemoryFile",
+    tag: "Agents",
+    summary: "Change the text of an agent's memory file",
+    description:
+      "Writes `body` as the file's next revision, which sessions that start from then on are handed. `revision` is the one the text was made from: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A body with a secret in it, an empty or too long one, or one the folder has no room for is 400 with `details.reason_code` `secret`, `size` or `folder_size`, and `check_failed` when it could not be checked. The same text again writes nothing and answers the revision there is. Earlier revisions keep their text: to delete what a file says, use `POST /v1/agents/{id}/memory/files/{document_id}/delete-lines`. An `edit_memory_file` receipt records it, with the file's id, revisions and body hashes, never its text or path. For whoever may read the file; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "EditMemoryFileRequest",
+    requestExample: {
+      revision: 3,
+      body: "- One thing in each sentence\n- Say what to do next\n",
+    },
+    success: {
+      status: 200,
+      schema: "EditMemoryFileResponse",
+      description: "The file's revision now.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 4,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the file was written since it was read (`details.reason_code: file_changed`).",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/files/{document_id}/delete-lines",
+    operationId: "deleteMemoryFileLines",
+    tag: "Agents",
+    summary: "Delete part of an agent's memory file, for good",
+    description:
+      "Writes the file without the `lines` of `revision`'s body, counted from 1, and erases the text of its every other revision; there is no way back. A line of the front matter, or one the body does not have, is 400 with `details.reason_code` `no_such_line`. When nothing is left the file is deleted, and `revision` is null. A file written since `revision` is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is deleted. A session running now that was handed the file knows it until it ends; what it writes back to the file is taken without the deleted lines. The records of the sessions that read the file keep what they read. A `delete_memory_file_lines` receipt records it, with the file's id, revisions and body hashes, never its text or path. The deletion is first recorded in the object store, so that it is made again when a database backup from before it is restored; when that record cannot be written, nothing is deleted and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`, or `deletion_record_unconfirmed` when it is not known whether the store has it. For whoever may read the file; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "DeleteMemoryFileLinesRequest",
+    requestExample: { revision: 4, lines: [2] },
+    success: {
+      status: 200,
+      schema: "DeleteMemoryFileLinesResponse",
+      description: "The file's revision now, or null when it is deleted.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 5,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the file was written since it was read (`details.reason_code: file_changed`).",
+    },
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/memory/unplaced",
     operationId: "listMemoryUnplacedFiles",
     tag: "Agents",
     summary: "The agent's memory files that no folder could be chosen for",
     description:
-      "The files of the agent's memory from before it had folders that are in none of them, newest first, all in one answer (an agent had one folder of at most 200 files). No session reads them until someone who manages the agent moves them to a folder. `revision` is the file's current one, which moving and deleting name. `name` and `description` are those of the file's front matter, null for none. `movable` is false for a file that can only be read and deleted for now. A file the caller may not be told of is not in the list and is not counted. No body: read one file at a time with `GET /v1/agents/{id}/memory/unplaced/{document_id}`. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The files of the agent's memory from before it had folders that are in none of them, newest first, all in one answer (an agent had one folder of at most 200 files). No session reads them until someone moves them to a folder. `revision` is the file's current one, which moving and deleting name. `name` and `description` are those of the file's front matter, null for none. `movable` is false for a file that can only be read and deleted. A file the caller may not be told of is not in the list and is not counted. No body: read one file at a time with `GET /v1/agents/{id}/memory/unplaced/{document_id}`. Someone who does not manage the agent is given only the files of their own one-to-one conversations with it. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -12118,7 +12431,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One memory file that is in no folder, with its body",
     description:
-      "A file `GET /v1/agents/{id}/memory/unplaced` lists, with its `body` as it stands, front matter included. 404 when it is in a folder by now, is gone, or is not the caller's to see. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "A file `GET /v1/agents/{id}/memory/unplaced` lists, with its `body` as it stands, front matter included. 404 when it is in a folder by now, is gone, or is not the caller's to see. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -12138,21 +12451,21 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "post",
-    path: "/v1/agents/{id}/memory/unplaced/preview",
-    operationId: "previewMemoryUnplacedFiles",
+    path: "/v1/agents/{id}/memory/files/preview",
+    operationId: "previewMemoryFiles",
     tag: "Agents",
     summary: "Who would hear memory files, and which sessions have them",
     description:
-      "What to know before moving or deleting the files of `document_ids`. `destinations` are the folders they can be moved to: `everyone`'s, used when the agent answers any member, and the managing `team`'s, used only when it answers those inside the agent; the team's is left out while no team manages the agent. `people_count` counts those who would hear the files there, and `people` names the first 20 of them. `running_sessions` counts the sessions running now that were handed one of the files: each knows it until it ends. An id that is not the caller's to see counts for nothing. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "What to know before moving or deleting the files of `document_ids`, in a folder or in none. `destinations` are the folders they can be moved to: `everyone`'s, used when the agent answers any member; the managing `team`'s, used only when it answers those inside the agent; the one of a private channel, for files all learned in it, to someone who is in it now; and the caller's own (`person`), for files all from their one-to-one conversations. `people_count` counts those the agent would answer with the files there, `gained_count` those of them it does not use one of the files for now, and `lost_count` those it uses one for now and would no more; `people`, `gained` and `lost` name the first 20 of each. `notices` are the lines the private channels the files were learned in are told once the files are moved there; `text` is null for a channel shared with another organization while `shared_channel_calls` is off, which is told nothing. `plain` is true for one that leaves out who moved them and where to, which is sent unless everyone in the channel is known to be of the company as it is sent. `running_sessions` counts the sessions running now that were handed one of the files: each knows it until it ends. An id that is not the caller's to see counts for nothing. API keys are refused. It changes nothing.",
     auth: "session",
     idempotent: false,
-    body: "PreviewMemoryUnplacedFilesRequest",
+    body: "PreviewMemoryFilesRequest",
     requestExample: {
       document_ids: ["019a0000-0000-7000-8000-0000000000d1"],
     },
     success: {
       status: 200,
-      schema: "PreviewMemoryUnplacedFilesResponse",
+      schema: "PreviewMemoryFilesResponse",
       description: "The folders, who hears them, and the running sessions.",
       example: {
         destinations: [
@@ -12167,6 +12480,16 @@ export const API_ROUTE_DECLARATIONS = [
                 name: "Dana Kim",
               },
             ],
+            gained_count: 1,
+            gained: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000a1",
+                name: "Dana Kim",
+              },
+            ],
+            lost_count: 0,
+            lost: [],
+            notices: [],
           },
         ],
         running_sessions: 0,
@@ -12176,15 +12499,15 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "post",
-    path: "/v1/agents/{id}/memory/unplaced/move",
-    operationId: "moveMemoryUnplacedFiles",
+    path: "/v1/agents/{id}/memory/files/move",
+    operationId: "moveMemoryFiles",
     tag: "Agents",
-    summary: "Move memory files that are in no folder to one",
+    summary: "Move memory files to a folder",
     description:
-      "Puts files in the folder of `everyone` or of the managing `team`, which sessions that start from then on read there. Each file is judged on its own and answered in the order given: one that was moved has the `receipt_id` of its `move_memory_file` receipt, which `POST /v1/agents/{id}/memory/unplaced/move-back` takes; one that was left as it was says why in `refused`: `changed` (it has another current revision than the `revision` given), `not_found` (in a folder by now, gone, or not the caller's to see), `not_movable`, `name_taken` (the folder has a file of its path) or `no_room`. The file's text and revisions are not touched. A `team_id` that is not the team managing the agent now is 409 `REVISION_CONFLICT` with `details.reason_code` `team_changed`, and nothing is moved. Admins and the agent's admins; API keys are refused.",
+      "Puts files in one of the folders `POST /v1/agents/{id}/memory/files/preview` answers for them, which sessions that start from then on read there and no more where the files were. Each file is judged on its own and answered in the order given: one that was moved has the `receipt_id` of its `move_memory_file` receipt, which `POST /v1/agents/{id}/memory/files/move-back` takes, and one that is there already has null in both; one that was left as it was says why in `refused`: `changed` (it has another current revision than the `revision` given), `not_found` (gone, or not the caller's to see), `not_movable` (not to that folder), `name_taken` (the folder has a file of its path) or `no_room`. The file's text and revisions are not touched. A private channel the files were learned in is told of it in one line, and `notices` answers each of those channels: `told` is false for one that is told nothing: one shared with another organization while `shared_channel_calls` is off, or any while the channel, the agent or the workspace is under an emergency stop. That is judged again just before the line is sent, and the receipts keep how many channels were told (`told_channels`) and how many were not because `shared_channel_calls` is off (`posting_off_channels`), for whoever is in every private channel the file came from. A `team_id` that is not the team managing the agent now is 409 `REVISION_CONFLICT` with `details.reason_code` `team_changed`, and nothing is moved. API keys are refused.",
     auth: "session",
     idempotent: false,
-    body: "MoveMemoryUnplacedFilesRequest",
+    body: "MoveMemoryFilesRequest",
     requestExample: {
       to: { kind: "team", team_id: "019a0000-0000-7000-8000-0000000000c1" },
       files: [
@@ -12193,7 +12516,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     success: {
       status: 200,
-      schema: "MoveMemoryUnplacedFilesResponse",
+      schema: "MoveMemoryFilesResponse",
       description: "What became of each file.",
       example: {
         files: [
@@ -12201,6 +12524,16 @@ export const API_ROUTE_DECLARATIONS = [
             document_id: "019a0000-0000-7000-8000-0000000000d1",
             receipt_id: "019a0000-0000-7000-8000-0000000000f1",
             refused: null,
+          },
+        ],
+        notices: [
+          {
+            channel: {
+              slack_team_id: "T0123456789",
+              channel_id: "C0123456789",
+              name: "incident-response",
+            },
+            told: true,
           },
         ],
       },
@@ -12214,12 +12547,12 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "post",
-    path: "/v1/agents/{id}/memory/unplaced/move-back",
+    path: "/v1/agents/{id}/memory/files/move-back",
     operationId: "moveMemoryFilesBack",
     tag: "Agents",
-    summary: "Take moved memory files out of the folder again",
+    summary: "Put moved memory files back where they were",
     description:
-      "Undoes moves by their `receipt_ids`: each file is in no folder again, and a `move_memory_file_back` receipt records it. A file written since it was moved, or moved again, stays where it is and is answered `changed`; one that is gone, or not the caller's to see, `not_found`. Answers already given are not taken back, and a session running now knows the file until it ends. Admins and the agent's admins; API keys are refused.",
+      "Undoes moves by their `receipt_ids`: each file is in the folder it was moved from again, or in none, and a `move_memory_file_back` receipt records it. A file written since it was moved, or moved again, stays where it is and is answered `changed`; one that is gone, or not the caller's to see, `not_found`; one whose folder has another file of its path by now `name_taken`, or has no room, `no_room`. A private channel the files were learned in is told of this too, or not, and answered in `notices`, as for the move. Answers already given are not taken back, and a session running now knows the file until it ends. API keys are refused.",
     auth: "session",
     idempotent: false,
     body: "MoveMemoryFilesBackRequest",
@@ -12237,21 +12570,22 @@ export const API_ROUTE_DECLARATIONS = [
             refused: null,
           },
         ],
+        notices: [],
       },
     },
     errors: [400, 401, 403, 404, 503],
   },
   {
     method: "post",
-    path: "/v1/agents/{id}/memory/unplaced/delete",
-    operationId: "deleteMemoryUnplacedFiles",
+    path: "/v1/agents/{id}/memory/files/delete",
+    operationId: "deleteMemoryFiles",
     tag: "Agents",
-    summary: "Delete memory files that are in no folder, for good",
+    summary: "Delete an agent's memory files, for good",
     description:
-      "Deletes the files with every revision; there is no way back. Each is answered in the order given: null in `refused` for one that is deleted, `changed` for one with another current revision than the `revision` given, `not_found` for one in a folder by now, gone, or not the caller's to see. A `purge_memory_file` receipt records each, with its id and a hash of its body, never its text or path. A session running now that was handed the file knows it until it ends, and what it makes of the file is not taken. The deletion is first recorded in the object store, so that it is made again when a database backup from before it is restored; when that record cannot be written, nothing is deleted and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`, or `deletion_record_unconfirmed` when it is not known whether the store has it. Admins and the agent's admins; API keys are refused.",
+      "Deletes the files with every revision; there is no way back. Each is answered in the order given: null in `refused` for one that is deleted, `changed` for one with another current revision than the `revision` given, `not_found` for one that is gone or not the caller's to see. A `purge_memory_file` receipt records each, with its id and a hash of its body, never its text or path. A session running now that was handed the file knows it until it ends, and what it makes of the file is not taken. The deletion is first recorded in the object store, so that it is made again when a database backup from before it is restored; when that record cannot be written, nothing is deleted and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`, or `deletion_record_unconfirmed` when it is not known whether the store has it. For whoever may read the files; API keys are refused.",
     auth: "session",
     idempotent: false,
-    body: "DeleteMemoryUnplacedFilesRequest",
+    body: "DeleteMemoryFilesRequest",
     requestExample: {
       files: [
         { document_id: "019a0000-0000-7000-8000-0000000000d1", revision: 3 },
@@ -12259,7 +12593,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     success: {
       status: 200,
-      schema: "DeleteMemoryUnplacedFilesResponse",
+      schema: "DeleteMemoryFilesResponse",
       description: "What became of each file.",
       example: {
         files: [
@@ -15494,7 +15828,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The settings as one file, without a secret value",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing. Each call hands out a copy, so each leaves a row of its own in the audit log. To see how much the file holds without one, read `/v1/installation/settings/export/counts`.",
     auth: "session",
     success: {
       status: 200,
@@ -15503,6 +15837,30 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         document: SETTINGS_DOCUMENT_EXAMPLE,
         digest: `sha256:${"0".repeat(64)}`,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/installation/settings/export/counts",
+    operationId: "countInstallationSettingsExport",
+    tag: "Installation settings",
+    summary: "How much an export would hold",
+    description:
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The number of entries in each part of the document that `/v1/installation/settings/export` answers now, and none of what they say. A part the caller may not see is absent. The audit log counts it as an ordinary read, not as an export.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SettingsExportCounts",
+      description: "A number for each part of the document.",
+      example: {
+        connections: 1,
+        repositories: 2,
+        mcp_servers: 1,
+        api_connections: 0,
+        egress: 3,
+        settings: 4,
       },
     },
     errors: [401, 403, 503],
@@ -16920,8 +17278,11 @@ function paramsSchemaFor(path: string): z.ZodObject {
     path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
   )
     return eraseMemoryRevisionParamsSchema;
-  if (path === "/v1/agents/{id}/memory/unplaced/{document_id}")
-    return memoryUnplacedFileParamsSchema;
+  if (
+    path === "/v1/agents/{id}/memory/unplaced/{document_id}" ||
+    path.startsWith("/v1/agents/{id}/memory/files/{document_id}")
+  )
+    return memoryFileParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
   }

@@ -214,6 +214,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a file": [
     "files.name",
+    "getMemoryFile.name",
     "getMemoryUnplacedFile.name",
     "unread_files.name",
     "uploadFile.name",

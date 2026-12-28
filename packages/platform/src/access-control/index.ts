@@ -43,6 +43,7 @@ export {
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   requireSessionRead,
   unlessUnseen,
   wouldAllow,

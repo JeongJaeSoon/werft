@@ -737,7 +737,6 @@ describe("the GitHub settings an agent session started with, widened while its w
       agentId: agent.agentId,
       workspaceId: agent.workspaceId,
       repositories: ["repo-a"],
-      pushApproval: false,
       features: GITHUB_FEATURES_NONE,
       actionsAllow: [],
     });

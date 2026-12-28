@@ -206,7 +206,6 @@ type CreateBody = {
   agent_id: string;
   message: string;
   share_scope: NewSessionShareScope;
-  remember_share_scope?: false;
   file_ids?: string[];
 };
 
@@ -218,8 +217,7 @@ const SHARE_SCOPES = {
 } as const satisfies Record<NewSessionShareScope, Parameters<Translate>[0]>;
 
 /**
- * Who sees the session about to open, and, when the choice is kept, that the
- * next one starts the same. `workspace` reaches the whole workspace when the
+ * Who sees the session about to open, and that the next one starts the same. `workspace` reaches the whole workspace when the
  * agent's managing team is the holding team, or a server before
  * `audience_limited` does not say.
  */
@@ -228,13 +226,11 @@ function ShareScopeChoice({
   onChange,
   disabled,
   audienceLimited,
-  kept,
 }: {
   readonly value: NewSessionShareScope;
   readonly onChange: (next: NewSessionShareScope) => void;
   readonly disabled: boolean;
   readonly audienceLimited: boolean;
-  readonly kept: boolean;
 }) {
   const { t } = useI18n();
   const legendId = useId();
@@ -269,8 +265,8 @@ function ShareScopeChoice({
             : audienceLimited
               ? "agent.newSession.share.teamHint"
               : "agent.newSession.share.workspaceHint",
-        )}
-        {kept ? <> {t("agent.newSession.share.kept")}</> : null}
+        )}{" "}
+        {t("agent.newSession.share.kept")}
       </FieldDescription>
     </FieldSet>
   );
@@ -350,17 +346,11 @@ export function newSessionRefusal(
 export function NewSessionButton({
   start,
   audienceLimited,
-  continuing = false,
   inBand = false,
 }: {
   readonly start: NewSessionStart;
   /** The agent's `audience_limited`; absent from a server before it. */
   readonly audienceLimited: boolean | undefined;
-  /**
-   * Opened from a private session to go on with the team: a new session,
-   * the team's to see unless changed here, and nothing carried over.
-   */
-  readonly continuing?: boolean;
   /** Drawn as the way on in a stopped session's band. */
   readonly inBand?: boolean;
 }) {
@@ -382,7 +372,7 @@ export function NewSessionButton({
       ? (saved as NewSessionShareScope)
       : "workspace";
   const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
-  const shareScope = picked ?? (continuing ? "workspace" : remembered);
+  const shareScope = picked ?? remembered;
   const [blank, setBlank] = useState(false);
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
@@ -400,11 +390,8 @@ export function NewSessionButton({
       ) as Promise<CreateSessionResponse>,
     onSuccess: async (created) => {
       unanswered.current = null;
-      // The choice sent is the person's default now, unless it continued a
-      // session, which keeps none.
-      if (!continuing) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
-      }
+      // The choice sent is the person's default now.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
       void queryClient.invalidateQueries({
         ...sessionsQuery(client),
         exact: true,
@@ -463,8 +450,6 @@ export function NewSessionButton({
             agent_id: agentId as string,
             message,
             share_scope: shareScope,
-            // Only a choice made in the new-session window is kept.
-            ...(continuing ? { remember_share_scope: false as const } : {}),
             ...(ids.length > 0 ? { file_ids: ids } : {}),
           },
         };
@@ -487,30 +472,17 @@ export function NewSessionButton({
       <DialogTrigger asChild>
         <ReasonButton
           className={
-            continuing
-              ? // As the meta line's other link sits: its size, and flush
-                // with the line's start when it wraps on a narrow screen.
-                cn(
-                  buttonVariants({ variant: "link", size: "sm" }),
-                  "h-auto px-0 text-caption",
+            inBand
+              ? cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "border-border-strong",
                 )
-              : inBand
-                ? cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "border-border-strong",
-                  )
-                : buttonVariants({ variant: "outline" })
+              : buttonVariants({ variant: "outline" })
           }
           reason={reason}
         >
-          {continuing ? null : <SquarePen aria-hidden="true" />}
-          {t(
-            continuing
-              ? "agent.newSession.continue"
-              : inBand
-                ? "dm.newSession"
-                : "agent.newSession",
-          )}
+          <SquarePen aria-hidden="true" />
+          {t(inBand ? "dm.newSession" : "agent.newSession")}
         </ReasonButton>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
@@ -518,11 +490,7 @@ export function NewSessionButton({
           <DialogHeader>
             <DialogTitle>{t("agent.newSession.title")}</DialogTitle>
             <DialogDescription>
-              {t(
-                continuing
-                  ? "agent.newSession.continueNote"
-                  : "agent.newSession.description",
-              )}
+              {t("agent.newSession.description")}
             </DialogDescription>
           </DialogHeader>
           <Field>
@@ -556,7 +524,6 @@ export function NewSessionButton({
             onChange={setPicked}
             disabled={create.isPending}
             audienceLimited={audienceLimited === true}
-            kept={!continuing}
           />
           {error ? <FormError>{error}</FormError> : null}
           <DialogFooter>

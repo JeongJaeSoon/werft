@@ -166,7 +166,10 @@ const connectionSummaryShape = {
   follows_allowed: z.boolean().optional(),
   /** False: no key is saved yet, so nothing is sent with it. */
   has_key: z.boolean(),
-  /** When the key was last saved, or else when it was registered, and who. */
+  /**
+   * When the key was last saved or the requests it goes with last changed, or
+   * else when it was registered, and who.
+   */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
   /** Null once that account is gone. */

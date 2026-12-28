@@ -9,6 +9,7 @@ import {
   type SessionPurgeRows,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -81,6 +82,7 @@ export const PURGED_BY = {
   control_intents: "session_id",
   queue_messages: "session_id",
   events: "here",
+  session_carried_turns: "here",
   session_ending_notices: "cascade",
   session_endings: "session_id",
   session_event_archives: "session_id",
@@ -200,7 +202,13 @@ export function createPostgresSessionPurge(
       const claimed = rowsOf(
         await tx.execute(sql`
           UPDATE session_cleanups
-          SET state = 'purging', purge_claimed_at = now()
+          SET state = 'purging', purge_claimed_at = now()${
+            // Of one taken over the share may be gone already.
+            takenOver
+              ? sql``
+              : sql`, share_scope = (SELECT ${readScope(sql`s`)}
+                  FROM ${sessions} s WHERE s.id = ${sessionId}::uuid)`
+          }
           WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
           RETURNING session_id`),
       );
@@ -266,6 +274,14 @@ export function createPostgresSessionPurge(
         UPDATE pending_requests
         SET ${emptiedColumns(DENIED_REQUEST_SKELETON)}
         WHERE ${of} AND ${DENIED}`);
+      // The first row of what it carried on stays, emptied: it says whose
+      // words the sessions that carry this one on hold.
+      done.other += await gone(sql`
+        DELETE FROM session_carried_turns WHERE ${of} AND position > 0`);
+      await db.execute(sql`
+        UPDATE session_carried_turns
+        SET asked = NULL, asked_by = NULL, answered = NULL, sources = NULL
+        WHERE ${of}`);
       done.other += await gone(sql`
         DELETE FROM turn_continuations
         WHERE turn_id IN ${turnsOf} OR parked_turn_id IN ${turnsOf}`);

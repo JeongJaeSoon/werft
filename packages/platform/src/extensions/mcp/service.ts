@@ -36,6 +36,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   requirePermitted,
+  requirePermittedOnceConfirmed,
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
@@ -180,6 +181,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       kind: "workspace",
       id: caller.ownerId,
     });
+    return changedBy(caller);
+  }
+
+  /** `manager`, for a change whose `checks` may ask about a private address. */
+  function managerOnceConfirmed<T>(
+    caller: Caller,
+    checks: () => Promise<T>,
+  ): Promise<T & { check: ManagerCheck }> {
+    return requirePermittedOnceConfirmed(
+      authorization,
+      caller,
+      "workspace.manage",
+      { kind: "workspace", id: caller.ownerId },
+      async () => {
+        const check = changedBy(caller);
+        return { ...(await checks()), check };
+      },
+    );
+  }
+
+  function changedBy(caller: Caller): ManagerCheck {
     const userId = caller.actor?.userId;
     if (consoleUserOf(caller) === null || !userId) {
       throw consoleSessionRequired(
@@ -465,11 +487,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       url: string,
       acknowledgePrivate = false,
     ): Promise<DiscoverWorkspaceMcpServerResponse> {
-      await manager(caller);
-      checkUrl(url);
-      // Discovery sends the server a request, so it is judged as
-      // registration is.
-      const network = await judgedNetwork(url, acknowledgePrivate);
+      const { network } = await managerOnceConfirmed(caller, async () => {
+        checkUrl(url);
+        // Discovery sends the server a request, so it is judged as
+        // registration is.
+        return { network: await judgedNetwork(url, acknowledgePrivate) };
+      });
       const found = await remoteCall(() =>
         discover(remoteFor({ url, network }), url),
       );
@@ -491,20 +514,28 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       body: CreateWorkspaceMcpServerRequest,
     ): Promise<WorkspaceMcpServer> {
-      const check = await manager(caller);
-      if (
-        (WORKSPACE_MCP_RESERVED_NAMES as readonly string[]).includes(body.name)
-      ) {
-        throw refused(
-          "name_reserved",
-          "The platform uses that server name itself",
-        );
-      }
-      checkUrl(body.url);
-      // Before anything is sent to it, whatever it signs in with.
-      const network = await judgedNetwork(
-        body.url,
-        body.acknowledge_private === true,
+      const { check, network } = await managerOnceConfirmed(
+        caller,
+        async () => {
+          if (
+            (WORKSPACE_MCP_RESERVED_NAMES as readonly string[]).includes(
+              body.name,
+            )
+          ) {
+            throw refused(
+              "name_reserved",
+              "The platform uses that server name itself",
+            );
+          }
+          checkUrl(body.url);
+          // Before anything is sent to it, whatever it signs in with.
+          return {
+            network: await judgedNetwork(
+              body.url,
+              body.acknowledge_private === true,
+            ),
+          };
+        },
       );
       let oauth: WorkspaceMcpOAuthPin | null = null;
       if (body.auth_kind === "oauth") {
@@ -567,38 +598,46 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       body: ConnectWorkspaceMcpServerRequest,
     ): Promise<WorkspaceMcpServer> {
-      const check = await manager(caller);
-      const record = await existing(caller, serverId);
-      if (record.network !== "unchecked") {
-        throw refused("already_checked", "The server is connected already");
-      }
-      const { url_query } = body;
-      if (url_query === undefined && mcpAddressUnfinished(record.url)) {
-        throw refused(
-          "address_unfinished",
-          "The settings file did not carry what follows the ? of this server's address; send it as url_query, empty when there is none",
-        );
-      }
-      const url =
-        url_query === undefined
-          ? record.url
-          : mcpAddressWithQuery(record.url, url_query);
-      if (url.length > WORKSPACE_MCP_URL_MAX) {
-        throw refused("url_invalid", "The URL is too long");
-      }
+      const { check, record, url, network } = await managerOnceConfirmed(
+        caller,
+        async () => {
+          const record = await existing(caller, serverId);
+          if (record.network !== "unchecked") {
+            throw refused("already_checked", "The server is connected already");
+          }
+          const { url_query } = body;
+          if (url_query === undefined && mcpAddressUnfinished(record.url)) {
+            throw refused(
+              "address_unfinished",
+              "The settings file did not carry what follows the ? of this server's address; send it as url_query, empty when there is none",
+            );
+          }
+          const url =
+            url_query === undefined
+              ? record.url
+              : mcpAddressWithQuery(record.url, url_query);
+          if (url.length > WORKSPACE_MCP_URL_MAX) {
+            throw refused("url_invalid", "The URL is too long");
+          }
+          if (
+            record.authKind !== "none" &&
+            record.acceptedAuthKinds.length === 0
+          ) {
+            throw refused(
+              "auth_kind_unsupported",
+              "This release does not support the server's authentication; delete the server, or upgrade",
+            );
+          }
+          checkUrl(url);
+          const network = await judgedNetwork(
+            url,
+            body.acknowledge_private === true,
+          );
+          return { record, url, network };
+        },
+      );
       const { acceptedAuthKinds: kinds } = record;
       const open = record.authKind === "none";
-      if (!open && kinds.length === 0) {
-        throw refused(
-          "auth_kind_unsupported",
-          "This release does not support the server's authentication; delete the server, or upgrade",
-        );
-      }
-      checkUrl(url);
-      const network = await judgedNetwork(
-        url,
-        body.acknowledge_private === true,
-      );
       const server = { url, network };
       let oauth: WorkspaceMcpOAuthPin | null = null;
       if (kinds.includes("oauth")) {

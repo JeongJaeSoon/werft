@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  bodyProblems,
   decide,
   nextVersion,
   readChoice,
@@ -293,7 +294,9 @@ const choose = (version: string, reason: string) => (body: string) =>
   body
     .replace(/^번호: .*$/m, `번호: ${version}`)
     .replace(/^까닭:.*$/m, `까닭: ${reason}`);
-const tick = (body: string) => body.replaceAll("- [ ]", "- [x]");
+// Every line but the one that stands in for the demo's.
+const tick = (body: string) =>
+  body.replace(/- \[ \](?! 데모에서 확인하지)/g, "- [x]");
 const passes = (version: string) => ({
   code: 0,
   out: `release tag: ${version}\nthe release pull request is what main makes`,
@@ -846,6 +849,100 @@ describe("the release pull request", () => {
     expect(code).toBe(1);
     expect(err).toContain("changelog.d/94S-3.md:1");
     expect(s.head()).toBe("");
+  });
+});
+
+describe("the demo that could not be checked", () => {
+  const plan = {
+    previous: "v1.2.3",
+    computed: "v1.2.4",
+    version: "v1.2.4",
+    taken: false,
+    others: [],
+    fragments: [],
+    unpublished: [],
+  };
+  const render = (old: string) =>
+    renderBody(plan, "0123", old, { before: new Map(), now: new Map() });
+  const tickNoDemo = (body: string) =>
+    body.replace("- [ ] 데모에서 확인하지", "- [x] 데모에서 확인하지");
+  const fill = (body: string, name: string, value: string) =>
+    body.replace(`  - ${name}:`, () => `  - ${name}: ${value}`);
+  const filled = {
+    까닭: "데모가 멈췄습니다",
+    "대신 본 것(링크)": "[CI](https://example.com/run/1)",
+    "못 본 것": "화면",
+  };
+  /** The other two ticked, the new line too, and its fields as given. */
+  const written = (fields: Record<string, string>) =>
+    Object.entries(fields).reduce(
+      (body, [name, value]) => fill(body, name, value),
+      tickNoDemo(tick(render("")).replace("- [x] 데모", "- [ ] 데모")),
+    );
+
+  test("with every field filled it stands in for the demo", () => {
+    expect(bodyProblems(plan, written(filled))).toEqual([]);
+  });
+
+  test.each([
+    ["까닭", ""],
+    ["까닭", " \u00a0 "],
+    ["대신 본 것(링크)", ""],
+    ["대신 본 것(링크)", "CI를 봤습니다"],
+    ["대신 본 것(링크)", "https://"],
+    ["못 본 것", ""],
+  ])("%s left as %j fails and is named", (name, value) => {
+    const problems = bodyProblems(plan, written({ ...filled, [name]: value }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`"${name}" 칸`);
+  });
+
+  test("both demo lines ticked fails, and so does neither", () => {
+    expect(
+      bodyProblems(plan, written(filled).replace("- [ ] 데모", "- [x] 데모")),
+    ).toEqual([
+      '"데모에서 확인했다"와 "데모에서 확인하지 못했다" 가운데 하나만 표시합니다.',
+    ]);
+    expect(
+      bodyProblems(
+        plan,
+        written(filled).replace("- [x] 데모에서", "- [ ] 데모에서"),
+      ),
+    ).toEqual(["사람의 확인이 남았습니다: 데모에서 확인했다"]);
+  });
+
+  test("a note on the demo line that names the other one does not tick it", () => {
+    const body = tick(render("")).replace(
+      "데모에서 확인했다:",
+      "데모에서 확인했다: 어제는 데모에서 확인하지 못했다",
+    );
+    expect(bodyProblems(plan, body)).toEqual([]);
+  });
+
+  test("an open pull request gets the new line once and keeps what was written", () => {
+    const block = [
+      "- [x] 태그 전 확인 묶음을 이 PR이 담은 main에서 통과했다: abc",
+      "- [ ] 데모에서 확인했다: 데모에서 확인하지 못했다",
+      "- [x] 이 판에 함께 나가야 할 것이 모두 main에 있다:",
+      "  적어 둔 글",
+    ].join("\n");
+    const old = choose(
+      "v1.3.0",
+      "까닭 한 줄",
+    )(render("")).replace(
+      /<!-- 사람의 확인 -->[\s\S]*<!-- 사람의 확인 끝 -->/,
+      `<!-- 사람의 확인 -->\r\n${block.replaceAll("\n", "\r\n")}\r\n<!-- 사람의 확인 끝 -->`,
+    );
+    const body = render(old);
+    expect(body).toContain(
+      `${block}\n- [ ] 데모에서 확인하지 못했다(데모를 볼 수 없을 때만 씁니다):\n  - 까닭:\n`,
+    );
+    expect(readChoice(body)).toEqual({
+      version: "v1.3.0",
+      reason: "까닭 한 줄",
+    });
+    const again = fill(tickNoDemo(body), "못 본 것", "화면");
+    expect(render(again)).toBe(again);
   });
 });
 
