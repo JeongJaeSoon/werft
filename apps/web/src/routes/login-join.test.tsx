@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { LoginProviderView } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { joinOf } from "./login-join.tsx";
@@ -221,9 +221,7 @@ describe("누가 들어오나", () => {
     });
     const user = await setupUser();
     await user.click(await invitedOnly());
-    expect(
-      (await within(await who()).findByRole("alert")).textContent,
-    ).toContain("다른 곳에서 설정이 바뀌었습니다");
+    await screen.findByText(/다른 곳에서 설정이 바뀌었습니다/);
     await waitFor(async () =>
       expect((await who()).textContent).toContain(
         "초대 없이 들어올 수 있는 곳: Added. 초대가 필요한 곳: Acme.",
@@ -239,7 +237,7 @@ describe("누가 들어오나", () => {
     });
     const user = await setupUser();
     await user.click(await invitedOnly());
-    await within(await who()).findByRole("alert");
+    await refusalNote();
     expect((await invitedOnly()).getAttribute("aria-checked")).toBe("true");
   });
 

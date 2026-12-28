@@ -5238,12 +5238,7 @@ describe("a session waiting on a recovery decision", () => {
       decided: () => apiError(403, "FORBIDDEN", "Forbidden"),
     });
     await user.click(await screen.findByRole("button", ABANDON));
-    await waitFor(() =>
-      expect(
-        document.querySelector("[data-slot='recovery-decisions'] ~ output")
-          ?.textContent,
-      ).not.toBe(""),
-    );
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect(screen.getByRole("button", ABANDON)).toBeTruthy();
   });
 });
@@ -6987,23 +6982,14 @@ describe("세션 상세 레이아웃", () => {
     await user.click(
       within(controls).getByRole("button", { name: "새로 시작" }),
     );
-    // The line under the buttons' row.
-    const outcome = controls.parentElement
-      ?.nextElementSibling as HTMLOutputElement;
-    expect(outcome.tagName).toBe("OUTPUT");
-    await waitFor(() =>
-      expect(outcome.textContent).toBe(
-        "일시 정지를 확정하는 중이라 지금은 취소할 수 없습니다. 멈춘 뒤 다시 시작하세요.",
-      ),
+    await screen.findByText(
+      "일시 정지를 확정하는 중이라 지금은 취소할 수 없습니다. 멈춘 뒤 다시 시작하세요.",
     );
     expect(
       within(controls)
         .getAllByRole("button")
         .filter((button) => button.dataset.action),
     ).toEqual(buttons);
-    // The outcome takes the buttons' width instead of setting it.
-    expect(outcome.classList.contains("w-0")).toBe(true);
-    expect(outcome.classList.contains("min-w-full")).toBe(true);
   });
 
   test("머리 한 줄은 에이전트, 요청한 사람, 시작한 곳을 가운뎃점으로 잇고, Slack 링크는 상세 탭에 둔다", async () => {

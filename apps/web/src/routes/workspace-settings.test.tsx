@@ -779,9 +779,7 @@ describe("워크스페이스 설정", () => {
     expect(document.activeElement === input).toBe(true);
     await user.type(input, "fake-config-value");
     await user.click(screen.getByRole("button", { name: "등록" }));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "App Configuration Token을 등록했습니다.",
-    );
+    await screen.findByText("App Configuration Token을 등록했습니다.");
     expect(
       api.calls.filter((c) => c.method === "PUT").map((c) => c.body),
     ).toEqual([{ value: "fake-config-value" }]);
@@ -836,7 +834,7 @@ describe("워크스페이스 설정", () => {
       "fake-config-value",
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
-    await screen.findByRole("status");
+    await waitFor(() => expect(saved).toBe(true));
     await waitFor(() =>
       expect(
         JSON.stringify(
@@ -1011,7 +1009,7 @@ describe("워크스페이스 설정", () => {
       "fake-config-value",
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "Slack이 토큰을 확인했습니다. 팀 T0TEAM001, 발급자 U0ISSUER1.",
     );
   });
@@ -1039,7 +1037,7 @@ describe("워크스페이스 설정", () => {
       "fake-config-value",
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "Slack이 토큰을 확인했습니다. 팀 T0TEAM001, 발급자 U0ISSUER1. 발급자가 바뀌어 앞으로 만드는 앱의 협업자도 바뀝니다.",
     );
   });
@@ -1164,7 +1162,7 @@ describe("워크스페이스 설정", () => {
     await deleteToken(user);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    await screen.findByText(
       "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
     );
   });
@@ -1306,9 +1304,7 @@ describe("워크스페이스 설정", () => {
     await deleteToken(user);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "App Configuration Token을 삭제했습니다.",
-    );
+    await screen.findByText("App Configuration Token을 삭제했습니다.");
     // No token and no app: back to the start card, focus on its button.
     expect(await screen.findByText(START)).toBeDefined();
     await waitFor(() =>
@@ -1518,10 +1514,11 @@ describe("워크스페이스 설정", () => {
     await user.click(await screen.findByRole("button", { name: "토큰 등록" }));
     const input = screen.getByLabelText("Refresh Token") as HTMLInputElement;
     await user.type(input, "fake-config-first");
-    await user.click(screen.getByRole("button", { name: "등록" }));
+    const register = screen.getByRole("button", { name: "등록" });
+    await user.click(register);
     expect(input.value).toBe("");
     await user.type(input, "fake-config-second");
-    await user.click(screen.getByRole("button", { name: "등록" }));
+    await user.click(register);
     expect(input.value).toBe("fake-config-second");
     expect(api.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });

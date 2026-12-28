@@ -883,7 +883,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
     }) as HTMLButtonElement;
     await user.click(confirm);
     try {
-      await waitFor(() => expect(confirm.disabled).toBe(true));
+      await waitFor(() =>
+        expect(confirm.getAttribute("aria-disabled")).toBe("true"),
+      );
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog") === null).toBe(false);
     } finally {

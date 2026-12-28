@@ -2,10 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiError, CSRF_HEADER_VALUE, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { Button, Field, FieldLabel, Input, Text } from "@werft-ai/ui";
+import {
+  Button,
+  Field,
+  FieldLabel,
+  Input,
+  RefusalNote,
+  Text,
+} from "@werft-ai/ui";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { loginMethodsQuery } from "../api/queries.ts";
-import { AuthPage, FormError, Notice } from "../components/auth-page.tsx";
+import { AuthPage, Notice } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
@@ -165,7 +172,7 @@ export function LoginScreen() {
           />
         </Field>
         {login.error ? (
-          <FormError>{t(passwordRefusal(login.error.code))}</FormError>
+          <RefusalNote>{t(passwordRefusal(login.error.code))}</RefusalNote>
         ) : null}
         <Button
           type="submit"
@@ -232,7 +239,7 @@ function ProviderChoices({
         </Text>
       )}
       {start.error ? (
-        <FormError>{t(errorKey(start.error.code))}</FormError>
+        <RefusalNote>{t(errorKey(start.error.code))}</RefusalNote>
       ) : null}
       {providers.map((provider) => (
         <Button

@@ -35,6 +35,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -1306,11 +1307,7 @@ function ProviderSettings({
         busy={disable.isPending}
         onConfirm={() => disable.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "delete"}
@@ -1323,11 +1320,7 @@ function ProviderSettings({
         busy={remove.isPending}
         onConfirm={() => remove.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
     </div>
   );

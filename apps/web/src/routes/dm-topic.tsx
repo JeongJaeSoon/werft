@@ -35,6 +35,7 @@ import {
   formatClockTime,
   formatDay,
   Link,
+  RefusalNote,
   Skeleton,
   type SpokenLine,
   StatusDot,
@@ -797,11 +798,7 @@ function MirrorResend({
       >
         {t("dm.mirror.resend")}
       </Button>
-      {failed ? (
-        <span role="alert" className="block">
-          {t(failed)}
-        </span>
-      ) : null}
+      <RefusalNote>{failed ? t(failed) : null}</RefusalNote>
     </>
   );
 }

@@ -22,6 +22,7 @@ import {
   IconTile,
   ItemCount,
   Page,
+  RefusalNote,
   RowList,
   SettingRow,
   SettingsSection,
@@ -377,16 +378,9 @@ function ExportSection() {
         </Text>
       </div>
       {download.isError ? (
-        <Alert variant="red" role="alert">
-          <AlertDescription>
-            {refusalText(
-              t,
-              download.error,
-              "installation.settings.manage",
-              role,
-            )}
-          </AlertDescription>
-        </Alert>
+        <RefusalNote>
+          {refusalText(t, download.error, "installation.settings.manage", role)}
+        </RefusalNote>
       ) : null}
     </SettingsSection>
   );
@@ -822,11 +816,7 @@ function Preview({
       <AddTables lines={add} />
       <ZeroCost models={zeroed} added={add} />
       <KeptLines lines={keep} open={add.length === 0 && leave.length === 0} />
-      {error === null ? null : (
-        <Alert variant="red" role="alert">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <RefusalNote>{error}</RefusalNote>
       <FormActions>
         <Button
           type="button"

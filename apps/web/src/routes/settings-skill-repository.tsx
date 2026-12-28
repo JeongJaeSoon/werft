@@ -61,7 +61,11 @@ import {
 } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import {
+  type Outcome,
+  OutcomeLine,
+  ResultLine,
+} from "../components/outcome.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -1259,49 +1263,60 @@ function RepositoryInfo({
           />
         </>
       }
+      result={
+        <>
+          <ResultLine
+            outcome={outcome}
+            pending={checking && t("skills.repos.info.checking")}
+          />
+          <ResultLine outcome={also} />
+          <ResultLine outcome={moved} />
+          {removed ? (
+            <Alert variant="amber" role="status">
+              <AlertDescription>
+                {t("skills.repos.removedNotice")}
+              </AlertDescription>
+            </Alert>
+          ) : sync !== null && sync.result !== "listed" ? (
+            <Alert variant={syncAlertOf(t, sync, locale).tone} role="status">
+              <AlertDescription>
+                {syncAlertOf(t, sync, locale).text}
+                {sync.result === "access_lost" ? (
+                  <RepositoryInstallHelp />
+                ) : null}
+                {sync.result === "access_changed" ? (
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-disabled={busy || undefined}
+                      once={true}
+                      busy={changingAccess && t("skills.repos.access.pending")}
+                      onClick={() => {
+                        if (!busy) setAccess.mutate(current());
+                      }}
+                    >
+                      {t("skills.repos.access.read")}
+                    </Button>
+                  </div>
+                ) : null}
+                {issueReasons(t, sync.issues).map((reason) => (
+                  <Text
+                    key={[reason.text, ...reason.details].join("|")}
+                    as="span"
+                    variant="meta"
+                    className="wrap-anywhere block"
+                  >
+                    {[reason.text, ...reason.details].join(" ")}
+                  </Text>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </>
+      }
     >
-      <OutcomeLine outcome={outcome} live />
-      <OutcomeLine outcome={also} />
-      <OutcomeLine outcome={moved} live />
-      {removed ? (
-        <Alert variant="amber" role="status">
-          <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
-        </Alert>
-      ) : sync !== null && sync.result !== "listed" ? (
-        <Alert variant={syncAlertOf(t, sync, locale).tone} role="status">
-          <AlertDescription>
-            {syncAlertOf(t, sync, locale).text}
-            {sync.result === "access_lost" ? <RepositoryInstallHelp /> : null}
-            {sync.result === "access_changed" ? (
-              <div className="mt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-disabled={busy || undefined}
-                  once={true}
-                  busy={changingAccess && t("skills.repos.access.pending")}
-                  onClick={() => {
-                    if (!busy) setAccess.mutate(current());
-                  }}
-                >
-                  {t("skills.repos.access.read")}
-                </Button>
-              </div>
-            ) : null}
-            {issueReasons(t, sync.issues).map((reason) => (
-              <Text
-                key={[reason.text, ...reason.details].join("|")}
-                as="span"
-                variant="meta"
-                className="wrap-anywhere block"
-              >
-                {[reason.text, ...reason.details].join(" ")}
-              </Text>
-            ))}
-          </AlertDescription>
-        </Alert>
-      ) : null}
       <FormDialog
         // A repository removed meanwhile has no ref to change.
         open={changing && !removed}

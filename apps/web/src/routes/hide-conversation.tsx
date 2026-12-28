@@ -19,25 +19,26 @@ import {
   Button,
   Checkbox,
   Code,
+  DisabledReason,
   EmptyState,
   Field,
   FieldLabel,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowList,
   Section,
   SettingRow,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, CircleStop, Lock } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
   ConversationHead,
   type ConversationNames,
   counted,
-  focusReason,
   HIDE_REASONS,
   type HideReason,
   hiddenConversationsKey,
@@ -53,7 +54,7 @@ import {
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 export type HideConversationSearch = {
@@ -142,13 +143,10 @@ function Hiding({
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const navigate = useNavigate();
-  const notify = useNotify();
   const reread = useRereadHidden();
   const primary = useHasPermission("conversation.delete");
   const names = useConversationNames([conversation]);
-  const reasons = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState<HideReason | null>(null);
-  const [missing, setMissing] = useState(false);
   const [kept, setKept] = useState<readonly string[]>([]);
   const hide = useMutation<HiddenConversationView, ApiError, HideReason>({
     mutationFn: async (picked) =>
@@ -172,7 +170,6 @@ function Hiding({
         }),
       });
     },
-    onError: (error) => notify(t(hiddenRefusalKey(error)), { tone: "error" }),
   });
   const stays = conversation ? (
     staysRows(t, conversation, kept.length)
@@ -188,10 +185,7 @@ function Hiding({
       className={ONE_COLUMN}
       onSubmit={(event) => {
         event.preventDefault();
-        if (hide.isPending) return;
-        if (reason) return hide.mutate(reason);
-        setMissing(true);
-        focusReason(reasons.current);
+        if (reason && !hide.isPending) hide.mutate(reason);
       }}
     >
       {conversation ? (
@@ -209,14 +203,9 @@ function Hiding({
       ) : null}
       <Section title={t("hiddenConversations.reason")}>
         <ReasonChoice
-          ref={reasons}
           choices={HIDE_REASONS.map((one) => [one, reasonText(t, one)])}
           value={reason}
-          onChange={(next) => {
-            setReason(next);
-            setMissing(false);
-          }}
-          missing={missing}
+          onChange={setReason}
         />
       </Section>
       <div className="flex flex-col gap-3">
@@ -235,6 +224,9 @@ function Hiding({
           )}
         </Text>
       </div>
+      <RefusalNote>
+        {hide.error ? t(hiddenRefusalKey(hide.error)) : null}
+      </RefusalNote>
       <StepActions>
         <Button
           type="button"
@@ -247,9 +239,14 @@ function Hiding({
         >
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-busy={hide.isPending || undefined}>
-          {t("hiddenConversations.ok")}
-        </Button>
+        <DisabledReason
+          mode="control"
+          reason={reason ? undefined : t("hiddenConversations.reasonNeeded")}
+        >
+          <Button type="submit" busy={hide.isPending && t("common.working")}>
+            {t("hiddenConversations.ok")}
+          </Button>
+        </DisabledReason>
       </StepActions>
     </form>
   );

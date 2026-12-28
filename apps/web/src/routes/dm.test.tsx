@@ -33,7 +33,7 @@ import {
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { act, renderAt, screen, waitFor, within, fireEvent } =
+const { act, cleanup, renderAt, screen, waitFor, within, fireEvent } =
   await appHarness();
 
 // Not toBeNull: bun 1.3.14 can die (exit 133) printing a React element in a
@@ -1542,13 +1542,9 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "  새로 보낸 글  ");
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.sending"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.sending"])).toBeDefined();
     release();
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.sent"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.sent"])).toBeDefined();
     expect(await within(messages).findByText("새로 보낸 글")).toBeDefined();
     expect((field as HTMLTextAreaElement).value).toBe("");
     const [body] = posts(api.calls);
@@ -1575,18 +1571,14 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "끊겨도 남을 글");
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.failed"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.failed"])).toBeDefined();
     expect((field as HTMLTextAreaElement).value).toBe("끊겨도 남을 글");
     (
       within(messages).getByRole("button", {
         name: dmKo["dm.composer.resend"],
       }) as HTMLButtonElement
     ).click();
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.sent"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.sent"])).toBeDefined();
     const [first, second] = posts(api.calls);
     expect(second).toEqual(first as Record<string, unknown>);
     expect(first?.body).toBe("끊겨도 남을 글");
@@ -1618,15 +1610,13 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "첫 글");
-    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    await screen.findByText(dmKo["dm.composer.failed"]);
     await waitFor(() => expect(posts(api.calls)).toHaveLength(1));
     write(field, "첫 글");
     await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
-    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    await screen.findByText(dmKo["dm.composer.failed"]);
     write(field, "고친 글");
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.sent"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.sent"])).toBeDefined();
     const [first, again, edited] = posts(api.calls);
     expect(again).toEqual(first as Record<string, unknown>);
     expect(edited?.body).toBe("고친 글");
@@ -1645,7 +1635,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "첫 글",
     );
-    expect(await within(messages).findByText(KEY_SERVICE_SAID)).toBeDefined();
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeDefined();
   });
 
   test("409 dm_off, 400, 409 IDEMPOTENCY_CONFLICT는 까닭을 보이고 다시 보내기를 두지 않는다", async () => {
@@ -1681,13 +1671,13 @@ describe("웹 DM 입력창", () => {
             dm_enabled: !(refused && shown === dmKo["dm.notStarted.dmOff"]),
           }),
         );
-      const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+      renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
       const messages = await pane("글");
       const field = await within(messages).findByRole("textbox", {
         name: FIELD,
       });
       write(field, "거절될 글");
-      expect(await within(messages).findByText(shown)).toBeDefined();
+      expect(await screen.findByText(shown)).toBeDefined();
       expect((field as HTMLTextAreaElement).value).toBe("거절될 글");
       absent(
         within(messages).queryByRole("button", {
@@ -1695,13 +1685,10 @@ describe("웹 DM 입력창", () => {
         }),
       );
       if (shown === dmKo["dm.notStarted.dmOff"]) {
-        expect(
-          await within(messages).findByText(dmKo["dm.composerOff"]),
-        ).toBeDefined();
+        expect(await screen.findByText(dmKo["dm.composerOff"])).toBeDefined();
         expect((field as HTMLTextAreaElement).disabled).toBe(true);
       }
-      view.container.remove();
-      document.body.innerHTML = "";
+      cleanup();
     }
   });
 
@@ -1721,9 +1708,9 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "같은 글");
-    await within(messages).findByText(dmKo["dm.composer.conflict"]);
+    await screen.findByText(dmKo["dm.composer.conflict"]);
     write(field, "같은 글");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     const [first, second] = posts(api.calls);
     expect(second?.client_message_id).not.toBe(first?.client_message_id);
   });
@@ -1758,7 +1745,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "처음 쓰는 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     expect(posts(api.calls).map((body) => body.topic_id)).toEqual([null]);
   });
 
@@ -1796,7 +1783,7 @@ describe("웹 DM 입력창", () => {
     await services.queryClient.invalidateQueries();
     await within(messages).findByText("다른 창에서 쓴 글");
     write(field, "쓰던 글을 마친 글");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     // Writing that begins now goes on in what stands last now.
     write(field, "그다음 글");
     await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
@@ -1829,7 +1816,7 @@ describe("웹 DM 입력창", () => {
     const start = async () => {
       const topics = await pane("주제");
       within(topics).getByRole("link", { name: dmKo["dm.topics.new"] }).click();
-      await within(messages).findByText(dmKo["dm.composer.newTopic"]);
+      await screen.findByText(dmKo["dm.composer.newTopic"]);
     };
     await start();
     // What was there stays on screen while the new topic is written.
@@ -1916,7 +1903,7 @@ describe("웹 DM 입력창", () => {
     await within(topics).findByRole("list", { name: "주제" });
     absent(within(topics).queryByRole("link", { name: dmKo["dm.topics.new"] }));
     const messages = await pane("글");
-    await within(messages).findByText(dmKo["dm.composerOff"]);
+    await screen.findByText(dmKo["dm.composerOff"]);
     absent(within(messages).queryByRole("textbox"));
   });
 
@@ -2125,7 +2112,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "가에 보낼 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    await screen.findByText(dmKo["dm.composer.failed"]);
     messages = await openTopic("주제 나", "나의 글");
     absent(
       within(messages).queryByRole("button", {
@@ -2136,7 +2123,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "가에 보낼 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     const [first, second] = posts(api.calls);
     expect(first?.topic_id).toBe(a);
     expect(second?.topic_id).toBe(b);
@@ -2153,7 +2140,7 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "네");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));
     write(field, "네");
     await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
@@ -2174,9 +2161,7 @@ describe("웹 DM 입력창", () => {
     const messages = await pane("글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "기다릴 글");
-    expect(
-      await within(messages).findByText(dmKo["dm.composer.wait"]),
-    ).toBeDefined();
+    expect(await screen.findByText(dmKo["dm.composer.wait"])).toBeDefined();
     expect((field as HTMLTextAreaElement).value).toBe("기다릴 글");
     expect(
       (
@@ -2222,9 +2207,7 @@ describe("웹 DM 입력창", () => {
         while (posts(api.calls).length === 0) await Promise.resolve();
         for (let i = 0; i < 20; i += 1) await Promise.resolve();
       });
-      expect(
-        within(messages).getByText(dmKo["dm.composer.wait"]),
-      ).toBeDefined();
+      expect(screen.getByText(dmKo["dm.composer.wait"])).toBeDefined();
       expect(field.disabled).toBe(true);
       act(() => jest.advanceTimersByTime(29_000));
       expect(field.disabled).toBe(true);
@@ -2241,7 +2224,7 @@ describe("웹 DM 입력창", () => {
         name: dmKo["dm.composer.resend"],
       }) as HTMLButtonElement
     ).click();
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     const [first, again] = posts(api.calls);
     expect(again).toEqual(first as Record<string, unknown>);
   });
@@ -2261,7 +2244,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "가에 보낼 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.wait"]);
+    await screen.findByText(dmKo["dm.composer.wait"]);
     messages = await openTopic("주제 나", "나의 글");
     let field = (await within(messages).findByRole("textbox", {
       name: FIELD,
@@ -2275,7 +2258,7 @@ describe("웹 DM 입력창", () => {
     })) as HTMLTextAreaElement;
     expect(field.value).toBe("가에 보낼 글");
     expect(field.disabled).toBe(true);
-    expect(within(messages).getByText(dmKo["dm.composer.wait"])).toBeDefined();
+    expect(screen.getByText(dmKo["dm.composer.wait"])).toBeDefined();
     expect(isDisabled(messages, dmKo["dm.composer.send"])).toBe(true);
     // Coming back again once the wait is over: no wait, the same key.
     messages = await openTopic("주제 나", "나의 글");
@@ -2292,7 +2275,7 @@ describe("웹 DM 입력창", () => {
           name: dmKo["dm.composer.resend"],
         })) as HTMLButtonElement
       ).click();
-      await within(messages).findByText(dmKo["dm.composer.sent"]);
+      await screen.findByText(dmKo["dm.composer.sent"]);
     } finally {
       setSystemTime();
     }
@@ -2315,9 +2298,9 @@ describe("웹 DM 입력창", () => {
     let messages = await openTopic("주제 가", "가의 글");
     const field = await within(messages).findByRole("textbox", { name: FIELD });
     write(field, "같은 글");
-    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    await screen.findByText(dmKo["dm.composer.failed"]);
     write(field, "같은 글");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     messages = await openTopic("주제 나", "나의 글");
     messages = await openTopic("주제 가", "가의 글");
     const back = (await within(messages).findByRole("textbox", {
@@ -2359,7 +2342,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "하나의 첫 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.sending"]);
+    await screen.findByText(dmKo["dm.composer.sending"]);
     await act(() => history.push(`/dm/${two.id}?new=1`));
     messages = await pane("글");
     const field = (await within(messages).findByRole("textbox", {
@@ -2416,7 +2399,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "하나의 첫 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.sending"]);
+    await screen.findByText(dmKo["dm.composer.sending"]);
     await act(() => history.push(`/dm/${two.id}?new=1`));
     messages = await pane("글");
     await within(messages).findByRole("textbox", { name: FIELD });
@@ -2441,7 +2424,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "하나의 첫 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.sending"]);
+    await screen.findByText(dmKo["dm.composer.sending"]);
     const entries = history.length;
     await answer();
     await waitFor(() => expect(history.location.search).toBe(""));
@@ -2485,7 +2468,7 @@ describe("웹 DM 입력창", () => {
       await within(messages).findByRole("textbox", { name: FIELD }),
       "하나에 보낼 글",
     );
-    await within(messages).findByText(dmKo["dm.composer.wait"]);
+    await screen.findByText(dmKo["dm.composer.wait"]);
     const go = async (search: string, agentId: string) => {
       await act(() => history.push(`/dm/${agentId}${search}`));
       messages = await pane("글");
@@ -2511,7 +2494,7 @@ describe("웹 DM 입력창", () => {
     expect(field.disabled).toBe(true);
     field = await go(`?topic=${other}`, two.id);
     write(field, "둘에 보낼 글");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     const [first, second] = posts(api.calls);
     expect(second?.topic_id).toBe(other);
     expect(second?.client_message_id).not.toBe(first?.client_message_id);
@@ -2541,13 +2524,11 @@ describe("웹 DM 입력창", () => {
       api.calls.filter((call) => call.path === "/v1/agents").length;
     const before = listReads();
     write(field, "꺼졌던 글");
-    await within(messages).findByText(dmKo["dm.composerOff"]);
+    await screen.findByText(dmKo["dm.composerOff"]);
     expect(field.disabled).toBe(true);
     // The roster beside it learns of the switch too.
     await waitFor(() => expect(listReads()).toBeGreaterThan(before));
-    expect(
-      within(messages).getByText(dmKo["dm.notStarted.dmOff"]),
-    ).toBeDefined();
+    expect(screen.getByText(dmKo["dm.notStarted.dmOff"])).toBeDefined();
     enabled = true;
     await services.queryClient.invalidateQueries();
     await waitFor(() => expect(field.disabled).toBe(false));
@@ -2618,9 +2599,7 @@ describe("웹 DM 입력창", () => {
     );
     expect(field.disabled).toBe(true);
     expect(field.value).toBe("보내려던 글");
-    expect(
-      within(messages).getByText(dmKo["dm.ended.budgetZero"]),
-    ).toBeDefined();
+    expect(screen.getByText(dmKo["dm.ended.budgetZero"])).toBeDefined();
     zero = false;
     await services.queryClient.invalidateQueries();
     await waitFor(() => expect(field.disabled).toBe(false));
@@ -2667,7 +2646,7 @@ describe("웹 DM 입력창", () => {
       ),
     );
     write(field, "켜진 뒤 글");
-    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    await screen.findByText(dmKo["dm.composer.sent"]);
     expect(posts(api.calls)).toHaveLength(1);
   });
 

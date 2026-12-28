@@ -10,13 +10,13 @@ import {
   FieldError,
   FieldLabel,
   formatTableDateTime,
+  RefusalNote,
   Text,
   Textarea,
 } from "@werft-ai/ui";
 import { CircleStop } from "lucide-react";
 import { useId, useState } from "react";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import {
   NewSessionButton,
@@ -54,22 +54,18 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
   const stop = useAdminTerminateSession(session.id);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = reason.trim().length > REASON_MAX;
+  const lengthError =
+    reason.trim().length > REASON_MAX
+      ? t("session.adminStop.reasonTooLong", { max })
+      : undefined;
   // A title withheld or never given would say nothing: the id names the row.
   const name = t("sessionList.adminStop.label", {
     name: session.title ?? session.id,
   });
   const confirm = () => {
     if (stop.isPending) return;
-    const trimmed = reason.trim();
-    if (trimmed === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
     stop.mutate(
-      { revision: session.revision, justification: trimmed },
+      { revision: session.revision, justification: reason.trim() },
       { onSuccess: () => setOpen(false) },
     );
   };
@@ -108,6 +104,11 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         // two buttons stay side by side on a phone, as the design draws them.
         className="w-full! md:p-6! sm:max-w-130 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
+        confirmReason={
+          reason.trim() === ""
+            ? t("session.adminStop.reasonRequired")
+            : lengthError
+        }
         onConfirm={confirm}
       >
         <Field>
@@ -122,22 +123,13 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
             readOnly={stop.isPending}
             required={true}
             aria-describedby={hintId}
-            aria-invalid={blank || tooLong ? true : undefined}
-            onChange={(event) => {
-              setReason(event.target.value);
-              setBlank(false);
-            }}
+            aria-invalid={lengthError ? true : undefined}
+            onChange={(event) => setReason(event.target.value)}
           />
           <FieldDescription id={hintId}>
             {t("session.adminStop.reasonHint", { max })}
           </FieldDescription>
-          <FieldError>
-            {blank
-              ? t("session.adminStop.reasonRequired")
-              : tooLong
-                ? t("session.adminStop.reasonTooLong", { max })
-                : null}
-          </FieldError>
+          <FieldError>{lengthError}</FieldError>
         </Field>
         <div
           data-slot="admin-stop-preview"
@@ -149,7 +141,7 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
           </Text>
         </div>
         {stop.error ? (
-          <FormError>{t(errorKey(stop.error.code))}</FormError>
+          <RefusalNote>{t(errorKey(stop.error.code))}</RefusalNote>
         ) : null}
       </ConfirmDialog>
     </>

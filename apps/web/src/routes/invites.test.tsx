@@ -164,7 +164,9 @@ describe("초대 탭", () => {
     ) as HTMLButtonElement;
     await user.click(confirm);
     try {
-      await waitFor(() => expect(confirm.disabled).toBe(true));
+      await waitFor(() =>
+        expect(confirm.getAttribute("aria-disabled")).toBe("true"),
+      );
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog") === null).toBe(false);
     } finally {

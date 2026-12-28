@@ -14,8 +14,8 @@ import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Badge,
   Code,
-  FieldError,
   Link,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowLines,
@@ -303,7 +303,7 @@ function AchievementRow({
               : null}
           </Text>
         </Text>
-        {failure === null ? null : <FieldError>{failure}</FieldError>}
+        <RefusalNote>{failure}</RefusalNote>
       </RowLines>
       {reviewable && open ? (
         <div className="flex flex-none gap-1.5">
@@ -366,7 +366,7 @@ function RejudgeButton({
       <RowAction disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
         {t("session.achievements.rejudge")}
       </RowAction>
-      {failure === null ? null : <FieldError>{failure}</FieldError>}
+      <RefusalNote>{failure}</RefusalNote>
     </div>
   );
 }

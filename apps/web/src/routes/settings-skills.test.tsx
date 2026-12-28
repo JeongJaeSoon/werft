@@ -343,12 +343,12 @@ describe("스킬 상세", () => {
     await user.selectOptions(mode, "required");
     await user.click(within(section).getByRole("button", { name: "지정" }));
     expect(
-      await within(section).findByText("release-notes 스킬을 지정했습니다."),
+      await screen.findByText("release-notes 스킬을 지정했습니다."),
     ).toBeDefined();
     expect(await within(section).findByText(/^필수 · v1/)).toBeDefined();
     await user.click(within(section).getByRole("button", { name: "빼기" }));
     expect(
-      await within(section).findByText("release-notes 스킬을 뺐습니다."),
+      await screen.findByText("release-notes 스킬을 뺐습니다."),
     ).toBeDefined();
     expect(
       await within(section).findByText(
@@ -401,7 +401,7 @@ describe("스킬 상세", () => {
       "required",
     );
     await user.click(within(section).getByRole("button", { name: "지정" }));
-    await within(section).findByText("release-notes 스킬을 지정했습니다.");
+    await screen.findByText("release-notes 스킬을 지정했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       follow: true,
       mode: "required",

@@ -14,8 +14,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Code,
@@ -30,6 +28,7 @@ import {
   EmptyState,
   formatTableDateTime,
   Page,
+  RefusalNote,
   RowList,
   SettingRow,
   Text,
@@ -286,11 +285,7 @@ function AssignDialog({
               {t("ownerlessAgents.assignDescription")}
             </DialogDescription>
           </DialogHeader>
-          {error === null ? null : (
-            <Alert variant="red" role="alert">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          <RefusalNote>{error}</RefusalNote>
           <div className="flex flex-col gap-2">
             <label className="text-control font-medium" htmlFor={pickerId}>
               {t("agentAdmins.pick")}

@@ -14,8 +14,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Button,
   Code,
   Dialog,
@@ -31,6 +29,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RefusalNote,
   RowAction,
   RowList,
   SearchInput,
@@ -282,9 +281,7 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
         </section>
       ) : null}
       {start.error ? (
-        <Alert variant="red" role="alert">
-          <AlertDescription>{slackFailure(start.error, t)}</AlertDescription>
-        </Alert>
+        <RefusalNote>{slackFailure(start.error, t)}</RefusalNote>
       ) : null}
       {long ? apps : why}
       {long ? why : apps}

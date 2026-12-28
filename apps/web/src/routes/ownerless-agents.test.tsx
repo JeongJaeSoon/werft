@@ -196,7 +196,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       within(dialog).getByRole("button", { name: "관리자 지정" }),
     );
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         /활성 구성원이 없는 팀은 관리자로 정할 수 없습니다/,
       ),
     ).toBeDefined();

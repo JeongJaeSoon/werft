@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -441,7 +441,7 @@ describe("changing one value", () => {
       await save(user, dialog);
       expect(described(box)).toContain(reason);
       expect(box.getAttribute("aria-invalid")).toBe("true");
-      expect(document.activeElement === box).toBe(true);
+      expect(document.activeElement?.textContent).toBe("저장");
       expect(patches()).toEqual([]);
       // Typing again takes the reason away.
       await user.type(box, "1");
@@ -458,13 +458,15 @@ describe("changing one value", () => {
     await type(user, box, "5");
     await save(user, dialog);
     await waitFor(() => expect(described(box)).toContain("0번부터 10번까지"));
-    expect(document.activeElement === box).toBe(true);
+    expect((await refusalNote()).textContent).toContain("0번부터 10번까지");
 
     answer = () => apiError(503, "SERVICE_UNAVAILABLE", "down");
     await save(user, dialog);
-    await within(dialog).findByRole("alert");
+    await waitFor(() =>
+      expect(described(box)).not.toContain("0번부터 10번까지"),
+    );
+    expect((await refusalNote()).textContent).not.toContain("0번부터 10번까지");
     expect(box.value).toBe("5");
-    expect(described(box)).not.toContain("0번부터 10번까지");
   });
 
   test("a choice sends the value it names, a boolean one as a boolean", async () => {
@@ -517,7 +519,7 @@ describe("a switch", () => {
     });
     const user = await setupUser();
     await user.click(await toggle());
-    await within(await rowOf("closeLinks")).findByRole("alert");
+    await screen.findByRole("alert");
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
   });
 
@@ -773,7 +775,6 @@ describe("the other addresses for package files", () => {
         "워크스페이스의 허용 주소에도 있는 주소입니다: cdn.example.com:443, [fd00::1]:8443.",
       ),
     );
-    expect(document.activeElement === box).toBe(true);
   });
 
   test.each([

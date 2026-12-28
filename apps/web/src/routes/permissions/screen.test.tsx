@@ -7,7 +7,7 @@ import type {
   PermissionPreview,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { atWidth } from "../../test-support/at-width.ts";
 import {
   apiError,
@@ -1149,7 +1149,7 @@ test("a file the server cannot read as a policy is refused inside the dialog", a
     ),
   );
   await press("변경 검토", dialog);
-  expect((await within(dialog).findByRole("alert")).textContent).toMatch(
+  expect((await screen.findByRole("alert")).textContent).toMatch(
     /이 내용으로는 저장할 수 없습니다/,
   );
 });
@@ -1193,8 +1193,7 @@ test("an export that fails says so in the dialog; the format picked is the one a
   const dialog = await screen.findByRole("dialog", { name: "내보내기" });
   await user.click(within(dialog).getByRole("button", { name: "YAML" }));
   await press("내려받기", dialog);
-  const alert = await within(dialog).findByRole("alert");
-  expect(alert.getAttribute("data-variant")).toBe("red");
+  await refusalNote();
   expect(
     api.calls
       .filter((c) => c.path.startsWith(`${endpoint}/export`))

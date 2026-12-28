@@ -702,7 +702,7 @@ describe("성과 규칙", () => {
     );
     dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "보관" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "규칙이 남은 구분은 보관할 수 없습니다.",
     );
     expect(writes(api.calls).map((call) => call.path)).toEqual([
@@ -1308,7 +1308,7 @@ describe("성과 규칙", () => {
       "hotfix_pr",
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "보관하지 않은 성과 종류는 50개까지입니다. 종류 하나를 보관한 뒤 다시 하세요.",
     );
     await user.click(within(dialog).getByRole("button", { name: "취소" }));

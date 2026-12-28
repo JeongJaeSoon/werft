@@ -25,6 +25,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RefusalNote,
   RowAction,
   RowList,
   SettingRow,
@@ -35,7 +36,7 @@ import {
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   refusalText,
   useHasPermission,
@@ -444,9 +445,9 @@ function LimitRow({
             {exporting ? <AuditExportLine status={exporting} /> : null}
             <LockedNote id={`${id}-withheld`} reason={withheld} />
             {flips && save.error ? (
-              <FieldError>
+              <RefusalNote>
                 {refusalText(t, save.error, PERMISSION, role)}
-              </FieldError>
+              </RefusalNote>
             ) : null}
           </>
         }
@@ -580,7 +581,6 @@ function LimitDialog({
   const [draft, setDraft] = useState<Draft>(() => draftOf(rule, entry.value));
   const [invalid, setInvalid] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const control = useRef<HTMLElement>(null);
   const value = savedValue(rule, draft);
   const same = (other: unknown) =>
     JSON.stringify(value) === JSON.stringify(other);
@@ -593,16 +593,11 @@ function LimitDialog({
   const send = () =>
     save.mutate(value, {
       onSuccess: onClose,
-      onError: (error) => {
-        setConfirming(false);
-        if (error.code === "BAD_REQUEST") control.current?.focus();
-      },
+      onError: () => setConfirming(false),
     });
   const submit = () => {
-    if (value === null) {
-      setInvalid(true);
-      control.current?.focus();
-    } else if (same(entry.value) && !entry.blocked) onClose();
+    if (value === null) setInvalid(true);
+    else if (same(entry.value) && !entry.blocked) onClose();
     // Turning the cleanup on deletes sessions: said once, before the save.
     else if (name === "cleanup" && entry.value === 0) setConfirming(true);
     else send();
@@ -642,7 +637,6 @@ function LimitDialog({
               draft={draft}
               saved={entry.value}
               onChange={change}
-              controlRef={control}
               props={{
                 id: `${id}-value`,
                 "aria-invalid": error !== undefined || undefined,
@@ -720,14 +714,12 @@ function LimitControl({
   draft,
   saved,
   onChange,
-  controlRef,
   props,
 }: {
   readonly name: LimitName;
   readonly draft: Draft;
   readonly saved: unknown;
   readonly onChange: (draft: Draft) => void;
-  readonly controlRef: Ref<HTMLElement>;
   readonly props: {
     readonly id: string;
     readonly "aria-invalid": boolean | undefined;
@@ -740,7 +732,7 @@ function LimitControl({
     onChange({ ...draft, text: event.target.value });
   const shared = { ...props, name: key, value: draft.text, onChange: typed };
   const select = (choices: readonly (readonly [string, string])[]) => (
-    <NativeSelect {...shared} ref={controlRef as Ref<HTMLSelectElement>}>
+    <NativeSelect {...shared}>
       {choices.map(([value, label]) => (
         <NativeSelectOption key={value} value={value}>
           {label}
@@ -762,23 +754,10 @@ function LimitControl({
     ]);
   if (rule.kind === "hosts")
     return (
-      <Textarea
-        {...shared}
-        ref={controlRef as Ref<HTMLTextAreaElement>}
-        rows={4}
-        spellCheck={false}
-        autoCapitalize="off"
-      />
+      <Textarea {...shared} rows={4} spellCheck={false} autoCapitalize="off" />
     );
   if (rule.kind === "utcTime")
-    return (
-      <Input
-        {...shared}
-        ref={controlRef as Ref<HTMLInputElement>}
-        className="max-w-40"
-        placeholder="HH:MM"
-      />
-    );
+    return <Input {...shared} className="max-w-40" placeholder="HH:MM" />;
   const units = unitsOf(rule).map(([unit]) => unit);
   const unitText = (unit: Unit) =>
     t(`limits.unit.${unit}`, { value: "" }).trim();
@@ -786,7 +765,6 @@ function LimitControl({
     <>
       <Input
         {...shared}
-        ref={controlRef as Ref<HTMLInputElement>}
         className="max-w-40"
         type="number"
         inputMode="decimal"

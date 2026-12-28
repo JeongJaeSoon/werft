@@ -21,8 +21,6 @@ import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   buttonVariants,
@@ -45,6 +43,7 @@ import {
   Page,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   SettingRow,
   SettingsSection,
@@ -795,11 +794,7 @@ function returnFocusTo(target: () => HTMLElement | null) {
 }
 
 function DialogError({ error }: { readonly error: string | null }) {
-  return error === null ? null : (
-    <Alert variant="red" role="alert" className="border-0">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  );
+  return <RefusalNote>{error}</RefusalNote>;
 }
 
 /** A long name without spaces breaks instead of running under the button. */

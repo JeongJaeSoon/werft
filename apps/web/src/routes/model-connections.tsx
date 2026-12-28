@@ -21,7 +21,6 @@ import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -1006,8 +1005,6 @@ export function AddConnection({
   const fallback = defaults[kind];
   const endpoint = edited ?? fallback ?? "";
   const [error, setError] = useState<string | null>(null);
-  // Set when a kind with no default address is submitted without one.
-  const [endpointMissing, setEndpointMissing] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<NewConnection | null>(null);
@@ -1053,7 +1050,6 @@ export function AddConnection({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
-        setEndpointMissing(false);
         if (!next) {
           setKind(initialKind);
           setEdited(null);
@@ -1072,10 +1068,7 @@ export function AddConnection({
         // Only what the person typed goes out; the shown default stays the
         // server's to fill, so its billing check still runs.
         const named = (edited ?? "").trim();
-        if (named === "" && fallback === undefined) {
-          setEndpointMissing(true);
-          return;
-        }
+        if (named === "" && fallback === undefined) return;
         create.mutate({
           id: String(form.get("id")).trim(),
           kind,
@@ -1111,7 +1104,6 @@ export function AddConnection({
             onChange={(event) => {
               // A cleared field hands the new kind's default back.
               if (edited === "") setEdited(null);
-              setEndpointMissing(false);
               const next = AGENT_KINDS.find(
                 (known) => known === event.target.value,
               );
@@ -1132,23 +1124,18 @@ export function AddConnection({
           name="endpoint"
           type="url"
           aria-required={fallback === undefined || undefined}
-          aria-invalid={endpointMissing || undefined}
           autoComplete="off"
           spellCheck={false}
           value={endpoint}
-          onChange={(event) => {
-            setEndpointMissing(false);
-            setEdited(event.target.value);
-          }}
+          onChange={(event) => setEdited(event.target.value)}
         />
-        {endpointMissing ? (
-          <FieldError>{t("settings.connections.endpointRequired")}</FieldError>
-        ) : null}
-        {fallback === undefined ? null : (
-          <FieldDescription>
-            {t("settings.connections.endpointDefault")}
-          </FieldDescription>
-        )}
+        <FieldDescription>
+          {t(
+            fallback === undefined
+              ? "settings.connections.endpointRequired"
+              : "settings.connections.endpointDefault",
+          )}
+        </FieldDescription>
       </Field>
       {kind === "litellm" ? (
         <Field>

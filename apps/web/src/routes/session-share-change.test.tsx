@@ -532,7 +532,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ).length;
     const before = reads();
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다.",
     );
     expect(chosenNames(dialog)).toEqual(["김하나 빼기"]);
@@ -675,7 +675,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     const before = reads();
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "나만 보는 세션은 넓힐 수 없습니다. 팀과 이어가려면 새 팀 세션을 엽니다.",
       ),
     ).toBeTruthy();

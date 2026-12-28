@@ -4,7 +4,7 @@ import {
   type ListMemberApiKeysResponse,
   type MemberView,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { en } from "../i18n/en.ts";
 import { ja } from "../i18n/ja.ts";
 import { ko } from "../i18n/ko.ts";
@@ -107,11 +107,12 @@ describe("a member's personal API keys", () => {
     expect(dialog.textContent).toContain(
       "감사 기록에 남고 키 주인에게도 보입니다.",
     );
-    await confirm(user, dialog);
-    expect(await within(dialog).findByText("이유를 적으세요.")).toBeDefined();
     expect(
-      within(dialog).getByRole("textbox").getAttribute("aria-invalid"),
-    ).toBe("true");
+      await whyNot(
+        user,
+        within(dialog).getByRole("button", { name: "키 폐기" }),
+      ),
+    ).toBe("이유를 적으세요.");
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
   });
 
@@ -144,9 +145,7 @@ describe("a member's personal API keys", () => {
     const dialog = await ask(user);
     await user.type(within(dialog).getByRole("textbox"), "leaked");
     await confirm(user, dialog);
-    expect(
-      await within(dialog).findByText(ko["error.NOT_FOUND"]),
-    ).toBeDefined();
+    expect(await screen.findByText(ko["error.NOT_FOUND"])).toBeDefined();
   });
 
   test("a revoke sends the trimmed reason, says so and reads the list again", async () => {
@@ -181,7 +180,7 @@ describe("a member's personal API keys", () => {
     await user.type(box, "leaked");
     await confirm(user, dialog);
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
       ),
     ).toBeDefined();
@@ -200,9 +199,7 @@ describe("a member's personal API keys", () => {
     const dialog = await ask(user);
     await user.type(within(dialog).getByRole("textbox"), "leaked");
     await confirm(user, dialog);
-    expect(
-      await within(dialog).findByText(ko["error.FORBIDDEN"]),
-    ).toBeDefined();
+    expect(await screen.findByText(ko["error.FORBIDDEN"])).toBeDefined();
   });
 
   test("a reason over the limit is said and not sent", async () => {
@@ -212,9 +209,9 @@ describe("a member's personal API keys", () => {
     const box = within(dialog).getByRole("textbox");
     await user.click(box);
     await user.paste("a".repeat(REVOKE_REASON_MAX + 1));
-    expect(
-      within(dialog).getByText("1,000자까지 적을 수 있습니다."),
-    ).toBeDefined();
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      "1,000자까지 적을 수 있습니다.",
+    );
     await confirm(user, dialog);
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
   });

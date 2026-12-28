@@ -232,7 +232,7 @@ describe("모델별 비용", () => {
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "입력이 올바르지 않습니다: none needs a private network",
       ),
     ).toBeTruthy();
@@ -248,7 +248,7 @@ describe("모델별 비용", () => {
     const { user, dialog } = await openCharges();
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
-    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("둘째 모델 저장이 거절되면 설정을 다시 읽어 첫째는 저장된 값으로 보이고 둘째만 바뀐 것으로 남는다", async () => {

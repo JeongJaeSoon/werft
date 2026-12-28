@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AuthMeResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -70,9 +70,9 @@ describe("모든 에이전트 긴급 정지", () => {
       within(region).getByRole("button", { name: "모든 에이전트 긴급 정지" }),
     );
     let form = await dialog();
-    await user.click(form.getByRole("button", { name: "긴급 정지" }));
-    form.getByText("이유를 입력하세요.");
-    expect(form.getByRole("textbox").getAttribute("aria-invalid")).toBe("true");
+    expect(
+      await whyNot(user, form.getByRole("button", { name: "긴급 정지" })),
+    ).toBe("이유를 입력하세요.");
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
 
     await user.type(form.getByRole("textbox"), " 키 유출 의심 ");
@@ -114,7 +114,7 @@ describe("모든 에이전트 긴급 정지", () => {
     const form = await dialog();
     await user.type(form.getByRole("textbox"), "키 유출 의심");
     await user.click(form.getByRole("button", { name: "긴급 정지" }));
-    await form.findByText("이미 긴급 정지되어 있습니다.");
+    await screen.findByText("이미 긴급 정지되어 있습니다.");
     await waitFor(() => expect(region.textContent).toContain("다시 켜기"));
     await user.click(form.getByRole("button", { name: "취소" }));
     await gone();
@@ -285,7 +285,7 @@ describe("프라이머리 오너 넘기기", () => {
       const opened = await openForm();
       const { secret, send } = await fill(opened);
       await opened.user.click(send);
-      expect((await opened.form.findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
       expect(secret.value).toBe("");
     },
   );
@@ -356,7 +356,7 @@ describe("프라이머리 오너 넘기기", () => {
     );
     const opened = await openForm();
     await opened.user.click(await fillSso(opened));
-    expect((await opened.form.findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
     );
     await opened.form.findByLabelText("본인 확인: 내 비밀번호");

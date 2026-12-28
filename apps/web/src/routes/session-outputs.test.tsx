@@ -9,7 +9,7 @@ import type {
   SessionPush,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -1406,7 +1406,7 @@ describe("the session's GitHub work", () => {
     const user = await setupUser();
     const not = () => within(area).getByRole("button", { name: "push 안 됨" });
     await user.click(not());
-    await within(area).findByRole("alert");
+    await refusalNote();
     refuse = false;
     await user.click(not());
     await waitFor(() =>

@@ -7,7 +7,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type ListConversationHideRequestsResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -266,11 +266,15 @@ describe("링크로 숨기기", () => {
     const find = await button("찾기");
     const refused = async (text: string) => {
       await user.click(find);
-      await screen.findByText(text);
+      await waitFor(() =>
+        expect(document.querySelector("[data-refusal-note]")?.textContent).toBe(
+          text,
+        ),
+      );
       expect(box.getAttribute("aria-invalid")).toBe("true");
       await focused(box);
     };
-    await refused("링크를 넣으세요.");
+    expect(await whyNot(user, find)).toBe("링크를 넣으세요.");
     await user.type(box, link);
     await refused(
       "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
@@ -379,10 +383,7 @@ describe("숨기기 전 안내", () => {
       "진행 중인 세션 2개가 멈춥니다. 기다리던 승인이나 질문 2개가 취소됩니다. 되살려도 저절로 다시 시작하지 않습니다.",
     );
     const hide = await button("숨기기");
-    await user.click(hide);
-    await screen.findByText("이유를 고르세요.");
-    const [first] = screen.getAllByRole("radio");
-    await focused(first ?? null);
+    expect(await whyNot(user, hide)).toBe("이유를 고르세요.");
     expect(sent(app)).toEqual([]);
     await user.click(screen.getByRole("checkbox", { name: /환불 안내문/ }));
     await screen.findByText("함께 숨기지 않은 복제한 세션 1개");
@@ -636,8 +637,7 @@ describe("한 대화와 삭제", () => {
       "지금 비밀번호",
     )) as HTMLInputElement;
     const book = await button("7일 뒤 삭제");
-    await user.click(book);
-    await screen.findByText("이유를 고르세요.");
+    expect(await whyNot(user, book)).toBe("이유를 고르세요.");
     await user.click(
       screen.getByRole("radio", { name: "당사자나 고객이 삭제를 요청함" }),
     );
@@ -646,7 +646,7 @@ describe("한 대화와 삭제", () => {
     expect(sent(app)).toEqual([]);
     await user.type(box, wrong);
     await user.click(book);
-    await screen.findByText(
+    expect((await refusalNote()).textContent).toBe(
       "비밀번호가 맞지 않습니다. 삭제를 예약하지 않았습니다.",
     );
     expect(box.value).toBe("");

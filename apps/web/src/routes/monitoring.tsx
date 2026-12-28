@@ -28,6 +28,7 @@ import {
   Page,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   RowListItem,
   SettingsSection,
@@ -40,6 +41,7 @@ import {
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, ResultLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
@@ -316,6 +318,7 @@ function ConnectionCard({
   const [confirming, setConfirming] = useState(false);
   const tool = t(`monitoring.destination.${target.destination}`);
   const name = `${tool} · ${accountOf(target)}`;
+  const [tested, setTested] = useState<Outcome | null>(null);
 
   const test = useMutation<TestMonitoringResponse, ApiError>({
     mutationFn: calls.test,
@@ -324,15 +327,27 @@ function ConnectionCard({
       const failed = results.flatMap(({ signal, failure }) =>
         failure ? [signal] : [],
       );
-      notify(
+      setTested(
         failed.length === 0
-          ? t("monitoring.tested")
-          : failed.length === results.length
-            ? t("monitoring.testFailed")
-            : t("monitoring.testPartlyFailed", { signals: names(failed) }),
+          ? { kind: "notice", text: t("monitoring.tested") }
+          : {
+              kind: "error",
+              text:
+                failed.length === results.length
+                  ? t("monitoring.testFailed")
+                  : t("monitoring.testPartlyFailed", {
+                      signals: names(failed),
+                    }),
+            },
       );
     },
-    onError: reread,
+    onError: (error) => {
+      setTested({
+        kind: "error",
+        text: refusalText(t, error, PERMISSION, role),
+      });
+      reread();
+    },
   });
   const disconnect = useMutation<MonitoringResponse, ApiError>({
     mutationFn: calls.disconnect,
@@ -359,7 +374,7 @@ function ConnectionCard({
     new Set(failing.map(({ failure }) => `${failure.reason} ${failure.status}`))
       .size === 1;
   const busy = test.isPending;
-  const error = test.error ?? disconnect.error;
+  const { error } = disconnect;
   const action = {
     type: "button",
     variant: "outline",
@@ -383,11 +398,36 @@ function ConnectionCard({
           {signals.map(({ signal }) => signalName(signal)).join(", ")}
           {connection.include_content ? ` · ${t("monitoring.content")}` : null}
         </Text>
-        {connection.last_sent_at && (same || state !== "failing") ? (
-          <Text variant="sub">{at(connection.last_sent_at)}</Text>
-        ) : null}
         {connection.from_environment ? (
           <Text variant="sub">{t("monitoring.carried")}</Text>
+        ) : null}
+        {error ? (
+          <RefusalNote>{refusalText(t, error, PERMISSION, role)}</RefusalNote>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button {...action} onClick={() => busy || test.mutate()}>
+          {t("monitoring.test")}
+        </Button>
+        <Button {...action} id={changeId} onClick={() => busy || onChange()}>
+          {t("monitoring.change")}
+        </Button>
+        <Button
+          {...action}
+          className="ml-auto"
+          onClick={() => busy || setConfirming(true)}
+        >
+          {t("monitoring.disconnect")}
+        </Button>
+      </div>
+      {/* Below the buttons: a test changes all of it. */}
+      <div className="flex min-w-0 flex-col gap-1.5 empty:hidden">
+        <ResultLine
+          outcome={tested}
+          pending={busy && t("monitoring.testing")}
+        />
+        {connection.last_sent_at && (same || state !== "failing") ? (
+          <Text variant="sub">{at(connection.last_sent_at)}</Text>
         ) : null}
         {same && failing[0] ? (
           <FieldError>{failureText(failing[0].failure)}</FieldError>
@@ -414,24 +454,6 @@ function ConnectionCard({
             ))}
           </ul>
         ) : null}
-        {error ? (
-          <FieldError>{refusalText(t, error, PERMISSION, role)}</FieldError>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button {...action} onClick={() => busy || test.mutate()}>
-          {t("monitoring.test")}
-        </Button>
-        <Button {...action} id={changeId} onClick={() => busy || onChange()}>
-          {t("monitoring.change")}
-        </Button>
-        <Button
-          {...action}
-          className="ml-auto"
-          onClick={() => busy || setConfirming(true)}
-        >
-          {t("monitoring.disconnect")}
-        </Button>
       </div>
       <ConfirmDialog
         open={confirming}
@@ -493,14 +515,6 @@ function ConnectionForm({
     document.getElementById(`${id}-${destination}`)?.focus();
   }, []);
 
-  const fail = (found: ReadonlyMap<ErrorAt, string>) => {
-    setErrors(found);
-    const [first] = found.keys();
-    const on = first === "signals" ? signals[0] : first;
-    // After the fields are enabled again.
-    setTimeout(() => document.getElementById(`${id}-${on}`)?.focus());
-  };
-
   const connect = useMutation<ConnectMonitoringResponse, ApiError, ConnectBody>(
     {
       mutationFn: monitoringCalls(client, source).connect,
@@ -512,7 +526,7 @@ function ConnectionForm({
         } else if (answer.outcome === "failed") setResults(answer.results);
         else {
           setRefused(true);
-          fail(
+          setErrors(
             new Map([
               [
                 answer.field,
@@ -544,7 +558,7 @@ function ConnectionForm({
     setRefused(false);
     const found = problemsOf(draft, connection);
     if (found.size > 0)
-      return fail(
+      return setErrors(
         new Map([...found].map(([name, key]) => [name, t(key, words)])),
       );
     setErrors(new Map());
@@ -748,7 +762,9 @@ function ConnectionForm({
                     </StatusText>
                   ) : null}
                   {result?.failure ? (
+                    // What the test found, read here once it is over.
                     <FieldError
+                      inPlace={true}
                       className={
                         signals.length > 1 ? "basis-full sm:pl-6" : "basis-full"
                       }
@@ -809,23 +825,21 @@ function ConnectionForm({
           />
         </Field>
       )}
-      <div role="alert" className="empty:hidden">
-        {failed || refused ? (
-          <Text>
-            {t(connection ? "monitoring.notSaved" : "monitoring.notConnected")}
-            {locale === "ja" ? "" : " "}
-            {t(
-              failed && signals.length > 1
-                ? "monitoring.fixOrUncheck"
-                : "monitoring.fix",
-            )}
-          </Text>
-        ) : null}
-      </div>
+      {failed || (refused && errors.size === 0) ? (
+        <RefusalNote>
+          {t(connection ? "monitoring.notSaved" : "monitoring.notConnected")}
+          {locale === "ja" ? "" : " "}
+          {t(
+            failed && signals.length > 1
+              ? "monitoring.fixOrUncheck"
+              : "monitoring.fix",
+          )}
+        </RefusalNote>
+      ) : null}
       {connect.error ? (
-        <FieldError>
+        <RefusalNote>
           {refusalText(t, connect.error, PERMISSION, role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
       <FormActions>
         <Button

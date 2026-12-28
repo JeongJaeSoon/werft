@@ -199,7 +199,7 @@ describe("로그인 수단 선택", () => {
     const held = () =>
       screen
         .getAllByRole("button", { name: /Keycloak|이동하는 중/ })
-        .map((button) => button.hasAttribute("disabled"));
+        .map((button) => button.matches(":disabled, [aria-disabled]"));
     expect(held()).toEqual([true, true]);
     // A page shown for the first time is not one come back to. Inside act,
     // so what the event changed is drawn before the buttons are read.
@@ -216,7 +216,7 @@ describe("로그인 수단 선택", () => {
       expect(
         screen
           .getAllByRole("button", { name: /계정으로 로그인$/ })
-          .map((button) => button.hasAttribute("disabled")),
+          .map((button) => button.matches(":disabled, [aria-disabled]")),
       ).toEqual([false, false]),
     );
     const starts = api.calls.filter((c) => c.path.endsWith("/start"));

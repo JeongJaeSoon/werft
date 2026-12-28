@@ -10,8 +10,6 @@ import {
   useWerft,
 } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Button,
   buttonVariants,
   ConfirmDialog,
@@ -24,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -32,6 +31,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -353,11 +353,10 @@ function DetailsStep({
       if (!isAlreadyMember(error)) throw error;
       const sent = values.email.trim().toLowerCase();
       if (form.getValues("email").trim().toLowerCase() !== sent) return;
-      form.setError(
-        "email",
-        { type: "server", message: t("members.invite.alreadyMember") },
-        { shouldFocus: true },
-      );
+      form.setError("email", {
+        type: "server",
+        message: t("members.invite.alreadyMember"),
+      });
     }
   };
 
@@ -397,11 +396,7 @@ function DetailsStep({
       noValidate
       onSubmit={submitStep(form, sendOrMark, serverMessage)}
     >
-      {formAlerts(errors, FIELDS).map((alert) => (
-        <Alert key={alert} variant="red" role="alert">
-          <AlertDescription>{alert}</AlertDescription>
-        </Alert>
-      ))}
+      <RefusalNote>{formAlerts(errors, FIELDS).join(" ")}</RefusalNote>
       <Field>
         <FieldLabel>{t("members.invite.email")}</FieldLabel>
         <Input type="email" autoComplete="off" {...form.register("email")} />
@@ -435,13 +430,21 @@ function DetailsStep({
             {t("common.cancel")}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          disabled={pending || !grantable.includes(form.watch("role"))}
-          busy={pending && t("members.invite.submitting")}
+        <DisabledReason
+          mode="control"
+          reason={
+            email.trim() && grantable.includes(form.watch("role"))
+              ? undefined
+              : t("common.fillFirst")
+          }
         >
-          {t("members.invite.submit")}
-        </Button>
+          <Button
+            type="submit"
+            busy={pending && t("members.invite.submitting")}
+          >
+            {t("members.invite.submit")}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );

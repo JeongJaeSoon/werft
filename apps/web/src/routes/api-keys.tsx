@@ -40,6 +40,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowLines,
@@ -75,7 +76,6 @@ import {
 } from "../auth/guard.tsx";
 import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -706,7 +706,7 @@ function KeyList({
                       }
                     />
                     {copyFailed.has(key.id) ? (
-                      <FormError>{t("apiKeys.copyIdFailed")}</FormError>
+                      <RefusalNote>{t("apiKeys.copyIdFailed")}</RefusalNote>
                     ) : null}
                   </TableCell>
                   <TableCell keepOnPhone variant="actions">
@@ -905,7 +905,7 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
         </PageBreadcrumb>
       }
     >
-      {outcome?.kind === "error" ? <FormError>{outcome.text}</FormError> : null}
+      {outcome?.kind === "error" ? <OutcomeLine outcome={outcome} /> : null}
       {issued ? (
         <IssuedSecret issued={issued} />
       ) : (
@@ -981,7 +981,7 @@ function IssuedSecret({ issued }: { readonly issued: CreateApiKeyResponse }) {
           />
         </div>
       </Field>
-      {failed ? <FormError>{t("apiKeys.copyFailed")}</FormError> : null}
+      {failed ? <RefusalNote>{t("apiKeys.copyFailed")}</RefusalNote> : null}
       <Text variant="meta" className="[overflow-wrap:anywhere]">
         {t("apiKeys.keyId", { id: issued.key.id })}
       </Text>

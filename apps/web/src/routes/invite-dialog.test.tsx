@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { QueryClient } from "@tanstack/react-query";
 import type { UserEvent } from "@testing-library/user-event";
 import type { MemberView } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -87,7 +87,7 @@ async function toLink() {
 
 async function copy(user: UserEvent, dialog: HTMLElement) {
   await user.click(within(dialog).getByRole("button", { name: "링크 복사" }));
-  await within(dialog).findByText("초대 링크를 복사했습니다.");
+  await screen.findByText("초대 링크를 복사했습니다.");
 }
 
 const LEAVE = "링크를 복사하지 않고 나갈까요?";
@@ -556,7 +556,7 @@ describe("복사하지 않은 링크를 두고 나가기", () => {
       await user.click(copyButton());
       const [first, second] = pending;
       second?.();
-      await within(dialog).findByText("초대 링크를 복사했습니다.");
+      await screen.findByText("초대 링크를 복사했습니다.");
       first?.();
       await new Promise((resolve) => setTimeout(resolve, 20));
       await user.click(within(dialog).getByRole("button", { name: "닫기" }));
@@ -591,7 +591,7 @@ describe("복사하지 않은 링크를 두고 나가기", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "링크 복사" }),
       );
-      await within(dialog).findByRole("alert");
+      await screen.findByRole("alert");
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else Reflect.deleteProperty(navigator, "clipboard");
@@ -668,16 +668,16 @@ describe("입력 검증(W24 규약)", () => {
         .map((id) => document.getElementById(id)?.textContent)
         .join(" ");
 
-    // The contract's email check has no minimum, so blank reads as a format.
-    for (const value of ["   ", "not-an-email"]) {
-      await user.clear(email);
-      await user.type(email, value);
-      await user.click(submit);
-      await waitFor(() =>
-        expect(reason()).toContain("이메일 주소 형식이 아닙니다."),
-      );
-      expect(email.getAttribute("aria-invalid")).toBe("true");
-    }
+    await user.type(email, "   ");
+    expect(await whyNot(user, submit)).toBe(
+      "필요한 항목을 먼저 채우거나 고르세요.",
+    );
+    await user.type(email, "not-an-email");
+    await user.click(submit);
+    await waitFor(() =>
+      expect(reason()).toContain("이메일 주소 형식이 아닙니다."),
+    );
+    expect(email.getAttribute("aria-invalid")).toBe("true");
     expect(invitePosts(api)).toHaveLength(0);
   });
 
@@ -698,7 +698,7 @@ describe("입력 검증(W24 규약)", () => {
     });
   });
 
-  test("서버 400은 서버 문구 대신 폼 위 한 줄로 보이고 첫 단계에 남는다", async () => {
+  test("서버 400은 서버 문구 대신 우리 글로 보이고첫 단계에 남는다", async () => {
     renderMembers(() =>
       apiError(400, "BAD_REQUEST", "body.email: Invalid email address"),
     );
@@ -707,18 +707,11 @@ describe("입력 검증(W24 규약)", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "초대 링크 만들기" }),
     );
-    const alerts = await within(dialog).findAllByRole("alert");
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]?.textContent).not.toContain("body.email");
-    const email = within(dialog).getByLabelText("이메일");
-    // Above the form's fields, not under them.
-    expect(
-      (alerts[0] as HTMLElement).compareDocumentPosition(email) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).not.toContain("body.email");
+    expect(within(dialog).getByLabelText("이메일")).toBeDefined();
   });
 
-  test("이미 구성원인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 칸에 포커스가 간다", async () => {
+  test("이미 구성원인 주소라는 서버 거절(409)은 이메일 칸의 오류가 되고 누른 버튼 곁에서 말한다", async () => {
     renderMembers(() =>
       apiError(
         409,
@@ -744,14 +737,10 @@ describe("입력 검증(W24 규약)", () => {
     expect(described).toContain(
       "이미 이 워크스페이스의 구성원인 주소입니다. 초대하지 않아도 됩니다.",
     );
-    expect(document.activeElement === email).toBe(true);
-    // The field's own error is the only alert; no banner repeats it above.
-    const alerts = within(dialog).getAllByRole("alert");
-    expect(alerts).toHaveLength(1);
-    expect(
-      email.compareDocumentPosition(alerts[0] as HTMLElement) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("초대 링크 만들기");
+    expect((await refusalNote()).textContent).toContain(
+      "이미 이 워크스페이스의 구성원인 주소입니다.",
+    );
     expect(within(dialog).queryByLabelText("초대 링크") === null).toBe(true);
   });
 
@@ -799,12 +788,10 @@ describe("입력 검증(W24 규약)", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "초대 링크 만들기" }),
     );
-    const refusal = await within(dialog).findByRole("alert");
+    const refusal = await screen.findByRole("alert");
     expect(refusal.textContent).toBe(
       "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
-    // The same banner as the team dialogs use for a refused submit.
-    expect(refusal.getAttribute("data-slot")).toBe("alert");
   });
 });
 

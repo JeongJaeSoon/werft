@@ -2,8 +2,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Button,
   Dialog,
   DialogClose,
@@ -13,15 +11,16 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
-  FieldError,
   FieldLabel,
   Input,
+  RefusalNote,
   RowAction,
   SettingRow,
   SettingsSection,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { DISPLAY_NAME_MAX } from "../auth/limits.ts";
 import { MyAvatar } from "../components/agent-avatar.tsx";
@@ -115,6 +114,7 @@ function RenameDialog({ name: current }: { readonly name: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(current);
+  const refusedId = useId();
   const [fieldError, setFieldError] = useState<string>();
   const [error, setError] = useState<string>();
 
@@ -140,9 +140,8 @@ function RenameDialog({ name: current }: { readonly name: string }) {
     event.preventDefault();
     if (rename.isPending) return;
     const next = name.trim();
-    if (next === "") {
-      setFieldError(t("preferences.nameRequired"));
-    } else if (next === current) {
+    if (next === "") return;
+    if (next === current) {
       setOpen(false);
     } else {
       setError(undefined);
@@ -175,11 +174,7 @@ function RenameDialog({ name: current }: { readonly name: string }) {
             <DialogTitle>{t("preferences.nameChangeLabel")}</DialogTitle>
             <DialogDescription>{t("preferences.nameHint")}</DialogDescription>
           </DialogHeader>
-          {error === undefined ? null : (
-            <Alert variant="red" role="alert">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          <RefusalNote id={refusedId}>{fieldError ?? error}</RefusalNote>
           <Field>
             <FieldLabel>{t("preferences.name")}</FieldLabel>
             <Input
@@ -189,12 +184,13 @@ function RenameDialog({ name: current }: { readonly name: string }) {
               autoComplete="name"
               value={name}
               readOnly={rename.isPending}
+              aria-invalid={fieldError ? true : undefined}
+              aria-describedby={fieldError ? refusedId : undefined}
               onChange={(event) => {
                 setFieldError(undefined);
                 setName(event.target.value);
               }}
             />
-            <FieldError>{fieldError}</FieldError>
           </Field>
           <DialogFooter>
             <DialogClose asChild>
@@ -206,14 +202,19 @@ function RenameDialog({ name: current }: { readonly name: string }) {
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-            <Button
-              type="submit"
-              aria-disabled={rename.isPending || undefined}
-              busy={rename.isPending && t("settings.saving")}
+            <DisabledReason
+              mode="control"
+              reason={
+                name.trim() === "" ? t("preferences.nameRequired") : undefined
+              }
             >
-              {t("settings.save")}
-            </Button>
+              <Button
+                type="submit"
+                busy={rename.isPending && t("settings.saving")}
+              >
+                {t("settings.save")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

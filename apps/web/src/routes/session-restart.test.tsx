@@ -4,7 +4,7 @@ import type {
   ListSessionRestartsResponse,
   SessionRestartItem,
 } from "@werft-ai/contracts/watches-api";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -207,7 +207,7 @@ describe("세션을 새로 시작한 자리", () => {
     );
     refused = true;
     await user.click(within(here).getByRole("button", { name: /^스레드/ }));
-    expect((await within(here).findByRole("alert")).textContent).not.toBe("");
+    expect((await refusalNote()).textContent).not.toBe("");
     expect(within(here).getAllByRole("button")).toHaveLength(1);
   });
 

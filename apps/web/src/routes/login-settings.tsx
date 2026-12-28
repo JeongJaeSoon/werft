@@ -29,6 +29,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -229,11 +230,7 @@ export function PasswordLoginSettings() {
         : admin.eligible
           ? undefined
           : t("loginProviders.access.reason.lapsed");
-  const failure = dialogError ? (
-    <Alert variant="red" role="alert">
-      <AlertDescription>{dialogError}</AlertDescription>
-    </Alert>
-  ) : null;
+  const failure = <RefusalNote>{dialogError}</RefusalNote>;
   // The server's rule: the emergency admin keeps a password; anyone else
   // closing passwords needs a provider account to come back with.
   const lockedOutText = t("loginProviders.access.reason.locksOut");
@@ -526,11 +523,7 @@ export function CredentialLifetimeSettings() {
     );
 
   const { lifetimes } = read.data;
-  const failure = dialogError ? (
-    <Alert variant="red" role="alert">
-      <AlertDescription>{dialogError}</AlertDescription>
-    </Alert>
-  ) : null;
+  const failure = <RefusalNote>{dialogError}</RefusalNote>;
   const kind = editing !== null && editing !== "apply" ? editing : null;
   const counts = preview.data;
   const moving = (counts?.personal?.count ?? 0) + (counts?.agent?.count ?? 0);

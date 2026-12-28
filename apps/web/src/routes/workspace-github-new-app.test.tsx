@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   GITHUB_SETTINGS,
   githubConnection,
@@ -98,11 +98,9 @@ describe("새 GitHub App 만들기", () => {
     ).toBe("true");
 
     await user.click(screen.getByRole("button", { name: "GitHub에서 만들기" }));
-    expect(
-      await screen.findByText(
-        "GitHub 조직 이름(영문·숫자·하이픈, 39자 이하)을 적어 주세요.",
-      ),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toBe(
+      "GitHub 조직 이름(영문·숫자·하이픈, 39자 이하)을 적어 주세요.",
+    );
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
 
     await user.type(login, "acme");

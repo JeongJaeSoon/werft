@@ -171,7 +171,8 @@ async function pickMate(user: Awaited<ReturnType<typeof setupUser>>) {
 async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   const dialog = await screen.findByRole("dialog");
   const confirm = within(dialog).getByRole("button", { name: "열람" });
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  const off = () => confirm.getAttribute("aria-disabled");
+  expect(off()).toBe("true");
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: "종류" }),
     "security_incident",
@@ -179,10 +180,10 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   const text = within(dialog).getByRole("textbox", { name: "사유" });
   const reference = within(dialog).getByRole("textbox", { name: "근거 번호" });
   await user.type(text, "유출");
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(off()).toBe("true");
   // Zero-width characters are no reference.
   await user.type(reference, "\u200b\u2060");
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(off()).toBe("true");
   await user.clear(reference);
   await user.type(reference, "SEC-1");
   await user.click(confirm);

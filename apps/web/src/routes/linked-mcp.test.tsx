@@ -215,7 +215,7 @@ describe("내 계정 연결의 MCP 서버", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
-    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("a refusal keeps the dialog and says why in the person's words", async () => {
@@ -237,9 +237,7 @@ describe("내 계정 연결의 MCP 서버", () => {
       within(dialog).getByRole("button", { name: "동의하고 로그인" }),
     );
     expect(
-      await within(dialog).findByText(
-        /이 서버를 쓰는 에이전트가 없어 연결할 수/,
-      ),
+      await screen.findByText(/이 서버를 쓰는 에이전트가 없어 연결할 수/),
     ).toBeTruthy();
   });
 

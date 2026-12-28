@@ -7,7 +7,7 @@ import {
   createApiKeyResponseSchema,
   SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiKeysEn, apiKeysKo } from "../i18n/api-keys.ts";
 import {
   apiError,
@@ -442,7 +442,7 @@ describe("API key", () => {
       });
       await act(async () => button.click());
       const row = rows()[0] as HTMLElement;
-      expect(within(row).getByRole("alert").textContent).toBe(
+      expect((await refusalNote()).textContent).toBe(
         "복사하지 못했습니다. ID를 직접 선택해 복사하세요.",
       );
       expect(button.textContent).toBe("복사");
@@ -453,7 +453,7 @@ describe("API key", () => {
     }
   });
 
-  test("두 행의 key ID 복사가 실패하면 두 행 모두 알리고, 다시 복사한 행만 알림을 지운다", async () => {
+  test("두 행의 key ID 복사가 실패하면 마지막에 누른 행 곁에만 알리고, 다시 복사하면 사라진다", async () => {
     const OTHER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
     renderAt(AGENTS, {
       ...ownerOk,
@@ -472,18 +472,14 @@ describe("API key", () => {
     });
     const copyIn = (id: string) =>
       screen.getByRole("button", { name: "복사", description: `ID ${id}` });
-    const alerts = () =>
-      rows().map((row) => within(row).queryAllByRole("alert").length);
+    const notes = () => document.querySelectorAll("[data-refusal-note]").length;
     try {
       await act(async () => copyIn(KEY_ID).click());
       await act(async () => copyIn(OTHER_ID).click());
-      expect(alerts()).toEqual([1, 1]);
+      await waitFor(() => expect(notes()).toBe(1));
       refuse = false;
       await act(async () => copyIn(OTHER_ID).click());
-      const first = rows().findIndex((row) =>
-        row.textContent?.includes(KEY_ID),
-      );
-      expect(alerts()).toEqual(first === 0 ? [1, 0] : [0, 1]);
+      await waitFor(() => expect(notes()).toBe(0));
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else Reflect.deleteProperty(navigator, "clipboard");
@@ -903,7 +899,7 @@ describe("API key", () => {
       const copyButton = within(secret).getByRole("button", { name: "복사" });
       // The refusal settles after the click returns; act flushes it.
       await act(async () => copyButton.click());
-      expect((await within(secret).findByRole("alert")).textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         "복사하지 못했습니다. 위 칸의 값을 직접 선택해 복사하세요.",
       );
       expect(document.activeElement === field).toBe(true);

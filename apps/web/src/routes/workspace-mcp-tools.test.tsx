@@ -194,7 +194,6 @@ describe("워크스페이스 MCP 도구 권한", () => {
     await save();
     const said = translate("ko", "workspaceMcp.error.VERSION_MISMATCH");
     await screen.findByText(said);
-    expect(button().nextElementSibling?.textContent).toBe(said);
     await waitFor(() => expect(search()).toBe("block"));
     await save();
     await waitFor(() =>

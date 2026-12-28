@@ -23,6 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   EmptyState,
   Field,
   FieldDescription,
@@ -479,6 +480,7 @@ function FindDialog({
   const navigate = useNavigate();
   const primary = useHasPermission("conversation.delete");
   const input = useRef<HTMLInputElement>(null);
+  const [empty, setEmpty] = useState(true);
   const [refused, setRefused] = useState<MessageKey | null>(null);
   const refuse = (key: MessageKey) => {
     setRefused(key);
@@ -512,6 +514,7 @@ function FindDialog({
       open={open}
       onOpenChange={(next) => {
         setRefused(null);
+        setEmpty(true);
         onOpenChange(next);
       }}
     >
@@ -524,7 +527,6 @@ function FindDialog({
             if (find.isPending) return;
             const typed = input.current?.value.trim() ?? "";
             if (typed) find.mutate(typed);
-            else refuse("hiddenConversations.findEmpty");
           }}
         >
           <DialogHeader>
@@ -537,7 +539,10 @@ function FindDialog({
               autoComplete="off"
               maxLength={2048}
               className="font-mono"
-              onChange={() => setRefused(null)}
+              onChange={(event) => {
+                setEmpty(event.target.value.trim() === "");
+                setRefused(null);
+              }}
             />
             <FieldDescription>
               {t(
@@ -554,9 +559,17 @@ function FindDialog({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-busy={find.isPending || undefined}>
-              {t("hiddenConversations.findAction")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={empty ? t("hiddenConversations.findEmpty") : undefined}
+            >
+              <Button
+                type="submit"
+                busy={find.isPending && t("common.working")}
+              >
+                {t("hiddenConversations.findAction")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>
