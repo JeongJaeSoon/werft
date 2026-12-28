@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   memoryFileReadBy,
   memoryFolderReadBy,
+  oldMemoryReadBy,
   uuidIn,
 } from "../access-control/index.ts";
 import { receiptRowShown } from "../extensions/index.ts";
@@ -19,18 +20,32 @@ export function memoryFileShownOn(
   db: Database,
 ): SessionReader["memoryFileShown"] {
   return async (reader, { documentId, folderIds }) => {
-    const [row] = rowsOf<{ file: boolean; folder_ids: string[] }>(
+    const named = folderIds.filter((id) => id !== null);
+    const file = (test: SQL) => sql`EXISTS (SELECT 1 FROM memory_documents d
+      WHERE ${uuidIn(sql`d.id`, documentId === null ? [] : [documentId])}
+        AND ${test})`;
+    const [row] = rowsOf<{
+      file: boolean;
+      no_folder: boolean;
+      folder_ids: string[];
+    }>(
       await db.execute(sql`
-        SELECT EXISTS (SELECT 1 FROM memory_documents d
-            WHERE ${uuidIn(sql`d.id`, documentId === null ? [] : [documentId])}
-              AND ${memoryFileReadBy(db, reader, sql`d`)}) AS file,
+        SELECT ${file(memoryFileReadBy(db, reader, sql`d`))} AS file,
+          ${
+            named.length === folderIds.length
+              ? sql`false`
+              : file(oldMemoryReadBy(db, reader, sql`d`))
+          } AS no_folder,
           ARRAY(SELECT f.id::text FROM memory_folders f
-            WHERE ${uuidIn(sql`f.id`, folderIds)}
+            WHERE ${uuidIn(sql`f.id`, named)}
               AND ${memoryFolderReadBy(db, reader, sql`f.id`)}) AS folder_ids`),
     );
     return {
       file: row?.file === true,
-      folderIds: new Set(row?.folder_ids ?? []),
+      folderIds: new Set([
+        ...(row?.folder_ids ?? []),
+        ...(row?.no_folder === true ? [null] : []),
+      ]),
     };
   };
 }
@@ -43,17 +58,25 @@ export const receiptRowExported = (): SQL => sql`CASE
     t.result - ARRAY[${sqlLiterals(MEMORY_FILE_FIELDS)}])
   ELSE ${receiptRowShown()} END`;
 
-/** Sets the receipts of a line that was queued and then not sent right. */
+/**
+ * Sets the receipts of lines that were queued and then not sent right: each is
+ * given once for every one of those lines that counts it.
+ */
 export async function countUntold(
   tx: Database,
   receiptIds: readonly string[],
   postingOff: boolean,
 ): Promise<void> {
+  if (receiptIds.length === 0) return;
+  const ids = sql`${`{${receiptIds.join(",")}}`}::uuid[]`;
+  // In id order, as two channels' lines may count the same receipts.
   await tx.execute(sql`
-    UPDATE receipts SET result = result || jsonb_build_object(
-      'told_channels', (result ->> 'told_channels')::int - 1,
-      'posting_off_channels',
-        (result ->> 'posting_off_channels')::int + ${postingOff ? 1 : 0}::int)
-    WHERE id = ANY(${`{${receiptIds.join(",")}}`}::uuid[])
-      AND result ? 'told_channels'`);
+    SELECT 1 FROM receipts WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`);
+  await tx.execute(sql`
+    UPDATE receipts r SET result = r.result || jsonb_build_object(
+      'told_channels', (r.result ->> 'told_channels')::int - n.lines,
+      'posting_off_channels', (r.result ->> 'posting_off_channels')::int
+        + CASE WHEN ${postingOff} THEN n.lines ELSE 0 END)
+    FROM (SELECT id, count(*)::int AS lines FROM unnest(${ids}) id GROUP BY id) n
+    WHERE r.id = n.id AND r.result ? 'told_channels'`);
 }

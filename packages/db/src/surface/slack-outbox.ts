@@ -206,6 +206,8 @@ import {
   closeHeldOfFailedMirror,
   heldRowPlace,
   mirrorPosted,
+  receiptsOfRow,
+  settleUnsent,
 } from "./slack-input-holds.ts";
 import {
   blockRate,
@@ -1970,20 +1972,13 @@ export function createPostgresSlackOutboxStore(
             inputId: t.inputId,
             errorCode: t.errorCode,
             attempts: t.attempts,
+            receiptIds: receiptsOfRow,
           });
-        // A mirror closed here never reached Slack: what it held closes too.
-        // In id order, as every path that takes several inputs does.
-        for (const inputId of [
-          ...new Set(
-            closed.flatMap((row) =>
-              row.inputId === null ? [] : [row.inputId],
-            ),
-          ),
-        ].sort()) {
-          await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-        }
-        return closed.map(({ errorCode, attempts, inputId: _, ...row }) => ({
-          ...row,
+        await settleUnsent(tx, closed);
+        return closed.map(({ id, kind, channelId, errorCode, attempts }) => ({
+          id,
+          kind,
+          channelId,
           ...(errorCode === ANSWER_LATE_CODE && lateTried(attempts)),
         }));
       });
@@ -2179,12 +2174,8 @@ export function createPostgresSlackOutboxStore(
               ...released,
             })
             .where(and(fenced(fence), eq(t.status, "pending")))
-            .returning({ inputId: t.inputId });
-          for (const { inputId } of ended) {
-            if (inputId !== null) {
-              await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-            }
-          }
+            .returning({ inputId: t.inputId, receiptIds: receiptsOfRow });
+          await settleUnsent(tx, ended);
           return false as const;
         };
         // The channel's bindings before the row, as a stop of it takes them.
@@ -2545,7 +2536,7 @@ export function createPostgresSlackOutboxStore(
             threadTs: t.threadTs,
             progressTs: t.progressTs,
             kind: t.kind,
-            receiptIds: sql<string[] | null>`${t.body} -> 'receipt_ids'`,
+            receiptIds: receiptsOfRow,
           });
         if (row === undefined) return false;
         if (outcome.status === "failed" && row.receiptIds !== null) {

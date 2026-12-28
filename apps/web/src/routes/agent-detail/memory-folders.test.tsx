@@ -597,7 +597,7 @@ describe("기억 파일의 폴더 옮기기", () => {
       inside.getByText("이 채널에서 배운 기억 1개를 옮겼습니다."),
     ).toBeTruthy();
     expect(dialog.textContent).toContain(
-      "채널에 회사 밖 사람이 있어 파일과 폴더의 이름은 알리지 않습니다.",
+      "채널에 회사 밖 사람이 있을 수 있어 파일과 폴더의 이름은 알리지 않습니다.",
     );
     expect(dialog.textContent).toContain("새로 듣는 사람: 김도현");
     expect(dialog.textContent).toContain("이제 듣지 못하는 사람: 박하린");
@@ -616,7 +616,7 @@ describe("기억 파일의 폴더 옮기기", () => {
     ]);
   });
 
-  test("where posting is turned off the window says nothing is told instead of the words, and the file moves all the same", async () => {
+  test("where posting is turned off or stopped the window says nothing is told instead of the words, and the file moves all the same", async () => {
     const not = [{ channel: INCIDENT.channel, told: false }];
     const { user, dialog, inside } = await asked(
       [EVERYONE, INCIDENT],
@@ -625,19 +625,21 @@ describe("기억 파일의 폴더 옮기기", () => {
       { moved: not, back: not },
     );
     expect(
-      inside.getByText("#장애-대응에는 쓰기를 꺼 두어 알리지 않습니다."),
+      inside.getByText(
+        "#장애-대응에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않습니다.",
+      ),
     ).toBeTruthy();
     expect(dialog.textContent).not.toContain("알리는 글");
     await user.click(
       inside.getByRole("button", { name: `“${TEAM.name}” 폴더로 옮기기` }),
     );
     const said = await screen.findByText(
-      /폴더로 옮겼습니다\..*#장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다\./,
+      /폴더로 옮겼습니다\..*#장애-대응에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않았습니다\./,
     );
     expect(said.textContent).not.toContain("에 알립니다");
     await user.click(screen.getByRole("button", { name: "되돌리기" }));
     await screen.findByText(
-      "옮기기 전으로 되돌렸습니다. #장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다.",
+      "옮기기 전으로 되돌렸습니다. #장애-대응에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않았습니다.",
     );
   });
 
@@ -659,7 +661,7 @@ describe("기억 파일의 폴더 옮기기", () => {
       inside.getByRole("button", { name: `“${TEAM.name}” 폴더로 옮기기` }),
     );
     await screen.findByText(
-      /#장애-대응에는 쓰기를 꺼 두어 알리지 않았습니다\./,
+      /#장애-대응에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않았습니다\./,
     );
     await user.click(screen.getByRole("button", { name: "되돌리기" }));
     await screen.findByText(

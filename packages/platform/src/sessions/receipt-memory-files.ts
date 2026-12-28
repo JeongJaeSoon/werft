@@ -39,25 +39,29 @@ type Result = Record<string, unknown>;
 
 const text = (value: unknown) => (typeof value === "string" ? value : null);
 
+/** The folders a file was moved between, null for none; empty for no move. */
+const foldersIn = (result: Result) =>
+  [result.from_folder_id, result.folder_id]
+    .filter((id) => id !== undefined)
+    .map(text);
+
 /** The file and the folders a receipt names; null for a receipt of no file. */
 export function memoryFileIn(
   receipt: ReceiptRead,
-): { documentId: string | null; folderIds: string[] } | null {
+): { documentId: string | null; folderIds: (string | null)[] } | null {
   const { operation, result } = receipt;
   if (!OPERATIONS.has(operation)) return null;
   const named = (result ?? {}) as Result;
   return {
     documentId: text(named.document_id),
-    folderIds: [named.from_folder_id, named.folder_id].flatMap(
-      (id) => text(id) ?? [],
-    ),
+    folderIds: foldersIn(named),
   };
 }
 
 /** The receipt with what its reader may be told of the file and the folders. */
 export function withMemoryFileShown(
   receipt: ReceiptRead,
-  shown: { file: boolean; folderIds: ReadonlySet<string> },
+  shown: { file: boolean; folderIds: ReadonlySet<string | null> },
 ): ReceiptRead {
   const { result } = receipt;
   if (typeof result !== "object" || result === null) return receipt;
@@ -69,8 +73,7 @@ export function withMemoryFileShown(
     text(id) !== null && !shown.folderIds.has(id as string);
   drop("body_sha256");
   if (!shown.file) drop(...MEMORY_FILE_FIELDS);
-  // That a channel was to be told says one of the two folders is a channel's.
-  if (unseen(kept.from_folder_id) || unseen(kept.folder_id)) {
+  if (foldersIn(kept).some((id) => !shown.folderIds.has(id))) {
     drop("told_channels", "posting_off_channels");
   }
   if (unseen(kept.from_folder_id)) drop("from_folder_id");

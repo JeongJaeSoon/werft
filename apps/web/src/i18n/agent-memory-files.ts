@@ -228,7 +228,7 @@ export const agentMemoryFilesKo = {
     "지금 진행 중인 세션은 끝날 때까지 이 내용을 알고 있습니다.",
   "agent.memory.files.notice": "{channel}에 알리는 글",
   "agent.memory.files.noticePlain":
-    "채널에 회사 밖 사람이 있어 파일과 폴더의 이름은 알리지 않습니다.",
+    "채널에 회사 밖 사람이 있을 수 있어 파일과 폴더의 이름은 알리지 않습니다.",
   "agent.memory.files.toMove": "옮길 글",
   "agent.memory.files.stays": "이미 이 폴더에 있는 {count}개는 그대로 둡니다.",
   "agent.memory.files.audit": "옮긴 사람과 때가 감사 기록에 남습니다.",
@@ -240,9 +240,9 @@ export const agentMemoryFilesKo = {
     "{count}개를 “{folder}” 폴더로 옮겼습니다. 새 세션부터 읽습니다.",
   "agent.memory.files.tells": "{channels}에 알립니다.",
   "agent.memory.files.tellsNot":
-    "{channel}에는 쓰기를 꺼 두어 알리지 않습니다.",
+    "{channel}에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않습니다.",
   "agent.memory.files.toldNot":
-    "{channels}에는 쓰기를 꺼 두어 알리지 않았습니다.",
+    "{channels}에는 쓰기를 꺼 두었거나 긴급 정지 중이라 알리지 않았습니다.",
   "agent.memory.files.undo": "되돌리기",
   "agent.memory.files.undone": "옮기기 전으로 되돌렸습니다.",
   "agent.memory.files.tellsToo": "{channels}에도 알립니다.",
@@ -513,7 +513,7 @@ export const agentMemoryFilesEn: Record<
     "Sessions running now know this until they end.",
   "agent.memory.files.notice": "What {channel} is told",
   "agent.memory.files.noticePlain":
-    "People outside the company are in the channel, so the names of the file and folder are left out.",
+    "People outside the company may be in the channel, so the names of the file and folder are left out.",
   "agent.memory.files.toMove": "What moves",
   "agent.memory.files.stays":
     "Files already in this folder stay as they are: {count}.",
@@ -526,9 +526,9 @@ export const agentMemoryFilesEn: Record<
     "Moved {count} files to the “{folder}” folder. New sessions read them there.",
   "agent.memory.files.tells": "{channels} will be told.",
   "agent.memory.files.tellsNot":
-    "{channel} will not be told, because posting there is turned off.",
+    "{channel} will not be told, because posting there is turned off or an emergency stop is on.",
   "agent.memory.files.toldNot":
-    "{channels}: not told, because posting there is turned off.",
+    "{channels}: not told, because posting there is turned off or an emergency stop is on.",
   "agent.memory.files.undo": "Undo",
   "agent.memory.files.undone": "Moved back.",
   "agent.memory.files.tellsToo": "{channels} will be told too.",
@@ -798,7 +798,7 @@ export const agentMemoryFilesJa: Record<
     "実行中のセッションは、終わるまでこの内容を知っています。",
   "agent.memory.files.notice": "{channel}に知らせる文",
   "agent.memory.files.noticePlain":
-    "チャンネルに社外の人がいるため、ファイルとフォルダの名前は知らせません。",
+    "チャンネルに社外の人がいる可能性があるため、ファイルとフォルダの名前は知らせません。",
   "agent.memory.files.toMove": "移す内容",
   "agent.memory.files.stays":
     "すでにこのフォルダにある{count}件はそのままです。",
@@ -811,9 +811,9 @@ export const agentMemoryFilesJa: Record<
     "{count}件を「{folder}」フォルダへ移しました。新しいセッションから読みます。",
   "agent.memory.files.tells": "{channels}に知らせます。",
   "agent.memory.files.tellsNot":
-    "{channel}では投稿をオフにしているため、知らせません。",
+    "{channel}では投稿をオフにしているか緊急停止中のため、知らせません。",
   "agent.memory.files.toldNot":
-    "{channels}では投稿をオフにしているため、知らせていません。",
+    "{channels}では投稿をオフにしているか緊急停止中のため、知らせていません。",
   "agent.memory.files.undo": "元に戻す",
   "agent.memory.files.undone": "移す前に戻しました。",
   "agent.memory.files.tellsToo": "{channels}にも知らせます。",

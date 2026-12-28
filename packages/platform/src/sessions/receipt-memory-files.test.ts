@@ -22,8 +22,11 @@ const moved = receipt("move_memory_file", {
   folder_id: "to",
   folder: "team",
 });
-const shownOf = (of: ReceiptRead, file: boolean, ...folders: string[]) =>
-  withMemoryFileShown(of, { file, folderIds: new Set(folders) }).result;
+const shownOf = (
+  of: ReceiptRead,
+  file: boolean,
+  ...folders: (string | null)[]
+) => withMemoryFileShown(of, { file, folderIds: new Set(folders) }).result;
 
 test("a receipt of a memory file names the file, and each folder, to who reads that one", () => {
   expect(memoryFileIn(moved)).toEqual({
@@ -56,6 +59,24 @@ test("whether channels were told of a move is said to who reads both of its fold
     expect(shownOf(told, true, folder)).toEqual(shownOf(moved, true, folder));
   }
   expect(shownOf(told, false, "from", "to")).toEqual({});
+});
+
+test("a move out of no folder, or back to none, says it alike to who is not sure to know of the channels, whether there were any", () => {
+  for (const none of ["from_folder_id", "folder_id"]) {
+    const quiet = receipt("move_memory_file_back", {
+      ...(moved.result as object),
+      [none]: null,
+    });
+    const told = receipt("move_memory_file_back", {
+      ...(quiet.result as object),
+      told_channels: 1,
+      posting_off_channels: 0,
+    });
+    expect(memoryFileIn(told)?.folderIds).toContain(null);
+    expect(shownOf(told, true, "from", "to")).toEqual(quiet.result);
+    expect(shownOf(told, true, "from", "to", null)).toEqual(told.result);
+  }
+  expect(memoryFileIn(receipt("edit_memory_file", {}))?.folderIds).toEqual([]);
 });
 
 test("the hash of a file's text is told to nobody, and what is not of the file to all", () => {

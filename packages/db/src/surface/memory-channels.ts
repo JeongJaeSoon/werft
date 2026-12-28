@@ -10,6 +10,7 @@ import type { MemoryChannels, SlackChannelAt } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { stoppedAround } from "./emergency-stop-hold.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { slackOutbox } from "./schema.ts";
 import { agentChannelAudience } from "./session-slack-place.ts";
@@ -21,12 +22,15 @@ async function placeIn(db: Database, agentId: string, at: SlackChannelAt) {
     workspace_id: string;
     installation_id: string;
     slack_app_id: string;
-    posting_off: boolean;
+    silent: "posting_off" | "stopped" | null;
   }>(
     await db.execute(sql`
       SELECT b.workspace_id, b.installation_id, sa.id AS slack_app_id,
-        ${callsTurnedOff(sql`b.installation_id`, sql`b.external_surface_id`)} AS posting_off
+        CASE WHEN ${callsTurnedOff(sql`b.installation_id`, sql`b.external_surface_id`)} THEN 'posting_off'
+          WHEN ${stoppedAround(sql`place`)} THEN 'stopped' END AS silent
       FROM surface_bindings b
+      CROSS JOIN LATERAL (SELECT b.workspace_id, b.agent_id, b.installation_id,
+        b.external_surface_id AS channel_id) place
       JOIN slack_installations i ON i.id = b.installation_id
         AND i.team_id = ${at.slackTeamId}
       JOIN slack_apps sa ON sa.app_id = i.app_id
@@ -46,10 +50,7 @@ export const memoryChannels: MemoryChannels = {
     const place = await placeIn(db, agentId, at);
     return place === null
       ? null
-      : {
-          installationId: place.installation_id,
-          postingOff: place.posting_off,
-        };
+      : { installationId: place.installation_id, silent: place.silent };
   },
 
   async mover(db, { agentId, userId }) {

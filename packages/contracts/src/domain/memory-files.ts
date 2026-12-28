@@ -183,7 +183,10 @@ const hearersSchema = z.object({
     z
       .object({
         channel: memoryChannelSchema,
-        /** Null where the agent's posting is turned off: nothing is said. */
+        /**
+         * Null where the agent's posting is turned off or an emergency stop
+         * holds: nothing is said.
+         */
         text: z.string().nullable(),
         /** True when `text` leaves out who moved what and where to. */
         plain: z.boolean(),
@@ -243,7 +246,7 @@ export type MemoryMoveRefusal = (typeof MEMORY_MOVE_REFUSAL_VALUES)[number];
 
 /**
  * The private channels the files that went were learned in, each once; `told`
- * is false where the agent's posting is turned off.
+ * is false where the agent's posting is turned off or an emergency stop holds.
  */
 const tellingsSchema = z.array(
   z.object({ channel: memoryChannelSchema, told: z.boolean() }).strict(),

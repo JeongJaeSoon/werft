@@ -26,7 +26,7 @@ import {
   oldMemoryChannels,
   oldMemoryOfChannel,
   oldMemoryOfOwnDm,
-  oldMemoryToldTo,
+  oldMemoryReadBy,
   uuidIn,
 } from "../access-control/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
@@ -228,7 +228,8 @@ type Telling = SlackChannelAt & {
   receiptIds: string[];
 };
 
-type Heard = SlackChannelAt & { postingOff: boolean };
+type Place = NonNullable<Awaited<ReturnType<MemoryChannels["placeOf"]>>>;
+type Heard = SlackChannelAt & Pick<Place, "silent">;
 
 const addTelling = (
   tellings: Telling[],
@@ -257,10 +258,14 @@ const toldOf = ({ tells }: Whereabouts, key: MemoryFolderKey) =>
 
 /** What a receipt says of who was told; nothing where there was nobody to. */
 const toldIn = (heard: readonly Heard[]) => {
-  const off = heard.filter(({ postingOff }) => postingOff).length;
+  const count = (why: Heard["silent"]) =>
+    heard.filter(({ silent }) => silent === why).length;
   return heard.length === 0
     ? {}
-    : { told_channels: heard.length - off, posting_off_channels: off };
+    : {
+        told_channels: count(null),
+        posting_off_channels: count("posting_off"),
+      };
 };
 
 const wordsOf = (
@@ -314,17 +319,17 @@ export function createMemoryMoves(
         for (const at of ats) {
           const place = await channels.placeOf(tx, agentId, at);
           if (place !== null) {
-            heard.push({ ...at, postingOff: place.postingOff });
+            heard.push({ ...at, silent: place.silent });
           }
         }
         return heard;
       },
       add(heard: readonly Heard[], to: Telling["to"], receiptId: string) {
-        for (const { postingOff, ...at } of heard) {
+        for (const { silent, ...at } of heard) {
           if (!all.some((one) => sameChannel(one, at))) {
-            all.push({ ...at, postingOff });
+            all.push({ ...at, silent });
           }
-          if (!postingOff) addTelling(tellings, at, to, [receiptId]);
+          if (silent === null) addTelling(tellings, at, to, [receiptId]);
         }
       },
       async tell(): Promise<MoveMemoryFilesResponse["notices"]> {
@@ -343,10 +348,10 @@ export function createMemoryMoves(
           }
         }
         const notices = [];
-        for (const { postingOff, ...at } of all) {
+        for (const { silent, ...at } of all) {
           notices.push({
             channel: await channelTold(tx, reader, at),
-            told: !postingOff,
+            told: silent === null,
           });
         }
         return notices;
@@ -525,7 +530,7 @@ export function createMemoryMoves(
           // Read after Slack was asked, whose answer may be the first word
           // that another organization shares the channel.
           const now = await channels.placeOf(db, agentId, telling);
-          if (now?.postingOff === true) {
+          if (now !== null && now.silent !== null) {
             return [{ channel, text: null, plain: false }];
           }
           return [
@@ -680,9 +685,6 @@ export function createMemoryMoves(
       const news = newsOf(tx, reader, true);
       const backOne = async (receiptId: string) => {
         const file = sql`d`;
-        const fromNone = reader.manages
-          ? oldMemoryToldTo(tx, reader.viewer, file)
-          : sql`(${oldMemoryOfOwnDm(reader.viewer, file)} AND ${oldMemoryToldTo(tx, reader.viewer, file)})`;
         const [done] = rowsOf<{
           document_id: string;
           from_folder_id: string | null;
@@ -708,7 +710,7 @@ export function createMemoryMoves(
               AND d.workspace_id = ${reader.workspaceId}::uuid
               AND d.agent_id = ${reader.agentId}::uuid
               AND ${memoryFolderReadBy(tx, reader, sql`h.to_folder_id`)}
-              AND CASE WHEN h.from_folder_id IS NULL THEN ${fromNone}
+              AND CASE WHEN h.from_folder_id IS NULL THEN ${oldMemoryReadBy(tx, reader, file)}
                 ELSE ${memoryFolderReadBy(tx, reader, sql`h.from_folder_id`)} END`),
         );
         if (done === undefined) return "not_found";

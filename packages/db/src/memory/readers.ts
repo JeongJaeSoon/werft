@@ -36,14 +36,19 @@ export interface MemoryChannels {
     at: SlackChannelAt,
   ): Promise<SlackAudience>;
   /**
-   * How the agent is in the channel now, and whether its posting there is
-   * turned off, as last heard of who shares it; null where it is not in it.
+   * How the agent is in the channel now; null where it is not in it. `silent`
+   * is why it posts nothing there: its posting is turned off, as last heard of
+   * who shares the channel, or an emergency stop holds there, over the agent
+   * or over the workspace.
    */
   placeOf(
     db: Database,
     agentId: string,
     at: SlackChannelAt,
-  ): Promise<{ installationId: string; postingOff: boolean } | null>;
+  ): Promise<{
+    installationId: string;
+    silent: "posting_off" | "stopped" | null;
+  } | null>;
   /** Who moves files, and the language the agent's channels are told of it in. */
   mover(
     db: Database,

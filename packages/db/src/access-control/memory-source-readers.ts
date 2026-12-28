@@ -210,7 +210,7 @@ export const folderOfFile = (file: SQL) =>
  * memory_documents that is in no folder: by where it is from
  * (`originsSeenBy`). One with no record of that is its managers' to see.
  */
-export const oldMemoryToldTo = (db: Database, viewer: Viewer, file: SQL): SQL =>
+const oldMemoryToldTo = (db: Database, viewer: Viewer, file: SQL): SQL =>
   originsSeenBy(db, viewer, revisionsOf(file));
 
 /**
@@ -227,22 +227,31 @@ export const memoryFileToldTo = (
     ELSE ${memoryFolderToldTo(db, viewer, sql`${file}.folder_id`)} END`;
 
 /**
- * Whether a person reads, and so may change, `file`: one who manages the agent
- * by `memoryFileToldTo`; anyone else what is in their own folder, or in none
- * and from their own one-to-one conversations alone.
+ * Whether a person reads `file` while it is in no folder: one who manages the
+ * agent by where it is from, anyone else what is from their own one-to-one
+ * conversations alone. Whoever does is in every private channel it is from.
  */
-export const memoryFileReadBy = (
+export const oldMemoryReadBy = (
   db: Database,
   { viewer, manages }: { viewer: Viewer; manages: boolean },
   file: SQL,
-): SQL => {
-  if (manages) return memoryFileToldTo(db, viewer, file);
-  const userId = uuidOrNull(viewer.userId);
-  if (userId === null || viewer.apiKeyId !== null) return sql`false`;
-  return sql`CASE WHEN ${folderOfFile(file)} IS NULL
-    THEN ${originsOwnDm(revisionsOf(file), userId)} AND ${oldMemoryToldTo(db, viewer, file)}
-    ELSE ${memoryFolderReadBy(db, { viewer, manages }, sql`${file}.folder_id`)} END`;
-};
+): SQL =>
+  manages
+    ? oldMemoryToldTo(db, viewer, file)
+    : sql`(${oldMemoryOfOwnDm(viewer, file)} AND ${oldMemoryToldTo(db, viewer, file)})`;
+
+/**
+ * Whether a person reads, and so may change, `file`: by the folder it is in,
+ * one who manages the agent as `memoryFolderToldTo` has it and anyone else
+ * their own alone, or in none by `oldMemoryReadBy`.
+ */
+export const memoryFileReadBy = (
+  db: Database,
+  reader: { viewer: Viewer; manages: boolean },
+  file: SQL,
+): SQL => sql`CASE WHEN ${folderOfFile(file)} IS NULL
+    THEN ${oldMemoryReadBy(db, reader, file)}
+    ELSE ${memoryFolderReadBy(db, reader, sql`${file}.folder_id`)} END`;
 
 /**
  * Whether all of `file`, in no folder, is from the person's own one-to-one

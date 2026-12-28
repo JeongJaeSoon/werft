@@ -8171,7 +8171,8 @@
       "2)::uuid) END) = ANY($9::uuid[])))))",
       "AND status IN ('pending',",
       "'sending')",
-      "RETURNING input_id::text AS input_id,",
+      "RETURNING input_id::text AS \"inputId\",",
+      "slack_outbox.body -> 'receipt_ids' AS \"receiptIds\",",
       "status"
     ],
     [
@@ -9288,7 +9289,8 @@
       "2)::uuid) END) = ANY($9::uuid[])))))",
       "AND status IN ('pending',",
       "'sending')",
-      "RETURNING input_id::text AS input_id,",
+      "RETURNING input_id::text AS \"inputId\",",
+      "slack_outbox.body -> 'receipt_ids' AS \"receiptIds\",",
       "status"
     ],
     [
@@ -16707,7 +16709,8 @@
       "\"channel_id\",",
       "\"input_id\",",
       "\"error_code\",",
-      "\"attempts\""
+      "\"attempts\",",
+      "slack_outbox.body -> 'receipt_ids'"
     ]
   ],
   "contexts.read (the DM)": [
@@ -19594,7 +19597,8 @@
       "2)::uuid) END) = ANY($9::uuid[])))))",
       "AND status IN ('pending',",
       "'sending')",
-      "RETURNING input_id::text AS input_id,",
+      "RETURNING input_id::text AS \"inputId\",",
+      "slack_outbox.body -> 'receipt_ids' AS \"receiptIds\",",
       "status"
     ],
     [

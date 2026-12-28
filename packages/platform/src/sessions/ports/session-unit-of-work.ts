@@ -607,13 +607,14 @@ export interface SessionReader {
   }>;
   /**
    * Whether the reader, who `manages` its agent or not, reads the memory file
-   * where it is now, and which of its agent's folders. A file that is gone is
-   * read by nobody: nothing says who read it.
+   * where it is now, and which of its agent's folders; null, that it was in
+   * none, by whether they read all it is from. A file that is gone is read by
+   * nobody: nothing says who read it.
    */
   memoryFileShown(
     reader: { viewer: SessionViewer; manages: boolean },
-    named: { documentId: string | null; folderIds: readonly string[] },
-  ): Promise<{ file: boolean; folderIds: ReadonlySet<string> }>;
+    named: { documentId: string | null; folderIds: readonly (string | null)[] },
+  ): Promise<{ file: boolean; folderIds: ReadonlySet<string | null> }>;
   // Events after the cursor in session order: at most `limit` rows and,
   // past the first row, at most `maxBytes` of payload, so one page never
   // holds more memory than that whatever the history looks like. `more` is

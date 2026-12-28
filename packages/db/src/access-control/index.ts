@@ -97,7 +97,7 @@ export {
   oldMemoryChannels,
   oldMemoryOfChannel,
   oldMemoryOfOwnDm,
-  oldMemoryToldTo,
+  oldMemoryReadBy,
 } from "./memory-source-readers.ts";
 export {
   actorStillMember,
