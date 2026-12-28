@@ -48,7 +48,12 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import { holdsUnseen, redactValue } from "@werft-ai/system";
+import {
+  breathe,
+  holdsUnseen,
+  maskOrWithhold,
+  SecretFilterError,
+} from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -85,6 +90,8 @@ import { namedInputs, turnEndedOf } from "./turn-ended.ts";
 import { PendingWakeups } from "./wakeups.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
+/** The longest frames follow each other with no timer run between two. */
+const REST_AFTER_MS = 100;
 const TOOL_CALLS_REMEMBERED = 1_000;
 const MODEL_ACTIVITY: readonly RuntimeEvent[] = [{ type: "model.activity" }];
 
@@ -97,7 +104,7 @@ const CANCELLED: Record<CancelReason, string> = {
 };
 
 function shownFolder(folder: string | null) {
-  const shown = redactValue(folder);
+  const shown = maskOrWithhold(folder);
   return {
     folder: shown,
     ...(shown === folder ? {} : { folderHidden: true as const }),
@@ -561,6 +568,7 @@ class ClaudeContractRun implements AgentRun {
     this.consumed = true;
     const frames = this.driver.events()[Symbol.asyncIterator]();
     let next: Promise<IteratorResult<AgentFrame>> | undefined;
+    let rested = performance.now();
     try {
       for (;;) {
         const queued = this.outbox.shift();
@@ -596,6 +604,12 @@ class ClaudeContractRun implements AgentRun {
             ? await this.driver.compaction?.()
             : undefined;
         yield* this.eventsOf(frame.value, compaction);
+        // Frames that wait already come without a turn of the event loop, and
+        // the lease is renewed by a timer.
+        if (performance.now() - rested >= REST_AFTER_MS) {
+          await breathe();
+          rested = performance.now();
+        }
       }
     } finally {
       this.refuseAwaitingCall();
@@ -691,7 +705,21 @@ class ClaudeContractRun implements AgentRun {
         message: "The tool arguments cannot be identified for an approval",
       };
     }
-    const view = approvalView(request.tool, request.input);
+    const suggested =
+      request.classifier === undefined ? (request.suggestedRules ?? []) : [];
+    let view: ReturnType<typeof approvalView>;
+    let redacted: EngineRule[];
+    try {
+      view = approvalView(request.tool, request.input);
+      redacted = rememberView(suggested);
+    } catch (error) {
+      if (!(error instanceof SecretFilterError)) throw error;
+      return {
+        behavior: "deny",
+        message:
+          "Not run, and nobody was asked: the arguments could not be checked for secrets, so a person cannot be shown them. Call it again; if it is refused again, call it with less text.",
+      };
+    }
     // A question the engine cannot show as one is malformed input, not a
     // permission for a person to weigh.
     if (request.tool === QUESTION_TOOL && view.kind !== "question") {
@@ -727,7 +755,7 @@ class ClaudeContractRun implements AgentRun {
     ) {
       return {
         behavior: "deny",
-        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part${refusal.again}.`,
+        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is. Write it again without that part${refusal.again}.`,
       };
     }
     // What the person is offered is the redacted copy; what the engine is
@@ -736,12 +764,10 @@ class ClaudeContractRun implements AgentRun {
     // A rule that redaction would change is not offered at all: two different
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
-    const proposed =
-      view.kind === "permission" && request.classifier === undefined
-        ? (request.suggestedRules ?? [])
+    const offered =
+      view.kind === "permission" && sameRules(suggested, redacted)
+        ? suggested
         : [];
-    const redacted = rememberView(proposed);
-    const offered = sameRules(proposed, redacted) ? proposed : [];
     const shown = offered.length === 0 ? [] : redacted;
     const approval: ApprovalRequested = {
       localId: randomUUID(),

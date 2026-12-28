@@ -1,12 +1,10 @@
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import type { ProgressNoteStore } from "@werft-ai/platform";
-import { sanitizeText } from "@werft-ai/system";
+import { maskForReader } from "@werft-ai/system";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionProgressNotes as notes, turns } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
-
-const PARTS = ["plan", "now", "changed", "learned", "blockedOn"] as const;
 
 export function createPostgresProgressNoteStore(
   db: Database,
@@ -27,12 +25,15 @@ export function createPostgresProgressNoteStore(
           )
           .for("share");
         if (turn === undefined) return false;
-        const said = Object.fromEntries(
-          PARTS.map((part) => {
-            const text = note[part];
-            return [part, text === null ? null : sanitizeText(text)];
-          }),
-        ) as ProgressNoteText;
+        // Throws for a note that could not be checked, which leaves the last
+        // one: the agent is told and writes it again.
+        const said: ProgressNoteText = maskForReader({
+          plan: note.plan,
+          now: note.now,
+          changed: note.changed,
+          learned: note.learned,
+          blockedOn: note.blockedOn,
+        });
         const written = await tx
           .insert(notes)
           .values({

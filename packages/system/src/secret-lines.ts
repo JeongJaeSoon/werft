@@ -1,4 +1,5 @@
 import { sanitizeText } from "./redaction.ts";
+import { inOneLimit } from "./secret-filter.ts";
 
 /**
  * The 1-based numbers of the lines of `text` that the log's redaction rules
@@ -7,7 +8,11 @@ import { sanitizeText } from "./redaction.ts";
  * block counts at its first line.
  */
 export function secretLikeLines(text: string): number[] {
-  return text
-    .split(/\r\n|\r|\n/)
-    .flatMap((line, index) => (sanitizeText(line) !== line ? [index + 1] : []));
+  return inOneLimit(() =>
+    text
+      .split(/\r\n|\r|\n/)
+      .flatMap((line, index) =>
+        sanitizeText(line) !== line ? [index + 1] : [],
+      ),
+  );
 }

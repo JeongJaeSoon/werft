@@ -59,7 +59,7 @@ import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const AUTHORIZER_BEARER = ["conversation", "flow", "bearer"].join("-");
+const AUTHORIZER_BEARER = crypto.randomUUID();
 const CONNECTION = "claude";
 const MODEL = "claude-haiku-4-5";
 // The fake answers a request whose prompt says so with this; the rest hang.

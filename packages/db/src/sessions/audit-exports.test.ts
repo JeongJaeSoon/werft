@@ -1006,6 +1006,17 @@ describe("a bundle", () => {
         [10 - index, id],
       );
     }
+    // Rows passed over hold up neither their own workspace nor another's.
+    for (const [except, workspaceId, ids] of [
+      [[a], second, [b]],
+      [[a, b], null, [none]],
+      [[a, b, none], first, [c]],
+    ] as const) {
+      const input = { table: "authz_decisions", ...ALL, except } as const;
+      const bundle = await pickAuditExportBundle(db, input);
+      expect(bundle?.workspaceId).toBe(workspaceId);
+      expect(bundle?.rows.map(({ id }) => id)).toEqual([...ids]);
+    }
     const seen: [string | null, string[]][] = [];
     // Four rows: a pass that confirmed nothing would pick them for ever.
     while (seen.length < 5) {

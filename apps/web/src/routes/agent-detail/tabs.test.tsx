@@ -1347,7 +1347,7 @@ describe("에이전트 상세 탭", () => {
     expect(within(row).queryByRole("button")).toBeNull();
   });
 
-  test("다른 캐릭터를 누르면 캐릭터만 보내고 그림이 바뀐다", async () => {
+  test("판에서 키보드로 모양과 색을 고르면 캐릭터만 보내고 그림이 바뀐다", async () => {
     const sent: unknown[] = [];
     const server = agentServer();
     let agent = {
@@ -1377,12 +1377,49 @@ describe("에이전트 상세 탭", () => {
     const row = await characterRow();
     expect(kindIn(row)).toBe("boat");
     const user = await setupUser();
-    await user.click(within(row).getByRole("button", { name: "다른 캐릭터" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(Object.keys(sent[0] as object)).toEqual(["character"]);
-    expect(agent.character.kind).not.toBe("boat");
+    const openBoard = async () => {
+      within(row).getByRole("button", { name: "다른 캐릭터" }).focus();
+      await user.keyboard("{Enter}");
+      return within(
+        await screen.findByRole("dialog", { name: "캐릭터 고르기" }),
+      );
+    };
+    let board = await openBoard();
+    const kinds = within(board.getByRole("radiogroup", { name: "모양" }));
+    const colors = within(board.getByRole("radiogroup", { name: "색" }));
+    expect(kinds.getAllByRole("radio")).toHaveLength(20);
+    expect(colors.getAllByRole("radio")).toHaveLength(15);
+    const picked = (group: typeof kinds) =>
+      group
+        .getAllByRole("radio")
+        .filter((radio) => radio.getAttribute("aria-checked") === "true")
+        .map((radio) => radio.getAttribute("aria-label"));
+    expect(picked(kinds)).toEqual(["배"]);
+    kinds.getByRole("radio", { name: "배" }).focus();
+    // Held until the focus has moved, as a finger holds it: Radix picks the
+    // radio that takes the focus while an arrow is down.
+    await user.keyboard("{ArrowRight>}");
+    await waitFor(() => expect(picked(kinds)).toEqual(["고래"]));
+    await user.keyboard("{/ArrowRight}");
+    colors.getByRole("radio", { name: "빨강" }).focus();
+    await user.keyboard("{ArrowRight>}");
+    await waitFor(() => expect(picked(colors)).toEqual(["노랑"]));
+    await user.keyboard("{/ArrowRight}");
+    // Walking over the choices saves nothing, and neither does leaving.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toEqual([]);
+
+    board = await openBoard();
+    await user.click(board.getByRole("radio", { name: "고래" }));
+    await user.click(board.getByRole("radio", { name: "노랑" }));
+    board.getByRole("button", { name: "이 캐릭터로 하기" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(sent).toEqual([{ character: { kind: "whale", color: "yellow" } }]),
+    );
     await waitFor(async () =>
-      expect(kindIn(await characterRow())).toBe(agent.character.kind),
+      expect(kindIn(await characterRow())).toBe("whale"),
     );
   });
 

@@ -380,10 +380,6 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
-export {
-  type AppliedMigration,
-  appliedMigrationsProblem,
-} from "./migration-journal.ts";
 export * from "./monitoring/index.ts";
 export * from "./queries.ts";
 export {

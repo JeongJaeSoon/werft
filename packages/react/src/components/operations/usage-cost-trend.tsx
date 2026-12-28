@@ -115,6 +115,8 @@ export interface UsageCostTrendProps {
   readonly days: number;
   /** Opens the period's details; no button without it. */
   readonly onDetails?: (() => void) | undefined;
+  /** Opens the details at the pressed bar, as `UsageDetails` takes it. */
+  readonly onPick?: ((pick: string) => void) | undefined;
   /** Over the buckets' table: every name with its sessions and tokens. */
   readonly names?: ReactNode;
   /** In place of the figure and chart when the series failed. */
@@ -134,6 +136,7 @@ export function UsageCostTrend({
   restCount,
   days,
   onDetails,
+  onPick,
   names,
   error,
   messages: override,
@@ -308,6 +311,7 @@ export function UsageCostTrend({
               names={columns.map((column) => column.name)}
               picked={picked?.series}
               average={average}
+              onPick={onPick}
             />
           )}
           {phone && columns.length > 1 ? (

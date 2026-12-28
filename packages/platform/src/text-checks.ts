@@ -1,4 +1,9 @@
-import { maskSecretShapes, REDACTED } from "@werft-ai/system";
+import {
+  inOneLimit,
+  maskSecretShapes,
+  maskSecretShapesAside,
+  REDACTED,
+} from "@werft-ai/system";
 
 export const MASKED = REDACTED;
 
@@ -14,13 +19,22 @@ export function maskSecrets(text: string): string {
   return maskSecretShapes(text);
 }
 
+/**
+ * The same for texts that may be as large as a file: a slow one is read to its
+ * end without holding up the thread that serves requests.
+ */
+export const maskFileSecrets = maskSecretShapesAside;
+
 /** `value` with every string in it masked, keys included in neither direction. */
-export function maskSecretsIn<T>(value: T): T {
+export const maskSecretsIn = <T>(value: T): T =>
+  inOneLimit(() => maskedIn(value));
+
+function maskedIn<T>(value: T): T {
   if (typeof value === "string") return maskSecrets(value) as T;
-  if (Array.isArray(value)) return value.map(maskSecretsIn) as T;
+  if (Array.isArray(value)) return value.map(maskedIn) as T;
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, maskSecretsIn(item)]),
+      Object.entries(value).map(([key, item]) => [key, maskedIn(item)]),
     ) as T;
   }
   return value;

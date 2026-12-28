@@ -875,7 +875,7 @@ describe("topic turn fragments", () => {
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
-          auth: { kind: "egress_token", token: ["wec", "t"].join("_") },
+          auth: { kind: "egress_token", token: `wec_${crypto.randomUUID()}` },
         },
         call: { max_tokens: 1_024 },
         input: { id: randomUUID(), text },

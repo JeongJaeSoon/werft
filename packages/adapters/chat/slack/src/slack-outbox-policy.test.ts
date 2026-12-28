@@ -524,12 +524,14 @@ describe("outbox policy wiring without SQL", () => {
           channelId: "C0OPS",
           threadTs: "100.000100",
           text: initialText,
+          personsWords: true,
           username: "owner (웹 콘솔)",
           iconUrl: "https://images.example/owner.png",
         },
         {
           channelId: "C0OPS",
           threadTs: "100.000100",
+          personsWords: true,
           text: fallbackText,
         },
       ]);

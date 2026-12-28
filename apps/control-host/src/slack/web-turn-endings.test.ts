@@ -47,7 +47,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
 
 // Built here so no literal reads as a credential.
-const AUTHORIZER_BEARER = ["web", "turn", "authorizer"].join("-");
+const AUTHORIZER_BEARER = crypto.randomUUID();
 
 // A priced model: the egress authorizer reserves the turn's call at its price.
 const MODEL = TEST_MODEL;

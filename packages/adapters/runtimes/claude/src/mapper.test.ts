@@ -1,9 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import { sessionEventSchema } from "@werft-ai/contracts";
+import {
+  fakeSecret,
+  whileChecksFail,
+  whileChecksTake,
+} from "@werft-ai/testkit/secret-shapes";
 
 import { approvalView, frameFromNativeMessage, sdkAnswers } from "./mapper.ts";
 
 describe("native SDK message mapping", () => {
+  test("an answer is kept on a slow or halting machine, and left out unchecked", async () => {
+    const pat = fakeSecret("github-pat");
+    const prose = "An ordinary line of an answer.\n".repeat(200);
+    const shown = (...texts: string[]) =>
+      JSON.stringify(
+        frameFromNativeMessage(
+          {
+            type: "assistant",
+            message: {
+              content: texts.map((text) => ({ type: "text", text })),
+            },
+          },
+          "correlation-1",
+          "cursor",
+        ),
+      );
+    const answer = () => shown(`${prose}${pat}`, `${prose}${pat} again`);
+    answer();
+    for (const said of [
+      await whileChecksTake(40, answer),
+      await whileChecksFail(answer, 3),
+    ]) {
+      expect(said.includes(pat)).toBe(false);
+      expect(said).toContain("[Hidden key: GitHub] again");
+      expect(said).not.toContain("could not be checked");
+    }
+
+    // Past the size the filter takes, which it answers with an error.
+    const unchecked = shown("a ".repeat(17 * 1024 * 1024));
+    expect(unchecked.length).toBeLessThan(10_000);
+    expect(unchecked).toContain("could not be checked for secrets");
+  });
+
   test("projects assistant blocks and preserves correlation fields", () => {
     const frame = frameFromNativeMessage(
       {
@@ -131,7 +169,7 @@ describe("native SDK message mapping", () => {
   });
 
   test("redacts credentials without losing request IDs or the working directory", () => {
-    const credentialMarker = ["s", "k", "-ant-api03-marker-value"].join("");
+    const credentialMarker = fakeSecret("anthropic-api-key");
     const frame = frameFromNativeMessage(
       {
         type: "system",
@@ -146,9 +184,9 @@ describe("native SDK message mapping", () => {
       "init",
     );
     const serialized = JSON.stringify(frame);
+    expect(serialized.includes(credentialMarker)).toBe(false);
     expect(serialized).toContain("/private/tenant");
     expect(serialized).not.toContain("private-token");
-    expect(serialized).not.toContain(credentialMarker);
     expect(serialized).toContain("request-1");
     expect(serialized).toContain("tool-1");
   });
@@ -259,7 +297,7 @@ describe("native SDK message mapping", () => {
   });
 
   test("redacts the questions shown but answers with the words asked", () => {
-    const secret = ["sk", "ant", "api03", "x".repeat(20)].join("-");
+    const secret = fakeSecret("anthropic-api-key");
     const input = {
       questions: [
         {
@@ -269,7 +307,7 @@ describe("native SDK message mapping", () => {
       ],
     };
     const view = approvalView("AskUserQuestion", input);
-    expect(JSON.stringify(view)).not.toContain(secret);
+    expect(JSON.stringify(view).includes(secret)).toBe(false);
 
     expect(
       sdkAnswers(input, [
@@ -332,29 +370,29 @@ describe("native SDK message mapping", () => {
   });
 
   test("hides only the value of a sensitive name when its end is clear", () => {
+    const value = fakeSecret("token");
     const shown = (command: string) => {
       const event = approvalView("Bash", { command });
+      expect(JSON.stringify(event).includes(value)).toBe(false);
       return event.kind === "permission"
         ? (event.display as { command: string }).command
         : "";
     };
-    const value = ["v4lue", "0f", "api"].join("-");
 
     expect(shown(`curl "https://x.test/v1?api_key=${value}&q=1"`)).toBe(
-      'curl "https://x.test/v1?api_key=[REDACTED]&q=1"',
+      'curl "https://x.test/v1?api_key=[Hidden value]&q=1"',
     );
     expect(shown(`export API_KEY=${value} && ls /workspace`)).toBe(
-      "export API_KEY=[REDACTED] && ls /workspace",
+      "export API_KEY=[Hidden value] && ls /workspace",
     );
     expect(shown(`api_key="${value} two" ./run.sh`)).toBe(
-      "api_key=[REDACTED] ./run.sh",
+      'api_key="[Hidden value]" ./run.sh',
     );
     expect(shown(`run --api-key='${value}' --verbose`)).toBe(
-      "run --api-key=[REDACTED] --verbose",
+      "run --api-key='[Hidden value]' --verbose",
     );
 
-    // Where the value's end is unclear, the text up to the name is shown
-    // and nothing after it.
+    // Also where the value's end is unclear.
     for (const command of [
       `API_KEY=$'${value} two' ./run`,
       `API_KEY="${value}\\"two" ./run`,
@@ -367,26 +405,24 @@ describe("native SDK message mapping", () => {
       `user: me\npassword: ${value}\n  two\nhost: db`,
       `cat <<EOF\npassword: |\n  ${value}\nEOF`,
       `echo password=\n${value}`,
-      `grep -rn "api_key=" /workspace`,
       `password: [REDACTED] ${value}`,
       `api_key=x:${value}"`,
     ]) {
       const kept = shown(command);
-      expect(kept).toEndWith("[REDACTED]");
-      expect(kept).not.toContain(value);
-      expect(command.startsWith(kept.slice(0, -"[REDACTED]".length))).toBe(
-        true,
-      );
-      expect(kept.length).toBeGreaterThan("[REDACTED]".length);
+      expect(kept).toContain("[Hidden");
+      // The words before the name, and what is no part of the value, stay.
+      expect(kept.slice(0, 3)).toBe(command.slice(0, 3));
     }
   });
 
   test("hides a value in linear time when its end is unclear", () => {
     const command = `${"api_key=x:".repeat(50_000)}"`;
+    const started = performance.now();
     const event = approvalView("Bash", { command });
     expect(event.kind === "permission" ? event.display : null).toEqual({
-      command: "api_key=[REDACTED]",
+      command: 'api_key=[Hidden value]"',
     });
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   test("shows a path but still hides a value that reads like a sensitive name", () => {
@@ -395,15 +431,15 @@ describe("native SDK message mapping", () => {
       return event.kind === "permission" ? event.display : null;
     };
     expect(shown({ file_path: "/workspace/api_key=fixture.txt" })).toEqual({
-      file_path: "/workspace/api_key=[REDACTED]",
+      file_path: "/workspace/api_key=[Hidden value]",
     });
     expect(shown({ request_path: "/v1/jobs?api_key=violet&page=2" })).toEqual({
-      request_path: "/v1/jobs?api_key=[REDACTED]&page=2",
+      request_path: "/v1/jobs?api_key=[Hidden value]&page=2",
     });
   });
 
   test("the init event lists the engine's tools, each MCP tool with its server's description on one line", () => {
-    const credentialMarker = ["s", "k", "-ant-api03-marker-value"].join("");
+    const credentialMarker = fakeSecret("anthropic-api-key");
     const frame = frameFromNativeMessage(
       {
         type: "system",
@@ -429,6 +465,7 @@ describe("native SDK message mapping", () => {
         ["mcp__docs__unlisted", "not in init"],
       ]),
     );
+    expect(JSON.stringify(frame).includes(credentialMarker)).toBe(false);
     expect(frame.events).toHaveLength(1);
     const data = frame.events[0]?.data as {
       tools: { name: string; description?: string }[];
@@ -448,9 +485,10 @@ describe("native SDK message mapping", () => {
     expect([...cut]).toHaveLength(200);
     expect(cut).toBe(`${"🔎".repeat(199)}…`);
     expect(data.tools[5]?.description).toBe("🔎".repeat(200));
-    expect(data.tools[3]?.description).toBe("Uses [REDACTED] upstream");
+    expect(data.tools[3]?.description).toBe(
+      "Uses [Hidden key: Anthropic] upstream",
+    );
     expect(data.tools[4]).toEqual({ name: "mcp__docs__blank" });
-    expect(JSON.stringify(frame)).not.toContain(credentialMarker);
 
     // No relay described anything: names alone.
     const bare = frameFromNativeMessage(

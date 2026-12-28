@@ -50,6 +50,8 @@ export interface UsageCostTrendMessages {
     readonly sameScale: string;
     readonly none: string;
     readonly close: string;
+    /** Lets the pressed bar go. */
+    readonly unpick: string;
   };
 }
 
@@ -107,6 +109,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
       sameScale: "모두 같은 눈금",
       none: "이 기간의 기록이 없습니다.",
       close: "닫기",
+      unpick: "날짜 선택 해제",
     },
   },
   en: {
@@ -161,6 +164,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
       sameScale: "All on one scale",
       none: "No records in this period.",
       close: "Close",
+      unpick: "Clear the picked day",
     },
   },
   ja: {
@@ -214,6 +218,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
       sameScale: "すべて同じ目盛り",
       none: "この期間の記録はありません。",
       close: "閉じる",
+      unpick: "日付の選択を解除",
     },
   },
 };

@@ -106,6 +106,7 @@ import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
+import { characterEn, characterJa, characterKo } from "./character.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -912,6 +913,7 @@ describe("i18n", () => {
     const areas = {
       ko: [
         slackKo,
+        characterKo,
         commonKo,
         conversationRuntimesKo,
         shellKo,
@@ -1000,6 +1002,7 @@ describe("i18n", () => {
       ],
       ja: [
         slackJa,
+        characterJa,
         commonJa,
         conversationRuntimesJa,
         shellJa,
@@ -1088,6 +1091,7 @@ describe("i18n", () => {
       ],
       en: [
         slackEn,
+        characterEn,
         commonEn,
         conversationRuntimesEn,
         shellEn,

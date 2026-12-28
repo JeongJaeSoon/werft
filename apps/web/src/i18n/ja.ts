@@ -30,6 +30,7 @@ import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetZeroJa } from "./budget-zero.ts";
+import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
@@ -480,6 +481,7 @@ export const slackJa = {
 
 export const ja: Record<MessageKey, string> = {
   ...slackJa,
+  ...characterJa,
   ...commonJa,
   ...conversationRuntimesJa,
   ...shellJa,
