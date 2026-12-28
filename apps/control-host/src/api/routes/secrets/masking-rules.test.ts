@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  deleteMaskingRuleFileResponseSchema,
   deleteMaskingRuleResponseSchema,
   type MaskingRule,
   type MaskingRulePreview,
@@ -98,12 +99,13 @@ const tooLarge = JSON.stringify({
 describe("GET /v1/workspace/masking-rules", () => {
   test("lists both sources", async () => {
     const response = await send(
-      { list: async () => ({ repository: null, items: [RULE] }) },
+      { list: async () => ({ revision: 2, repository: null, items: [RULE] }) },
       "GET",
       base,
     );
     expect(response.status).toBe(200);
     expect(maskingRuleListSchema.parse(await response.json())).toEqual({
+      revision: 2,
       repository: null,
       items: [RULE],
     });
@@ -243,6 +245,45 @@ describe("PUT /v1/workspace/masking-rules/{id}", () => {
       ],
     );
   });
+});
+
+describe("DELETE /v1/workspace/masking-repository", () => {
+  const path = "/v1/workspace/masking-repository";
+
+  test("answers the names of the rules, deleted at the revision read", async () => {
+    const removed: unknown[] = [];
+    const response = await send(
+      {
+        removeFile: async (_caller, ifMatch) => {
+          removed.push(ifMatch);
+          return { names: ["사번"], receipt_id: RECEIPT };
+        },
+      },
+      "DELETE",
+      path,
+      undefined,
+      "7",
+    );
+    expect(response.status).toBe(200);
+    expect(
+      deleteMaskingRuleFileResponseSchema.parse(await response.json()).names,
+    ).toEqual(["사번"]);
+    expect(removed).toEqual(["7"]);
+  });
+
+  test("a refusal and an outage", () =>
+    expectCodes(
+      (failing) =>
+        send({ removeFile: failing }, "DELETE", path, undefined, "1"),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["REVISION_CONFLICT", 409],
+        ["VERSION_MISMATCH", 412],
+        ["PRECONDITION_REQUIRED", 428],
+      ],
+    ));
 });
 
 describe("DELETE /v1/workspace/masking-rules/{id}", () => {

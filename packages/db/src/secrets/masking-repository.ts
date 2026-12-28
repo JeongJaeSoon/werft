@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { changedRules, type MaskingRepositoryStore } from "@werft-ai/platform";
+import {
+  changedRules,
+  MASKING_RETRY_MS,
+  type MaskingRepositoryStore,
+} from "@werft-ai/platform";
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
@@ -33,7 +37,7 @@ export function createPostgresMaskingRepositoryStore(
       // read it since.
       const due = sql`(${s.claimedUntil} IS NULL OR ${s.claimedUntil} <= ${DB_NOW})
         AND (${s.checkedAt} IS NULL OR ${s.checkedAt} < ${fromDbNow(-intervalMs)}
-          OR ${s.state} = 'unreachable')`;
+          OR ${s.claimedUntil} IS NOT NULL)`;
       const rows = rowsOf<{ id: string }>(
         await db.execute(sql`
           INSERT INTO ${s} (workspace_id, claimed_until)
@@ -86,13 +90,16 @@ export function createPostgresMaskingRepositoryStore(
             .update(maskingRuleSets)
             .set(values)
             .where(eq(maskingRuleSets.workspaceId, workspaceId));
-        if (read.kind === "none") {
-          await write({ checkedAt });
+        if (read.kind === "unseen" && set.repositoryId === null) {
+          await write({ checkedAt, claimedUntil: null });
           return;
         }
-        if (read.kind === "unreachable") {
+        if (read.kind !== "found") {
           // `checked_at` stays: this read said nothing of the file.
-          if (set.repositoryId !== null) await write({ state: "unreachable" });
+          await write({
+            claimedUntil: fromDbNow(MASKING_RETRY_MS),
+            ...(read.kind === "unseen" ? { state: "unreachable" } : {}),
+          });
           return;
         }
         const { repository, file } = read;
@@ -104,6 +111,7 @@ export function createPostgresMaskingRepositoryStore(
           state: file.state,
           issues: file.state === "invalid" ? file.issues : [],
           checkedAt,
+          claimedUntil: null,
         });
         const told = {
           workspaceId,

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationRequest,
+  type MaskingFileState,
   type MaskingRuleInput,
   type ReceiptOperation,
   scopesForRole,
@@ -12,6 +13,7 @@ import {
   type Caller,
   callerFor,
   createMaskingRuleService,
+  GitHubAppCheckError,
   type MaskingRuleReader,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -19,7 +21,13 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { maskingRuleSets, memberships, users, workspaces } from "../schema.ts";
+import {
+  maskingRuleSets,
+  maskingRules,
+  memberships,
+  users,
+  workspaces,
+} from "../schema.ts";
 import { createPostgresMaskingRuleStore } from "./masking-rules.ts";
 
 let pool: PGlite;
@@ -72,12 +80,41 @@ const reader: MaskingRuleReader = {
       : { kind: "rules", rules: [] },
 };
 
-const service = (over: Partial<MaskingRuleReader> = {}) =>
+const service = (
+  over: Partial<MaskingRuleReader> = {},
+  repositorySeen: () => Promise<boolean> = async () => false,
+) =>
   createMaskingRuleService({
     authorization,
     store: createPostgresMaskingRuleStore(db),
     reader: { ...reader, ...over },
+    repositorySeen,
   });
+
+/** What is stored of a company repository whose file has two rules. */
+const COMPANY = {
+  repositoryId: 1,
+  repositoryOwnerId: 2,
+  repositoryName: "hanbit/werft",
+  branch: "main",
+  state: "ok" as MaskingFileState,
+  checkedAt: new Date(),
+  file: [
+    "version = 1",
+    "[[rules]]",
+    'id = "customer"',
+    'description = "고객 번호"',
+    "regex = '''HB-\\d{6}'''",
+    'class = "personal"',
+    "[[rules]]",
+    'id = "employee"',
+    "regex = '''EMP\\d{5}'''",
+  ].join("\n"),
+  fileCommit: "c".repeat(40),
+  fileAppliedAt: new Date(),
+};
+const followed = (over: Partial<typeof COMPANY> = {}) =>
+  db.update(maskingRuleSets).set({ ...COMPANY, ...over });
 
 const CUSTOMER: MaskingRuleInput = {
   name: "고객 번호",
@@ -353,32 +390,146 @@ describe("who reads and changes masking rules", () => {
   });
 });
 
+describe("deleting the rules of a repository that can't be seen", () => {
+  /** The added rule of a name the file has, and the list's revision then. */
+  const unseen = async () => {
+    const { rule } = await service().add(callerOf(admin), CUSTOMER);
+    await followed({ state: "unreachable" });
+    const { revision } = await service().list(callerOf(admin));
+    return { rule, revision: String(revision) };
+  };
+  const inUse = async () => {
+    const { repository, items } = await service().list(callerOf(admin));
+    return {
+      file: repository?.rules.map(({ name }) => name) ?? [],
+      added: items
+        .filter(({ overridden }) => !overridden)
+        .map(({ name }) => name),
+    };
+  };
+  const KEPT = { file: ["고객 번호", "employee"], added: [] };
+
+  test("ends them, uses the added rule of the same name again, and leaves a receipt of names and commit", async () => {
+    const { revision } = await unseen();
+    expect(await inUse()).toEqual(KEPT);
+    const deleted = await service().removeFile(callerOf(admin), revision);
+    expect(deleted.names).toEqual(["고객 번호", "employee"]);
+    expect(await inUse()).toEqual({ file: [], added: ["고객 번호"] });
+    const listed = await service().list(callerOf(admin));
+    expect(listed.repository).toBeNull();
+    expect(listed.revision).toBe(Number(revision) + 1);
+    expect(await receiptsOf("delete_masking_rule_file")).toEqual([
+      {
+        repository: "hanbit/werft",
+        commit: COMPANY.fileCommit,
+        removed: ["고객 번호", "employee"],
+      },
+    ]);
+    expect(await codeOf(service().removeFile(callerOf(admin), revision))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
+  test("deletes nothing when it can be seen again", async () => {
+    const { revision } = await unseen();
+    const rules = service({}, async () => true);
+    expect(await codeOf(rules.removeFile(callerOf(admin), revision))).toBe(
+      "REVISION_CONFLICT masking_repository_visible",
+    );
+    expect(await inUse()).toEqual(KEPT);
+  });
+
+  test("deletes nothing when another read saw it just after this one did not", async () => {
+    const { revision } = await unseen();
+    const rules = service({}, async () => {
+      await followed({ state: "ok" });
+      return false;
+    });
+    expect(await codeOf(rules.removeFile(callerOf(admin), revision))).toBe(
+      "REVISION_CONFLICT masking_repository_visible",
+    );
+    expect(await inUse()).toEqual(KEPT);
+  });
+
+  test("deletes nothing when GitHub does not say, or was never asked", async () => {
+    const { revision } = await unseen();
+    const unsure = service({}, () =>
+      Promise.reject(new GitHubAppCheckError("github_unreachable")),
+    );
+    expect(await codeOf(unsure.removeFile(callerOf(admin), revision))).toBe(
+      "BACKEND_UNAVAILABLE github_unreachable",
+    );
+    expect(await inUse()).toEqual(KEPT);
+    for (const state of ["ok", "invalid"] as const) {
+      await followed({ state });
+      const rules = service({}, () => Promise.reject(new Error("asked")));
+      expect(await codeOf(rules.removeFile(callerOf(admin), revision))).toBe(
+        "REVISION_CONFLICT masking_repository_visible",
+      );
+      expect(await inUse()).toEqual(KEPT);
+    }
+  });
+
+  test("is held to the rules that were shown", async () => {
+    const { revision } = await unseen();
+    await service().add(callerOf(second), { ...CUSTOMER, name: "employee" });
+    expect(await codeOf(service().removeFile(callerOf(admin), revision))).toBe(
+      "VERSION_MISMATCH",
+    );
+    expect(await codeOf(service().removeFile(callerOf(admin), undefined))).toBe(
+      "PRECONDITION_REQUIRED",
+    );
+    expect(await inUse()).toEqual(KEPT);
+  });
+
+  test("is an admin's, from the console, and GitHub is not asked for anyone else", async () => {
+    const { revision } = await unseen();
+    let asked = 0;
+    const rules = service({}, async () => {
+      asked += 1;
+      return false;
+    });
+    for (const caller of [
+      callerOf(member, "member"),
+      callerOf(admin, "admin", "api"),
+    ]) {
+      expect(await codeOf(rules.removeFile(caller, revision))).toStartWith(
+        "FORBIDDEN",
+      );
+    }
+    expect(asked).toBe(0);
+    await pool.query(
+      "UPDATE memberships SET role = 'member' WHERE user_id = $1",
+      [admin],
+    );
+    expect(
+      await codeOf(rules.removeFile(callerOf(admin), revision)),
+    ).toStartWith("FORBIDDEN");
+    expect(await inUse()).toEqual(KEPT);
+  });
+});
+
+test("a rule that passes from the screen to the file is read in one of them", async () => {
+  await service().add(callerOf(admin), CUSTOMER);
+  const store = createPostgresMaskingRuleStore(db);
+  const [set] = await Promise.all([
+    store.read(ws),
+    db.transaction(async (tx) => {
+      await tx.update(maskingRuleSets).set(COMPANY);
+      await tx.delete(maskingRules);
+    }),
+  ]);
+  expect(set.rules.length + (set.repository === null ? 0 : 1)).toBe(1);
+});
+
 test("a rule the company file names too is shown as set aside, by id or description", async () => {
   const rules = service();
   for (const name of ["고객 번호", "employee", "화면에만"]) {
     await rules.add(callerOf(admin), { ...CUSTOMER, name });
   }
+  await followed({ state: "invalid" });
   await db.update(maskingRuleSets).set({
-    repositoryId: 1,
-    repositoryOwnerId: 2,
-    repositoryName: "hanbit/werft",
-    branch: "main",
-    state: "invalid",
     issues: [{ line: 7, message: "`regex` does not parse" }],
-    checkedAt: new Date(),
-    file: [
-      "version = 1",
-      "[[rules]]",
-      'id = "customer"',
-      'description = "고객 번호"',
-      "regex = '''HB-\\d{6}'''",
-      'class = "personal"',
-      "[[rules]]",
-      'id = "employee"',
-      "regex = '''EMP\\d{5}'''",
-    ].join("\n"),
-    fileCommit: "c".repeat(40),
-    fileAppliedAt: new Date(),
   });
   const listed = await rules.list(callerOf(admin));
   expect(

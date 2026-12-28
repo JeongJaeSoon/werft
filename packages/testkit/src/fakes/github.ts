@@ -1558,7 +1558,7 @@ export async function startFakeGitHub(
         html_url: `${origin()}/apps/${app.slug}`,
         client_id: `Iv23li${app.slug}`,
         permissions: app.permissions,
-        owner: { login: "fake-owner", type: "Organization" },
+        owner: { id: 9000, login: "fake-owner", type: "Organization" },
       });
     }
     const removed = installationDeleted(app.id);

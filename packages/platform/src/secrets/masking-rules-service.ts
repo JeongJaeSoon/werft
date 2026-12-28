@@ -1,4 +1,5 @@
 import {
+  type DeleteMaskingRuleFileResponse,
   type DeleteMaskingRuleResponse,
   type MaskingRepository,
   type MaskingRule,
@@ -20,6 +21,8 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { githubFailureOf, githubUnavailable } from "../github/index.ts";
+import { GitHubAppCheckError } from "../github/ports/github-app-store.ts";
 import {
   fileOfRules,
   overriddenNames,
@@ -41,6 +44,11 @@ export type MaskingRuleServiceDeps = {
   authorization: AuthorizationPolicy;
   store: MaskingRuleStore;
   reader: MaskingRuleReader;
+  /**
+   * Reads the company repository now, and says whether it could be seen;
+   * throws when that is not known.
+   */
+  repositorySeen: (workspaceId: string) => Promise<boolean>;
   newId?: () => string;
 };
 
@@ -56,7 +64,7 @@ const refused = (reasonCode: string, message: string, details = {}) =>
 const MISMATCH = (current: number) =>
   new SessionServiceError(
     "VERSION_MISMATCH",
-    "The rule changed since it was read; read it again",
+    "It changed since it was read; read it again",
     undefined,
     { current_version: current },
   );
@@ -193,6 +201,7 @@ export function createMaskingRuleService(deps: MaskingRuleServiceDeps) {
       const set = await store.read(workspaceId);
       const overridden = overriddenIn(set);
       return {
+        revision: set.revision,
         repository:
           set.repository === null ? null : repositoryView(set.repository),
         items: set.rules.map((rule) => viewOf(rule, overridden)),
@@ -280,8 +289,53 @@ export function createMaskingRuleService(deps: MaskingRuleServiceDeps) {
       if (removed.outcome !== "removed") throw REFUSALS[removed.outcome]();
       return { id, deleted: true, receipt_id: receiptId };
     },
+
+    /**
+     * Deletes the rules of a company repository that can no longer be seen,
+     * once GitHub has just said so again. `ifMatch` is the list's revision.
+     */
+    async removeFile(
+      caller: Caller,
+      ifMatch: string | undefined,
+    ): Promise<DeleteMaskingRuleFileResponse> {
+      const by = await manager(caller);
+      const expected = ifMatchOf(ifMatch);
+      const { repository } = await store.read(by.workspaceId);
+      if (!repository?.file) throw NOT_FOUND();
+      if (repository.state !== "unreachable") throw REPOSITORY_VISIBLE();
+      let seen: boolean;
+      try {
+        seen = await deps.repositorySeen(by.workspaceId);
+      } catch (error) {
+        if (!(error instanceof GitHubAppCheckError)) throw error;
+        throw githubUnavailable(
+          githubFailureOf(error),
+          "GitHub did not say whether the repository can be seen, so nothing was deleted",
+          new Date(),
+          "github_unreachable",
+        );
+      }
+      if (seen) throw REPOSITORY_VISIBLE();
+      const receiptId = newId();
+      const removed = await store.removeFile({
+        ...by,
+        receiptId,
+        ifMatch: expected,
+      });
+      if (removed.outcome === "mismatch") throw MISMATCH(removed.current);
+      if (removed.outcome !== "removed") throw REFUSALS[removed.outcome]();
+      return { names: removed.names, receipt_id: receiptId };
+    },
   };
 }
+
+const REPOSITORY_VISIBLE = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "Nothing was deleted: the repository can be seen again",
+    undefined,
+    { reason_code: "masking_repository_visible" },
+  );
 
 const NAME_TAKEN = () =>
   new SessionServiceError(
@@ -295,6 +349,7 @@ const REFUSALS = {
   actor_inactive: ACTOR_INACTIVE,
   not_found: NOT_FOUND,
   name_taken: NAME_TAKEN,
+  visible: REPOSITORY_VISIBLE,
 };
 
 export type MaskingRuleService = ReturnType<typeof createMaskingRuleService>;

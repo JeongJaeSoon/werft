@@ -1326,7 +1326,7 @@ describe("createGitHubAppDirectory", () => {
         metadata: "read",
         pull_requests: "write",
       },
-      owner: { login: "fake-owner", type: "organization" },
+      owner: { id: 9000, login: "fake-owner", type: "organization" },
     });
     github.setPermissions({ actions: "write", contents: "read" });
     try {

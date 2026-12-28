@@ -84,7 +84,10 @@ export const MASKING_FILE_STATE_VALUES = [
   "invalid",
   /** The repository has no such file. */
   "absent",
-  /** The repository was not read: what is in use was read before. */
+  /**
+   * GitHub said that the repository is not there or that the App may not see
+   * it: what is in use was read before. GitHub not answering is not this.
+   */
   "unreachable",
 ] as const;
 export type MaskingFileState = (typeof MASKING_FILE_STATE_VALUES)[number];
@@ -105,6 +108,8 @@ export const maskingRepositorySchema = z.strictObject({
 export type MaskingRepository = z.infer<typeof maskingRepositorySchema>;
 
 export const maskingRuleListSchema = z.strictObject({
+  /** Moves with every change of either source. */
+  revision: revisionSchema,
   /** Null while no company repository was found. */
   repository: maskingRepositorySchema.nullable(),
   /** The rules added on the screen, by name. */
@@ -170,4 +175,13 @@ export const deleteMaskingRuleResponseSchema = z.strictObject({
 });
 export type DeleteMaskingRuleResponse = z.infer<
   typeof deleteMaskingRuleResponseSchema
+>;
+
+export const deleteMaskingRuleFileResponseSchema = z.strictObject({
+  /** The rules no longer used, by name. */
+  names: z.array(z.string()),
+  receipt_id: z.uuid(),
+});
+export type DeleteMaskingRuleFileResponse = z.infer<
+  typeof deleteMaskingRuleFileResponseSchema
 >;

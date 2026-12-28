@@ -89,6 +89,7 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
+  "delete /v1/workspace/masking-repository",
   "delete /v1/workspace/masking-rules/{id}",
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
@@ -786,6 +787,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/channel-search",
         "/v1/agents/{id}/public-web-read",
         "/v1/agents/{id}/caller-limits",
+        "/v1/workspace/masking-repository",
         "/v1/workspace/masking-rules",
         "/v1/workspace/masking-rules/preview",
         "/v1/workspace/masking-rules/{id}",

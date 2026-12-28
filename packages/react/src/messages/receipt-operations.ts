@@ -229,6 +229,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   update_masking_rule: "Change a masking rule",
   delete_masking_rule: "Delete a masking rule",
   apply_masking_rule_file: "Apply the company repository's masking rules",
+  delete_masking_rule_file:
+    "Delete the masking rules of a company repository that can't be seen",
   request_egress_destination: "Ask to allow a refused address",
   decide_egress_request: "Decide an address request",
   revoke_egress_token:
@@ -508,6 +510,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   update_masking_rule: "マスキングルールの変更",
   delete_masking_rule: "マスキングルールの削除",
   apply_masking_rule_file: "会社リポジトリのマスキングルールの適用",
+  delete_masking_rule_file:
+    "閲覧できない会社リポジトリのマスキングルールの削除",
   request_egress_destination: "ブロックされたアドレスの許可申請",
   decide_egress_request: "アドレス許可申請の処理",
   revoke_egress_token:

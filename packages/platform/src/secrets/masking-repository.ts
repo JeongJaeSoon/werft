@@ -88,8 +88,11 @@ export const MASKING_RULE_FILE_MAX_BYTES = 1024 * 1024;
 export const MASKING_DAILY_INTERVAL_MS = 24 * 60 * 60_000;
 /** How often a replica looks for workspaces whose day has passed. */
 export const MASKING_DAILY_PASS_MS = 10 * 60_000;
-/** A replica that died before it read lets its workspaces go then. */
-const DAILY_CLAIM_MS = 30 * 60_000;
+/**
+ * A repository that was not read is asked for again then: one that cannot be
+ * seen, one GitHub said nothing certain of, and one whose replica died.
+ */
+export const MASKING_RETRY_MS = 30 * 60_000;
 const DAILY_BATCH = 10;
 
 const FILE_MODES: ReadonlySet<string> = new Set(["100644", "100755"]);
@@ -97,6 +100,9 @@ const FILE_MODES: ReadonlySet<string> = new Set(["100644", "100755"]);
 const whole = (message: string): MaskingRuleFileIssue[] => [
   { line: null, message },
 ];
+
+/** GitHub answered, but not what was asked. */
+const UNTOLD = () => new GitHubAppCheckError("github_unreachable");
 
 type Reached = {
   app: AppKey;
@@ -107,20 +113,40 @@ type Reached = {
 export function createMaskingRepositoryCheck(deps: MaskingRepositoryDeps) {
   const { store, github } = deps;
 
-  async function reached(
-    app: AppKey,
-    owner: string,
-    followed: MaskingRepositoryRecord | null,
-  ): Promise<Reached | null> {
+  /** Null once GitHub said the App is gone. */
+  async function ownerOf(app: AppKey): Promise<GitHubAppOwner | null> {
+    try {
+      const owner = await deps.ownerOf(app);
+      if (owner !== null) return owner;
+    } catch (error) {
+      // A 401 is a refused key, which a server clock that is off gets too.
+      if (error instanceof GitHubAppCheckError && error.status === 404) {
+        return null;
+      }
+      throw error;
+    }
+    throw UNTOLD();
+  }
+
+  /**
+   * The `werft` of the App's own account; null when GitHub said that it is
+   * not there or that the App may not see it. Throws when it did not say.
+   */
+  async function reached(app: AppKey): Promise<Reached | null> {
     const name = MASKING_REPOSITORY_NAME;
-    const covering = await coveringInstallationOf(deps, app, { owner, name });
+    const owner = await ownerOf(app);
+    if (owner === null) return null;
+    const covering = await coveringInstallationOf(deps, app, {
+      owner: owner.login,
+      name,
+    });
     if (covering === null || covering === "denied") return null;
-    const found = await github.repository(app, covering.id, owner, name);
+    const found = await github.repository(app, covering.id, owner.login, name);
     // GitHub answers a renamed or moved repository under its old name too.
     if (
       found === null ||
       found.fullName.split("/")[1]?.toLowerCase() !== name ||
-      (followed !== null && found.ownerId !== followed.ownerId)
+      found.ownerId !== owner.id
     ) {
       return null;
     }
@@ -136,37 +162,51 @@ export function createMaskingRepositoryCheck(deps: MaskingRepositoryDeps) {
     };
   }
 
-  /** The company repository as it can be read now; null when none can. */
+  /**
+   * The company repository: the followed account's while an App of its sees
+   * it, else the oldest App's. Null when none can be seen. An App that GitHub
+   * did not answer for may be the one that sees it, so then it throws.
+   */
   async function find(
     workspaceId: string,
     followed: MaskingRepositoryRecord | null,
   ): Promise<Reached | null> {
+    let first: Reached | null = null;
+    let unanswered: GitHubAppCheckError | null = null;
     for (const app of await deps.apps(workspaceId)) {
-      const owner = await deps.ownerOf(app);
-      if (owner === null) continue;
-      const at = await reached(app, owner.login, followed);
-      if (at !== null) return at;
+      try {
+        const at = await reached(app);
+        if (at !== null && at.repository.ownerId === followed?.ownerId) {
+          return at;
+        }
+        first ??= at;
+      } catch (error) {
+        if (!(error instanceof GitHubAppCheckError)) throw error;
+        unanswered ??= error;
+      }
     }
-    return null;
+    if (unanswered !== null) throw unanswered;
+    return first;
   }
 
-  /** The file at the branch's tip; null when GitHub did not say what it is. */
+  /** The file at the branch's tip. Throws when GitHub did not say what it is. */
   async function fileAt({
     app,
     installationId,
     repository,
-  }: Reached): Promise<MaskingFileFound | null> {
+  }: Reached): Promise<MaskingFileFound> {
     const at = [app, installationId, repository.id] as const;
     const commit = await github.resolve(...at, `heads/${repository.branch}`);
-    if (commit === null) return null;
+    if (commit === null) throw UNTOLD();
     const tree = await github.tree(...at, commit);
-    if (tree === null) return null;
+    if (tree === null) throw UNTOLD();
     const entry = tree.entries.find(
       ({ path }) => path === MASKING_RULE_FILE_PATH,
     );
-    // A list GitHub cut short may have left the file out.
     if (entry === undefined) {
-      return tree.truncated ? null : { commit, state: "absent" };
+      // A list GitHub cut short may have left the file out.
+      if (tree.truncated) throw UNTOLD();
+      return { commit, state: "absent" };
     }
     const invalid = (issues: MaskingRuleFileIssue[]) =>
       ({ commit, state: "invalid", issues }) as const;
@@ -192,40 +232,42 @@ export function createMaskingRepositoryCheck(deps: MaskingRepositoryDeps) {
   }
 
   /**
-   * Reads one workspace's company repository now. Whatever keeps the file
-   * from being read leaves the rules in use as they are.
+   * Reads one workspace's company repository now, and says whether it could be
+   * seen; throws when that is not known. Whatever keeps the file from being
+   * read leaves the rules in use as they are.
    */
-  async function check(workspaceId: string): Promise<void> {
+  async function check(workspaceId: string): Promise<boolean> {
     const { startedAt, followed } = await store.begin(workspaceId);
     try {
       const at = await find(workspaceId, followed);
-      if (at !== null) {
-        const file = await fileAt(at);
-        if (file !== null) {
-          await store.record(workspaceId, startedAt, {
-            kind: "found",
-            repository: at.repository,
-            file,
-          });
-          return;
-        }
-      }
-      await store.record(workspaceId, startedAt, {
-        kind: followed === null ? "none" : "unreachable",
-      });
+      const file = at === null ? null : await fileAt(at);
+      // The App is another account's now: that account's rules are used from
+      // a file that can be, and nothing less ends the ones in use.
+      const moved =
+        followed !== null && at?.repository.ownerId !== followed.ownerId;
+      const seen =
+        at !== null && file !== null && (!moved || file.state === "ok");
+      await store.record(
+        workspaceId,
+        startedAt,
+        seen
+          ? { kind: "found", repository: at.repository, file }
+          : { kind: "unseen" },
+      );
+      return seen;
     } catch (error) {
-      // GitHub not answering says nothing about the file.
-      if (error instanceof GitHubAppCheckError && followed !== null) {
-        await store.record(workspaceId, startedAt, { kind: "unreachable" });
-      }
+      await store.record(workspaceId, startedAt, { kind: "unknown" });
       throw error;
     }
   }
 
-  const checked = (workspaceId: string) =>
-    check(workspaceId).catch((error: unknown) =>
-      deps.failed(error, { workspace_id: workspaceId }),
-    );
+  const checked = async (workspaceId: string) => {
+    try {
+      await check(workspaceId);
+    } catch (error) {
+      deps.failed(error, { workspace_id: workspaceId });
+    }
+  };
 
   /** The workspaces a push has read now, and whether another came meanwhile. */
   const reading = new Map<string, boolean>();
@@ -245,12 +287,12 @@ export function createMaskingRepositoryCheck(deps: MaskingRepositoryDeps) {
   return {
     check,
 
-    /** Reads the company repositories last read a day ago; returns how many. */
+    /** Reads the company repositories that are due; returns how many. */
     async daily(): Promise<number> {
       const due = await store.due(
         MASKING_DAILY_INTERVAL_MS,
         DAILY_BATCH,
-        DAILY_CLAIM_MS,
+        MASKING_RETRY_MS,
       );
       for (const workspaceId of due) await checked(workspaceId);
       return due.length;

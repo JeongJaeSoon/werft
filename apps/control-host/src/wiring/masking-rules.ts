@@ -70,6 +70,7 @@ export function wireMaskingRules(deps: {
         authorization,
         store: createPostgresMaskingRuleStore(deps.db),
         reader: maskingRuleReader,
+        repositorySeen: check.check,
       }),
       preview: createMaskingRulePreview({
         authorization,

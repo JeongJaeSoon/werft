@@ -141,6 +141,7 @@ import {
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
+  deleteMaskingRuleFileResponseSchema,
   deleteMaskingRuleResponseSchema,
   deleteMemoryFileLinesRequestSchema,
   deleteMemoryFileLinesResponseSchema,
@@ -1269,6 +1270,7 @@ const responseComponents = {
   MaskingRuleList: maskingRuleListSchema,
   MaskingRuleInput: maskingRuleInputSchema,
   MaskingRuleResponse: maskingRuleResponseSchema,
+  DeleteMaskingRuleFileResponse: deleteMaskingRuleFileResponseSchema,
   DeleteMaskingRuleResponse: deleteMaskingRuleResponseSchema,
   PreviewMaskingRuleRequest: previewMaskingRuleRequestSchema,
   MaskingRulePreview: maskingRulePreviewSchema,
@@ -9833,13 +9835,14 @@ export const API_ROUTE_DECLARATIONS = [
     screenPending: true,
     tag: "Workspace settings",
     summary: "Masking rules: the workspace's own",
-    description: `${MASKING_RULE_MANAGERS} What the workspace has masked beside the keys and tokens Werft always masks. \`repository\` is the company's \`werft\` repository on GitHub with the rules of its \`.werft/masking.toml\` in use, null while there is none; its \`state\` is \`ok\`, \`invalid\` (the file at the branch's tip cannot be used, for \`issues\`, and the rules read before it stay in use), \`absent\` (no such file) or \`unreachable\` (it could not be read, and what was read before stays in use). \`items\` are the rules added in the console; one whose name the repository's file has too is \`overridden\`, and the file's is used.`,
+    description: `${MASKING_RULE_MANAGERS} What the workspace has masked beside the keys and tokens Werft always masks. \`repository\` is the company's \`werft\` repository on GitHub with the rules of its \`.werft/masking.toml\` in use, null while there is none; its \`state\` is \`ok\`, \`invalid\` (the file at the branch's tip cannot be used, for \`issues\`, and the rules read before it stay in use), \`absent\` (no such file) or \`unreachable\` (GitHub answered that it is not there or that the App may not see it, and what was read before stays in use). \`revision\` moves with every change of either source. \`items\` are the rules added in the console; one whose name the repository's file has too is \`overridden\`, and the file's is used.`,
     auth: "session",
     success: {
       status: 200,
       schema: "MaskingRuleList",
       description: "The rules of both sources.",
       example: {
+        revision: 7,
         repository: {
           full_name: "acme/werft",
           branch: "main",
@@ -9947,6 +9950,36 @@ export const API_ROUTE_DECLARATIONS = [
       428: ["PRECONDITION_REQUIRED"],
     },
     errorNotes: MASKING_RULE_CONFLICTS,
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/workspace/masking-repository",
+    operationId: "deleteMaskingRuleFile",
+    screenPending: true,
+    tag: "Workspace settings",
+    summary: "Masking rules: delete those of a repository that can't be seen",
+    description: `${MASKING_RULE_MANAGERS} Ends the use of the rules read before from a company repository that is \`unreachable\` now. GitHub is asked once more first: a repository that can be seen again keeps its rules and has its file read. From the next text the rules are not used, and a rule added in the console under the same name is used again. Once the repository can be seen again, so are the rules in its file. Writes a \`delete_masking_rule_file\` receipt, which names the repository, the commit and the rules.`,
+    auth: "session",
+    ifMatch: "revision",
+    success: {
+      status: 200,
+      schema: "DeleteMaskingRuleFileResponse",
+      description: "The names of the rules no longer used.",
+      example: { names: ["Order number"], receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 409, 412, 428, 503],
+    errorCodes: {
+      409: ["REVISION_CONFLICT"],
+      412: ["VERSION_MISMATCH"],
+      428: ["PRECONDITION_REQUIRED"],
+    },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "The repository can be seen (`details.reason_code: masking_repository_visible`); nothing was deleted.",
+      BACKEND_UNAVAILABLE:
+        "Also when GitHub did not say whether the repository can be seen (`github_unreachable`); nothing was deleted.",
+    },
     idempotent: false,
   },
   {

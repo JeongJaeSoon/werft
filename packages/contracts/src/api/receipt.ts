@@ -410,6 +410,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // The company repository's rule file was taken into use, or is gone: the
   // repository, the commit and the names of the rules that changed.
   "apply_masking_rule_file",
+  // An admin ended the use of that file's rules, its repository no longer to
+  // be seen: the repository, the commit and the rules' names.
+  "delete_masking_rule_file",
   // An agent's admin asked to allow a host:port the agent was refused: the
   // request, the agent, whether it opened the request or joined the open
   // one, and the recorded refusals it was asked on.

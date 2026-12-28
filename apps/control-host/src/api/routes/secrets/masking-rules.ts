@@ -1,4 +1,5 @@
 import {
+  deleteMaskingRuleFileResponseSchema,
   deleteMaskingRuleResponseSchema,
   maskingRuleInputSchema,
   maskingRuleListSchema,
@@ -54,6 +55,18 @@ export function registerMaskingRuleRoutes(
       context.req.header("If-Match"),
     );
     return jsonWithSchema(context, maskingRuleResponseSchema, saved);
+  });
+
+  apiRoute(router, "deleteMaskingRuleFile", async (context) => {
+    const deleted = await service.removeFile(
+      context.get("caller"),
+      context.req.header("If-Match"),
+    );
+    return jsonWithSchema(
+      context,
+      deleteMaskingRuleFileResponseSchema,
+      deleted,
+    );
   });
 
   apiRoute(router, "deleteMaskingRule", async (context) => {

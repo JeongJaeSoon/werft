@@ -24,6 +24,8 @@ export type GitHubAppProfile = {
 };
 
 export type GitHubAppOwner = {
+  /** The account's own: a rename keeps it, a transfer of the App changes it. */
+  id: number;
   login: string;
   type: "organization" | "user";
 };

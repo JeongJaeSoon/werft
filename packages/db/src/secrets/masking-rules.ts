@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { MaskingRuleFile, MaskingRuleId } from "@werft-ai/contracts";
 import {
+  changedRules,
   type MaskingRepositoryRecord,
   type MaskingRuleRecord,
   type MaskingRuleStore,
@@ -180,19 +181,21 @@ export function createPostgresMaskingRuleStore(db: Database): MaskingRuleStore {
     });
 
   return {
-    async read(workspaceId) {
-      // The revision first: rules that move meanwhile are newer than it says,
-      // so what was made of them is made again, never kept as current.
-      const [set] = await db
-        .select()
-        .from(maskingRuleSets)
-        .where(eq(maskingRuleSets.workspaceId, workspaceId));
-      return {
-        revision: set?.revision ?? FIRST_REVISION,
-        repository: repositoryOf(set),
-        rules: await rulesOf(db, workspaceId),
-      };
-    },
+    read: (workspaceId) =>
+      db.transaction(
+        async (tx) => {
+          const [set] = await tx
+            .select()
+            .from(maskingRuleSets)
+            .where(eq(maskingRuleSets.workspaceId, workspaceId));
+          return {
+            revision: set?.revision ?? FIRST_REVISION,
+            repository: repositoryOf(set),
+            rules: await rulesOf(tx, workspaceId),
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      ),
 
     add: (change) =>
       db.transaction(async (tx) => {
@@ -305,6 +308,51 @@ export function createPostgresMaskingRuleStore(db: Database): MaskingRuleStore {
         await moveSet(tx, workspaceId);
         await receipt(tx, change, "delete_masking_rule", { name: held.name });
         return { outcome: "removed" as const };
+      }),
+
+    removeFile: (change) =>
+      db.transaction(async (tx) => {
+        const { workspaceId, actorUserId } = change;
+        if (!(await lockManager(tx, workspaceId, actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const set = await lockedSet(tx, workspaceId);
+        if (set.file === null) return { outcome: "not_found" as const };
+        if (set.state !== "unreachable") return { outcome: "visible" as const };
+        if (set.revision !== change.ifMatch) {
+          return { outcome: "mismatch" as const, current: set.revision };
+        }
+        const names = changedRules(set.file, null).removed;
+        await tx
+          .update(maskingRuleSets)
+          .set({
+            repositoryId: null,
+            repositoryOwnerId: null,
+            repositoryName: null,
+            branch: null,
+            state: null,
+            issues: [],
+            file: null,
+            fileCommit: null,
+            fileAppliedAt: null,
+            // The next pass looks for a company repository anew.
+            checkedAt: null,
+            claimedUntil: null,
+          })
+          .where(eq(maskingRuleSets.workspaceId, workspaceId));
+        await moveSet(tx, workspaceId);
+        await writeSucceededReceipt(tx, change.principal, {
+          id: change.receiptId,
+          operation: "delete_masking_rule_file",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            repository: set.repositoryName,
+            commit: set.fileCommit,
+            removed: names,
+          },
+        });
+        return { outcome: "removed" as const, names };
       }),
   };
 }

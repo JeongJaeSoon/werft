@@ -445,7 +445,9 @@ export function createGitHubAppService(deps: {
             role,
             await webhookUrl(),
           ),
-          owner: profile?.owner ?? null,
+          owner: profile?.owner
+            ? { login: profile.owner.login, type: profile.owner.type }
+            : null,
         },
         ...checked,
         manifest_blocked: manifestBlocked(),

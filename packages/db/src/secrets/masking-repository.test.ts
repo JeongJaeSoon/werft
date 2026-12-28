@@ -40,7 +40,10 @@ type At = ReturnType<typeof github>["at"];
 /** One company account on GitHub, its App installed, and what a push leaves. */
 function github() {
   const at = {
-    owner: "hanbit" as string | null,
+    /** The account the App is registered under. */
+    owner: { id: 77, login: "hanbit" } as { id: number; login: string } | null,
+    /** GitHub's status for the App itself; 200 is an answer. */
+    appStatus: 200,
     ownerId: 77,
     repositoryId: 7,
     fullName: "hanbit/werft",
@@ -52,6 +55,8 @@ function github() {
     mode: "100644",
     truncated: false,
     down: false,
+    /** The branch has no commit GitHub names. */
+    empty: false,
     /** Runs as a read is under way. */
     during: async () => {},
   };
@@ -67,9 +72,11 @@ function github() {
       { appId: 1, apiBase: "https://api.github.com", privateKey: "" },
     ],
     ownerOf: () =>
-      answers(
-        at.owner === null ? null : { login: at.owner, type: "organization" },
-      ),
+      at.appStatus === 200
+        ? answers(at.owner && { ...at.owner, type: "organization" as const })
+        : Promise.reject(
+            new GitHubAppCheckError("github_rejected", at.appStatus),
+          ),
     installationFor: (_app, repo) => {
       asked.push(`${repo.owner}/${repo.name}`);
       return answers(at.installed ? { id: 60 } : null);
@@ -91,7 +98,7 @@ function github() {
       resolve: (_app, _installation, _repository, ref) => {
         asked.push(ref);
         const held = bytes();
-        return answers(sha(held ?? "no file"));
+        return answers(at.empty ? null : sha(held ?? "no file"));
       },
       tree: async () => {
         const held = bytes();
@@ -309,44 +316,177 @@ describe("the company repository's rule file", () => {
   });
 });
 
-describe("what does not say the file is gone", () => {
+describe("a repository GitHub says cannot be seen keeps its rules, and says so", () => {
   test.each<[string, Partial<At>]>([
+    ["the App deleted", { appStatus: 404 }],
     ["the App uninstalled", { installed: false }],
     ["the App suspended", { suspendedAt: new Date() }],
     ["no leave to read contents", { permissions: {} }],
     ["the repository renamed", { fullName: "hanbit/other" }],
-    ["the account another one", { ownerId: 78 }],
-    ["the App's owner unnamed", { owner: null }],
-    ["a file list cut short", { file: null, truncated: true }],
+    ["the repository another account's", { ownerId: 78 }],
   ])("%s", async (_name, lost) => {
     const { at, deps } = github();
     const { check } = checkOf(deps);
-    await check(ws);
+    expect(await check(ws)).toBe(true);
+    const readAt = (await set()).repository?.checkedAt;
     Object.assign(at, lost);
-    await check(ws);
+    expect(await check(ws)).toBe(false);
     expect(await applied()).toBe(fileWith("HB"));
-    expect(await stateOf()).toBe("unreachable");
+    expect((await set()).repository).toMatchObject({
+      state: "unreachable",
+      checkedAt: readAt,
+    });
     expect((await set()).revision).toBe(2);
     expect(told).toEqual([]);
   });
 
-  test("GitHub not answering", async () => {
+  test("no App left", async () => {
+    const { deps } = github();
+    await checkOf(deps).check(ws);
+    expect(await checkOf(deps, { apps: async () => [] }).check(ws)).toBe(false);
+    expect(await applied()).toBe(fileWith("HB"));
+    expect(await stateOf()).toBe("unreachable");
+  });
+});
+
+describe("no certain answer changes nothing that is shown", () => {
+  const unsure: [string, Partial<At>][] = [
+    ["GitHub not answering", { down: true }],
+    ["the App's key refused", { appStatus: 401 }],
+    ["the App's owner unnamed", { owner: null }],
+    ["no commit named", { empty: true }],
+    ["a file list cut short", { file: null, truncated: true }],
+  ];
+  test.each(unsure)("%s", async (_name, spoiled) => {
     const { at, deps } = github();
     const { check } = checkOf(deps);
     await check(ws);
+    const before = await set();
+    Object.assign(at, spoiled);
+    await expect(check(ws)).rejects.toThrow(GitHubAppCheckError);
+    expect(await set()).toEqual(before);
+  });
+
+  test("nor does it end one that was", async () => {
+    const { at, deps } = github();
+    const { check } = checkOf(deps);
+    await check(ws);
+    at.installed = false;
+    await check(ws);
     at.down = true;
     await expect(check(ws)).rejects.toThrow(GitHubAppCheckError);
-    expect(await applied()).toBe(fileWith("HB"));
     expect(await stateOf()).toBe("unreachable");
-    at.down = false;
-    await check(ws);
+    Object.assign(at, { down: false, installed: true });
+    expect(await check(ws)).toBe(true);
     expect(await stateOf()).toBe("ok");
+  });
+});
+
+describe("the account is the one that owns the App", () => {
+  /** The App passes to another account, with a `werft` of its own. */
+  const moved = {
+    owner: { id: 88, login: "newco" },
+    ownerId: 88,
+    repositoryId: 8,
+    fullName: "newco/werft",
+  };
+
+  test("renamed, it is the same one", async () => {
+    const { at, asked, deps } = github();
+    const { check } = checkOf(deps);
+    await check(ws);
+    at.owner = { id: 77, login: "hanbit-inc" };
+    at.fullName = "hanbit-inc/werft";
+    expect(await check(ws)).toBe(true);
+    expect(asked).toContain("hanbit-inc/werft");
+    expect((await set()).repository).toMatchObject({
+      state: "ok",
+      fullName: "hanbit-inc/werft",
+    });
+  });
+
+  test("another one's rules are used only from a file that can be", async () => {
+    const { at, deps } = github();
+    const { check } = checkOf(deps);
+    await check(ws);
+    for (const file of [null, fileWith("BAD")]) {
+      Object.assign(at, moved, { file });
+      expect(await check(ws)).toBe(false);
+      expect(await applied()).toBe(fileWith("HB"));
+      expect((await set()).repository).toMatchObject({
+        state: "unreachable",
+        fullName: "hanbit/werft",
+      });
+    }
+    expect(told).toEqual([]);
+    at.file = fileWith("NEW");
+    expect(await check(ws)).toBe(true);
+    expect((await set()).repository).toMatchObject({
+      state: "ok",
+      fullName: "newco/werft",
+      ownerId: 88,
+    });
+    expect(await applied()).toBe(fileWith("NEW"));
+  });
+
+  /** A workspace with an App of each account, `newco`'s the older one. */
+  const twoApps = () => {
+    const [older, newer] = [github(), github()];
+    Object.assign(older.at, moved, { file: fileWith("NEW") });
+    const of = ({ appId }: { appId: number }) =>
+      (appId === 1 ? older : newer).deps;
+    const deps: typeof newer.deps = {
+      apps: async () =>
+        [1, 2].map((appId) => ({
+          appId,
+          apiBase: "https://api.github.com",
+          privateKey: "",
+        })),
+      ownerOf: (app) => of(app).ownerOf(app),
+      installationFor: (app, repo) => of(app).installationFor(app, repo),
+      installation: (app, id) => of(app).installation(app, id),
+      github: {
+        repository: (app, ...at) => of(app).github.repository(app, ...at),
+        resolve: (app, ...at) => of(app).github.resolve(app, ...at),
+        tree: (app, ...at) => of(app).github.tree(app, ...at),
+        blobs: (app, ...at) => of(app).github.blobs(app, ...at),
+      },
+    };
+    return { older: older.at, newer: newer.at, deps };
+  };
+
+  test("of two Apps, the oldest one's, and from then on the same account's", async () => {
+    const { older, deps } = twoApps();
+    const { check } = checkOf(deps);
+    older.installed = false;
+    await check(ws);
+    expect(await applied()).toBe(fileWith("HB"));
+    older.installed = true;
+    await check(ws);
+    expect(await applied()).toBe(fileWith("HB"));
+    await db.delete(maskingRuleSets);
+    await check(ws);
+    expect(await applied()).toBe(fileWith("NEW"));
+  });
+
+  test("another App's account takes over only once GitHub said the first is not seen", async () => {
+    const { newer, deps } = twoApps();
+    await checkOf(deps, {
+      apps: async () => (await deps.apps(ws)).slice(1),
+    }).check(ws);
+    expect(await applied()).toBe(fileWith("HB"));
+    const { check } = checkOf(deps);
+    newer.down = true;
+    await expect(check(ws)).rejects.toThrow(GitHubAppCheckError);
+    expect(await applied()).toBe(fileWith("HB"));
+    Object.assign(newer, { down: false, installed: false });
+    expect(await check(ws)).toBe(true);
+    expect(await applied()).toBe(fileWith("NEW"));
   });
 });
 
 test.each<[string, Partial<At>]>([
   ["no installation covers it", { installed: false }],
-  ["the App names no owner", { owner: null }],
   ["another repository answers to its name", { fullName: "x/y" }],
 ])(
   "a company whose repository was never found has none: %s",
@@ -396,23 +536,42 @@ describe("when it is read", () => {
     expect(asked.filter((ref) => ref.startsWith("heads/"))).toHaveLength(2);
   });
 
-  test("again soon after one that did not reach it, once the claim is over", async () => {
+  test.each<[string, Partial<At>]>([
+    ["said nothing certain", { down: true }],
+    ["did not see it", { installed: false }],
+  ])(
+    "within the hour, not the day, after a push's read that %s",
+    async (_name, lost) => {
+      await appOf(ws);
+      const { at, deps } = github();
+      const { daily, pushed } = checkOf(deps);
+      await daily();
+      const kept = { ...at };
+      Object.assign(at, lost);
+      await pushed({
+        workspaceIds: [ws],
+        repository: "hanbit/werft",
+        ref: "refs/heads/main",
+      });
+      Object.assign(at, kept);
+      expect(await daily()).toBe(0);
+      await db
+        .update(maskingRuleSets)
+        .set({ claimedUntil: sql`clock_timestamp()` })
+        .where(eq(maskingRuleSets.workspaceId, ws));
+      expect(await daily()).toBe(1);
+      expect(await stateOf()).toBe("ok");
+      expect(await daily()).toBe(0);
+    },
+  );
+
+  test("a failed one is told to the log by its workspace alone", async () => {
     await appOf(ws);
     const { at, deps } = github();
-    const { daily, failures } = checkOf(deps);
-    await daily();
     at.down = true;
-    await backdate(MASKING_DAILY_INTERVAL_MS + 60_000);
+    const { daily, failures } = checkOf(deps);
     expect(await daily()).toBe(1);
     expect(failures).toEqual([{ workspace_id: ws }]);
-    at.down = false;
-    expect(await daily()).toBe(0);
-    await db
-      .update(maskingRuleSets)
-      .set({ claimedUntil: sql`clock_timestamp()` })
-      .where(eq(maskingRuleSets.workspaceId, ws));
-    expect(await daily()).toBe(1);
-    expect(await stateOf()).toBe("ok");
   });
 
   test("not of a workspace with no author App", async () => {

@@ -1660,8 +1660,13 @@ function permissionsOf(
 function ownerOf(raw: unknown): GitHubAppOwner | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { login, type } = raw as { login?: unknown; type?: unknown };
-  if (typeof login !== "string" || login === "") return null;
-  return { login, type: type === "Organization" ? "organization" : "user" };
+  const id = accountOf(raw).accountId;
+  if (id === null || typeof login !== "string" || login === "") return null;
+  return {
+    id,
+    login,
+    type: type === "Organization" ? "organization" : "user",
+  };
 }
 
 // An enterprise account has no type GitHub names; it reads as an organization.

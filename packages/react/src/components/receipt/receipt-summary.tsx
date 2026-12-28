@@ -241,6 +241,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   update_masking_rule: "가림 규칙 변경",
   delete_masking_rule: "가림 규칙 삭제",
   apply_masking_rule_file: "회사 저장소의 가림 규칙 적용",
+  delete_masking_rule_file: "볼 수 없는 회사 저장소의 가림 규칙 삭제",
   request_egress_destination: "막힌 주소 허용 요청",
   decide_egress_request: "주소 허용 요청 처리",
   revoke_egress_token:

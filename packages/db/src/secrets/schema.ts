@@ -126,7 +126,10 @@ export const maskingRuleSets = pgTable(
     fileAppliedAt: timestamp("file_applied_at", { withTimezone: true }),
     /** When the last read that wrote here started. */
     checkedAt: timestamp("checked_at", { withTimezone: true }),
-    /** The daily pass's hold, so one replica reads it. */
+    /**
+     * The daily pass's hold, so one replica reads it. Kept by a read that saw
+     * no file: once over, the repository is asked for again.
+     */
     claimedUntil: timestamp("claimed_until", { withTimezone: true }),
   },
   (table) => [

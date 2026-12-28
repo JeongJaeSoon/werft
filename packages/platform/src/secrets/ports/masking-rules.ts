@@ -61,6 +61,7 @@ type Refused =
 export type MaskingRuleWritten = Refused | { outcome: "name_taken" };
 
 export interface MaskingRuleStore {
+  /** Both sources as of one moment: no rule is missing from each. */
   read(workspaceId: string): Promise<MaskingRuleSet>;
   add(
     change: MaskingRuleChange & { id: MaskingRuleId; rule: MaskingRuleInput },
@@ -90,6 +91,20 @@ export interface MaskingRuleStore {
     | { outcome: "mismatch"; current: number }
     | { outcome: "removed" }
   >;
+  /**
+   * Ends the use of the company file, and the following of its repository,
+   * while the repository cannot be seen. `ifMatch` is the set's revision.
+   */
+  removeFile(
+    change: Omit<MaskingRuleChange, "setRevision"> & { ifMatch: number },
+  ): Promise<
+    | { outcome: "actor_inactive" }
+    | { outcome: "not_found" }
+    | { outcome: "mismatch"; current: number }
+    /** It could be seen since. */
+    | { outcome: "visible" }
+    | { outcome: "removed"; names: string[] }
+  >;
 }
 
 /** The company repository as a read found it. */
@@ -108,7 +123,8 @@ export type MaskingFileFound = { commit: string } & (
 export interface MaskingRepositoryStore {
   /**
    * Workspaces whose company repository was not read for `intervalMs`, or
-   * could not be the last time, held for `claimMs` so one replica reads each.
+   * whose hold is over with nothing read since, held for `claimMs` so one
+   * replica reads each.
    */
   due(intervalMs: number, limit: number, claimMs: number): Promise<string[]>;
   /**
@@ -133,10 +149,10 @@ export interface MaskingRepositoryStore {
           repository: MaskingRepositoryAt;
           file: MaskingFileFound;
         }
-      /** The repository followed could not be read. */
-      | { kind: "unreachable" }
-      /** The company has no such repository. */
-      | { kind: "none" },
+      /** GitHub said that no company repository can be seen. */
+      | { kind: "unseen" }
+      /** Nothing certain was learned: only when to ask again is written. */
+      | { kind: "unknown" },
   ): Promise<void>;
 }
 
