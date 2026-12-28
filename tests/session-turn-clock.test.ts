@@ -108,7 +108,7 @@ async function givenToEngine(
   return run.inputs.map(({ note }) => note);
 }
 
-test("each turn's engine is told the day of its routine or its person, a new day past midnight, and UTC by name where nobody's zone is known", async () => {
+test("each turn's engine is told the day of its routine, of the browser it was asked from or of its person, a new day past midnight, and UTC by name where nobody's zone is known", async () => {
   // As in an installation with other sessions: no turn's row id is its sequence.
   await client.query("SELECT setval('turns_id_seq', 1000)");
   // Each session's asker, and its turns: handed out when, and told what.
@@ -142,6 +142,22 @@ test("each turn's engine is told the day of its routine or its person, a new day
       asker: ["user", idOf(w.admin)],
       turns: [["2026-12-28T15:00:00Z", "Monday, 2026-12-28 15:00 (UTC)"]],
     },
+    {
+      // From a browser in Tokyo, before 09:00 there: over the Slack profile's.
+      asker: ["user", w.person.userId],
+      sentFrom: "Asia/Tokyo",
+      turns: [
+        ["2026-12-27T23:59:00Z", "Monday, 2026-12-28 08:59 (Asia/Tokyo)"],
+      ],
+    },
+    {
+      // And with no Slack account to ask.
+      asker: ["user", idOf(w.admin)],
+      sentFrom: "Asia/Tokyo",
+      turns: [
+        ["2026-12-27T23:59:00Z", "Monday, 2026-12-28 08:59 (Asia/Tokyo)"],
+      ],
+    },
   ] as const;
 
   let now = new Date();
@@ -167,7 +183,7 @@ test("each turn's engine is told the day of its routine or its person, a new day
   const gateway = testWorkerGateway(w.db, sampleAppCatalog([TEST_MODEL]), {
     clockNote: slackTurns.clockNote,
   });
-  for (const { asker, turns } of asked) {
+  for (const { asker, turns, ...from } of asked) {
     const sessionId = await queuedSession(w.db, {
       principal: w.admin,
       agentReleaseId: await activeRelease(),
@@ -177,7 +193,11 @@ test("each turn's engine is told the day of its routine or its person, a new day
     }
     const rows = await w.db
       .update(schema.turns)
-      .set({ requesterKind: asker[0], requesterId: asker[1] })
+      .set({
+        requesterKind: asker[0],
+        requesterId: asker[1],
+        timeZone: "sentFrom" in from ? from.sentFrom : null,
+      })
       .where(eq(schema.turns.sessionId, sessionId))
       .returning({ id: schema.turns.id, sequence: schema.turns.sequence });
     expect(rows.filter(({ id, sequence }) => id === sequence)).toEqual([]);

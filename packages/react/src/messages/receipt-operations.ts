@@ -92,6 +92,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_public_web_read: "Change public web read",
   set_agent_public_web_read: "Change agent public web read",
   set_new_agent_packages: "Change new agents' public package downloads",
+  set_github_setup_skipped: "Change skipping the GitHub setup step",
   set_channel_reading: "Change Slack channel reading",
   set_shared_channels: "Change what agents do in shared Slack channels",
   set_agent_channel_search: "Change agent Slack channel search",
@@ -368,6 +369,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_agent_public_web_read: "エージェントの公開 Web の読み取りの変更",
   set_new_agent_packages:
     "新しいエージェントの公開パッケージのダウンロードの変更",
+  set_github_setup_skipped: "はじめ方の GitHub ステップのスキップの変更",
   set_channel_reading: "Slack チャンネルの読み取りの変更",
   set_shared_channels: "他の組織と共有する Slack チャンネルの設定の変更",
   set_agent_channel_search: "エージェントの Slack チャンネル検索の変更",

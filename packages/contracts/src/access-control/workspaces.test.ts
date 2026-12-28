@@ -151,6 +151,7 @@ describe("workspace", () => {
       shared_channel_calls: true,
       shared_channel_tools: false,
       shared_channel_files: false,
+      github_setup_skipped: false,
       achievement_judge: {
         connection_id: null,
         threshold: 0.9,

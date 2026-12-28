@@ -45,7 +45,10 @@ test.each(["ko", "ja", "en"] as const)(
     const words = COPY[locale];
     for (const leftFor of UNSAVED_LEFT_FOR) {
       for (const savedAt of [SAVED_AT, null]) {
-        const text = unsavedWorkNoticeText(locale, savedAt, leftFor);
+        const text = unsavedWorkNoticeText(locale, savedAt, leftFor, true);
+        expect(
+          unsavedWorkNoticeText(locale, savedAt, leftFor, false),
+        ).not.toContain("GitHub");
         expect(text.includes(words.limit)).toBe(leftFor === "session_limit");
         expect(text.includes(words.replaced)).toBe(
           leftFor === "worker_replaced",

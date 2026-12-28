@@ -63,6 +63,8 @@ export type ConversationTaskDraft = {
    * the model says: its card tells whoever may start it. Absent when unsaid.
    */
   changes?: boolean | undefined;
+  /** The message that asked does not itself say what to do. */
+  unclear?: true;
 };
 
 /**
@@ -188,8 +190,15 @@ export type SettledConversationTask =
   | { effect: "opened"; sessionId: SessionId }
   | { effect: Exclude<ConversationTaskEffect, "opened"> };
 
-/** What a turn's spawn_task decision did, or `none` when it holds none. */
-export type ConversationTaskOutcome = "none" | ConversationTaskEffect;
+/**
+ * What a turn's spawn_task decision did, or `none` when it holds none.
+ * `offered`, of a web message's alone: its person has the draft before them,
+ * and nothing has started.
+ */
+export type ConversationTaskOutcome =
+  | "none"
+  | "offered"
+  | ConversationTaskEffect;
 
 // What a refused requester is told, by the policy's reason: never which right
 // was missing.

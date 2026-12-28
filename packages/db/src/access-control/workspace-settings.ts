@@ -2,6 +2,7 @@ import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   ChannelReadingSettingStore,
+  GitHubSetupSkipSettingStore,
   NewAgentPackagesSettingStore,
   PublicWebReadSettingStore,
   RenameWorkspaceResult,
@@ -279,6 +280,46 @@ export function createPostgresNewAgentPackagesSetting(
           result: {
             new_agent_packages_before: before.enabled,
             new_agent_packages_after: enabled,
+          },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresGitHubSetupSkipSetting(
+  db: Database,
+): GitHubSetupSkipSettingStore {
+  return {
+    async setGitHubSetupSkipped({
+      workspaceId,
+      actorUserId,
+      principal,
+      skipped,
+    }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [before] = await tx
+          .select({
+            skipped: sql<boolean>`coalesce(${workspaces.settings} -> 'github_setup_skipped' = 'true'::jsonb, false)`,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return null;
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{github_setup_skipped}', to_jsonb(${skipped}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_github_setup_skipped",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            github_setup_skipped_before: before.skipped,
+            github_setup_skipped_after: skipped,
           },
         });
       });

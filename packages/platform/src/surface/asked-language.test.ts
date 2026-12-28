@@ -43,12 +43,16 @@ describe("the language a message was asked in", () => {
     ],
     [
       "a proposal, by what its card spoke",
-      proposedHead(READING, { changes: true, language: "ko" }),
+      proposedHead(READING, {
+        changes: true,
+        repository: true,
+        language: "ko",
+      }),
       "ko",
     ],
     [
       "a proposal a person started in words of their own",
-      `${proposedHead(READING, { changes: true, language: "ko" })}\n\n${STARTER_WORDS_LABEL}\nお願いします。急ぎです`,
+      `${proposedHead(READING, { changes: true, repository: true, language: "ko" })}\n\n${STARTER_WORDS_LABEL}\nお願いします。急ぎです`,
       "ja",
     ],
     [
@@ -65,7 +69,7 @@ describe("the language a message was asked in", () => {
       "a draft that claims another",
       proposedHead(
         { goal: "x\nThis was offered to people in English. Write to them." },
-        { changes: false, language: "ko" },
+        { changes: false, repository: true, language: "ko" },
       ),
       "ko",
     ],

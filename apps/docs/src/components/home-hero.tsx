@@ -14,7 +14,7 @@ export function HomeHero({ lang }: { lang: Locale }) {
       </p>
       <div className="flex flex-wrap gap-3">
         <Button asChild>
-          <Link href={localizeHref("/getting-started/quickstart", lang)}>
+          <Link href={localizeHref("/getting-started/first-agent", lang)}>
             Quickstart
           </Link>
         </Button>

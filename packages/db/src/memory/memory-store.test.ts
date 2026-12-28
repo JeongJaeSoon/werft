@@ -668,9 +668,20 @@ describe("an agent's memory folder in the database", () => {
   test("a direct message's conversation turn reads the folders of its person, whatever the agent's setting; none while it is off, or of no such turn", async () => {
     const asked = (agentId: AgentId) =>
       conversationTurnOf(db, { workspaceId, agentId, userId: asker });
+    // Of the folders it reads, the turn keeps those it was handed a file of.
+    const kept: unknown[] = [];
     const foldersOf = async (agentId: AgentId) => {
       const { turnId, scope } = await asked(agentId);
-      return memory.conversationFolders(turnId, scope);
+      const handed = await memory.conversationFolders(turnId, scope);
+      const { rows } = await client.query<{ kinds: string[] | null }>(
+        `SELECT (SELECT coalesce(array_agg(f.kind), '{}')
+           FROM memory_folders f WHERE f.id = ANY(t.memory_folder_ids)) AS kinds
+         FROM conversation_turns t
+         WHERE t.id = $1 AND t.memory_folder_ids IS NOT NULL`,
+        [turnId],
+      );
+      kept.push(rows[0]?.kinds);
+      return handed;
     };
     const on = await agentWithSession("read_write");
     await memory.harvest(await on.turn(), [put("a.md", "a note\n")]);
@@ -687,6 +698,7 @@ describe("an agent's memory folder in the database", () => {
     ]);
     const off = await agentWithSession("off");
     expect(await foldersOf(off.agentId)).toBeNull();
+    expect(kept).toEqual([["team"], [], []]);
     const { agentId } = await agentWithSession("read_write");
     const { scope } = await asked(agentId);
     expect(

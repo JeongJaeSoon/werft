@@ -5261,6 +5261,7 @@ describe.each(ENGINES)(
             await refreshed;
             return tasks.spawn(turnId);
           },
+          spawnWeb: (turnId) => tasks.spawnWeb(turnId),
           route: (turnId) => tasks.route(turnId),
         },
         limit: 10,
