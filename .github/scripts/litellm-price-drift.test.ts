@@ -358,6 +358,18 @@ describe("litellm-price-drift for the Claude table", () => {
     ]);
   });
 
+  test("a multiple LiteLLM leaves out is hidden only for a model KNOWN lists, and one it gives is compared", () => {
+    const data = claudeAgreeing();
+    delete multiplesOf(data, "claude-opus-5-5").fast;
+    delete multiplesOf(data, "claude-opus-5-6").fast;
+    expect(whereClaude(data)).toEqual([["claude-opus-5-5", "fast", false]]);
+    multiplesOf(data, "claude-opus-5-5").fast = 2;
+    multiplesOf(data, "claude-opus-5-6").fast = 1.5;
+    expect(whereClaude(data)).toEqual([["claude-opus-5-6", "fast", false]]);
+    multiplesOf(data, "claude-opus-5-6").fast = 6;
+    expect(whereClaude(data)).toEqual([["claude-opus-5-6", "fast", true]]);
+  });
+
   test("a web search fee that differs is reported", () => {
     const data = claudeAgreeing();
     claudeEntryOf(data, "claude-opus-5").search_context_cost_per_query = {
