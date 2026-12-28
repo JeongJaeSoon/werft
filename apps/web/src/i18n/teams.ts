@@ -139,8 +139,8 @@ export const teamsKo = {
     "이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
   "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
   "teams.directory.adminNote":
-    "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
-  "teams.directory.admins": "어드민: {names}",
+    "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
+  "teams.directory.admins": "오너: {names}",
   "teams.directory.manage": "관리에서 바꾸기",
   "teams.directory.settings": "팀 설정",
   "teams.directory.pick": "팀을 고르면 구성원과 맡은 에이전트가 보입니다.",
@@ -294,8 +294,9 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.agentsHidden":
     "The agents this team manages are visible only to its people, each agent's admins and the workspace's admins.",
   "teams.directory.agentsNone": "This team manages no agents.",
-  "teams.directory.adminNote": "Admins create teams and add or remove people.",
-  "teams.directory.admins": "Admins: {names}",
+  "teams.directory.adminNote":
+    "Owners create teams. Owners and a team's own managers add or remove its people.",
+  "teams.directory.admins": "Owners: {names}",
   "teams.directory.manage": "Change in admin",
   "teams.directory.settings": "Team settings",
   "teams.directory.pick":
@@ -453,8 +454,8 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当するエージェントは、そのチームの人、そのエージェントの管理者、ワークスペースの管理者にだけ表示されます。",
   "teams.directory.agentsNone": "担当エージェントはありません。",
   "teams.directory.adminNote":
-    "チームの作成や人の追加・削除は管理者が行います。",
-  "teams.directory.admins": "管理者: {names}",
+    "チームはオーナーが作成します。人の追加・削除は、オーナーとそのチームのチーム管理者が行います。",
+  "teams.directory.admins": "オーナー: {names}",
   "teams.directory.manage": "管理で変更",
   "teams.directory.settings": "チームの設定",
   "teams.directory.pick":

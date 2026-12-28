@@ -255,7 +255,9 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await waitFor(() =>
       expect(within(mcp).queryAllByRole("switch")).toHaveLength(0),
     );
-    await waitFor(() => expect(mcp.textContent).toMatch(/권한/));
+    await waitFor(() =>
+      expect(mcp.textContent).toMatch(/에이전트 관리자와 오너만/),
+    );
   });
 });
 

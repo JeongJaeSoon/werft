@@ -349,22 +349,43 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
+  // What the server says decides, not the role in the team: the people of the
+  // team that holds agents nobody took read them, and its managers manage.
   for (const role of ["manager", "member"] as const) {
-    test(`담당 팀 구성원은 역할(${role})과 상관없이 같은 화면에서 설정을 고칠 수 있다`, async () => {
-      const server = await managedServer();
-      renderAt(`${DETAIL}?tab=card`, {
-        ...meAs(memberMe()),
-        ...server.routes,
-        "GET /v1/my-teams": () => myTeams(role),
+    for (const manages of [true, false]) {
+      test(`담당 팀이 정해지지 않은 에이전트를 그 팀의 ${role}가 열면, 서버가 관리할 수 ${manages ? "있다고 할 때 관리 화면이다" : "없다고 할 때 읽기 화면이고 실패 글이 없다"}`, async () => {
+        const server = await managedServer();
+        const detail = server.detail();
+        const { api } = renderAt(`${DETAIL}?tab=card`, {
+          ...meAs(memberMe()),
+          ...server.routes,
+          [`GET /v1/agents/${AGENT_ID}`]: () =>
+            json(200, {
+              ...detail,
+              agent: {
+                ...detail.agent,
+                managing_team_name: "Unassigned agents",
+                audience_limited: false,
+              },
+              ...(manages ? {} : { actions: [] }),
+            }),
+          [`GET /v1/agents/${AGENT_ID}/skills`]: () => json(200, { items: [] }),
+          "GET /v1/my-teams": () => myTeams(role),
+        });
+        const rename = { name: "이름 변경", hidden: true };
+        if (manages) {
+          expect(await screen.findByRole("button", rename)).toBeDefined();
+          expect(screen.queryByText(/보기만 할 수/)).toBeNull();
+          return;
+        }
+        expect(
+          await screen.findByText(/^보기만 할 수 있습니다\./),
+        ).toBeDefined();
+        expect(screen.queryAllByRole("button", rename)).toHaveLength(0);
+        expect(screen.queryAllByRole("alert")).toHaveLength(0);
+        expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
       });
-      expect(
-        await screen.findByRole("button", {
-          name: "이름 변경",
-          hidden: true,
-        }),
-      ).toBeDefined();
-      expect(screen.queryByText(/보기만 할 수/)).toBeNull();
-    });
+    }
   }
 
   test("개인 관리자는 내 팀 목록을 못 읽어도 설정을 고칠 수 있다", async () => {
@@ -430,7 +451,7 @@ describe("새 에이전트의 담당 팀", () => {
     });
     expect(
       await screen.findByText(
-        "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.",
+        "속한 팀이 없어 에이전트를 만들 수 없습니다. 오너나 팀 관리자에게 팀에 넣어 달라고 요청하세요.",
       ),
     ).toBeDefined();
     expect(screen.queryByLabelText("이름")).toBeNull();

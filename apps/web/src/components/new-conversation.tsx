@@ -56,6 +56,7 @@ import {
 } from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
 import { reasonCode } from "./refusal.ts";
+import { audienceLine } from "./session-audience.ts";
 
 const emergencyStopped = (agent: AgentListItem) =>
   listedAgentState(agent) === "emergencyStopped";
@@ -74,17 +75,6 @@ export function startShareScope(
   saved: string | undefined,
 ): NewSessionShareScope {
   return saved === "private" || saved === "workspace" ? saved : "workspace";
-}
-
-/** The line that says who will see it, for the scope actually sent. */
-export function shareLineKey(
-  scope: NewSessionShareScope,
-  audienceLimited: boolean,
-) {
-  if (scope === "private") return "agent.newSession.share.privateHint";
-  return audienceLimited
-    ? "agent.newSession.share.teamHint"
-    : "agent.newSession.share.workspaceHint";
 }
 
 type CreateBody = {
@@ -391,7 +381,7 @@ export function NewConversation({
             </FieldError>
           </Field>
           <Text variant="sub" data-share-scope={shareScope}>
-            {t(shareLineKey(shareScope, agent?.audience_limited === true))}
+            {audienceLine(t, locale, shareScope, agent)}
           </Text>
           {missing === "agent" ? (
             <FormError>{t("shell.start.needAgent")}</FormError>

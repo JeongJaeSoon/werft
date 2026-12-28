@@ -296,6 +296,7 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "achievement.review",
   "usage.installation_read",
   "usage.people_read",
+  "usage.agent_read",
 ];
 /** What the server's role table gives each role on its workspace; the admin
  * is also its primary owner. */

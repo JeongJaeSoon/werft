@@ -46,6 +46,10 @@ import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import {
+  CreatePasswordDialog,
+  usePasswordCreated,
+} from "./password-create.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
@@ -118,7 +122,9 @@ export function PasswordLoginSettings() {
   const role = useRole();
   const withheld = useWithheldReason("login_method.manage");
   const read = useQuery(loginSettingsQuery(client));
-  const [editing, setEditing] = useState<Editing>(null);
+  // Back from making the password that closing asks for, it goes on closing.
+  const { came: created, forget: forgetCreated } = usePasswordCreated();
+  const [editing, setEditing] = useState<Editing>(created ? "close" : null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   // Closing and opening are apart: "Open" in the row above, "Close" in the
@@ -142,6 +148,7 @@ export function PasswordLoginSettings() {
     mutationFn: (body) => unwrap(client.PATCH("/v1/login-settings", { body })),
     onSuccess: (answer, body) => {
       setEditing(null);
+      forgetCreated();
       const closed = body.password_login === "emergency_only";
       focusTo.current = closed ? "open" : "close";
       setOutcome({
@@ -161,7 +168,8 @@ export function PasswordLoginSettings() {
 
   const open = (next: Editing) => {
     setDialogError(null);
-    if (next !== null) setOutcome(null);
+    if (next === null) forgetCreated();
+    else setOutcome(null);
     setEditing(next);
   };
 
@@ -178,9 +186,7 @@ export function PasswordLoginSettings() {
   const closeReason =
     settings.enabled_providers === 0
       ? t("loginProviders.access.reason.noProvider")
-      : ready
-        ? undefined
-        : t("loginProviders.access.reason.unready");
+      : undefined;
   const failure = dialogError ? (
     <Alert variant="red" role="alert">
       <AlertDescription>{dialogError}</AlertDescription>
@@ -241,8 +247,18 @@ export function PasswordLoginSettings() {
           onAction={() => open("close")}
         />
       </DangerZone>
+      <CreatePasswordDialog
+        open={editing === "close" && !ready}
+        onClose={() => open(null)}
+        opener={closeRef.current}
+        place="login-settings"
+        title={t("loginProviders.access.closeTitle")}
+        description={t("loginProviders.access.createFirst")}
+        refused={created?.refused}
+        onRefused={() => void read.refetch()}
+      />
       <ConfirmDialog
-        open={editing === "close"}
+        open={editing === "close" && ready}
         onOpenChange={(next) => open(next ? "close" : null)}
         title={t("loginProviders.access.closeTitle")}
         consequence={t("loginProviders.access.closeConsequence")}
@@ -252,7 +268,14 @@ export function PasswordLoginSettings() {
         busy={change.isPending}
         onConfirm={() => change.mutate({ password_login: "emergency_only" })}
       >
-        {failure}
+        {failure ??
+          (created && !created.refused ? (
+            <Alert role="status">
+              <AlertDescription>
+                {t("loginMethods.create.done")}
+              </AlertDescription>
+            </Alert>
+          ) : null)}
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "open"}

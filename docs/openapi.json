@@ -18836,6 +18836,13 @@
             "type": "boolean",
             "description": "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name."
           },
+          "audience_teams": {
+            "description": "While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, and from a server older than the field.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "audience": {
             "description": "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.",
             "type": "string",
@@ -51354,6 +51361,13 @@
                 "audience_limited": {
                   "type": "boolean"
                 },
+                "audience_teams": {
+                  "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -54179,6 +54193,13 @@
               "audience_limited": {
                 "type": "boolean"
               },
+              "audience_teams": {
+                "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -56043,6 +56064,13 @@
               },
               "audience_limited": {
                 "type": "boolean"
+              },
+              "audience_teams": {
+                "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "status": {
                 "type": "string",
@@ -60486,6 +60514,13 @@
               "audience_limited": {
                 "type": "boolean"
               },
+              "audience_teams": {
+                "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -61651,6 +61686,13 @@
                 "audience_limited": {
                   "type": "boolean"
                 },
+                "audience_teams": {
+                  "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -62075,6 +62117,13 @@
                     "audience_limited": {
                       "type": "boolean"
                     },
+                    "audience_teams": {
+                      "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -62436,6 +62485,13 @@
               },
               "audience_limited": {
                 "type": "boolean"
+              },
+              "audience_teams": {
+                "description": "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "status": {
                 "type": "string",

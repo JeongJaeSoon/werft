@@ -60,7 +60,9 @@ describe("the team page's head", () => {
       ),
     ).toBeDefined();
     expect(
-      screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다."),
+      screen.getByText(
+        "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
+      ),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
   });
@@ -79,7 +81,7 @@ describe("the team page's head", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": mine,
     });
-    expect(await screen.findByText(/어드민: Ada, 이름 없음/)).toBeDefined();
+    expect(await screen.findByText(/오너: Ada, 이름 없음/)).toBeDefined();
     member.container.remove();
 
     renderAt("/teams", {
@@ -87,7 +89,7 @@ describe("the team page's head", () => {
       "GET /v1/my-teams": mine,
     });
     await screen.findByRole("link", { name: "관리에서 바꾸기" });
-    expect(screen.queryByText(/어드민: Ada/)).toBeNull();
+    expect(screen.queryByText(/오너: Ada/)).toBeNull();
   });
 
   test("whoever manages teams gets one outlined button to the admin side, and no note", async () => {
@@ -97,7 +99,7 @@ describe("the team page's head", () => {
     expect(link.dataset.variant).toBe("outline");
     expect(
       screen.queryByText(
-        "팀을 만들거나 사람을 넣고 빼는 일은 어드민이 합니다.",
+        "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
       ),
     ).toBeNull();
   });
@@ -163,6 +165,7 @@ describe("the team page", () => {
   const DETAILS: Record<string, unknown> = {
     [platform.id]: {
       ...platform,
+      actions: ["team.channel.manage"],
       // By name from the server, so a member can come before a lead.
       members: [
         full(OTHER, "이서준", "member"),

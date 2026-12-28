@@ -555,7 +555,8 @@ describe("menu search: a server that answers as the real one", () => {
     await waitFor(() =>
       expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
     );
-    await waitFor(() => expect(read.assigned).toBe(1));
+    // An owner manages every agent: there is no list of some to read.
+    expect(read.assigned).toBe(0);
   });
 
   test("words typed after others were answered list no agent of the older words: a screen's name and Enter open the screen", async () => {

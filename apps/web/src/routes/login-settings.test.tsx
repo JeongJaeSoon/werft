@@ -195,12 +195,15 @@ describe("비밀번호 로그인 설정", () => {
   });
 
   test("켰는데 끄기가 이유로 막혀 있으면 그 이유로 가고, 나중에 끄기가 풀려도 키보드를 끌어오지 않는다", async () => {
-    let answer = read({ password_login: "emergency_only", ...UNREADY });
+    let answer = read({
+      password_login: "emergency_only",
+      enabled_providers: 0,
+    });
     renderAt(LIST_PAGE, {
       ...routes(answer),
       [`GET ${API}`]: () => json(200, answer),
       [`PATCH ${API}`]: async (request) => {
-        answer = read({ ...(await request.json()), ...UNREADY });
+        answer = read({ ...(await request.json()), enabled_providers: 0 });
         return json(200, { settings: answer.settings, sessions_revoked: 0 });
       },
     });
@@ -218,13 +221,13 @@ describe("비밀번호 로그인 설정", () => {
     await closedDialog();
     await waitFor(async () =>
       expect(withheld(await closeButton())).toBe(
-        "프라이머리 오너에게 비밀번호가 없어 끌 수 없습니다.",
+        "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
       ),
     );
     const reason = (await closeButton()).closest("[data-slot=disabled-reason]");
     await waitFor(() => expect(document.activeElement === reason).toBe(true));
     // The keyboard falls to the page, and a later read lifts the reason
-    // (they made a password elsewhere): it is not pulled to 끄기.
+    // (a sign-in service was turned on elsewhere): it is not pulled to 끄기.
     (document.activeElement as HTMLElement).blur();
     answer = read();
     focusManager.setFocused(false);
@@ -272,22 +275,69 @@ describe("비밀번호 로그인 설정", () => {
     expect(document.activeElement === elsewhere).toBe(true);
   });
 
-  const refusedAhead: Array<[string, LoginSettingsResponse, string]> = [
-    [
-      "켜진 로그인 서비스가 없으면",
-      read({ enabled_providers: 0 }),
+  test("켜진 로그인 서비스가 없으면 끄기를 누르기 전에 이유와 함께 막는다", async () => {
+    renderAt(LIST_PAGE, routes(read({ enabled_providers: 0 })));
+    expect(withheld(await closeButton())).toBe(
       "켜진 로그인 서비스가 없어 끌 수 없습니다. 로그인 서비스를 먼저 켜세요.",
-    ],
+    );
+  });
+
+  test("프라이머리 오너에게 비밀번호가 없으면 끄는 창에서 먼저 만들고, 만들지 않으면 끄지 못한다", async () => {
+    const address = "https://idp.test/authorize?state=s-new";
+    const { api, left } = renderAt(LIST_PAGE, {
+      ...routes(read(UNREADY)),
+      "POST /v1/auth/me/reauth/start": () =>
+        json(200, { authorization_url: address }),
+    });
+    const user = await setupUser();
+    await user.click(await closeButton());
+    const dialog = await screen.findByRole("dialog", {
+      name: "비밀번호 로그인을 끌까요?",
+    });
+    expect(within(dialog).queryByRole("button", { name: "끄기" })).toBeNull();
+    const chosen = crypto.randomUUID();
+    await user.type(within(dialog).getByLabelText("새 비밀번호"), chosen);
+    await user.click(
+      within(dialog).getByRole("button", { name: "다시 로그인하고 만들기" }),
+    );
+    await waitFor(() => expect(left).toEqual([address]));
+    expect(sessionStorage.getItem("ap.passwordCreate")).toBe(
+      "login-settings s-new",
+    );
+    expect(
+      api.calls
+        .filter((call) => call.method !== "GET")
+        .map((call) => call.body),
+    ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
+  });
+
+  for (const [when, settings, action, said] of [
+    ["만들었으면 끄기가", read(), "끄기", "비밀번호를 만들었습니다."],
     [
-      "프라이머리 오너에게 비밀번호가 없으면",
+      "만들지 못했으면 까닭과 만들기가",
       read(UNREADY),
-      "프라이머리 오너에게 비밀번호가 없어 끌 수 없습니다.",
+      "다시 로그인하고 만들기",
+      "로그인 서비스에서 로그인을 마치지 않아 비밀번호를 만들지 않았습니다.",
     ],
-  ];
-  for (const [when, answer, reason] of refusedAhead) {
-    test(`${when} 끄기를 누르기 전에 이유와 함께 막는다`, async () => {
-      renderAt(LIST_PAGE, routes(answer));
-      expect(withheld(await closeButton())).toBe(reason);
+  ] as const) {
+    test(`비밀번호를 만들러 갔다 돌아와 ${when} 같은 창에 있다`, async () => {
+      const { history } = renderAt("/", routes(settings));
+      history.push(LIST_PAGE, {
+        passwordCreated:
+          action === "끄기" ? {} : { refused: "loginMethods.create.cancelled" },
+      });
+      const dialog = await screen.findByRole("dialog", {
+        name: "비밀번호 로그인을 끌까요?",
+      });
+      expect(
+        within(dialog).getByRole("button", { name: action }),
+      ).toBeDefined();
+      expect(dialog.textContent).toContain(said);
+      const user = await setupUser();
+      await user.click(within(dialog).getByRole("button", { name: "취소" }));
+      await waitFor(() =>
+        expect(history.location.state).not.toHaveProperty("passwordCreated"),
+      );
     });
   }
 
@@ -325,7 +375,7 @@ describe("비밀번호 로그인 설정", () => {
     ).toBeDefined();
   });
 
-  test("서버가 거절하면 까닭을 창에서 말하고, 다시 읽어 끄기를 막는다", async () => {
+  test("서버가 비밀번호가 없다고 거절하면 다시 읽어 같은 창에서 만들게 한다", async () => {
     // The password the page read of is gone by the time of the close.
     let answer = read();
     const { api } = renderAt(LIST_PAGE, {
@@ -342,9 +392,7 @@ describe("비밀번호 로그인 설정", () => {
     await user.click(await closeButton());
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "프라이머리 오너에게 비밀번호가 없어 끌 수 없습니다.",
-    );
+    expect(await screen.findByLabelText("새 비밀번호")).toBeDefined();
     await waitFor(() =>
       expect(
         api.calls.filter((call) => call.method === "GET" && call.path === API)

@@ -37,10 +37,10 @@ export const agentAdminsKo = {
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 구성원과 팀이 모두 이미 관리자입니다.",
   "agentAdmins.added": "관리자로 추가했습니다: {name}",
   "agentAdmins.removed": "관리자에서 뺐습니다: {name}",
-  "agentAdmins.mine.title": "내가 관리하는 에이전트",
+  "agentAdmins.mine.title": "내가 맡은 에이전트",
   "agentAdmins.mine.intro":
-    "직접 또는 팀을 통해 관리자로 지정된 에이전트입니다. 열어서 카드와 관리자를 관리합니다.",
-  "agentAdmins.mine.empty": "아직 관리자로 지정된 에이전트가 없습니다.",
+    "내가 관리하거나 내 팀이 담당하는 에이전트입니다. 할 수 있는 일은 열어 보면 보입니다.",
+  "agentAdmins.mine.empty": "아직 맡은 에이전트가 없습니다.",
   "agentAdmins.mine.truncated": "처음 {count}개만 보입니다.",
 
   "managingTeam.title": "담당 팀",
@@ -125,10 +125,10 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "There is no one left to add. Every active member and team is already an admin.",
   "agentAdmins.added": "Added {name} as an admin.",
   "agentAdmins.removed": "{name} is no longer an admin.",
-  "agentAdmins.mine.title": "Agents I manage",
+  "agentAdmins.mine.title": "Agents I look after",
   "agentAdmins.mine.intro":
-    "You were named their admin directly or through a team. Open one to manage its card and admins.",
-  "agentAdmins.mine.empty": "You are not named an admin of any agent yet.",
+    "Agents you manage or your team is responsible for. Open one to see what you can do there.",
+  "agentAdmins.mine.empty": "You do not look after any agent yet.",
   "agentAdmins.mine.truncated": "Showing the first {count}.",
 
   "managingTeam.title": "Responsible team",
@@ -213,11 +213,10 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "追加できる人やチームがいません。有効なメンバーとチームはすべて管理者です。",
   "agentAdmins.added": "{name}を管理者に追加しました。",
   "agentAdmins.removed": "{name}を管理者から外しました。",
-  "agentAdmins.mine.title": "管理しているエージェント",
+  "agentAdmins.mine.title": "担当しているエージェント",
   "agentAdmins.mine.intro":
-    "直接、またはチームを通じて管理者に指定されたエージェントです。開くとカードと管理者を管理できます。",
-  "agentAdmins.mine.empty":
-    "管理者に指定されているエージェントはまだありません。",
+    "自分が管理している、または自分のチームが担当しているエージェントです。開くとできることが表示されます。",
+  "agentAdmins.mine.empty": "担当しているエージェントはまだありません。",
   "agentAdmins.mine.truncated": "最初の {count}件を表示しています。",
   "managingTeam.title": "担当チーム",
   "managingTeam.andUsers": "担当チームと使える人",

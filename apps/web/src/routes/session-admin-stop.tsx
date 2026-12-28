@@ -197,7 +197,7 @@ function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
   return (
     <NewSessionButton
       start={useNewSessionStart(detail)}
-      audienceLimited={detail.agent.audience_limited}
+      audience={detail.agent}
       inBand={true}
     />
   );

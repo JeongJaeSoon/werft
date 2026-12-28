@@ -99,7 +99,7 @@ import { newCharacter, redrawCharacter } from "./agent-character.ts";
 import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
-  audienceLimited,
+  audienceTeams,
   emergencyStopperName,
   managingTeamName,
 } from "./agent-row.ts";
@@ -282,7 +282,7 @@ async function detailOf(
     .select({
       agent: agents,
       teamName: managingTeamName,
-      audienceLimited,
+      audienceTeams,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
       ownerless: withoutManager(db),
@@ -310,7 +310,7 @@ async function detailOf(
       agent,
       row.teamName,
       row.ownerless,
-      row.audienceLimited,
+      row.audienceTeams,
       row.stopperName,
       row.awaitingBudget,
     ),
@@ -503,7 +503,7 @@ export function createPostgresAgentStore(
         .select({
           agent: agents,
           teamName: managingTeamName,
-          audienceLimited,
+          audienceTeams,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
           ownerless: withoutManager(db),
@@ -564,7 +564,7 @@ export function createPostgresAgentStore(
             row.agent,
             row.teamName,
             row.ownerless,
-            row.audienceLimited,
+            row.audienceTeams,
             row.stopperName,
             row.awaitingBudget,
           ),
@@ -591,7 +591,7 @@ export function createPostgresAgentStore(
         .select({
           agent: agents,
           teamName: managingTeamName,
-          audienceLimited,
+          audienceTeams,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
           ownerless: withoutManager(db),
@@ -620,7 +620,7 @@ export function createPostgresAgentStore(
           row.agent,
           row.teamName,
           row.ownerless,
-          row.audienceLimited,
+          row.audienceTeams,
           row.stopperName,
           row.awaitingBudget,
         ),

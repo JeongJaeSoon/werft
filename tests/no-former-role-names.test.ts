@@ -24,14 +24,7 @@ const ALLOWED_SQL: Record<string, string> = {
 
 /** Migrations that name a former role: the ones before it left, and its end. */
 const ALLOWED_MIGRATIONS = [
-  /^0142_agent_admins\.sql$/,
-  /^0219_github_app_connections\.sql$/,
-  /^0223_managing_team\.sql$/,
-  /^0230_pin_by_claim\.sql$/,
-  /^0417_merge_owner_into_admin\.sql$/,
-  /^0524_operator_rate_priced_by\.sql$/,
-  /^0538_execution_revoked_by\.sql$/,
-  /^0671_workspace_primary_owner\.sql$/,
+  /^\d{14}_baseline\.sql$/,
   /^\d{14}_workspace_owner_team_manager\.sql$/,
 ];
 

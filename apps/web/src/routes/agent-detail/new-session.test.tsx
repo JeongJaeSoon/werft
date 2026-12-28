@@ -786,7 +786,7 @@ describe("이 에이전트로 새 세션", () => {
     const keys = Object.keys(agentsKo).filter((key) =>
       key.startsWith("agent.newSession."),
     ) as (keyof typeof agentsKo)[];
-    expect(keys).toHaveLength(19);
+    expect(keys).toHaveLength(20);
     for (const key of keys) {
       expect(agentsEn[key]?.trim()).toBeTruthy();
       expect(agentsJa[key]?.trim()).toBeTruthy();
@@ -823,7 +823,6 @@ describe("새 세션의 누가 보나", () => {
   const keptHint = (
     key:
       | "agent.newSession.share.privateHint"
-      | "agent.newSession.share.teamHint"
       | "agent.newSession.share.workspaceHint",
   ) => `${agentsKo[key]} ${agentsKo["agent.newSession.share.kept"]}`;
   const posted = (api: { calls: readonly Recorded[] }) =>
@@ -914,7 +913,7 @@ describe("새 세션의 누가 보나", () => {
     await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
   });
 
-  test("관리 팀이 있는 에이전트에서 팀이 보기는 그 팀 사람이 본다고 안내하고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
+  test("관리 팀이 있는 에이전트에서 팀이 보기는 추가한 팀까지 볼 팀을 모두 적고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
     const server = await published();
     const detail = server.detail();
     renderAt(DETAIL, {
@@ -923,11 +922,17 @@ describe("새 세션의 누가 보나", () => {
       [`GET ${PATH}`]: () =>
         json(200, {
           ...detail,
-          agent: { ...detail.agent, audience_limited: true },
+          agent: {
+            ...detail.agent,
+            audience_limited: true,
+            audience_teams: ["정산 팀", "법무 팀"],
+          },
         }),
     });
     const { user, dialog } = await openDialog();
-    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
+    expect(hintOf(dialog)).toStartWith(
+      "이 팀의 사람들이 봅니다: 정산 팀 및 법무 팀. 이 에이전트의 관리자와 오너도 봅니다.",
+    );
     await user.click(radio(dialog, ONLY_ME));
     expect(checked(dialog)).toEqual(["private"]);
     expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));

@@ -884,7 +884,7 @@ describe("ApprovalInbox", () => {
 
   for (const [relations, reason] of [
     [["assigned", "shared"], "Shared with you"],
-    [["assigned"], "An agent you manage"],
+    [["assigned"], "An agent you look after"],
   ] as const) {
     test(`요약 줄의 내게 온 이유: ${relations.join("+")} → ${reason}`, async () => {
       const view = renderInbox({

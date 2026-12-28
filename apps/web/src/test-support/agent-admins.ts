@@ -15,6 +15,9 @@ export const MANAGER_ACTIONS = [
   "binding.manage",
   "routine.manage",
   "routine.pause",
+  "api_key.manage",
+  "achievement.review",
+  "usage.agent_read",
 ] as const satisfies AgentDetail["actions"];
 
 /** The agents the viewer manages, as the server answers them. */

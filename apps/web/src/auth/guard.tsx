@@ -1,14 +1,13 @@
 import { type ApiError, isApiError } from "@werft-ai/client";
-import {
-  type AuthMeResponse,
-  type AuthorizationAction,
-  type ListMembersResponse,
-  type MemberActions,
-  type MemberRow,
-  type MemberVerdict,
-  type SessionScope,
-  TEAM_HAS_ASSIGNMENT,
-  type WorkspaceRole,
+import type {
+  AuthMeResponse,
+  AuthorizationAction,
+  ListMembersResponse,
+  MemberActions,
+  MemberRow,
+  MemberVerdict,
+  SessionScope,
+  WorkspaceRole,
 } from "@werft-ai/contracts";
 import { useMe as useMeQuery } from "@werft-ai/react";
 import {
@@ -230,7 +229,7 @@ export function refusalText(
   role: string | undefined,
 ): string {
   if (isRestricted(error)) return t("guard.restricted");
-  if (reasonCode(error) === TEAM_HAS_ASSIGNMENT)
+  if (reasonCode(error) === "team_has_assignment")
     return t("teams.hasAssignment");
   if (error.code === "FORBIDDEN") return permissionReason(t, permission, role);
   return t(errorKey(error.code));

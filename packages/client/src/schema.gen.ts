@@ -14513,6 +14513,8 @@ export interface components {
             updated_at: string | null;
             /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name. */
             audience_limited: boolean;
+            /** @description While `audience_limited` holds, the names of the teams whose people `workspace` reaches: the team that managed the agent when the session was last shared with it and, while it still does, the teams added to the agent. Absent otherwise, and from a server older than the field. */
+            audience_teams?: string[];
             /**
              * @description Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.
              * @enum {string}
@@ -20686,6 +20688,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /**
                  * @description The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.
                  * @enum {string}
@@ -21262,6 +21266,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -21605,6 +21611,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -22412,6 +22420,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -22629,6 +22639,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -22700,6 +22712,8 @@ export interface components {
                     managing_team_id: string;
                     managing_team_name: string;
                     audience_limited?: boolean;
+                    /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                    audience_teams?: string[];
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
                     /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -22772,6 +22786,8 @@ export interface components {
                 managing_team_id: string;
                 managing_team_name: string;
                 audience_limited?: boolean;
+                /** @description While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field. */
+                audience_teams?: string[];
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */

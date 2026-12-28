@@ -52,10 +52,7 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import {
-  ADMINISTERED_LIST_LIMIT,
-  AdministeredAgents,
-} from "../components/agent-admins.tsx";
+import { AdministeredAgents } from "../components/agent-admins.tsx";
 import {
   AgentLastChange,
   AgentModel,
@@ -72,6 +69,7 @@ import {
   listedAgentState,
   published,
 } from "../components/agent-state.tsx";
+import { ADMINISTERED_LIST_LIMIT } from "../components/assigned-agents.ts";
 import {
   CursorListFailure,
   isPaged,
@@ -229,7 +227,6 @@ function AgentList({
   const [from, goTo] = useListFrom();
   const { t } = useI18n();
   const { client } = useWerft();
-  const role = useRole();
   const [chosen, setScope] = useState<"all" | "assigned" | "without_manager">(
     "all",
   );
@@ -318,11 +315,12 @@ function AgentList({
     toFirstPage();
   };
   // Workspace managers are the ones who name a successor.
-  const manager = role === "owner";
   const canAssign = useHasPermission("agent.without_manager.assign");
   return (
     <div className="flex flex-col gap-4">
-      {manager && counts.without_manager > 0 && scope !== "without_manager" ? (
+      {canAssign &&
+      counts.without_manager > 0 &&
+      scope !== "without_manager" ? (
         <Alert variant="amber" className="border-0">
           <AlertTitle>
             {t("agents.ownerless.alert", { count: counts.without_manager })}

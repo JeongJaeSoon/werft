@@ -255,7 +255,7 @@ test("a session that cannot be saved says what comes of it, and not that anythin
   expect(text).not.toContain("확인하지 못했어요");
 });
 
-test.each(["requester", "agent_admin", "workspace_admin"])(
+test.each(["requester", "agent_manager", "owner"])(
   "told as %s, one who cannot see a session that cannot be saved is asked nothing of it",
   async (asked_as) => {
     endingAt({

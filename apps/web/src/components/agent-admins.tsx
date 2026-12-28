@@ -51,6 +51,7 @@ import {
 import { useI18n } from "../i18n/i18n.tsx";
 import { useAgentAction } from "./agent-access.tsx";
 import { MemberPhoto } from "./agent-avatar.tsx";
+import { ADMINISTERED_LIST_LIMIT } from "./assigned-agents.ts";
 import { LoadFailure } from "./load-failure.tsx";
 import type { Outcome } from "./outcome.tsx";
 import { usePeople } from "./people-picker.ts";
@@ -62,9 +63,6 @@ import type { Notify } from "./toast.tsx";
 
 // Lines that wrap on a narrow screen sit a line gap apart, not RowListItem's 8px.
 const ADMIN_ROW = "gap-y-[var(--werft-row-line-gap)]";
-
-/** contracts TEAM_LIST_LIMIT: a list this long may have left agents out. */
-export const ADMINISTERED_LIST_LIMIT = 200;
 
 type AdminKind = "users" | "teams";
 
@@ -519,8 +517,8 @@ function AdminList({
 }
 
 /**
- * The agents the viewer was named admin of. Admins hold the right
- * on every agent, so a list of some would mislead them and they get nothing.
+ * The agents the viewer manages or whose managing team they are in. Owners
+ * manage every agent, so a list of some would mislead them: they get nothing.
  */
 export function AdministeredAgents() {
   const { t } = useI18n();

@@ -1,5 +1,6 @@
 import type { AgentUsageSpan } from "@werft-ai/platform";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { insideTeamNames } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -50,6 +51,12 @@ export const partOf = (total: SQL, sum: SQL, first: SQL): SQL =>
 // `where` may read the period `tp` and its team `tt`.
 const teamAt = (at: SQL, where: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, at)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND ${where})`;
+
+/** The names of the teams the session was opened to; null without an agent. */
+export const openedToTeamNames = () =>
+  sql<
+    string[] | null
+  >`(SELECT CASE WHEN tp.ended_at = 'infinity' THEN ${insideTeamNames(sql`tp.agent_id`, sql`tp.team_id`)} ELSE jsonb_build_array(tt.name) END FROM ${agentReleases} tr JOIN ${agentTeamPeriods} tp ON ${periodAt(sql`tr.agent_id`, openedToTeamAt)} JOIN ${memberTeams} tt ON tt.id = tp.team_id WHERE tr.id = sessions.agent_release_id AND tt.archived_at IS NULL)`;
 
 /**
  * The team the session was opened to is not deleted. Every workspace admin is

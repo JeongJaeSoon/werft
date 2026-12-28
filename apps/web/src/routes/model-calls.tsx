@@ -17,7 +17,7 @@ import type {
   ModelCallSummaryResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
-import { assignedAgentsQuery, scopedKey } from "@werft-ai/core";
+import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   barsOf,
@@ -64,6 +64,7 @@ import {
 import { Download, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { useFiguresDetailed } from "../components/figures-detailed.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -280,11 +281,7 @@ export function OperationsModelCallsScreen() {
   const { m, locale } = useCallsMessages();
   const navigate = useNavigate();
   const admin = useHasPermission(INSTALLATION_READ);
-  const administered = useQuery({
-    ...assignedAgentsQuery(useWerft().client),
-    enabled: !admin,
-  });
-  const manages = (administered.data?.items.length ?? 0) > 0;
+  const { any: manages } = useAgentsAllowing("usage.agent_read");
   // The router keeps the raw value of a key the validator left out.
   const search = modelCallsSearch(useSearch({ strict: false }));
   const scope = search.scope ?? (admin ? "installation" : "me");

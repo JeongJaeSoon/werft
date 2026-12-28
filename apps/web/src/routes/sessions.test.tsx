@@ -1628,7 +1628,7 @@ describe("sessions list", () => {
           : json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
-    await pickRelation(user, "관리하는 에이전트");
+    await pickRelation(user, "맡은 에이전트");
     await waitFor(() => expect(answer).toBeDefined());
     const kept = screen.getByRole("link", { name: opener(OTHER_ID) });
     expect(kept.closest("[aria-busy=true]")).not.toBeNull();
@@ -1762,7 +1762,7 @@ describe("sessions list", () => {
       "볼 수 있는 모든 것",
       "내가 시작한 것",
       "공유받음",
-      "관리하는 에이전트",
+      "맡은 에이전트",
     ]);
 
     await pickRelation(user, "공유받음");

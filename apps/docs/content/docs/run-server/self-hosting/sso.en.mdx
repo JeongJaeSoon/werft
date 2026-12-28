@@ -141,7 +141,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
-- Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
+- Unlinking your password deletes it. An account without a password makes one with **Create** on the same screen: enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -161,14 +161,14 @@ To require everyone to use an OIDC provider, open **Settings > Organization > Lo
 
 Nobody is chosen for the emergency login: it always goes with the primary owner, and moves when that role is transferred. While password sign-in is closed, the primary owner's password cannot be unlinked (`409`, `emergency_login`).
 
-Closing password sign-in requires both conditions below (otherwise the button is disabled and shows the reason).
+Closing password sign-in requires both conditions below (with no provider enabled, the button is disabled and shows the reason).
 
 | Condition | `details.reason_code` when unmet |
 | --- | --- |
 | At least one provider is enabled | `no_provider` |
 | The primary owner has a password | `no_password` |
 
-A primary owner who signs in only with SSO and has no password makes one before closing, with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애). Closing immediately ends all password sessions except the primary owner's.
+A primary owner who signs in only with SSO and has no password makes one first, in the window that **Turn off** opens: they sign in again at their provider, come back to the same window and go on. Without a password it does not close. If the provider gives no [proof of a fresh sign-in](/run-server/self-hosting/reference/sso-providers#reauth), use `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애). Closing immediately ends all password sessions except the primary owner's.
 
 To transfer the primary owner role while password sign-in is closed, the person receiving it must have a password too (otherwise `409`, `no_password`). The transfer ends the previous primary owner's password sessions, and they can no longer sign in with a password. Before transferring, connect an enabled provider in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too).
 

@@ -4,7 +4,7 @@ import { agentOverviewKo as agentsKo } from "../i18n/agent-overview.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent, workRoutes } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { shareLineKey, startShareScope } from "./new-conversation.tsx";
+import { startShareScope } from "./new-conversation.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -71,17 +71,6 @@ describe("who sees the session the dialog starts", () => {
     });
   }
 
-  for (const [scope, limited, key] of [
-    ["private", false, "agent.newSession.share.privateHint"],
-    ["private", true, "agent.newSession.share.privateHint"],
-    ["workspace", false, "agent.newSession.share.workspaceHint"],
-    ["workspace", true, "agent.newSession.share.teamHint"],
-  ] as const) {
-    test(`${scope}${limited ? ", team-limited agent" : ""} → ${key}`, () => {
-      expect(shareLineKey(scope, limited)).toBe(key);
-    });
-  }
-
   test("nothing remembered: the line says the workspace and the request sends workspace", async () => {
     const agent = workAgent("결제 담당");
     const { posted, session, history } = start({ agents: [agent] });
@@ -111,6 +100,17 @@ describe("who sees the session the dialog starts", () => {
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect((posted()[0]?.body as { share_scope: string }).share_scope).toBe(
       "workspace",
+    );
+  });
+
+  test("teams added to the agent are named beside the one that manages it", async () => {
+    const agent = workAgent("결제 담당", { audienceLimited: true });
+    start({ agents: [{ ...agent, audience_teams: ["정산 팀", "법무 팀"] }] });
+    const { shareLine } = await openDialog();
+    await waitFor(() =>
+      expect(shareLine()?.textContent).toStartWith(
+        "이 팀의 사람들이 봅니다: 정산 팀 및 법무 팀. 이 에이전트의 관리자와 오너도 봅니다.",
+      ),
     );
   });
 

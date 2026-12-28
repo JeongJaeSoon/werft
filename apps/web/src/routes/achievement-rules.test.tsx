@@ -1423,13 +1423,13 @@ describe("성과 규칙", () => {
   for (const [who, principal, reason] of [
     ["member", () => memberMe(), "구성원"],
   ] as const) {
-    test(`${who}에게 '판정 모델 설정'은 설치 설정 권한이 없다는 이유와 함께 막힌다`, async () => {
+    test(`${who}에게 '판정 모델 설정'은 오너만 할 수 있다는 이유와 함께 막힌다`, async () => {
       const { api } = await opened({}, principal());
       const user = await setupUser();
       const setup = screen.getByRole("button", { name: "판정 모델 설정" });
       expect(setup.getAttribute("aria-disabled")).toBe("true");
       const text = reasonOf(setup);
-      expect(text).toContain("설치 설정 관리");
+      expect(text).toContain("오너만 할 수 있습니다");
       expect(text).toContain(reason);
       await user.click(setup);
       expect(screen.queryByRole("dialog") === null).toBe(true);

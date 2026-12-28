@@ -539,6 +539,23 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  test("담당 팀이 보기는 추가한 팀까지 볼 팀을 모두 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes({
+        share: shareOf({
+          audience_limited: true,
+          audience_teams: ["정산 팀", "법무 팀"],
+          audience: "managing_team",
+        }),
+      }),
+    );
+    const { dialog } = await openChange();
+    expect(hintOf(dialog)).toBe(
+      "이 팀의 사람들이 봅니다: 정산 팀 및 법무 팀. 이 에이전트의 관리자와 오너도 봅니다.",
+    );
+  });
+
   test("공개 채널 세션은 담당 팀이 보기 자리에 채널을 따름을 두고, 누가 보는지 말한다", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}?tab=info`,

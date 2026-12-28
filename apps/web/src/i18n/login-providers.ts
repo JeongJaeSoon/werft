@@ -248,6 +248,8 @@ export const loginProvidersKo = {
   "loginProviders.access.closeTitle": "비밀번호 로그인을 끌까요?",
   "loginProviders.access.closeConsequence":
     "프라이머리 오너인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
+  "loginProviders.access.createFirst":
+    "끄면 프라이머리 오너만 비밀번호로 들어올 수 있는데, 내 계정에 아직 비밀번호가 없습니다. 먼저 만드세요. 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어지고, 이 창으로 돌아와 끌 수 있습니다.",
   "loginProviders.access.openTitle": "비밀번호 로그인을 켤까요?",
   "loginProviders.access.openConsequence":
     "비밀번호가 있는 사람은 누구나 다시 비밀번호로 로그인할 수 있습니다.",
@@ -554,6 +556,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.closeTitle": "Turn off password login?",
   "loginProviders.access.closeConsequence":
     "Nobody but you, the primary owner, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
+  "loginProviders.access.createFirst":
+    "Once it is off, only the primary owner can sign in with a password, and your account has none yet. Create one first: sign in again with the sign-in service you are using now, and you come back to this window to turn it off.",
   "loginProviders.access.openTitle": "Turn on password login?",
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
@@ -867,6 +871,8 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.closeTitle": "パスワードログインをオフにしますか？",
   "loginProviders.access.closeConsequence":
     "プライマリーオーナーである自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
+  "loginProviders.access.createFirst":
+    "オフにすると、パスワードでログインできるのはプライマリーオーナーだけになりますが、あなたのアカウントにはまだパスワードがありません。先に作成してください。使用中のログインサービスで再ログインすると作成され、この画面に戻ってオフにできます。",
   "loginProviders.access.openTitle": "パスワードログインをオンにしますか？",
   "loginProviders.access.openConsequence":
     "パスワードを持つ人は、もう一度パスワードでログインできるようになります。",

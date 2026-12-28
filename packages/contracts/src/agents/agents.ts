@@ -136,6 +136,10 @@ export const agentSchema = z
      * had none. Absent from a server before the field.
      */
     audience_limited: z.boolean().optional(),
+    audience_teams: z.array(z.string()).optional().meta({
+      description:
+        "While `audience_limited` holds, the names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent otherwise, and from a server older than the field.",
+    }),
     status: agentStatusSchema,
     emergency_stop: z
       .object({

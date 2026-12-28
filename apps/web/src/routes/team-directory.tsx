@@ -78,7 +78,7 @@ export function teamDirectorySearch(
 
 /**
  * The work side's team page, read only and the same for every member. Changes
- * are made under 관리 › 구성원, so the managers get the one way there.
+ * are made under 관리 › 구성원, so whoever may make them gets the way there.
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
@@ -257,6 +257,12 @@ function TeamTable({
   );
 }
 
+/** What a person who may not manage every team may still change on one. */
+const TEAM_SETTINGS: ReadonlySet<string> = new Set([
+  "team.members.manage",
+  "team.channel.manage",
+]);
+
 const LINES = "m-0 grid list-none p-0";
 const LINE =
   "flex min-h-10 items-center gap-2 border-b text-control last:border-b-0";
@@ -270,7 +276,6 @@ function TeamDetail({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const managesTeams = useHasPermission("team.manage");
   const read = useQuery(teamQuery(client, row.id));
   const detail = read.data as GetTeamResponse | undefined;
   const principal = useMe()?.principal;
@@ -299,9 +304,9 @@ function TeamDetail({
             })}
           </Text>
         ) : null}
-        {/* Its people pick the team's managing channel there; whoever manages
-            teams has the page's own button. */}
-        {row.myRole && !managesTeams ? (
+        {/* Whoever manages every team has the page's own button. */}
+        {detail?.actions?.some((action) => TEAM_SETTINGS.has(action)) &&
+        !detail.actions.includes("team.manage") ? (
           <Button
             asChild
             variant="outline"

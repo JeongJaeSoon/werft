@@ -33,6 +33,10 @@ import {
 } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import type { ReauthReason } from "./owner-transfer.ts";
+import {
+  CreatePasswordDialog,
+  usePasswordCreated,
+} from "./password-create.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 // The hash of the links that open this section.
@@ -179,6 +183,8 @@ export function LoginMethods() {
   const secret = useRef<HTMLInputElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const { came: created, forget: forgetCreated } = usePasswordCreated();
+  const [creating, setCreating] = useState(false);
 
   // Back from the provider. Read from the history entry and not from a mark
   // taken once: on its way in from the callback this screen mounts twice.
@@ -205,10 +211,19 @@ export function LoginMethods() {
         ),
       });
   }, [refused, linkedName, unconfirmed, t]);
+  useEffect(() => {
+    if (!created) return;
+    setOutcome(
+      created.refused
+        ? { kind: "error", text: t(created.refused) }
+        : { kind: "notice", text: t("loginMethods.create.done") },
+    );
+  }, [created, t]);
   // The entry stops saying it with the first thing the person does here, so
   // Back or a reload after that does not bring it over newer news.
   const acted = () => {
     setOutcome(null);
+    forgetCreated();
     if (came)
       void navigate({
         to: ".",
@@ -381,6 +396,30 @@ export function LoginMethods() {
             />
           );
         })}
+        {byPassword ? null : (
+          <MethodRow
+            name={t("loginMethods.password")}
+            state={{ on: false, label: t("loginMethods.state.none") }}
+            description={t("loginMethods.create.hint")}
+            action={
+              <Action
+                label={t("loginMethods.create")}
+                name={t("loginMethods.create.title")}
+                reason={
+                  unconfirmedHere
+                    ? t("loginMethods.reason.unconfirmed")
+                    : undefined
+                }
+                busy={busy}
+                onClick={() => {
+                  acted();
+                  setOpener(document.activeElement as HTMLElement | null);
+                  setCreating(true);
+                }}
+              />
+            }
+          />
+        )}
         {linkable.map((provider) => (
           <MethodRow
             key={provider.id}
@@ -498,6 +537,16 @@ export function LoginMethods() {
           </Field>
         ) : null}
       </FormDialog>
+      <CreatePasswordDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        opener={opener}
+        place="account"
+        title={t("loginMethods.create.title")}
+        description={t("loginMethods.create.description")}
+        refused={undefined}
+        onRefused={reread}
+      />
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {

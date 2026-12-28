@@ -91,6 +91,7 @@ import { agentUsable, hasAgentRelation, workspaceAdmin } from "./relations.ts";
 import {
   insideTeamAt,
   openedToTeamAt,
+  openedToTeamNames,
   openToWorkspace,
   personInsideTeamAt,
   sessionMadeAt,
@@ -567,6 +568,7 @@ async function readShare(
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
       audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND NOT ${openToWorkspace()})`,
+      audienceTeams: openedToTeamNames(),
       behindDoor: sql<boolean>`${behindPrivateChannel}`,
       publicChannel: sql<boolean>`${inPublicChannel}`,
     })
@@ -605,6 +607,8 @@ async function readShare(
     updatedBy: changed ? row.updatedBy : null,
     updatedAt: changed ? row.updatedAt : null,
     audienceLimited: row.audienceLimited === true,
+    ...(row.audienceLimited &&
+      row.audienceTeams && { audienceTeams: row.audienceTeams }),
     ...(audience && { audience }),
   };
 }

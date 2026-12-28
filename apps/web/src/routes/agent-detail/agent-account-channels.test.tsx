@@ -69,7 +69,9 @@ test("a refused save leaves the switch as it was and says why", async () => {
   const toggle = await screen.findByRole("switch", { name: LABEL });
   await user.click(toggle);
   const section = within(toggle.closest("section") as HTMLElement);
-  expect((await section.findByRole("alert")).textContent).toMatch(/권한/);
+  expect((await section.findByRole("alert")).textContent).toMatch(
+    /^에이전트 관리자와 오너만 할 수 있습니다/,
+  );
   expect(
     screen.getByRole("switch", { name: LABEL }).getAttribute("aria-checked"),
   ).toBe("false");

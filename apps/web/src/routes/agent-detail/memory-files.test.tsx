@@ -3,6 +3,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
+  asReader,
   TEAM,
   TEAM_ID,
 } from "../../test-support/fake-agents.ts";
@@ -197,6 +198,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
   test("who does not manage the agent is not told of the place, and nothing of it is asked for", async () => {
     const { api } = renderAt(TAB, {
       ...world([TONE]),
+      ...asReader(agentServer()),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });

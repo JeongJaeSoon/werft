@@ -204,7 +204,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     whose: "누구의 호출",
     mine: "내 사용량",
     everyone: "워크스페이스 전체",
-    managed: "관리하는 에이전트",
+    managed: "맡은 에이전트",
     period: "기간",
     oneDay: "하루 고르기 (UTC)",
     oneDayOnly:
@@ -450,7 +450,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     whose: "Whose calls",
     mine: "My usage",
     everyone: "Whole workspace",
-    managed: "Agents I manage",
+    managed: "Agents I look after",
     period: "Period",
     oneDay: "Pick a day (UTC)",
     oneDayOnly:
@@ -697,7 +697,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     whose: "誰の呼び出し",
     mine: "自分の利用",
     everyone: "ワークスペース全体",
-    managed: "管理するエージェント",
+    managed: "担当エージェント",
     period: "期間",
     oneDay: "1日を選ぶ (UTC)",
     oneDayOnly:

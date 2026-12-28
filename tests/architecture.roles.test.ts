@@ -35,6 +35,26 @@ const ROLES: Record<string, [count: number, what: string]> = {
     "the signed-in answer names the primary owner to owners",
   ],
   "apps/control-host/src/cli/demo-accounts.ts": [1, "finds the demo's owner"],
+  // The console draws what a person may do from the server's `actions`; these
+  // say or set the role of the person a row is about.
+  "apps/web/src/routes/invites.tsx": [1, "the role an invite is for"],
+  "apps/web/src/routes/members.tsx": [9, "the role a row has and may be given"],
+  "apps/web/src/routes/permissions/matrix-cells.ts": [
+    2,
+    "which column of the matrix a cell is in",
+  ],
+  "apps/web/src/routes/team-directory.tsx": [
+    3,
+    "lists a team's managers first, with their badge",
+  ],
+  "apps/web/src/routes/team-members.tsx": [
+    4,
+    "the role a row has and may be given, and who is left to manage",
+  ],
+  "apps/web/src/routes/workspace-danger.tsx": [
+    1,
+    "whom the ownership may be handed to",
+  ],
   "packages/adapters/chat/slack/src/slack-outbox-enqueue.ts": [
     1,
     "words of a budget line for the one who sets it",
@@ -83,6 +103,7 @@ const PEOPLE: Record<string, string> = {
   [`${ACCESS}/session-shares.ts`]: "the teams a session is shared with",
   [`${ACCESS}/session-team.ts`]:
     "the team a session was shared with, over time",
+  "packages/db/src/agents/agent-row.ts": "names the teams added to an agent",
   "packages/db/src/agents/agent-summaries.ts": "names an agent's managers",
   "packages/db/src/agents/agents.ts": "the creator, written as a manager",
   "packages/db/src/migration-safety.ts": "a table's size, for its migrations",
@@ -191,9 +212,7 @@ const sources = async () => {
       (path) =>
         path.includes("/src/") &&
         !/\/(testing|testkit|test-support)\//.test(path) &&
-        !path.endsWith(".gen.ts") &&
-        // The screens are drawn from `actions`; their own check comes with them.
-        !path.startsWith("apps/web/"),
+        !path.endsWith(".gen.ts"),
     )
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 };

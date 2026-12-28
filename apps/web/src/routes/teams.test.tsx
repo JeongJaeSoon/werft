@@ -37,7 +37,7 @@ import { expectStackGap } from "../test-support/stack-gap.ts";
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the DOM exists, like every module that loads Radix.
 const { ADMINISTERED_LIST_LIMIT } = await import(
-  "../components/agent-admins.tsx"
+  "../components/assigned-agents.ts"
 );
 
 /** A row's cells, without the line a phone shows under the first one. */

@@ -322,7 +322,7 @@ describe("an agent admin's overview", () => {
       ["진행 중9", "/sessions?status=running&relation=assigned"],
     ]);
     const table = await screen.findByRole("table", {
-      name: "내가 관리하는 에이전트",
+      name: "내가 맡은 에이전트",
     });
     const cost = await within(table).findByRole("link", { name: "$20.00" });
     expect(cost.getAttribute("href")).toBe(
@@ -333,7 +333,7 @@ describe("an agent admin's overview", () => {
         .getByRole("link", { name: "끝낸 일 12" })
         .getAttribute("href"),
     ).toBe(`/sessions?pick=finished&agent_id=${AGENT_ID}&relation=assigned`);
-    expect(headings()).toEqual(["볼 일", "오늘", "내가 관리하는 에이전트"]);
+    expect(headings()).toEqual(["볼 일", "오늘", "내가 맡은 에이전트"]);
     // Not hidden by the screen alone: it never asks for the installation's.
     expect(
       api.calls

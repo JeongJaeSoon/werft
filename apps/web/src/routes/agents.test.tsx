@@ -989,7 +989,7 @@ describe("에이전트 목록", () => {
       "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      await screen.findByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
     // Whoever may create is offered it once, at the head of the list.
     const [button, ...others] = screen.getAllByRole("button", {
@@ -1054,7 +1054,7 @@ describe("에이전트 목록", () => {
       "en",
     );
     expect(
-      await screen.findByText(/Only admins can see the full agent list/),
+      await screen.findByText(/Only owners can see the full agent list/),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("agent.manage");
     expect(document.body.textContent).not.toContain("does not hold");
@@ -1083,7 +1083,7 @@ describe("에이전트 목록", () => {
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 7", "관리하는 에이전트 2"]);
+    ).toEqual(["전체 7", "맡은 에이전트 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1150,7 +1150,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const [a, b] = [agentNamed("하나"), agentNamed("둘")];
     renderAt("/agents", twoLists([a], [b]));
     expect(
-      await screen.findByRole("button", { name: "관리하는 에이전트 1" }),
+      await screen.findByRole("button", { name: "맡은 에이전트 1" }),
     ).toBeDefined();
   });
 
@@ -1159,7 +1159,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const mine = [a];
     renderAt("/agents", twoLists([b, a], mine));
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "둘" }) === null).toBe(true),
     );
@@ -1195,7 +1195,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toBe("true");
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "다른 에이전트" })).toBeNull(),
     );
@@ -1257,7 +1257,7 @@ describe("에이전트 목록 탭과 검색", () => {
     ).toEqual([null, "REFUND"]);
 
     const region = results();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     expect(
       await screen.findByRole("link", { name: "다른 에이전트" }),
     ).toBeDefined();
@@ -1340,7 +1340,7 @@ describe("에이전트 목록 탭과 검색", () => {
     // The tab counts stay the server's, which know no team.
     expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
 
-    await showList(user, "관리하는 에이전트 2");
+    await showList(user, "맡은 에이전트 2");
     await screen.findByRole("link", { name: "지원 담당" });
     expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull();
   });
@@ -1535,7 +1535,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "claude-haiku-5-5",
       "12월 2일",
     ]);
-    await showList(await setupUser(), "관리하는 에이전트 2");
+    await showList(await setupUser(), "맡은 에이전트 2");
     await waitFor(async () => expect(await columns()).toEqual(all));
     expect(await columns("두 번째")).toEqual(allSecond);
     // In the administered list's order, whatever order the summaries came in.
@@ -1575,7 +1575,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/assigned-agents": () => assignedAgents([base]),
     });
     const user = await setupUser();
-    await showList(user, "관리하는 에이전트 1");
+    await showList(user, "맡은 에이전트 1");
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("link", { name: "결제 담당" }) === null).toBe(
       true,
@@ -1611,7 +1611,7 @@ describe("에이전트 목록 탭과 검색", () => {
           },
         }),
     });
-    await showList(await setupUser(), "관리하는 에이전트 250");
+    await showList(await setupUser(), "맡은 에이전트 250");
     expect(await screen.findByText("처음 200개만 보입니다.")).toBeDefined();
   });
 });
@@ -1769,7 +1769,7 @@ describe("에이전트 목록 페이지", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(history.location.search).toBe("?from=11");
-    await showList(user, "관리하는 에이전트 20");
+    await showList(user, "맡은 에이전트 20");
     await waitFor(() => expect(history.location.search).toBe(""));
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
   });
@@ -1783,7 +1783,7 @@ describe("에이전트 목록 페이지", () => {
       "GET /v1/assigned-agents": () => assignedAgents(agents.slice(0, 20)),
       ...counted(21, 20),
     });
-    await showList(user, "관리하는 에이전트 20");
+    await showList(user, "맡은 에이전트 20");
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
     expect(screen.getByText("20개 가운데 1–10")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -1960,7 +1960,7 @@ describe("목록을 볼 수 없는 구성원", () => {
       "GET /v1/assigned-agents": () => assignedAgents([agent]),
     });
     const section = (
-      await screen.findByRole("heading", { name: "내가 관리하는 에이전트" })
+      await screen.findByRole("heading", { name: "내가 맡은 에이전트" })
     ).closest("section") as HTMLElement;
     expect(
       within(section)
@@ -1968,7 +1968,7 @@ describe("목록을 볼 수 없는 구성원", () => {
         .getAttribute("href"),
     ).toBe(DETAIL);
     expect(
-      screen.getByText(/전체 에이전트 목록은 어드민만 봅니다/),
+      screen.getByText(/전체 에이전트 목록은 오너만 봅니다/),
     ).toBeDefined();
   });
 
@@ -1978,7 +1978,7 @@ describe("목록을 볼 수 없는 구성원", () => {
       "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText("아직 관리자로 지정된 에이전트가 없습니다."),
+      await screen.findByText("아직 맡은 에이전트가 없습니다."),
     ).toBeDefined();
   });
 });

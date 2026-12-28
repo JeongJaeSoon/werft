@@ -29,7 +29,7 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, type RefObject, useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
-import { useRole } from "../../auth/guard.tsx";
+import { useHasPermission, useRole } from "../../auth/guard.tsx";
 import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
@@ -107,6 +107,7 @@ export function AgentInstructions({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const ownSize = useHasPermission("workspace.manage");
   const manages = useManagesAgent();
   const shown = shownVersion(detail);
   const current = shown?.card.agents_md ?? "";
@@ -186,7 +187,7 @@ export function AgentInstructions({
   // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
   // instructions get what the rest of it leaves.
   const max =
-    role === "owner" || text === null || !base
+    ownSize || text === null || !base
       ? REPOSITORY_INSTRUCTIONS_MAX_BYTES
       : REQUEST_BODY_MAX_BYTES -
         (utf8.encode(

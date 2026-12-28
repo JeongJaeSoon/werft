@@ -364,7 +364,7 @@ function AgentView({
       actions={
         <NewSessionAction
           start={newSession}
-          audienceLimited={agent.audience_limited}
+          audience={agent}
           toHistory={historyLink}
         />
       }

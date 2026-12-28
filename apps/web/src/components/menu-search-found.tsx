@@ -4,13 +4,13 @@ import type {
   ListAgentsResponse,
   ListSessionsResponse,
 } from "@werft-ai/contracts";
-import { assignedAgentsQuery, queryKeysOf } from "@werft-ai/core";
+import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { AgentFace, shortSessionId } from "@werft-ai/react/components";
 import type { CommandSearchItem } from "@werft-ai/ui";
-import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn } from "../routes/dm-state.ts";
+import { useAgentsAllowing } from "./assigned-agents.ts";
 import { useSearchTerm } from "./search-term.ts";
 import { SessionStateDot } from "./session-state.tsx";
 
@@ -43,7 +43,6 @@ export function useFoundRows(
   // words typed before, are not theirs, and are not listed, or Enter would
   // open one of them.
   const waiting = typed.trim() !== "" && q !== typed.trim();
-  const workspaceAdmin = useRole() === "owner";
   const agents = useQuery({
     queryKey: [...queryKeysOf(client).agents, "search", q ?? null],
     queryFn: () =>
@@ -69,11 +68,7 @@ export function useFoundRows(
     retry: false,
   });
   // Until it is read nobody manages: the conversation opens for everyone.
-  const administered = useQuery({
-    ...assignedAgentsQuery(client),
-    enabled: open,
-  });
-  const administers = new Set(administered.data?.items.map((a) => a.id));
+  const administers = useAgentsAllowing("agent.manage", open);
 
   const items: CommandSearchItem[] = [];
   const targets = new Map<string, FoundTarget>();
@@ -86,7 +81,7 @@ export function useFoundRows(
   for (const agent of foundAgents.slice(0, GROUP_ROWS)) {
     // The agent's page is for those who manage it; anyone else is taken to
     // the conversation, which says why when conversations are off.
-    const manages = workspaceAdmin || administers.has(agent.id);
+    const manages = administers.on(agent.id);
     const id = `agent:${agent.id}`;
     targets.set(
       id,

@@ -718,7 +718,7 @@ describe("모델 호출 탭", () => {
       memberMe(),
     );
     const user = await setupUser();
-    await user.click(await screen.findByText("관리하는 에이전트"));
+    await user.click(await screen.findByText("맡은 에이전트"));
     await waitFor(() =>
       expect(asked(manager, "/summary").at(-1)?.get("scope")).toBe("all"),
     );

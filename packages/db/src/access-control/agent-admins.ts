@@ -10,7 +10,7 @@ import { roleHolds } from "@werft-ai/platform";
 import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
   agentOf,
-  audienceLimited,
+  audienceTeams,
   awaitingBudget,
   emergencyStopperName,
   managingTeamName,
@@ -89,7 +89,7 @@ export async function agentRow(tx: Database, agentId: string) {
     .select({
       agent: agents,
       teamName: managingTeamName,
-      audienceLimited,
+      audienceTeams,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
       ownerless: withoutManager(tx),
@@ -101,7 +101,7 @@ export async function agentRow(tx: Database, agentId: string) {
     row.agent,
     row.teamName,
     row.ownerless,
-    row.audienceLimited,
+    row.audienceTeams,
     row.stopperName,
     row.awaitingBudget,
   );
@@ -701,7 +701,7 @@ async function listOwnerless(
     .select({
       agent: agents,
       teamName: managingTeamName,
-      audienceLimited,
+      audienceTeams,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
       hasRows,
@@ -717,7 +717,7 @@ async function listOwnerless(
         row.agent,
         row.teamName,
         true,
-        row.audienceLimited,
+        row.audienceTeams,
         row.stopperName,
         row.awaitingBudget,
       ),
@@ -789,7 +789,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
-          audienceLimited,
+          audienceTeams,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
           ownerless: withoutManager(db),
@@ -822,7 +822,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           row.agent,
           row.teamName,
           row.ownerless,
-          row.audienceLimited,
+          row.audienceTeams,
           row.stopperName,
           row.awaitingBudget,
         ),
