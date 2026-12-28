@@ -1,0 +1,135 @@
+import { randomUUID } from "node:crypto";
+import { changedRules, type MaskingRepositoryStore } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { maskingRuleSets } from "../schema.ts";
+import { insertSystemReceipt } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { lockedSet, moveSet, repositoryOf } from "./masking-rules.ts";
+
+/** Tells the workspace's admins about its rule file, in the caller's transaction. */
+export type TellMaskingFile = (
+  tx: Database,
+  told: {
+    workspaceId: string;
+    kind: "masking_file_refused" | "masking_file_deleted";
+    /** `owner/werft`. */
+    repository: string;
+    /** The commit it was found so at: the same one is told once. */
+    commit: string;
+  },
+) => Promise<void>;
+
+export function createPostgresMaskingRepositoryStore(
+  db: Database,
+  tell: TellMaskingFile,
+): MaskingRepositoryStore {
+  return {
+    async due(intervalMs, limit, claimMs) {
+      const s = maskingRuleSets;
+      // Asked again as the row is taken: another replica may have claimed or
+      // read it since.
+      const due = sql`(${s.claimedUntil} IS NULL OR ${s.claimedUntil} <= ${DB_NOW})
+        AND (${s.checkedAt} IS NULL OR ${s.checkedAt} < ${fromDbNow(-intervalMs)}
+          OR ${s.state} = 'unreachable')`;
+      const rows = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          INSERT INTO ${s} (workspace_id, claimed_until)
+          SELECT w.id, ${fromDbNow(claimMs)}
+          FROM workspaces w LEFT JOIN ${s} ON ${s.workspaceId} = w.id
+          WHERE (${s.repositoryId} IS NOT NULL OR EXISTS (
+              SELECT 1 FROM github_apps a
+              WHERE a.workspace_id = w.id AND a.role = 'author'
+                AND a.deleted_at IS NULL))
+            AND ${due}
+          ORDER BY ${s.claimedUntil} NULLS FIRST, w.id
+          LIMIT ${limit}
+          ON CONFLICT (workspace_id) DO UPDATE
+            SET claimed_until = excluded.claimed_until
+            WHERE ${due}
+          RETURNING workspace_id::text AS id`),
+      );
+      return rows.map(({ id }) => id);
+    },
+
+    async begin(workspaceId) {
+      const startedAt = await dbNow(db);
+      const [row] = await db
+        .select()
+        .from(maskingRuleSets)
+        .where(eq(maskingRuleSets.workspaceId, workspaceId));
+      return { startedAt, followed: repositoryOf(row) };
+    },
+
+    record: (workspaceId, startedAt, read) =>
+      db.transaction(async (tx) => {
+        const set = await lockedSet(tx, workspaceId);
+        if (set.checkedAt !== null && set.checkedAt > startedAt) return;
+        const write = (values: PgUpdateSetSource<typeof maskingRuleSets>) =>
+          tx
+            .update(maskingRuleSets)
+            .set(values)
+            .where(eq(maskingRuleSets.workspaceId, workspaceId));
+        if (read.kind === "none") {
+          await write({ checkedAt: startedAt });
+          return;
+        }
+        if (read.kind === "unreachable") {
+          // `checked_at` stays: this read said nothing of the file.
+          if (set.repositoryId !== null) await write({ state: "unreachable" });
+          return;
+        }
+        const { repository, file } = read;
+        await write({
+          repositoryId: repository.id,
+          repositoryOwnerId: repository.ownerId,
+          repositoryName: repository.fullName,
+          branch: repository.branch,
+          state: file.state,
+          issues: file.state === "invalid" ? file.issues : [],
+          checkedAt: startedAt,
+        });
+        const told = {
+          workspaceId,
+          repository: repository.fullName,
+          commit: file.commit,
+        };
+        if (file.state === "invalid") {
+          if (set.state !== "invalid") {
+            await tell(tx, { ...told, kind: "masking_file_refused" });
+          }
+          return;
+        }
+        const text = file.state === "ok" ? file.text : null;
+        if (text === set.file) return;
+        await write({
+          file: text,
+          fileCommit: text === null ? null : file.commit,
+          fileAppliedAt: text === null ? null : DB_NOW,
+        });
+        await moveSet(tx, workspaceId);
+        await insertSystemReceipt(tx, {
+          id: randomUUID(),
+          ownerId: workspaceId,
+          requestId: null,
+          operation: "apply_masking_rule_file",
+          targetRef: {
+            resource: { kind: "workspace", id: workspaceId },
+            workspace_id: workspaceId,
+          },
+          status: "succeeded",
+          result: {
+            repository: repository.fullName,
+            commit: file.commit,
+            deleted: text === null,
+            ...changedRules(set.file, text),
+          },
+        });
+        if (text === null) {
+          await tell(tx, { ...told, kind: "masking_file_deleted" });
+        }
+      }),
+  };
+}

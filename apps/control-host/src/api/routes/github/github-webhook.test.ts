@@ -17,7 +17,7 @@ const createApiApp = recordRouteErrors("routes/github/github-webhook.test.ts");
 const REAL_APP = 1234;
 const PUSH = JSON.stringify({
   ref: "refs/heads/main",
-  repository: { id: 7 },
+  repository: { id: 7, full_name: "acme/skills" },
   installation: { id: 60 },
 });
 
@@ -94,8 +94,10 @@ describe("the GitHub webhook route", () => {
     expect(pushed).toEqual([
       {
         connectionIds: ["c-1"],
+        workspaceIds: ["w-1"],
         installationId: 60,
         repositoryId: 7,
+        repository: "acme/skills",
         ref: "refs/heads/main",
         deliveryId: "d-1",
       },

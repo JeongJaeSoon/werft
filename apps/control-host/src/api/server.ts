@@ -173,6 +173,7 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { wireMaskingRules } from "../wiring/masking-rules.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
@@ -1653,6 +1654,14 @@ const skillRepositories =
           ),
       });
 startDailySkillCheck(skillRepositories, logger);
+const maskingRules = wireMaskingRules({
+  db,
+  authorization,
+  apps: githubAppStore,
+  directory: githubAppDirectory,
+  github: skillReader,
+  logger,
+});
 const skillGitSources = createPostgresSkillGitSourceStore(db);
 const skills =
   skillObjects === undefined
@@ -2044,7 +2053,14 @@ const app = createApiApp({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
         gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: async ({ deliveryId, connectionIds, ...push }) => {
+        pushed: async ({
+          deliveryId,
+          connectionIds,
+          workspaceIds,
+          repository,
+          ...push
+        }) => {
+          maskingRules.pushed({ workspaceIds, repository, ref: push.ref });
           if (skillRepositories === undefined) return;
           const woken = await skillRepositories.pushed({
             ...push,

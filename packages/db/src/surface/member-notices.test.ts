@@ -37,6 +37,7 @@ import {
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { memberManageAllow } from "../testing/member-manage-allow.ts";
 import { idOf, person } from "../testing/people.ts";
+import { tellMaskingFile } from "./masking-file-notices.ts";
 import {
   createPostgresMemberNoticeStore,
   enqueueMemberNotice,
@@ -496,6 +497,35 @@ test("workspaces of one Slack team each tell their own members", async () => {
     "not_a_member",
   ]);
   expect(await codes(linkedElsewhere)).toEqual(["not_linked", "not_linked"]);
+});
+
+test("what became of the masking rule file is told once a commit, to who is an admin as it is sent", async () => {
+  await ownApp();
+  const [kim, lee] = [
+    await someone({ role: "admin" }),
+    await someone({ role: "admin" }),
+  ];
+  await someone();
+  const told = {
+    workspaceId,
+    kind: "masking_file_refused",
+    repository: "hanbit/werft",
+    commit: "c".repeat(40),
+  } as const;
+  await tellMaskingFile(db, told);
+  await tellMaskingFile(db, told);
+  expect(await rows()).toHaveLength(2);
+  await db
+    .update(memberships)
+    .set({ role: "member" })
+    .where(eq(memberships.userId, lee.id));
+  expect((await sendAll()).map(([slackUserId]) => slackUserId)).toEqual([
+    kim.slackUserId,
+  ]);
+  expect((await rows()).find((row) => row.userId === lee.id)).toMatchObject({
+    status: "skipped",
+    errorCode: "not_an_admin",
+  });
 });
 
 test("a kind this build has no words for waits, and holds nothing up", async () => {

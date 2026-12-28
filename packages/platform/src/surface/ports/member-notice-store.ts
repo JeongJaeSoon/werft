@@ -62,6 +62,14 @@ export type MemberNotice =
    * permissions. `count`: theirs to approve, counted as it is sent.
    */
   | { kind: "slack_apps_to_approve"; facts: { count: number } }
+  /**
+   * To the admins, of the company repository's masking rules: the file cannot
+   * be used, so the ones before it stay, or it is gone and they with it.
+   */
+  | {
+      kind: "masking_file_refused" | "masking_file_deleted";
+      facts: { repository: string };
+    }
   /** An admin's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -90,6 +98,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_hide_asked: true,
   conversation_deletions_released: true,
   slack_apps_to_approve: true,
+  masking_file_refused: true,
+  masking_file_deleted: true,
   test: true,
 };
 /**
@@ -128,7 +138,7 @@ export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** Why a notice was not sent, or not known to be. */
 export type MemberNoticeSkip =
   | "not_a_member"
-  /** A new admin's, to a person who is no admin any more. */
+  /** One for the admins, to a person who is no admin any more. */
   | "not_an_admin"
   | "not_linked"
   | "account_changed"

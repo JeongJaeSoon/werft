@@ -438,6 +438,7 @@ export * from "./scheduler/turn-end-return.ts";
 export * from "./scheduler/upgrade-check.ts";
 export * from "./scheduler/worker-images.ts";
 export * from "./scheduler/yield.ts";
+export * from "./secrets/masking-repository.ts";
 export * from "./secrets/masking-rule-file.ts";
 export * from "./secrets/masking-rules-service.ts";
 export * from "./secrets/search-pass.ts";

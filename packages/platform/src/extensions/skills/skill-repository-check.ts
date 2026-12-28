@@ -1,5 +1,6 @@
 import type { SkillRepositoryGeneration } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
+import { coveringInstallationOf } from "../../github/index.ts";
 import type { GitHubAppCredential } from "../../github/ports/github-app-store.ts";
 import { GitHubAppCheckError } from "../../github/ports/github-app-store.ts";
 import type { BundleIssue } from "../bundles/bundle-validator.ts";
@@ -185,28 +186,10 @@ export type SkillRepositoryCheckDeps = Pick<
 export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
   const { store, reader, now, leaseMs, answerMs } = deps;
 
-  /**
-   * The installation of `app` that covers `owner/name` and may read its
-   * contents: not suspended, and granted contents. `denied`: one covers it
-   * but may not read it; null: none covers it.
-   */
-  async function coveringInstallation(
+  const coveringInstallation = (
     app: AppKey,
     repo: { owner: string; name: string },
-  ): Promise<{ id: number } | "denied" | null> {
-    const found = await deps.installationFor(app, repo);
-    if (found === null) return null;
-    const installation = await deps.installation(app, found.id);
-    const contents = installation?.permissions.contents;
-    if (
-      installation === null ||
-      installation.suspendedAt !== null ||
-      (contents !== "read" && contents !== "write")
-    ) {
-      return "denied";
-    }
-    return { id: installation.id };
-  }
+  ) => coveringInstallationOf(deps, app, repo);
 
   /**
    * Whether the repository may be read as its access says, asked before any

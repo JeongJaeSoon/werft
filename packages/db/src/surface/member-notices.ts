@@ -40,6 +40,13 @@ import {
 /** Longer than any send: a try older than this died with its process. */
 const SEND_LOST_AFTER_MS = 5 * 60_000;
 
+/** The kinds only an admin is told. */
+const FOR_ADMINS: ReadonlySet<MemberNotice["kind"]> = new Set([
+  "admin_added",
+  "masking_file_refused",
+  "masking_file_deleted",
+]);
+
 // Of person `u` and the app's install `i`: whether they are an active member
 // of its workspace, and the account they have linked in its Slack team now.
 export const memberNoticeRecipient = sql`
@@ -437,7 +444,7 @@ export function createPostgresMemberNoticeStore(
           const skip =
             unreachable(row) ??
             // For who is an admin as it is sent, not as it was queued.
-            (row.notice.kind === "admin_added" && !row.admin
+            (FOR_ADMINS.has(row.notice.kind) && !row.admin
               ? "not_an_admin"
               : null) ??
             (row.linked_id === row.slack_user_id ? null : "account_changed");

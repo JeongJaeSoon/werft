@@ -129,8 +129,10 @@ describe("a push delivery", () => {
     expect(pushed).toEqual([
       {
         connectionIds: ["c-1"],
+        workspaceIds: ["w-1"],
         installationId: 60,
         repositoryId: 7,
+        repository: "acme/skills",
         ref: "refs/heads/main",
         deliveryId: "d-1",
       },

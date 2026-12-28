@@ -86,6 +86,7 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { createPostgresMaskingRepositoryStore as createMaskingRepositoryStoreWith } from "./secrets/masking-repository.ts";
 import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
   createPostgresJudgmentEgress as createJudgmentEgressWith,
@@ -174,6 +175,7 @@ import {
 } from "./surface/emergency-stop-hold.ts";
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
+import { tellMaskingFile } from "./surface/masking-file-notices.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
@@ -1139,6 +1141,10 @@ export const createPostgresAchievementJudgments = (db: Database) =>
 /** The judge's calls, of the sessions that are judged alone. */
 export const createPostgresJudgmentEgress = (db: Database) =>
   createJudgmentEgressWith(db, sessionSources);
+
+/** The company's masking rule file, its admins told as member notices. */
+export const createPostgresMaskingRepositoryStore = (db: Database) =>
+  createMaskingRepositoryStoreWith(db, tellMaskingFile);
 
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>

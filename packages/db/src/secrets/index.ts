@@ -1,3 +1,4 @@
+export type { TellMaskingFile } from "./masking-repository.ts";
 export {
   derivedRewrapRow,
   firstRowNotOpened,

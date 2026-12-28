@@ -1,4 +1,4 @@
-import type { UserLocale } from "@werft-ai/contracts";
+import { MASKING_RULE_FILE_PATH, type UserLocale } from "@werft-ai/contracts";
 import type {
   MemberNotice,
   MemberNoticeClaim,
@@ -23,6 +23,7 @@ const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 const LOGIN_METHODS_PATH = "/account#login-methods";
 const MEMBERS_PATH = "/members";
 const APPROVALS_PATH = "/agents/slack-approvals";
+const MASKING_PATH = "/settings/workspace/secrets";
 
 export type NoticeWords = {
   title: string;
@@ -152,6 +153,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 앱 승인 열기",
             path: APPROVALS_PATH,
           };
+        case "masking_file_refused":
+          return {
+            title: "가림 규칙 파일을 쓸 수 없습니다",
+            body: `${notice.facts.repository}의 ${MASKING_RULE_FILE_PATH}에 오류가 있어 새 내용을 적용하지 않았습니다. 고칠 때까지 이전 규칙으로 가립니다. 이전 규칙이 없으면 화면에서 추가한 규칙과 기본 규칙으로 가립니다. 까닭은 콘솔에서 볼 수 있습니다.`,
+            link: "가림 규칙 열기",
+            path: MASKING_PATH,
+          };
+        case "masking_file_deleted":
+          return {
+            title: "가림 규칙 파일이 삭제되었습니다",
+            body: `${notice.facts.repository}에 ${MASKING_RULE_FILE_PATH}이 없습니다. 이 파일의 규칙은 더 이상 쓰지 않고, 화면에서 추가한 규칙과 기본 규칙은 그대로 가립니다. 모르는 일이라면 저장소의 변경 이력을 확인하세요.`,
+            link: "가림 규칙 열기",
+            path: MASKING_PATH,
+          };
         case "test":
           return {
             title: "시험 알림입니다",
@@ -254,6 +269,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             path: APPROVALS_PATH,
           };
         }
+        case "masking_file_refused":
+          return {
+            title: "The masking rule file can't be used",
+            body: `${MASKING_RULE_FILE_PATH} in ${notice.facts.repository} has an error, so its new content was not applied. Until it is fixed, the rules from before stay in use. If there were none, the rules added on the screen and the base rules do. The console shows what is wrong.`,
+            link: "Open masking rules",
+            path: MASKING_PATH,
+          };
+        case "masking_file_deleted":
+          return {
+            title: "The masking rule file was deleted",
+            body: `${notice.facts.repository} has no ${MASKING_RULE_FILE_PATH}. The rules from that file are no longer in use. The rules added on the screen and the base rules still are. If you didn't expect this, check the repository's history.`,
+            link: "Open masking rules",
+            path: MASKING_PATH,
+          };
         case "test":
           return {
             title: "This is a test notice",
@@ -350,6 +379,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `新しいバージョンの Werft には Slack の権限の追加が必要です。あなたが承認するアプリは ${notice.facts.count} 個です。承認するまでは新機能だけがオフになり、ほかはそのまま動作します。`,
             link: "Slack アプリの承認を開く",
             path: APPROVALS_PATH,
+          };
+        case "masking_file_refused":
+          return {
+            title: "マスキングルールのファイルを使えません",
+            body: `${notice.facts.repository} の ${MASKING_RULE_FILE_PATH} にエラーがあるため、新しい内容を適用しませんでした。直すまでは以前のルールで隠します。以前のルールがない場合は、画面で追加したルールと基本ルールで隠します。理由はコンソールで確認できます。`,
+            link: "マスキングルールを開く",
+            path: MASKING_PATH,
+          };
+        case "masking_file_deleted":
+          return {
+            title: "マスキングルールのファイルが削除されました",
+            body: `${notice.facts.repository} に ${MASKING_RULE_FILE_PATH} がありません。このファイルのルールは使われなくなりました。画面で追加したルールと基本ルールは引き続き使われます。心当たりがない場合は、リポジトリの変更履歴を確認してください。`,
+            link: "マスキングルールを開く",
+            path: MASKING_PATH,
           };
         case "test":
           return {

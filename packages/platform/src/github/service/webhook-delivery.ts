@@ -20,8 +20,12 @@ export type GitHubWebhookDelivery = {
 /** A push whose signature the stored secret of `connectionIds` verified. */
 export type GitHubPush = {
   connectionIds: string[];
+  /** The workspaces those connections are of. */
+  workspaceIds: string[];
   installationId: number;
   repositoryId: number;
+  /** `owner/name` as the delivery gives it; null when it gives none. */
+  repository: string | null;
   ref: string;
   deliveryId: string | null;
 };
@@ -106,9 +110,10 @@ export function createGitHubWebhookDeliveries(deps: {
   const handle = async (
     input: GitHubWebhookDelivery,
     appId: number,
-    connectionIds: string[],
+    verified: GitHubWebhookSecret[],
     payload: DeliveryPayload | null,
   ): Promise<void> => {
+    const connectionIds = verified.map((one) => one.connectionId);
     const installationId = positive(payload?.installation?.id);
     if (installationId === null) return;
     if (input.event === "installation") {
@@ -139,8 +144,10 @@ export function createGitHubWebhookDeliveries(deps: {
     await deps.pushed({
       installationId,
       repositoryId,
+      repository: matching(payload?.repository?.full_name, REPOSITORY_SHAPE),
       ref,
       connectionIds,
+      workspaceIds: [...new Set(verified.map((one) => one.workspaceId))],
       deliveryId: input.deliveryId,
     });
   };
@@ -205,12 +212,7 @@ export function createGitHubWebhookDeliveries(deps: {
         return "accepted";
       }
       try {
-        await handle(
-          input,
-          appId,
-          verified.map((one) => one.connectionId),
-          payload,
-        );
+        await handle(input, appId, verified, payload);
       } catch (error) {
         await logged("processing_failed", payload);
         throw error;
