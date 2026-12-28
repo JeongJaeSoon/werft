@@ -38,8 +38,8 @@ const ask = (agentId: string, note: string | null = null) => ({
   agent_id: agentId,
   requested_by: { user_id: USER_ID, display_name: "Owner" },
   note,
-  first_denied_at: AT,
-  last_denied_at: LATER,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: LATER.slice(0, 10),
   recorded_denied_turns: 3,
   requested_at: LATER,
 });

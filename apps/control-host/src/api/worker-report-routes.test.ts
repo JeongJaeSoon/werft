@@ -168,6 +168,8 @@ test("serves the reached addresses: a member may read none of the workspace's, t
     "/v1/workspace/egress-accesses",
     `/v1/agents/${agent.rows[0]?.agent_id}/egress-accesses`,
     `/v1/sessions/${sessionId}/egress-accesses`,
+    "/v1/workspace/egress-log",
+    `/v1/agents/${agent.rows[0]?.agent_id}/egress-log`,
   ]) {
     const response = await read(path);
     expect({ path, status: response.status }).toEqual({ path, status: 403 });

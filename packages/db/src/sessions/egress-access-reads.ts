@@ -1,17 +1,7 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  isNull,
-  like,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
@@ -33,7 +23,7 @@ import {
   users,
 } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
-import { sessionAgentOf } from "./egress-denials.ts";
+import { sessionAgentOf, utcDate } from "./egress-denials.ts";
 
 const iso = (value: Date) => value.toISOString();
 
@@ -303,8 +293,6 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
-      const utcDate = (at: SQL) =>
-        sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
       const lastOn = utcDate(sql`max(${egressAccesses.lastAt})`);
       const teamSince =
         agentId !== undefined && presentTeamOnly

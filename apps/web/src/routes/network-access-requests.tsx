@@ -49,6 +49,7 @@ import {
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
+import { dayText } from "./secrets-table.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** One sentence for each reason the server refuses a decision. */
@@ -266,8 +267,8 @@ function RequestRow({
             {" · "}
             {t("networkAccess.requests.denied", {
               count: String(ask.recorded_denied_turns),
-              first: formatTableDateTime(ask.first_denied_at, locale),
-              last: formatTableDateTime(ask.last_denied_at, locale),
+              first: dayText(ask.first_denied_on, locale),
+              last: dayText(ask.last_denied_on, locale),
             })}
             {ask.note === null
               ? null

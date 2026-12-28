@@ -31,8 +31,8 @@ const line = (host: string, port: number, turns: number) => ({
   agent_id: AGENT_ID,
   host,
   port,
-  first_denied_at: AT,
-  last_denied_at: "2026-12-09T09:00:00.000Z",
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: "2026-12-09",
   denied_turns: turns,
 });
 
@@ -355,8 +355,8 @@ const asked = (
       agent_id: AGENT_ID,
       requested_by: null,
       note: null,
-      first_denied_at: AT,
-      last_denied_at: AT,
+      first_denied_on: AT.slice(0, 10),
+      last_denied_on: AT.slice(0, 10),
       recorded_denied_turns: 1,
       requested_at: AT,
     },

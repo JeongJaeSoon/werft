@@ -149,8 +149,9 @@ async function refused(
   }
 }
 
+const DAY = "2026-12-08";
 const at = (minute: number) =>
-  `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
+  `${DAY}T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 beforeEach(async () => {
   pool = await migratedPGlite();
@@ -231,44 +232,39 @@ const OFF_THE_LISTS = {
 };
 
 describe("the workspace's refused destinations", () => {
-  test("an admin reads one line per agent, host and port, the latest first, none of another workspace", async () => {
+  test("an admin reads one line per agent, host and port, by address within a day, none of another workspace", async () => {
     expect(
       await denials.listWorkspaceEgressDenials(admin(), { limit: 50 }),
     ).toEqual({
       items: [
+        ...[
+          { agent_id: agentsOf.a1, denied_turns: 3 },
+          { agent_id: agentsOf.a2, denied_turns: 1 },
+        ]
+          .sort((a, b) => (a.agent_id < b.agent_id ? -1 : 1))
+          .map((of) => ({
+            ...of,
+            host: "api.example.com",
+            port: 443,
+            first_denied_on: DAY,
+            last_denied_on: DAY,
+            ...OFF_THE_LISTS,
+          })),
         {
           agent_id: agentsOf.a1,
-          host: "api.example.com",
-          port: 443,
-          first_denied_at: at(1),
-          last_denied_at: at(7),
-          denied_turns: 3,
+          host: "docs.example.com",
+          port: 8443,
+          first_denied_on: DAY,
+          last_denied_on: DAY,
+          denied_turns: 1,
           ...OFF_THE_LISTS,
         },
         {
           agent_id: null,
           host: "loose.example.com",
           port: 443,
-          first_denied_at: at(4),
-          last_denied_at: at(4),
-          denied_turns: 1,
-          ...OFF_THE_LISTS,
-        },
-        {
-          agent_id: agentsOf.a1,
-          host: "docs.example.com",
-          port: 8443,
-          first_denied_at: at(3),
-          last_denied_at: at(3),
-          denied_turns: 1,
-          ...OFF_THE_LISTS,
-        },
-        {
-          agent_id: agentsOf.a2,
-          host: "api.example.com",
-          port: 443,
-          first_denied_at: at(2),
-          last_denied_at: at(2),
+          first_denied_on: DAY,
+          last_denied_on: DAY,
           denied_turns: 1,
           ...OFF_THE_LISTS,
         },
@@ -277,7 +273,10 @@ describe("the workspace's refused destinations", () => {
     });
   });
 
-  test("pages walk every line once, in the same order", async () => {
+  test("pages walk every line once, the latest day first, and no cursor tells a time", async () => {
+    await pool.query(
+      "UPDATE egress_denials SET last_at = '2026-12-09T01:00:00Z' WHERE host = 'loose.example.com'",
+    );
     const seen: string[] = [];
     let cursor: string | undefined;
     do {
@@ -291,17 +290,21 @@ describe("the workspace's refused destinations", () => {
         ),
       );
       cursor = page.next_cursor ?? undefined;
+      expect(Buffer.from(cursor ?? "", "base64url").toString()).not.toMatch(
+        /\d:\d\d/,
+      );
     } while (cursor !== undefined);
     expect(seen).toEqual([
-      `${agentsOf.a1} api.example.com:443`,
       "null loose.example.com:443",
+      ...[agentsOf.a1, agentsOf.a2]
+        .sort()
+        .map((id) => `${id} api.example.com:443`),
       `${agentsOf.a1} docs.example.com:8443`,
-      `${agentsOf.a2} api.example.com:443`,
     ]);
   });
 
   test("a cursor it did not mint is refused", async () => {
-    const forged = Buffer.from(JSON.stringify({ last_at: "x" })).toString(
+    const forged = Buffer.from(JSON.stringify({ last_on: "x" })).toString(
       "base64url",
     );
     await expect(
@@ -358,7 +361,7 @@ describe("one agent's refused destinations", () => {
     // A turn that went on through the change, refused before it and after.
     await pool.query(
       "UPDATE egress_denials SET first_at = $1, last_at = $2 WHERE created_at = $3",
-      [at(2), at(7), at(7)],
+      ["2026-12-01T09:00:00Z", at(7), at(7)],
     );
     await cameToItsTeam(db, agentsOf.a1, new Date(at(5)));
     const read = async (reader: Caller) =>
@@ -366,16 +369,16 @@ describe("one agent's refused destinations", () => {
         await denials.listAgentEgressDenials(reader, agentsOf.a1, { limit: 50 })
       ).items.map((item) => [
         item.host,
-        item.first_denied_at,
-        item.last_denied_at,
+        item.first_denied_on,
+        item.last_denied_on,
         item.denied_turns,
       ]);
     expect(await read(agentAdmin())).toEqual([
-      ["api.example.com", at(5), at(7), 2],
+      ["api.example.com", DAY, DAY, 2],
     ]);
     expect(await read(admin())).toEqual([
-      ["api.example.com", at(1), at(7), 3],
-      ["docs.example.com", at(3), at(3), 1],
+      ["api.example.com", "2026-12-01", DAY, 3],
+      ["docs.example.com", DAY, DAY, 1],
     ]);
   });
 

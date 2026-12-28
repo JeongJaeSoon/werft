@@ -884,8 +884,8 @@ describe("막힌 주소 탭", () => {
     agent_id: agentId,
     host,
     port,
-    first_denied_at: AT,
-    last_denied_at: "2026-12-02T09:00:00.000Z",
+    first_denied_on: AT.slice(0, 10),
+    last_denied_on: "2026-12-02",
     denied_turns: turns,
   });
   const denialReads = <C extends Call>(calls: readonly C[]) =>

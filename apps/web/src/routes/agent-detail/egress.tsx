@@ -11,7 +11,6 @@ import {
   Badge,
   Code,
   EmptyState,
-  formatTableDateTime,
   MoreLink,
   RowLines,
   SettingsSection,
@@ -23,7 +22,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TableTime,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
@@ -350,7 +348,7 @@ function fixOf(
     : "networkAccess.denied.fix.key_rules.workspace";
 }
 
-/** An allow for the very address was added after its last refusal. */
+/** An allow for the very address was added the day of its last refusal or later. */
 const allowedSince = (
   line: EgressDenialSummary,
   rows: readonly EgressDestination[],
@@ -360,7 +358,7 @@ const allowedSince = (
       row.kind !== "block" &&
       row.host === line.host &&
       row.port === line.port &&
-      Date.parse(row.created_at) > Date.parse(line.last_denied_at),
+      row.created_at.slice(0, 10) >= line.last_denied_on,
   );
 
 function RefusedAddresses({ agentId }: { readonly agentId: string }) {
@@ -407,7 +405,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const askedFor = (line: EgressDenialSummary) => {
     const request = asked?.get(addressOf(line.host, line.port));
     return request?.state === "allowed" &&
-      Date.parse(line.last_denied_at) > Date.parse(request.decided_at ?? "")
+      line.last_denied_on > (request.decided_at ?? "").slice(0, 10)
       ? undefined
       : request;
   };
@@ -492,10 +490,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                               count: line.denied_turns,
                             }),
                             t("agentEgress.denied.last", {
-                              last: formatTableDateTime(
-                                line.last_denied_at,
-                                locale,
-                              ),
+                              last: dayText(line.last_denied_on, locale),
                             }),
                             state,
                           ]}
@@ -506,10 +501,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                         <Code className="wrap-anywhere">{address}</Code>
                         <Text as="span" variant="meta">
                           {t("agentEgress.denied.first", {
-                            first: formatTableDateTime(
-                              line.first_denied_at,
-                              locale,
-                            ),
+                            first: dayText(line.first_denied_on, locale),
                           })}
                         </Text>
                         <DenialLines line={line} />
@@ -526,7 +518,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                     </TableCell>
                     <TableCell variant="numeric">{line.denied_turns}</TableCell>
                     <TableCell variant="nowrap">
-                      <TableTime value={line.last_denied_at} locale={locale} />
+                      {dayText(line.last_denied_on, locale)}
                     </TableCell>
                     <TableCell className="whitespace-normal">{state}</TableCell>
                     <TableCell

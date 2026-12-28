@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressAccessRoute,
   HIDDEN_SESSION_RELATION_VALUES,
+  type ListEgressLogResponse,
   listEgressRequestsResponseSchema,
   scopesForRole,
   type WorkspaceRole,
@@ -13,10 +14,12 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresEgressAccessRead,
+  createPostgresEgressLogRead,
   createPostgresSessionShareStore,
   memberships,
   users,
 } from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { cameToItsTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   makeFixtureRelease,
@@ -28,6 +31,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createEgressAccessReadService,
+  createEgressLogReadService,
   InvalidCursorError,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -36,14 +40,17 @@ import { drizzle } from "drizzle-orm/pglite";
 
 // Who reads the addresses the sessions reached, over the real policy and
 // store: the workspace's admins all of them, an agent's admins that agent's
-// alone, anyone else nothing, and no one another workspace's.
+// alone, anyone else nothing, and no one another workspace's. And the access
+// log, which lists them with what the sessions were refused.
 
 let pool: PGlite;
 let db: schema.Database;
 let accesses: ReturnType<typeof createEgressAccessReadService>;
+let authorization: ReturnType<typeof createAuthorizationPolicy>;
 const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
+const releases = { a1: "" };
 const sessionsOf = { a1First: "", a1Second: "", a2: "", loose: "" };
 /** What the Slack account linked to every person here is. */
 let linkedKind: "member" | "guest";
@@ -193,6 +200,7 @@ beforeEach(async () => {
   const a2 = await agentIn(ws.a);
   const b1 = await agentIn(ws.b);
   agentsOf.a1 = a1.agentId;
+  releases.a1 = a1.releaseId;
   agentsOf.a2 = a2.agentId;
   agentsOf.b1 = b1.agentId;
   for (const [who, workspaceId, role] of [
@@ -277,21 +285,22 @@ beforeEach(async () => {
   ]);
 
   linkedKind = "member";
-  accesses = createEgressAccessReadService({
-    authorization: createAuthorizationPolicy({
-      slackGuests: { enabled: async () => true },
-      linkedSlack: {
-        kindOf: async () => ({ kind: linkedKind, external: false }),
-      },
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      decisions: createPostgresDecisionLog(db),
-      sessions: createPostgresSessionShareStore(db),
-      conversations: schema.createPostgresConversationAccess(db, {
-        members: schema.createPostgresChannelMemberStore(db),
-        channelMembers: { isMember: async () => false } as never,
-      }),
+  authorization = createAuthorizationPolicy({
+    slackGuests: { enabled: async () => true },
+    linkedSlack: {
+      kindOf: async () => ({ kind: linkedKind, external: false }),
+    },
+    identity: createDatabaseIdentityReader(db),
+    agents: createDatabaseAgentAuthority(db),
+    decisions: createPostgresDecisionLog(db),
+    sessions: createPostgresSessionShareStore(db),
+    conversations: schema.createPostgresConversationAccess(db, {
+      members: schema.createPostgresChannelMemberStore(db),
+      channelMembers: { isMember: async () => false } as never,
     }),
+  });
+  accesses = createEgressAccessReadService({
+    authorization,
     store: createPostgresEgressAccessRead(db),
   });
 });
@@ -299,6 +308,19 @@ beforeEach(async () => {
 afterEach(async () => {
   await pool.close();
 });
+
+/** The session as a member's, shared with `scope`. */
+const sharedAs = async (sessionId: string, scope: string) => {
+  await pool.query(
+    "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+    [people.member, sessionId],
+  );
+  await pool.query(
+    `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, $3, 1)
+     ON CONFLICT (session_id) DO UPDATE SET scope = $3, revision = session_shares.revision + 1`,
+    [sessionId, ws.a, scope],
+  );
+};
 
 /** One request to a connection's address, from a session made above. */
 async function requested(
@@ -485,17 +507,6 @@ describe("the requests to API connections' addresses", () => {
     await pool.query(
       "UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2",
       [id, sessionId],
-    );
-  };
-  const sharedAs = async (sessionId: string, scope: string) => {
-    await pool.query(
-      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
-      [people.member, sessionId],
-    );
-    await pool.query(
-      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, $3, 1)
-       ON CONFLICT (session_id) DO UPDATE SET scope = $3, revision = session_shares.revision + 1`,
-      [sessionId, ws.a, scope],
     );
   };
   const privateChannelOf = async (sessionId: string) => {
@@ -1150,6 +1161,540 @@ describe("one agent's reached addresses", () => {
       ),
     ).toBe("NOT_FOUND");
   });
+});
+
+describe("the access log", () => {
+  let log: ReturnType<typeof createEgressLogReadService>;
+  const HOST = "refused.example.com";
+
+  beforeEach(() => {
+    log = createEgressLogReadService({
+      authorization,
+      store: createPostgresEgressLogRead(db),
+    });
+  });
+
+  /** Refusals of the session's attempt, each in a turn of its own. */
+  async function refused(
+    sessionId: string,
+    ...rows: {
+      minute: number;
+      host?: string;
+      reason?: string;
+      connectionReason?: string;
+    }[]
+  ) {
+    for (const row of rows) {
+      await pool.query(
+        `WITH t AS (
+           INSERT INTO turns (session_id, sequence, message, status, attempt_id)
+           SELECT $2, (SELECT coalesce(max(sequence), 0) + 1 FROM turns WHERE session_id = $2), 'hi', 'completed', id
+           FROM attempts WHERE session_id = $2 RETURNING id, attempt_id)
+         INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, reason, connection_reason, created_at)
+         SELECT $1, $2, attempt_id, id, $3, 443, $4, $5, $6 FROM t`,
+        [
+          crypto.randomUUID(),
+          sessionId,
+          row.host ?? HOST,
+          row.reason ?? null,
+          row.connectionReason ?? null,
+          at(row.minute),
+        ],
+      );
+    }
+  }
+  const ofAgent = (reader: Caller, query: object = {}) =>
+    log.listAgentEgressLog(reader, agentsOf.a1, { limit: 50, ...query });
+  const deniedLine = async (reader: Caller) => {
+    const { items } = await ofAgent(reader, { result: "denied" });
+    const [line] = items;
+    if (items.length !== 1 || line?.result !== "denied") {
+      throw new Error("not one refused line");
+    }
+    return line;
+  };
+  /** Without what times and sessions tell. */
+  const names = (page: ListEgressLogResponse) =>
+    page.items.map((line) => [
+      line.last_on,
+      line.host,
+      line.result === "reached" ? line.route : "denied",
+      line.agent_id,
+    ]);
+
+  test("[보안] an admin reads what every agent reached and was refused in one order, page by page, with no time in a cursor", async () => {
+    await refused(sessionsOf.a2, { minute: 4, host: "api.example.com" });
+    await refused(sessionsOf.a1First, { minute: 4 });
+    await pool.query(
+      "UPDATE egress_denials SET created_at = '2026-12-09T00:30:00Z' WHERE host = $1",
+      [HOST],
+    );
+    const expected = [
+      ["2026-12-09", HOST, "denied", agentsOf.a1],
+      ["2026-12-08", "10.0.0.5", "forward", null],
+      ["2026-12-08", "api.example.com", "denied", agentsOf.a2],
+      ...[agentsOf.a1, agentsOf.a2]
+        .sort()
+        .map((agent) => ["2026-12-08", "api.example.com", "forward", agent]),
+      ["2026-12-08", "github.com", "repository", agentsOf.a1],
+      ["2026-12-08", "registry.npmjs.org", "packages", agentsOf.a1],
+    ];
+    expect(
+      names(await log.listWorkspaceEgressLog(admin(), { limit: 50 })),
+    ).toEqual(expected);
+    const walked: unknown[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: ListEgressLogResponse = await log.listWorkspaceEgressLog(
+        admin(),
+        { limit: 1, ...(cursor === null ? {} : { cursor }) },
+      );
+      walked.push(...names(page));
+      cursor = page.next_cursor;
+      if (cursor !== null) {
+        const told = Buffer.from(cursor, "base64url").toString();
+        expect(told).not.toMatch(/\d{2}:\d{2}/);
+      }
+    } while (cursor !== null && walked.length < 20);
+    expect(walked).toEqual(expected);
+    expect(
+      names(
+        await log.listWorkspaceEgressLog(admin(), {
+          limit: 50,
+          agent_id: agentsOf.a2,
+        }),
+      ),
+    ).toEqual(expected.filter(([, , , agent]) => agent === agentsOf.a2));
+    // A cursor of the other list names no place in this one.
+    const other = await accesses.listWorkspaceEgressAccesses(admin(), {
+      limit: 1,
+    });
+    await expect(
+      log.listWorkspaceEgressLog(admin(), {
+        limit: 1,
+        cursor: other.next_cursor ?? "",
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  });
+
+  test("[보안] an agent's admin reads its own agent's lines alone; anyone else, a key and another workspace none", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 });
+    const own = await ofAgent(agentAdmin());
+    expect(own.items.length).toBe(4);
+    expect(new Set(own.items.map((line) => line.agent_id))).toEqual(
+      new Set([agentsOf.a1]),
+    );
+    const query = { limit: 50 };
+    for (const result of ["reached", "denied"] as const) {
+      for (const denied of [
+        log.listWorkspaceEgressLog(agentAdmin(), { ...query, result }),
+        log.listWorkspaceEgressLog(member(), { ...query, result }),
+        log.listWorkspaceEgressLog(adminKey(), { ...query, result }),
+        log.listAgentEgressLog(agentAdmin(), agentsOf.a2, { ...query, result }),
+        ofAgent(member(), { result }),
+        ofAgent(adminKey(), { result }),
+      ]) {
+        expect(await refusal(denied)).toBe("FORBIDDEN");
+      }
+    }
+    for (const missing of [
+      ofAgent(adminB()),
+      log.listWorkspaceEgressLog(adminB(), {
+        ...query,
+        agent_id: agentsOf.a1,
+      }),
+    ]) {
+      expect(await refusal(missing)).toBe("NOT_FOUND");
+    }
+    expect(names(await log.listWorkspaceEgressLog(adminB(), query))).toEqual([
+      ["2026-12-08", "only-b.example.com", "forward", agentsOf.b1],
+    ]);
+  });
+
+  test("[보안] a line names the latest three sessions the reader may view, and nothing says there are others", async () => {
+    const shared = "shared.example.com";
+    const reach = (minute: number) =>
+      reached(ws.a, releases.a1, [
+        { turn: 1, host: shared, first: minute, last: minute },
+      ]);
+    const [oldest, second, hidden, third, latest] = [
+      await reach(11),
+      await reach(12),
+      await reach(13),
+      await reach(14),
+      await reach(15),
+    ];
+    for (const id of [oldest, second, hidden, third, latest]) {
+      await refused(id as string, { minute: 20, host: "both.example.com" });
+    }
+    await pool.query("UPDATE sessions SET title = 'Weekly' WHERE id = $1", [
+      latest,
+    ]);
+    await sharedAs(hidden as string, "private");
+    const { items } = await ofAgent(admin(), { q: shared });
+    expect(items).toEqual([
+      expect.objectContaining({
+        turns: 5,
+        requests: 5,
+        sessions: [
+          { id: latest, title: "Weekly", last_at: at(15) },
+          { id: third, title: null, last_at: at(14) },
+          { id: second, title: null, last_at: at(12) },
+        ],
+      }),
+    ]);
+    for (const id of [oldest, second, third, latest]) {
+      await sharedAs(id as string, "private");
+    }
+    // As a line is when nobody's session is in view: the totals, two dates.
+    const [unseen] = (await ofAgent(admin(), { q: shared })).items;
+    expect(unseen).toEqual({
+      result: "reached",
+      agent_id: agentsOf.a1,
+      agent_name: expect.any(String),
+      host: shared,
+      port: 443,
+      route: "forward",
+      route_ref: null,
+      network: "public",
+      allowed_by: [],
+      first_on: "2026-12-08",
+      last_on: "2026-12-08",
+      turns: 5,
+      requests: 5,
+      bytes_sent: 50,
+      bytes_received: 500,
+      sessions: [],
+    });
+    const [refusedLine] = (await ofAgent(admin(), { result: "denied" })).items;
+    expect(refusedLine).toEqual({
+      result: "denied",
+      agent_id: agentsOf.a1,
+      agent_name: expect.any(String),
+      host: "both.example.com",
+      port: 443,
+      first_on: "2026-12-08",
+      last_on: "2026-12-08",
+      turns: 5,
+      sessions: [],
+      reasons: ["not_listed"],
+      last_reason: "not_listed",
+      methods: [],
+      hints: [],
+      blocked: false,
+      allowed: false,
+      secret_levels: [],
+      request: null,
+      action: "allow",
+    });
+  });
+
+  test("[보안] an agent's admin reads nothing of before its present managing team came to it: no line, session or request", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 }, { minute: 9 });
+    await asked("returned", { minute: 5, reason: "Use the mirror" });
+    await cameToItsTeam(db, agentsOf.a1, new Date(at(7)));
+    // Turns that went on through the change.
+    await pool.query(
+      "UPDATE egress_accesses SET first_allowed_at = '2026-12-01T00:00:00Z' WHERE agent_id = $1 AND host = 'api.example.com'",
+      [agentsOf.a1],
+    );
+    await pool.query(
+      "UPDATE egress_denials SET first_at = '2026-12-01T00:00:00Z', last_at = created_at",
+    );
+    const read = async (reader: Caller) => {
+      const { items } = await ofAgent(reader);
+      return items.map((line) => [
+        line.host,
+        line.first_on,
+        line.turns,
+        line.sessions.map((session) => session.id),
+        line.result === "denied" ? line.request?.state : line.requests,
+      ]);
+    };
+    const { a1First, a1Second } = sessionsOf;
+    expect(await read(agentAdmin())).toEqual([
+      ["api.example.com", "2026-12-08", 1, [a1Second], 3],
+      [HOST, "2026-12-08", 1, [a1First], undefined],
+    ]);
+    expect(await read(admin())).toEqual([
+      ["api.example.com", "2026-12-01", 3, [a1Second, a1First], 6],
+      ["github.com", "2026-12-08", 0, [a1First], 1],
+      [HOST, "2026-12-01", 2, [a1First], "returned"],
+      ["registry.npmjs.org", "2026-12-08", 1, [a1First], 1],
+    ]);
+  });
+
+  test("a deleted agent's lines stay in the workspace's list without its name", async () => {
+    await pool.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [agentsOf.a2, people.admin],
+    );
+    const { items } = await log.listWorkspaceEgressLog(admin(), { limit: 50 });
+    const named = (agentId: string | undefined) =>
+      items
+        .filter((line) => line.agent_id === agentId)
+        .map((line) => line.agent_name);
+    expect(named(agentsOf.a2)).toEqual([null]);
+    expect(named(agentsOf.a1)).not.toContain(null);
+  });
+
+  test("the filters keep one result, a UTC date on and an address's part", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 });
+    await pool.query(
+      "UPDATE egress_accesses SET last_at = '2026-12-09T00:00:00Z' WHERE host = 'github.com'",
+    );
+    const hosts = async (query: object) =>
+      (await ofAgent(admin(), query)).items.map((line) => line.host);
+    expect(await hosts({ result: "denied" })).toEqual([HOST]);
+    expect(await hosts({ result: "reached" })).toEqual([
+      "github.com",
+      "api.example.com",
+      "registry.npmjs.org",
+    ]);
+    expect(await hosts({ from: "2026-12-09" })).toEqual(["github.com"]);
+    expect(await hosts({ q: "EXAMPLE.com:44" })).toEqual([
+      "api.example.com",
+      HOST,
+    ]);
+    expect(await hosts({ q: "%" })).toEqual([]);
+  });
+
+  test("a repository or registry some request of which was not counted has no count, while an allowed address's turn that sent nothing takes nothing from it", async () => {
+    const uncounted = { connections: 0, sent: 0, received: 0 };
+    const npm = {
+      route: "packages" as const,
+      ref: "npm",
+      host: "registry.npmjs.org",
+    };
+    const countOf = async (host: string) => {
+      const [line] = (await ofAgent(admin(), { q: host })).items;
+      return line?.result === "reached"
+        ? [line.requests, line.bytes_sent, line.bytes_received]
+        : null;
+    };
+    expect(await countOf("registry.npmjs.org")).toEqual([1, 10, 100]);
+    // The same attempt's next turn, whose grant went on under the last one's.
+    await reached(ws.a, releases.a1, [
+      { turn: 1, ...npm, first: 8, last: 8 },
+      { turn: 2, ...npm, first: 9, last: 9, ...uncounted },
+    ]);
+    expect(await countOf("registry.npmjs.org")).toEqual([2, 20, 200]);
+    const old = await reached(ws.a, releases.a1, [
+      { turn: 1, ...npm, first: 10, last: 10, ...uncounted },
+      { turn: 1, host: "api.example.com", first: 10, last: 10, ...uncounted },
+      { turn: 1, host: "none.example.com", first: 10, last: 10, ...uncounted },
+    ]);
+    expect(await countOf("registry.npmjs.org")).toEqual([null, null, null]);
+    expect(await countOf("api.example.com")).toEqual([6, 16, 152]);
+    expect(await countOf("none.example.com")).toEqual([null, null, null]);
+    // Its counts may still be on their way.
+    await pool.query(
+      "UPDATE egress_accesses SET last_at = now() WHERE session_id = $1",
+      [old],
+    );
+    expect(await countOf("registry.npmjs.org")).toEqual([2, 20, 200]);
+  });
+
+  test("what public web read opened is a line of its own, and an allowed wildcard is named", async () => {
+    const sessionId = await reached(ws.a, releases.a1, [
+      { turn: 1, host: "docs.example.net", first: 1, last: 1 },
+      { turn: 2, host: "docs.example.net", first: 2, last: 2 },
+    ]);
+    for (const [minute, allowedBy] of [
+      [1, "public:web_read"],
+      [2, "*.example.net"],
+    ] as const) {
+      await pool.query(
+        "UPDATE egress_accesses SET allowed_by = $1 WHERE session_id = $2 AND last_at = $3",
+        [allowedBy, sessionId, at(minute)],
+      );
+    }
+    const { items } = await ofAgent(admin(), { q: "docs.example.net" });
+    expect(
+      items.map((line) =>
+        line.result === "reached"
+          ? [line.route, line.allowed_by, line.sessions[0]?.last_at]
+          : [],
+      ),
+    ).toEqual([
+      ["forward", ["*.example.net"], at(2)],
+      ["public_web_read", [], at(1)],
+    ]);
+  });
+
+  test("a refused address says whether it is blocked or allowed since, and offers what the reader may do", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 });
+    const now = async (reader = admin()) => {
+      const { blocked, allowed, action } = await deniedLine(reader);
+      return [blocked, allowed, action];
+    };
+    expect(await now()).toEqual([false, false, "allow"]);
+    expect(await now(agentAdmin())).toEqual([false, false, "request"]);
+    // Another agent's entries, another port's and another workspace's.
+    const elsewhere = { workspaceId: ws.a, host: HOST };
+    await fixtureEgressEntry(db, { ...elsewhere, agentId: agentsOf.a2 });
+    await fixtureEgressEntry(db, { ...elsewhere, port: 8443, kind: "block" });
+    await fixtureEgressEntry(db, { workspaceId: ws.b, host: HOST });
+    expect(await now()).toEqual([false, false, "allow"]);
+    // One narrowed, of before the refusal, left it refused.
+    const narrowed = await fixtureEgressEntry(db, {
+      ...elsewhere,
+      methods: ["GET"],
+    });
+    const added = (when: string) =>
+      pool.query(
+        "UPDATE egress_bundle_entries SET created_at = $1 WHERE id = $2",
+        [when, narrowed],
+      );
+    await added(at(3));
+    expect(await now()).toEqual([false, false, "allow"]);
+    await added(at(5));
+    expect(await now()).toEqual([false, true, null]);
+    expect(await now(agentAdmin())).toEqual([false, true, null]);
+    await added(at(3));
+    const plain = await fixtureEgressEntry(db, {
+      ...elsewhere,
+      agentId: agentsOf.a1,
+    });
+    await pool.query(
+      "UPDATE egress_bundle_entries SET created_at = $1 WHERE id = $2",
+      [at(3), plain],
+    );
+    expect(await now()).toEqual([false, true, null]);
+    await pool.query("DELETE FROM egress_bundle_entries WHERE id = $1", [
+      plain,
+    ]);
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      host: "*.example.com",
+      kind: "block",
+    });
+    expect(await now()).toEqual([true, false, null]);
+  });
+
+  test("[보안] the agent's latest request stands beside its line, and no other agent's", async () => {
+    await refused(sessionsOf.a1First, { minute: 4 });
+    const state = async () => {
+      const { request, action } = await deniedLine(agentAdmin());
+      return [request?.state ?? null, request?.reason ?? null, action];
+    };
+    await asked("returned", {
+      minute: 5,
+      reason: "Not this one",
+      agentId: agentsOf.a2,
+    });
+    await asked("returned", { minute: 6, reason: "Nor this", in: ws.b });
+    expect(await state()).toEqual([null, null, "request"]);
+    await refused(sessionsOf.a2, { minute: 4 });
+    const beside = await log.listWorkspaceEgressLog(admin(), {
+      limit: 50,
+      result: "denied",
+    });
+    expect(
+      new Map(
+        beside.items.map((line) => [
+          line.agent_id,
+          line.result === "denied" ? line.request?.reason : null,
+        ]),
+      ),
+    ).toEqual(
+      new Map([
+        [agentsOf.a1, undefined],
+        [agentsOf.a2, "Not this one"],
+      ]),
+    );
+    await asked("returned", { minute: 6, reason: "Use the mirror" });
+    expect(await state()).toEqual(["returned", "Use the mirror", "request"]);
+    await asked("cancelled", { minute: 7 });
+    expect(await state()).toEqual(["cancelled", null, "request"]);
+    const open = await asked("open", { minute: 8 });
+    expect(await state()).toEqual(["open", null, null]);
+    expect(await deniedLine(admin())).toMatchObject({
+      request: { id: open, state: "open" },
+      action: "allow",
+    });
+    await pool.query(
+      "UPDATE egress_allow_requests SET state = 'allowed', scope = 'agent', decided_at = $1 WHERE id = $2",
+      [at(9), open],
+    );
+    expect(await state()).toEqual(["allowed", null, null]);
+    // Refused again since: as if it had never been asked for.
+    await refused(sessionsOf.a1First, { minute: 10 });
+    expect(await state()).toEqual([null, null, "request"]);
+  });
+
+  test("an address a secret's own limits hold off says where that secret is kept, and is offered once none does", async () => {
+    await refused(sessionsOf.a1First, {
+      minute: 4,
+      connectionReason: "key_rules",
+    });
+    const levels = async () => {
+      const { secret_levels, action } = await deniedLine(admin());
+      return [secret_levels, action];
+    };
+    expect(await levels()).toEqual([[], "allow"]);
+    for (const agentId of [agentsOf.a1, null]) {
+      const id = crypto.randomUUID();
+      const its = { connectionId: id, workspaceId: ws.a };
+      await db.insert(schema.apiConnections).values({
+        id,
+        workspaceId: ws.a,
+        name: "Metrics",
+        agentId,
+        methods: ["GET"],
+      });
+      await db
+        .insert(schema.apiConnectionHosts)
+        .values({ ...its, host: HOST, port: 443 });
+      await db.insert(schema.apiConnectionFields).values({
+        ...its,
+        fieldNo: 1,
+        agentId,
+        envName: agentId === null ? "METRICS_ALL" : "METRICS_OWN",
+        placement: "bearer",
+      });
+      await db.insert(schema.apiConnectionKeys).values({
+        ...its,
+        subject: agentId === null ? "workspace" : `agent:${agentId}`,
+      });
+      expect(await levels()).toEqual([
+        agentId === null ? ["workspace", "agent"] : ["agent"],
+        null,
+      ]);
+    }
+    await db.update(schema.apiConnections).set({ followsAllowed: true });
+    expect(await levels()).toEqual([[], "allow"]);
+    await db
+      .update(schema.apiConnections)
+      .set({ followsAllowed: false, methods: null });
+    expect(await levels()).toEqual([[], "allow"]);
+  });
+
+  /** An agent's request for the refused address, as it was closed. */
+  async function asked(
+    state: "open" | "allowed" | "returned" | "cancelled",
+    of: { minute: number; reason?: string; agentId?: string; in?: string },
+  ) {
+    const id = crypto.randomUUID();
+    const when = at(of.minute);
+    await pool.query(
+      "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state, reason, decided_at, created_at) VALUES ($1, $2, $3, 443, $4, $5, $6, $7)",
+      [
+        id,
+        of.in ?? ws.a,
+        HOST,
+        state,
+        of.reason ?? null,
+        state === "open" ? null : when,
+        when,
+      ],
+    );
+    await pool.query(
+      "INSERT INTO egress_allow_request_agents (request_id, workspace_id, agent_id, first_denied_at, last_denied_at, recorded_denied_turns, created_at) VALUES ($1, $2, $3, $4, $4, 1, $4)",
+      [id, ws.a, of.agentId ?? agentsOf.a1, when],
+    );
+    return id;
+  }
 });
 
 describe("one session's reached addresses", () => {

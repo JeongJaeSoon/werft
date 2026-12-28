@@ -26,16 +26,14 @@ export interface EgressDenialReadStore {
   }): Promise<{ items: SessionEgressDenial[]; nextCursor: string | null }>;
   /**
    * The workspace's sessions' refusals, one line per agent, host and port,
-   * the latest refused first. With `agentId`, that agent's alone, and null
+   * the latest day refused first. With `agentId`, that agent's alone, and null
    * when it is no live agent of the workspace; `presentTeamOnly` leaves out
-   * those of before its managing team came to it. With `address`, that
-   * host:port's line alone.
+   * those of before its managing team came to it.
    */
   summaries(input: {
     workspaceId: string;
     agentId?: string;
     presentTeamOnly?: boolean;
-    address?: { host: string; port: number };
     cursor?: string;
     limit: number;
   }): Promise<{

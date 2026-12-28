@@ -47,8 +47,8 @@ const refusal = {
   agent_id: AGENT_ID,
   host: "api.vendor.example",
   port: 443,
-  first_denied_at: AT,
-  last_denied_at: AT,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: AT.slice(0, 10),
   denied_turns: 1,
 };
 const destination = (host: string) => ({
