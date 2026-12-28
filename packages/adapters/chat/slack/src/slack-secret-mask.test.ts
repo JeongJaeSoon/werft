@@ -185,7 +185,7 @@ describe("what the outbox posts", () => {
     expect(slackMaskedRow(rowOf("thread_post", own)).body.text).toBe(
       "token [Hidden key: GitHub] and [Hidden value]",
     );
-    const proposal = { ...body, proposal_id: crypto.randomUUID() };
+    const proposal = { ...body, proposal_id: crypto.randomUUID() } as never;
     expect(slackMaskedBody(proposal).text).toBe(shown);
     const offered = slackMaskedBody({
       ...body,
