@@ -51,6 +51,7 @@ export function enqueueSlackOwnerPrompts(deps: {
     const linkUrl = link_url === undefined ? {} : { linkUrl: link_url };
     const post = slackThreadPostCard(prompt, {
       locale,
+      threadTs: due.threadTs,
       hold: due.hold,
       ...linkUrl,
       guard,

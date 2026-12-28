@@ -5,7 +5,6 @@ import type {
   AllowCheckResponse,
   AppendEventsRequest,
   AppendEventsResponse,
-  ApprovalPlace,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -169,7 +168,6 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { registeredInputHash } from "./approval-input.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -205,6 +203,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { keptRequestOf } from "./kept-request.ts";
 import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
@@ -265,6 +264,7 @@ import {
   publicRegistry,
 } from "./private-upstream.ts";
 import { readyLeftOut } from "./ready-left-out.ts";
+import { judgedRequest, type RequestJudges } from "./request-judges.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -450,14 +450,6 @@ export function createWorkerGateway(
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
-    // Where a request the turn is about to register was asked, when no one
-    // may answer it there; null when someone may. Absent, every request waits
-    // for an answer or its expiry.
-    noApprover?: (turn: {
-      sessionId: string;
-      attemptId: string;
-      turnId: string;
-    }) => Promise<{ place: ApprovalPlace } | null>;
     // Issues the credential of a GitHub repository. Absent, a repository
     // whose credential GitHub issues (`github_app`) is refused.
     github?: GitHubGate;
@@ -604,7 +596,8 @@ export function createWorkerGateway(
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
   } & Parameters<typeof workerReportCalls>[2] &
-    Parameters<typeof workerFolderCalls>[2],
+    Parameters<typeof workerFolderCalls>[2] &
+    RequestJudges,
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
@@ -2696,23 +2689,14 @@ export function createWorkerGateway(
           : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
-      const noApprover =
-        deps.noApprover === undefined
-          ? null
-          : await deps.noApprover({
-              sessionId: fence.sessionId,
-              attemptId: fence.attemptId,
-              turnId: request.turn_id,
-            });
+      const { judged, refusedAsOff } = await judgedRequest(
+        deps,
+        fence,
+        request,
+      );
       const result = await requirePending().registerAtomic({
         fence,
-        turnId: request.turn_id,
-        requestId: request.request_id,
-        inputHash: registeredInputHash(request),
-        request: request.request,
-        ...(request.announce === undefined
-          ? {}
-          : { announce: request.announce }),
+        ...keptRequestOf(request),
         ttlMs: () => {
           if ("error" in ttl) throw ttl.error;
           return ttl.ms;
@@ -2721,9 +2705,10 @@ export function createWorkerGateway(
         ...(request.checkpoint_failure === undefined
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
-        ...(noApprover === null ? {} : { noApprover }),
+        ...judged,
         ...(timedPark === null ? {} : { timedPark }),
       });
+      if (result.outcome === "switched_off") throw refusedAsOff();
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than
         // hold the engine for an answer no one may give.

@@ -97,6 +97,23 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 ]);
 
 /**
+ * Why nothing of the session is written to GitHub now, whoever asks. An
+ * admin's own close of a pull request goes through after an admin's end.
+ */
+const writeStopOf = (
+  context: GitHubSessionContext,
+  { adminClose, purpose }: GitHubWork,
+): GitHubRefusal | null =>
+  context.agent?.deleted
+    ? "agent_deleted"
+    : context.sourceDeleted ||
+        context.writesStopped ||
+        (context.adminEnded &&
+          !(adminClose === true && purpose === "pull_request"))
+      ? "session_stopped"
+      : null;
+
+/**
  * The one place a GitHub credential is issued: a session's work, a new
  * release's instructions, repository config and an agent's conversation read.
  * Every grant reads the session, its release and agent again, so a switch
@@ -309,6 +326,7 @@ export function createGitHubGate(deps: {
       const refuse = async (
         reason: GitHubRefusal,
         extra: Record<string, unknown> = {},
+        judged: GitHubSessionContext | null = context,
       ): Promise<never> => {
         const receiptId = await receipt(
           "failed",
@@ -323,18 +341,18 @@ export function createGitHubGate(deps: {
           offIn === "agent" || offIn === "ceiling" || offIn === "both"
             ? offIn
             : undefined,
+          reason === "session_stopped" && judged?.emergencyStopped === true,
         );
       };
 
       // First, and by what the purpose asks GitHub for: every write of a
       // session passes here, one approved before the deletion too.
-      if (
-        Object.values(
-          githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
-        ).includes("write")
-      ) {
-        if (context.agent?.deleted) return await refuse("agent_deleted");
-        if (context.sourceDeleted) return await refuse("session_stopped");
+      const writes = Object.values(
+        githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
+      ).includes("write");
+      if (writes) {
+        const stopped = writeStopOf(context, work);
+        if (stopped !== null) return await refuse(stopped);
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -353,7 +371,7 @@ export function createGitHubGate(deps: {
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
       // session's own. A merge there needs both switches on, judged switches
-      // first, then the repository lists, then the record of who opened it.
+      // first, then the repository lists.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -490,15 +508,12 @@ export function createGitHubGate(deps: {
           return await refuse("github_host_unsupported");
         }
       }
-      // A merge or a close, in whichever repository.
-      if (work.purpose === "merge" || work.pullRequestUrl !== undefined) {
-        const recorded =
-          work.pullRequestUrl === undefined
-            ? null
-            : await store.ownPullRequest(
-                context.sessionId,
-                work.pullRequestUrl,
-              );
+      // A close of the session's own, in whichever repository.
+      if (work.pullRequestUrl !== undefined) {
+        const recorded = await store.ownPullRequest(
+          context.sessionId,
+          work.pullRequestUrl,
+        );
         if (
           recorded?.opened !== true ||
           recorded.repositoryId !== repositoryId
@@ -592,7 +607,7 @@ export function createGitHubGate(deps: {
         // The author's work keeps the not-installed answer it had with one
         // App (forge_failed, push_failed); a review has its own.
         if (work.purpose !== "review") {
-          throw new ForgeCredentialError(message, receiptId);
+          throw new ForgeCredentialError(message, receiptId, choice.retryable);
         }
         throw new GitHubUnavailableError(message, receiptId);
       }
@@ -658,7 +673,11 @@ export function createGitHubGate(deps: {
             operation,
           );
           if (work.purpose !== "review") {
-            throw new ForgeCredentialError(error.message, receiptId);
+            throw new ForgeCredentialError(
+              error.message,
+              receiptId,
+              error.retryable,
+            );
           }
           throw new GitHubUnavailableError(error.message, receiptId);
         }
@@ -679,7 +698,18 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
-      const api = connection.api(repo, gitCredential);
+      const api = writes
+        ? connection.writeApi(
+            async () => {
+              const now = await store.context(work.sessionId);
+              const stopped =
+                now === null ? "session_stopped" : writeStopOf(now, work);
+              if (stopped !== null) await refuse(stopped, {}, now);
+            },
+            repo,
+            gitCredential,
+          )
+        : connection.api(repo, gitCredential);
       let sendBefore: number | undefined;
       // Last, with nothing but the request that starts the run after it: a
       // push after an approval, and one side by side with this, count too.
@@ -728,6 +758,9 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
+        ...(work.purpose === "push" && mergeOffIn(context) !== null
+          ? { mergeOff: true as const }
+          : {}),
         context: {
           ownerId: context.ownerId,
           sessionId: context.sessionId,

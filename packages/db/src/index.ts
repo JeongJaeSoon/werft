@@ -622,7 +622,7 @@ export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, sessionHeld);
+  createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -1330,6 +1330,7 @@ export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
+export { createPostgresMemberCheckStore } from "./surface/slack-member-checks.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";

@@ -7372,7 +7372,7 @@ describe("세션 상세 레이아웃", () => {
       ...outputsRoutes(SESSION_ID, 1, 1),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 2개, GitHub 거절 있음",
+      name: "결과물 2개, 거절된 GitHub 작업 있음",
     });
     expect(tab.querySelector("[data-slot=item-count]")?.textContent).toBe("2");
     expect(toneOf(tab)).toBe("danger");
@@ -7384,7 +7384,7 @@ describe("세션 상세 레이아웃", () => {
       ...outputsRoutes(SESSION_ID, 0, 1),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 1개, GitHub 거절 있음",
+      name: "결과물 1개, 거절된 GitHub 작업 있음",
     });
     expect(toneOf(tab)).toBe("danger");
   });
@@ -7427,7 +7427,7 @@ describe("세션 상세 레이아웃", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
     const tab = await screen.findByRole("tab", {
-      name: "결과물 GitHub 거절 있음",
+      name: "결과물 거절된 GitHub 작업 있음",
     });
     // The count stays unknown; only the refusal is certain, so the badge
     // holds its icon and no number.
@@ -7471,7 +7471,7 @@ describe("세션 상세 레이아웃", () => {
         }),
     });
     const waiting = await screen.findByRole("tab", {
-      name: "결과물 GitHub 거절 있음",
+      name: "결과물 거절된 GitHub 작업 있음",
     });
     const before = waiting.querySelectorAll("[data-slot=item-count]");
     expect(before.length).toBe(1);
@@ -7481,7 +7481,7 @@ describe("세션 상세 레이아웃", () => {
     );
     act(() => answer(json(200, { items: [] })));
     const counted = await screen.findByRole("tab", {
-      name: "결과물 1개, GitHub 거절 있음",
+      name: "결과물 1개, 거절된 GitHub 작업 있음",
     });
     expect(toneOf(counted)).toBe("danger");
     const after = counted.querySelectorAll("[data-slot=item-count]");
@@ -7506,7 +7506,7 @@ describe("세션 상세 레이아웃", () => {
       // The same count as the first, so nothing about it changes on the way back.
       ...outputsRoutes(OTHER_ID, 0, 1),
     });
-    const NAME = "결과물 1개, GitHub 거절 있음";
+    const NAME = "결과물 1개, 거절된 GitHub 작업 있음";
     await screen.findByRole("tab", { name: NAME });
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
@@ -7536,7 +7536,7 @@ describe("세션 상세 레이아웃", () => {
           : json(200, { items: [refusal(0)] }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     // Not the same as an empty list: the reader is told it was not read.
     const retry = await within(section).findByRole("button", {
@@ -7564,7 +7564,7 @@ describe("세션 상세 레이아웃", () => {
             }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const retry = await within(section).findByRole("button", {
       name: "다시 시도",
@@ -7599,7 +7599,8 @@ describe("세션 상세 레이아웃", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
   });
 

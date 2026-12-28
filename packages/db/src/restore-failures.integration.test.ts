@@ -279,7 +279,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     );
     expect(detail?.attention).toEqual({
       code: "RESTORE_FAILED",
-      reason: REFUSED,
+      reason: "checkpoint_unavailable",
       failures: 1,
       retry_at: backingOff.restoreRetryAt?.toISOString() ?? null,
     });
@@ -331,7 +331,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     expect(failed[0]).toMatchObject({
       checkpoint_revision: 0,
       limit: RESTORE_FAILURE_LIMIT,
-      reason: REFUSED,
+      reason: "checkpoint_unavailable",
     });
     expect(failed.at(-1)?.retry_at).toBeNull();
     expect(first.attempt_id).not.toBe(held.restoreAttemptId);
@@ -426,7 +426,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     expect(await launchable(session)).toBe(true);
   });
 
-  test("holds a restore whose engine lacks a feature after its first failed launch, keeping the worker's reason", async () => {
+  test("holds a restore whose engine lacks a feature after its first failed launch, saying which kind of failure it was", async () => {
     const session = await checkpointedSession("unsupported-restore");
     const start = (await sessionRow(session.sessionId)).executionGeneration;
     const { worker } = await claimReserved(session);
@@ -450,7 +450,7 @@ integration("startup failures before ready on PostgreSQL", () => {
         ?.attention,
     ).toEqual({
       code: "RESTORE_FAILED",
-      reason: UNSUPPORTED,
+      reason: "unsupported_features",
       failures: 1,
       retry_at: null,
     });
@@ -459,7 +459,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     ).toEqual([
       expect.objectContaining({
         failures: 1,
-        reason: UNSUPPORTED,
+        reason: "unsupported_features",
         retry_at: null,
       }),
     ]);
@@ -538,7 +538,6 @@ integration("startup failures before ready on PostgreSQL", () => {
       expect.objectContaining({
         checkpoint_revision: 0,
         detected_at: "launch",
-        detail: "no configured worker image runs sdkVersion 0.3.260",
         failures: 1,
         reason: INCOMPATIBLE_CHECKPOINT_REASON,
       }),
@@ -597,7 +596,6 @@ integration("startup failures before ready on PostgreSQL", () => {
     ).toEqual([
       expect.objectContaining({
         detected_at: "launch",
-        detail,
         reason: RUNTIME_RETIRED_REASON,
       }),
     ]);
@@ -888,7 +886,7 @@ integration("startup failures before ready on PostgreSQL", () => {
         ?.attention,
     ).toEqual({
       code: "STARTUP_FAILED",
-      reason: CLONE_FAILED,
+      reason: "worker_failed",
       failures: 1,
       retry_at: backingOff.restoreRetryAt?.toISOString() ?? null,
     });
@@ -908,7 +906,7 @@ integration("startup failures before ready on PostgreSQL", () => {
         ?.attention,
     ).toEqual({
       code: "STARTUP_FAILED",
-      reason: CLONE_FAILED,
+      reason: "worker_failed",
       failures: RESTORE_FAILURE_LIMIT,
       retry_at: null,
     });
@@ -993,7 +991,7 @@ integration("startup failures before ready on PostgreSQL", () => {
         ?.attention,
     ).toEqual({
       code: "STARTUP_FAILED",
-      reason: UNSUPPORTED,
+      reason: "unsupported_features",
       failures: 1,
       retry_at: null,
     });
@@ -1001,7 +999,7 @@ integration("startup failures before ready on PostgreSQL", () => {
       expect.objectContaining({
         failures: 1,
         limit: RESTORE_FAILURE_LIMIT,
-        reason: UNSUPPORTED,
+        reason: "unsupported_features",
         retry_at: null,
       }),
     ]);

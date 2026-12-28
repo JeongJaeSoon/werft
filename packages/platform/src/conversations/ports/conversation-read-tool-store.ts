@@ -159,10 +159,29 @@ export type ConversationTopicTurn = {
 };
 
 /**
+ * Whose words a turn answers, its requester aside: the writers of the posts in
+ * its text, or whom it was woken for. `none`: no one's, as of an introduction
+ * or a run, or its requester's alone. `members`: people of the workspace, each
+ * of whom may use the agent now. `others`: one of them is not, or that could
+ * not be told. The requester is asked about with them: one who may no longer
+ * use the agent makes it `others` too.
+ */
+export type ConversationTurnAskers =
+  | { kind: "none" }
+  | { kind: "members"; userIds: readonly string[] }
+  | { kind: "others" };
+
+/**
  * The server's side of a conversation turn's read tools: the turn a call is
  * for, its counts, and what the tools read of the database.
  */
 export interface ConversationReadToolStore {
+  /** The turn as its tools are judged by, leased or not; null for none. */
+  toolTurn(turnId: ConversationTurnId): Promise<ConversationToolTurn | null>;
+  /** Whose words the turn answers, as they stand now. */
+  askersOf(turn: ConversationToolTurn): Promise<ConversationTurnAskers>;
+  /** Whether the turn's own thread holds a task, whoever sees it. */
+  threadHoldsTask(turn: ConversationToolTurn): Promise<boolean>;
   /**
    * The turn, when `runtimeId` holds it under `leaseId` and the caller's
    * token (`holdsLease`), and the lease is not over; counts the call, and a
@@ -290,6 +309,8 @@ export interface ConversationReadToolStore {
   openTasks(input: {
     turn: ConversationToolTurn;
     viewer: SessionViewer | null;
+    /** Those who each see it too; absent, none is asked about. */
+    askers?: readonly SessionViewer[];
     limit: number;
   }): Promise<ConversationListedTask[]>;
   /**
@@ -303,8 +324,21 @@ export interface ConversationReadToolStore {
   threadTask(input: {
     turn: ConversationToolTurn;
     viewer: SessionViewer | null;
+    /** As openTasks has them. */
+    askers?: readonly SessionViewer[];
     events: number;
   }): Promise<ConversationThreadTask | null>;
+  /**
+   * The tasks of the turn's conversation and thread that one of `people` does
+   * not see, as openTasks has them see it; with none, those not shared as it
+   * says. Of the conversation's, only those that have not ended or changed
+   * since `since`.
+   */
+  unseenTasks(input: {
+    turn: ConversationToolTurn;
+    people: readonly SessionViewer[];
+    since: Date;
+  }): Promise<{ sessionId: string; createdAt: Date }[]>;
   /**
    * What the turn's own thread was told as the answers of these turns of its
    * task: the text of each reply Slack took.

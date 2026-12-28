@@ -637,6 +637,17 @@ export const conversationRuntimeTurnSchema = z
      * a runtime that said it takes the field (`takes`).
      */
     hide_ask: hideAskSchema.optional(),
+    /**
+     * The read tools the engine is given without, by name: those of tasks,
+     * when the turn answers someone who may not see one. The server refuses
+     * them what they read either way. Only in a turn handed to a runtime that
+     * said it takes the field (`takes`).
+     */
+    left_out_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -664,6 +675,7 @@ export const CONVERSATION_TURN_TAKES = [
   "beats_at_once",
   "memory_folders",
   "telemetry",
+  "left_out_tools",
   "engine_telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
@@ -831,11 +843,13 @@ export const CONVERSATION_READ_TOOL_VALUES = [
 ] as const;
 export const conversationReadToolSchema = z.enum(CONVERSATION_READ_TOOL_VALUES);
 export type ConversationReadTool = z.infer<typeof conversationReadToolSchema>;
-/** The engine's names of the read tools: `mcp__conversation__<tool>`. */
-export const CONVERSATION_READ_TOOL_NAMES: readonly string[] =
-  CONVERSATION_READ_TOOL_VALUES.map(
-    (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
-  );
+/** Those of them that read tasks. */
+export const CONVERSATION_TASK_READ_TOOL_VALUES = [
+  "list_open_tasks",
+  "read_task_progress",
+] as const satisfies readonly ConversationReadTool[];
+export type ConversationTaskReadTool =
+  (typeof CONVERSATION_TASK_READ_TOOL_VALUES)[number];
 const utf8 = new TextEncoder();
 /** How many thread reads one turn may make. */
 export const CONVERSATION_TURN_THREAD_READ_LIMIT = 2;

@@ -19,9 +19,17 @@ type ApprovalField = "decides" | "text";
 export const APPROVAL_FIELDS: Readonly<
   Partial<Record<GitHubMcpTool, Readonly<Record<string, ApprovalField>>>>
 > = {
+  close_other_pull_request: {
+    repository_id: "decides",
+    number: "decides",
+    title: "decides",
+    opened_by: "decides",
+  },
   merge_pull_request: {
     repository_id: "decides",
     number: "decides",
+    title: "decides",
+    opened_by: "decides",
     commit_sha: "decides",
     method: "decides",
   },

@@ -5,10 +5,18 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  consoleUserOf,
   NOT_FOUND,
   requirePermitted,
+  SessionServiceError,
 } from "../../access-control/index.ts";
-import { GitHubCallError } from "../../github/ports/github-gate.ts";
+import { githubFailureOf } from "../../github/index.ts";
+import {
+  GitHubCallError,
+  GitHubGateError,
+  GitHubUnavailableError,
+  type GitHubWork,
+} from "../../github/ports/github-gate.ts";
 import type {
   PullRequestReadable,
   PullRequestWritable,
@@ -29,14 +37,13 @@ const LEFT_OPEN = Symbol("left open");
 export function createAdminClose({
   authorization,
   store,
-  forgeFor,
+  forgeOf,
 }: {
   readonly authorization: AuthorizationPolicy;
   readonly store: PullRequestStore;
-  readonly forgeFor: (
+  readonly forgeOf: (
     actor: PushActor,
-    sessionId: string,
-    repositoryId: string,
+    work: GitHubWork & { repositoryId: string },
     refuse: (
       refusal: PullRequestRefusal,
       fields?: Partial<PullRequestReceiptResult>,
@@ -50,6 +57,8 @@ export function createAdminClose({
     actor: PushActor,
     rawSessionId: string,
     justification: string,
+    /** The pull requests to close, by address: every one when absent. */
+    urls?: readonly string[],
   ): Promise<AdminClosePullRequestsResponse> {
     const sessionId = rawSessionId.toLowerCase();
     await requirePermitted(
@@ -65,10 +74,24 @@ export function createAdminClose({
     if (!(await store.isFrozenSession(actor.ownerId, sessionId))) {
       throw NOT_FOUND();
     }
+    // In a session an admin ended, only one pressed in the console goes out.
+    const onConsole = consoleUserOf(actor.caller) !== null;
     const closed: AdminClosePullRequestsResponse["pull_requests"] = [];
     const recorded = await store.listPullRequests(actor.ownerId, sessionId);
+    if (urls?.some((url) => !recorded.some((one) => one.url === url))) {
+      throw new SessionServiceError(
+        "PULL_REQUEST_MISSING",
+        "This session has no pull request at one of those addresses, so nothing was closed",
+      );
+    }
+    let released = false;
     for (const pullRequest of [...recorded].reverse()) {
+      if (urls?.includes(pullRequest.url) === false) continue;
       const { number, url, head, base, repository_id } = pullRequest;
+      if (released) {
+        closed.push({ number, state: "open", url });
+        continue;
+      }
       const receipt = {
         ownerId: actor.ownerId,
         sessionId,
@@ -87,10 +110,14 @@ export function createAdminClose({
         throw LEFT_OPEN;
       };
       try {
-        const { forge, url: repositoryUrl } = await forgeFor(
+        const { forge, url: repositoryUrl } = await forgeOf(
           actor,
-          sessionId,
-          repository_id,
+          {
+            sessionId,
+            purpose: "pull_request",
+            repositoryId: repository_id,
+            ...(onConsole && { adminClose: true }),
+          },
           failed,
         );
         const pr =
@@ -98,10 +125,12 @@ export function createAdminClose({
           (await failed("no_pull_request"));
         const open = pr.mergedAt === null && pr.state === "open";
         // Read again just before the write: a requester enabled meanwhile
-        // keeps this pull request and the rest.
+        // keeps this pull request and the rest, answered without asking
+        // GitHub, as the session is no longer the admin's to act in.
         if (open && !(await store.isFrozenSession(actor.ownerId, sessionId))) {
-          closed.push({ number, state: "open" });
-          break;
+          released = true;
+          closed.push({ number, state: "open", url });
+          continue;
         }
         const state = open
           ? (await forge.updatePullRequest(number, { state: "closed" })).state
@@ -124,17 +153,37 @@ export function createAdminClose({
             changed: open,
           },
         });
-        closed.push({ number, state: outcome ?? "open" });
+        closed.push(
+          outcome === undefined
+            ? { number, state: "open", retryable: false, url }
+            : { number, state: outcome, url },
+        );
       } catch (error) {
+        const gated = error instanceof GitHubGateError;
+        const unavailable = error instanceof GitHubUnavailableError;
         if (
+          gated ||
+          unavailable ||
           error instanceof GitHubCallError ||
           error instanceof ForgeCredentialError
         ) {
-          await failed("forge_failed").catch((left: unknown) => {
+          await (gated
+            ? failed("github_refused", { reason_code: error.reasonCode })
+            : failed(unavailable ? "no_forge" : "forge_failed")
+          ).catch((left: unknown) => {
             if (left !== LEFT_OPEN) throw left;
           });
         } else if (error !== LEFT_OPEN) throw error;
-        closed.push({ number, state: "open" });
+        closed.push({
+          number,
+          state: "open",
+          retryable:
+            error instanceof GitHubCallError
+              ? githubFailureOf(error).kind !== "permanent"
+              : error instanceof ForgeCredentialError && error.retryable,
+          url,
+          ...(gated && error.emergencyStopped && { emergency_stopped: true }),
+        });
       }
     }
     return { pull_requests: closed };

@@ -229,7 +229,7 @@ Weekly job moving idle session events to checkpoint bucket `session-archive/<ses
 
 With the session rule "Keep a copy of the audit log in file storage" on (off by default), the reconciler copies the audit rows of every workspace of the installation under `audit-log/` in the checkpoint bucket. Your SIEM reads those objects; Werft does not send to a SIEM itself. An installation with the object store off cannot turn it on.
 
-- **What is copied.** Rows of `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses` and `launch_plans`, those from before it was turned on too. Rows written while it is off are copied once it is on again. Secret values are hidden. These tables hold no conversation text.
+- **What is copied.** Rows of `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses` and `launch_plans`, those from before it was turned on too. Rows written while it is off are copied once it is on again. Secret values are hidden. These tables hold no conversation text. Rows of `receipts` go out as stored, with the sign-in part and the query taken out of addresses.
 - **The rows stay in the database.** A copy deletes nothing, so the database and its backups do not get smaller.
 - **Only what was checked counts as copied.** An object is stored, read back and compared first. What fails is sent again on a later pass, so a row may be there twice but is never missing.
 - **Copies are locked.** In the `locked` protection mode each object version gets a legal hold. To delete one, an operator releases that version's legal hold first. Checkpoint GC and session purge do not touch `audit-log/`. Set no expiration lifecycle on it either.

@@ -320,7 +320,12 @@ async function relieved<W extends Awaited<ReturnType<typeof memberSession>>>(
   gateway: WorkerGateway,
   worker: W,
 ): Promise<W> {
-  const next = await gateway.nextInput(worker.principal, worker.scope);
+  let next = await gateway.nextInput(worker.principal, worker.scope);
+  // Asked once to go for someone who may not ask any more, and let go if it stays.
+  if (next.stop_background_for === "worker_change") {
+    expect(next.input).toBeNull();
+    next = await gateway.nextInput(worker.principal, worker.scope);
+  }
   expect(next).toMatchObject({ input: null, draining: true });
   await gateway.release(worker.principal, {
     ...worker.scope,
@@ -2522,6 +2527,8 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       const asker = await teamPerson(db, cut.workspaceId);
       await linkSlackAccount(db, { ...cut, userId: asker, kind: first });
       await allowGuests(db, cut.workspaceId, true);
+      // Whoever's turn was cut off may still ask in the session.
+      await madeBy(cut.sessionId, asker);
       await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
       await db.execute(sql`UPDATE turns SET status = 'failed', ended_at = now(),
           started_at = now(), memory_access = 'off', memory_folder_ids = '{}',

@@ -7,15 +7,10 @@ import type { SessionRow } from "./fence.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import { LOST_CHECKPOINT_RECEIPT_ERROR } from "./start-failures.ts";
 
 /** Why forgetLostCheckpoints holds a session, in its status and system events. */
 export const CHECKPOINT_OBJECTS_LOST_REASON = "checkpoint_objects_lost";
-
-const LOST_CHECKPOINT_RECEIPT_ERROR = {
-  code: "RECOVERY_REQUIRED",
-  message:
-    "the object store lost the session's checkpoints; an operator recovery decision is required",
-} as const;
 
 /**
  * A session whose restore point the object store lost waits in

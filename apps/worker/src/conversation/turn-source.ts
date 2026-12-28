@@ -224,6 +224,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "beats_at_once",
           "memory_folders",
           "telemetry",
+          "left_out_tools",
           "engine_telemetry",
         ] satisfies ConversationTurnTake[],
       },

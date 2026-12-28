@@ -12,6 +12,8 @@ import {
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  stoppedWithTurn,
+  TURN_INTERRUPT_REASON,
   UNRESTORED_PATH_PATTERN,
   unrestoredPathsOf,
   WORKER_CHANGE_REASON,
@@ -119,6 +121,13 @@ describe("a background_tasks_stopped event's reason", () => {
       stoppedForWorkerChange(stopped({ reason: SEAT_HANDOVER_REASON })),
     ).toBe(false);
     expect(stoppedForWorkerChange(null)).toBe(false);
+  });
+
+  test("marks a stop with an interrupted turn only for that reason", () => {
+    const cut = stopped({ reason: TURN_INTERRUPT_REASON });
+    expect(stoppedWithTurn(cut)).toBe(true);
+    expect(stoppedForWorkerChange(cut)).toBe(false);
+    expect(stoppedWithTurn(stopped({}))).toBe(false);
   });
 });
 

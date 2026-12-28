@@ -245,7 +245,7 @@ export const listAuditTargetsResponseSchema = z
   })
   .strict();
 
-/** Numbers and states only: no title and no text of the session. */
+/** Numbers, links and states only: no title and no text of the session. */
 export const adminClosePullRequestsResponseSchema = z
   .object({
     pull_requests: z.array(
@@ -254,7 +254,19 @@ export const adminClosePullRequestsResponseSchema = z
           number: z.number().int().positive(),
           state: z.enum(["closed", "merged", "open"]).meta({
             description:
-              "`open` when it could not be closed. Send the request again to try those.",
+              "`open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again.",
+          }),
+          emergency_stopped: z.literal(true).optional().meta({
+            description:
+              "An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.",
+          }),
+          retryable: z.boolean().optional().meta({
+            description:
+              "With `open`: true when sending the request again may close it, as after GitHub did not answer or its rate limit; false when someone has to change something first, or close it on GitHub. Absent when the session was no longer frozen, and from a server older than the field.",
+          }),
+          url: z.url().optional().meta({
+            description:
+              "Its address on GitHub. Absent from a server older than the field.",
           }),
         })
         .strict(),

@@ -56,6 +56,28 @@ function identityOf(authorization: string | null): unknown {
   return issued.get(token ?? "") ?? "not an issued App token";
 }
 
+/** A branch named `protected` has a rule: a merge into it needs a review. */
+async function ruleRefusal(request: Request, url: URL) {
+  const pull = /^(\/repos\/[^/]+\/[^/]+\/pulls\/\d+)\/merge-async$/.exec(
+    url.pathname,
+  )?.[1];
+  if (request.method !== "PUT" || pull === undefined) return null;
+  const read = await fetch(`${FAKE}${pull}`, {
+    headers: { authorization: request.headers.get("authorization") ?? "" },
+  });
+  if (!read.ok) return null;
+  const { base } = (await read.json()) as { base: { ref: string } };
+  return base.ref === "protected"
+    ? Response.json(
+        {
+          message:
+            "At least 1 approving review is required by reviewers with write access.",
+        },
+        { status: 405 },
+      )
+    : null;
+}
+
 Bun.serve({
   hostname: "0.0.0.0",
   port: 443,
@@ -64,13 +86,15 @@ Bun.serve({
   tls,
   async fetch(request) {
     const url = new URL(request.url);
-    const answer = await fetch(`${FAKE}${url.pathname}${url.search}`, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body,
-      redirect: "manual",
-      decompress: false,
-    });
+    const answer =
+      (await ruleRefusal(request, url)) ??
+      (await fetch(`${FAKE}${url.pathname}${url.search}`, {
+        method: request.method,
+        headers: request.headers,
+        body: request.body,
+        redirect: "manual",
+        decompress: false,
+      }));
     const identity = identityOf(request.headers.get("authorization"));
     console.log(
       JSON.stringify({

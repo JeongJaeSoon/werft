@@ -30,7 +30,7 @@ import {
  * The workspace policy's groups against the pinned engine. In auto every
  * probed call is one the fake's classifier blocks, so a call that still runs
  * got past it by an allow rule or the engine's own acceptEdits pass, and a
- * passing call follows each one so a run of blocks never reaches the
+ * passing call follows every second one so a run of blocks never reaches the
  * engine's third-in-a-row fallback to a person.
  */
 
@@ -239,14 +239,14 @@ async function run(permissionMode: PermissionMode, steps: Step[]) {
     await mkdir(join(workspace, name), { recursive: true });
   }
   const auto = permissionMode === "auto";
-  const calls = steps.flatMap((step) => [
+  const calls = steps.flatMap((step, at) => [
     {
       id: step.id,
       name: step.name,
       input: step.input(workspace),
       flagged: step.flagged ?? auto,
     },
-    ...(auto
+    ...(auto && at % 2 === 1
       ? [
           {
             id: `pass_${step.id}`,
@@ -649,15 +649,7 @@ const CODE_LINES = (code: string) => [
 // A line the shell completes, with the expansion before a name, after it and
 // around it, for names of every kind. Outside auto the whole pattern asks,
 // so its verdicts are the ones auto may not fall below.
-const COMPLETED = [
-  ".env",
-  ".env.prod",
-  ".env.acme.local",
-  ".env.qa",
-  ".env.acme",
-  ".env.acme.prod",
-  ".env.example",
-].flatMap((name) => [
+const completed = (name: string) => [
   `cat {app/${name},README.md}`,
   `cat {README.md,./${name}}`,
   `cat {.env.example,./${name}}`,
@@ -697,7 +689,23 @@ const COMPLETED = [
   `git show HEAD:{"${name}",README.md}`,
   `rg KEY $(echo "${name}")`,
   `git log -p -- "${name}"*`,
-]);
+  `git show HEAD:{README.md,${name}}`,
+  `grep KEY --file=*${name}`,
+];
+// The secret itself, a name no other rule meets and a sample take each line.
+// The rest, which rules of their own meet too, share them out.
+const MET_ELSEWHERE = [
+  ".env.prod",
+  ".env.acme.local",
+  ".env.qa",
+  ".env.acme.prod",
+];
+const COMPLETED = [
+  ...[".env", ".env.acme", ".env.example"].flatMap(completed),
+  ...MET_ELSEWHERE.flatMap((name, at) =>
+    completed(name).filter((_, i) => i % MET_ELSEWHERE.length === at),
+  ),
+];
 
 // Each way to reach a secret env file by its name, for the names beside `.env`.
 const ENV_REFUSED: Step[] = [
