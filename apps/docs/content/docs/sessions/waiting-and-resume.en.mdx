@@ -45,12 +45,12 @@ When you open a session that started in Slack after more than an hour away, the 
 
 ### Who is called, and where [#who-is-called]
 
-The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app.
+The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app. A routine's run [asks no one](/agents/permissions#routine-asks-no-one), so nobody is called for it.
 
 | Where the work started | Where people are called | If that does not reach them |
 | --- | --- | --- |
-| A public channel's thread, or a routine that posts to the channel | A mention in the thread | Anyone not in the channel gets a DM, and the thread says so |
-| A private channel's thread, or a routine that posts there | A mention in the thread | Nobody outside the channel is told. The thread asks its members to invite that person |
+| A public channel's thread | A mention in the thread | Anyone not in the channel gets a DM, and the thread says so |
+| A private channel's thread | A mention in the thread | Nobody outside the channel is told. The thread asks its members to invite that person |
 | Web or API | The web chat and the inbox | A DM, from the auto-pause on |
 | A direct conversation, or a session only you can see | That conversation | Nobody else is called. If your own session has no thread, you get a DM |
 
@@ -58,7 +58,7 @@ When the call cannot be posted, such as when the thread is closed or muted or th
 
 | When | Who is called |
 | --- | --- |
-| At the auto-pause | Whoever asked for the work. If there is no such person (a routine, or someone who left the workspace), the agent's admins |
+| At the auto-pause | Whoever asked for the work. If that person left the workspace, the agent's admins |
 | Four hours after the pause | The agent's admins |
 | Once a day after that, and the day before expiry | Whoever asked and the agent's admins |
 
