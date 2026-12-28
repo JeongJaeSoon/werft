@@ -157,8 +157,9 @@ async function refused(
   }
 }
 
+const DAY = "2026-12-08";
 const at = (minute: number) =>
-  `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
+  `${DAY}T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 async function allowedRow(agentId: string | null, host: string, port = 443) {
   await fixtureEgressEntry(db, { workspaceId: ws.a, agentId, host, port });
@@ -302,8 +303,8 @@ describe("asking to allow a refused address", () => {
           display_name: "agentAdmin",
         },
         note: "release notes fetch",
-        first_denied_at: at(1),
-        last_denied_at: at(5),
+        first_denied_on: DAY,
+        last_denied_on: DAY,
         recorded_denied_turns: 2,
         requested_at: made.request.agents[0]?.requested_at ?? "",
       },
@@ -315,8 +316,8 @@ describe("asking to allow a refused address", () => {
         port: 443,
         agent_id: agentsOf.a1,
         joined: false,
-        first_denied_at: at(1),
-        last_denied_at: at(5),
+        first_denied_on: DAY,
+        last_denied_on: DAY,
         recorded_denied_turns: 2,
       },
     ]);
@@ -342,8 +343,8 @@ describe("asking to allow a refused address", () => {
           display_name: "agentAdmin",
         },
         note: null,
-        first_denied_at: at(6),
-        last_denied_at: at(9),
+        first_denied_on: DAY,
+        last_denied_on: DAY,
         recorded_denied_turns: 4,
         denied_methods: ["DELETE", "POST"],
         requested_at: made.request.agents[0]?.requested_at ?? "",
@@ -375,8 +376,8 @@ describe("asking to allow a refused address", () => {
           "agent_id",
           "requested_by",
           "note",
-          "first_denied_at",
-          "last_denied_at",
+          "first_denied_on",
+          "last_denied_on",
           "recorded_denied_turns",
           "requested_at",
         ],
@@ -387,8 +388,8 @@ describe("asking to allow a refused address", () => {
           "agent_id",
           "requested_by",
           "note",
-          "first_denied_at",
-          "last_denied_at",
+          "first_denied_on",
+          "last_denied_on",
           "recorded_denied_turns",
           "requested_at",
         ],

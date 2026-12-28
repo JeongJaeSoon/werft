@@ -48,9 +48,9 @@ export const egressAllowRequestAgentSchema = z
     /** Null once the account is gone. */
     requested_by: personSchema.nullable(),
     note: z.string().nullable(),
-    /** Copied from the agent's refused destination when it asked. */
-    first_denied_at: timestampSchema,
-    last_denied_at: timestampSchema,
+    /** UTC dates, from the agent's refused destination when it asked. */
+    first_denied_on: z.iso.date(),
+    last_denied_on: z.iso.date(),
     /**
      * The recorded turns the agent was refused this host:port in when it
      * asked: not connection attempts. The same attempt refused it again

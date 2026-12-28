@@ -30,7 +30,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import { createPostgresEgressDenialRead } from "./egress-denials.ts";
+import { refusalsOfAddress } from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
 import { lockInstallationConfig } from "./installation-config-lock.ts";
 
@@ -57,6 +57,8 @@ type RequestRow = {
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
+/** Its UTC date: a time would tell of a session its reader may not view. */
+const dateOf = (value: Date) => iso(value).slice(0, 10);
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
 class Refused extends Error {
@@ -170,8 +172,8 @@ async function readRequests(
                   display_name: ask.requestedByName,
                 },
           note: ask.note,
-          first_denied_at: ask.firstDeniedAt.toISOString(),
-          last_denied_at: ask.lastDeniedAt.toISOString(),
+          first_denied_on: dateOf(ask.firstDeniedAt),
+          last_denied_on: dateOf(ask.lastDeniedAt),
           recorded_denied_turns: ask.recordedDeniedTurns,
           ...(ask.deniedMethods === null
             ? {}
@@ -427,15 +429,13 @@ export function createPostgresEgressAllowRequestStore(
         }
         // The agent's own refusals of this host:port, as the refused
         // destinations list folds them.
-        const refusals = await createPostgresEgressDenialRead(tx).summaries({
+        const refused = await refusalsOfAddress(tx, {
           workspaceId: ws,
           agentId,
-          presentTeamOnly: input.presentTeamOnly ?? false,
+          presentTeamOnly: input.presentTeamOnly,
           address: { host: input.host, port: input.port },
-          limit: 1,
         });
-        const line = refusals?.items[0];
-        if (line === undefined) return { outcome: "not_denied" as const };
+        if (refused === null) return { outcome: "not_denied" as const };
         // An ask from before the present team came is not its own. It is
         // cancelled here, should the change of team not have done so.
         const [stale] = await cancelAddressRequests(
@@ -475,10 +475,10 @@ export function createPostgresEgressAllowRequestStore(
             agentId,
             requestedByUserId: input.actorUserId,
             note: input.note,
-            firstDeniedAt: new Date(line.first_denied_at),
-            lastDeniedAt: new Date(line.last_denied_at),
-            recordedDeniedTurns: line.denied_turns,
-            deniedMethods: line.methods?.length ? line.methods : null,
+            firstDeniedAt: refused.firstAt,
+            lastDeniedAt: refused.lastAt,
+            recordedDeniedTurns: refused.denied_turns,
+            deniedMethods: refused.methods.length ? refused.methods : null,
             // Not the transaction's start: it may have waited for a change
             // of the agent's managing team, and is asked after it.
             createdAt: DB_NOW,
@@ -501,9 +501,9 @@ export function createPostgresEgressAllowRequestStore(
             port: input.port,
             agent_id: agentId,
             joined: !created,
-            first_denied_at: line.first_denied_at,
-            last_denied_at: line.last_denied_at,
-            recorded_denied_turns: line.denied_turns,
+            first_denied_on: dateOf(refused.firstAt),
+            last_denied_on: dateOf(refused.lastAt),
+            recorded_denied_turns: refused.denied_turns,
             ...(stale && { cancelled_request_id: stale.id }),
           },
         });

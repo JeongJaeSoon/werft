@@ -523,8 +523,8 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
     agent_id: null,
     host,
     port: 443,
-    first_denied_at: AT,
-    last_denied_at: AT,
+    first_denied_on: AT.slice(0, 10),
+    last_denied_on: AT.slice(0, 10),
     denied_turns: 1,
     ...more,
   });

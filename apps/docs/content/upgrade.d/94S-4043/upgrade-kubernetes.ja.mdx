@@ -1,0 +1,7 @@
+### 拒否されたアドレスの時刻が日付になるリリース [#막힌-주소의-시각이-날짜로-바뀌는-릴리스]
+
+これらの API を読むプログラムがある場合だけ、することがあります。`vPREVIOUS` に戻せます。
+
+- **互換性のない API の変更があります。** `GET /v1/workspace/egress-denials` と `GET /v1/agents/{id}/egress-denials` の行、許可の申請（`…/egress-allow-requests`）の `agents` で、`first_denied_at` は `first_denied_on`、`last_denied_at` は `last_denied_on` になり、値は UTC の日付（`YYYY-MM-DD`）です。新しく残る `request_egress_destination` receipt も同じです。この値を読むプログラムを直します。
+- 上げる前に受け取った、二つの拒否されたアドレス一覧の `next_cursor` は `400` で拒否されます。最初のページから読み直します。
+- git と公開パッケージの取得のリクエスト数とバイト数は、api と egress proxy の両方が新しいリリースになった後の接続から数えます。それより前の接続は `GET /v1/workspace/egress-log` で `null`（不明）です。

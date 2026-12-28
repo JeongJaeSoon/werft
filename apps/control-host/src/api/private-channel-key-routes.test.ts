@@ -11,6 +11,7 @@ import {
   createAuthorizationPolicy,
   createEgressAccessReadService,
   createEgressDenialReadService,
+  createEgressLogReadService,
   createGitHubWorkService,
   createInterruptService,
   createLaunchRecordReadService,
@@ -48,6 +49,7 @@ import { registerSessionAchievementRoutes } from "./routes/sessions/achievements
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
+import { registerEgressLogRoutes } from "./routes/sessions/egress-log.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
@@ -268,6 +270,13 @@ function app(reached: Record<string, unknown> = {}) {
         createEgressAccessReadService({
           authorization,
           store: store("egressAccesses"),
+        }),
+      );
+      registerEgressLogRoutes(
+        router,
+        createEgressLogReadService({
+          authorization,
+          store: store("egressLog"),
         }),
       );
       registerLaunchRecordRoutes(

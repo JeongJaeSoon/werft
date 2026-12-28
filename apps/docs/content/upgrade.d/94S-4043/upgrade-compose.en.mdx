@@ -1,0 +1,7 @@
+#### The release where refused addresses carry dates, not times [#막힌-주소의-시각이-날짜로-바뀌는-릴리스]
+
+There is something to do only if a program of yours reads these APIs. You can roll back to `vPREVIOUS`.
+
+- **There is a breaking API change.** In the lines of `GET /v1/workspace/egress-denials` and `GET /v1/agents/{id}/egress-denials`, and in `agents` of the allow requests (`…/egress-allow-requests`), `first_denied_at` becomes `first_denied_on` and `last_denied_at` becomes `last_denied_on`, and the values are UTC dates (`YYYY-MM-DD`). New `request_egress_destination` receipts change the same way. Update programs that read them.
+- A `next_cursor` of the two lists of refused addresses taken before the upgrade is refused with `400`. Read again from the first page.
+- Requests and bytes of git and public package downloads are counted for connections made once both the api and the egress proxy run the new release. Earlier ones are `null` (unknown) in `GET /v1/workspace/egress-log`.

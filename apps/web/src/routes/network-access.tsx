@@ -90,6 +90,7 @@ import {
 import { NewAgentPackages } from "./new-agent-packages.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { secretAddress } from "./secrets-data.ts";
+import { dayText } from "./secrets-table.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { WebFetchPreflight } from "./workspace-settings.tsx";
 import { WebSearchSetting } from "./workspace-web-search.tsx";
@@ -668,7 +669,7 @@ function RefusedAddresses({
                     ? t("networkAccess.denied.noAgent")
                     : (names.get(line.agent_id) ?? line.agent_id);
                 const why = denialText(t, line);
-                const span = `${formatTableDateTime(line.first_denied_at, locale)} – ${formatTableDateTime(line.last_denied_at, locale)}`;
+                const span = `${dayText(line.first_denied_on, locale)} – ${dayText(line.last_denied_on, locale)}`;
                 return (
                   <TableRow key={`${line.agent_id}:${line.host}:${line.port}`}>
                     <TableCell

@@ -15,8 +15,8 @@ const SUMMARY = {
   agent_id: AGENT,
   host: "api.example.com",
   port: 443,
-  first_denied_at: "2026-12-08T00:00:00.000Z",
-  last_denied_at: "2026-12-08T00:05:00.000Z",
+  first_denied_on: "2026-12-08",
+  last_denied_on: "2026-12-08",
   denied_turns: 2,
 };
 

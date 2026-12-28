@@ -457,6 +457,7 @@ export {
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export { createPostgresEgressLogRead } from "./sessions/egress-log-reads.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts";
