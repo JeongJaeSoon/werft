@@ -186,7 +186,7 @@ When a session started from a Slack thread waits on tool permission or a questio
 | Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for session** |
 | Question | Choice buttons for up to 5 options, or an **Answer** modal (over 10 questions or 100 choices link to the web console). Answering in words in the thread works too |
 
-Pushes are governed by policy, so no push approval cards are posted. Only linked Slack users who are authorized to answer that session on the web can use card buttons.
+Only linked Slack users who are authorized to answer that session on the web can use card buttons.
 
 Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
 
@@ -206,17 +206,17 @@ Each channel's **Report mode** (`report_mode`) controls how session updates appe
 
 In all three modes, what the agent says when background work finishes after its turn ended is posted once as a new message, one for each such answer. Output from tools along the way is not posted, and a muted thread gets no answer either. An answer still not posted a day after it was given stays off the thread, and the conversation in the web console says so under that answer.
 
-When the conversation switch is `on`, DM turns can start new `private` tasks (`spawn_task`) or hand off the user's standalone web/API session into the DM thread.
+For an agent that [answers when called](/integrations/slack-use#turn-it-on-and-off), DM turns can start new `private` tasks (`spawn_task`) or hand off the user's standalone web/API session into the DM thread.
 
 ## By The Way
 
-When the conversation switch is `on`, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work.
+For an agent that answers when called, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work.
 
 If judgment or the answer turn fails or exceeds the "Judgment wait for a reply to work going on" in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
 
 ## Stop a task
 
-The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](/integrations/slack-use#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
+The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](/integrations/slack-use#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent that answers when called, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
 - **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent managers, or workspace owners), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. If other requests remain and the task goes on, the notice in the thread says so.
@@ -227,7 +227,7 @@ The **Stop** button on the progress message, the stop button Slack shows, and th
 
 Mention the agent (or write directly in a DM) with a single `!` command to run it immediately without creating a turn. Leading/trailing whitespace and letter case are ignored; extra words (`!help check deploy`) are treated as a normal message. Disabled channels, bots, and Slack Connect users are not treated as commands.
 
-- **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words when the conversation switch is on. Example: `@agent !help`
+- **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words for an agent that answers when called. Example: `@agent !help`
 - **`!status`**: Shows only you what is going on in the thread. It creates no turn and does not touch running work. In a task's thread, only someone who can read its session sees the status: the running turn and waiting messages, approvals waited on, a cut-off turn, a stop or pause, a retry in progress, and whether the thread is muted. Someone with a linked account that cannot read the session sees only `You can't see the status of this task.` Someone with no linked account is shown how to link one, and someone from another organization is told the command is for members only. In a thread with no task, it says whether the conversation is writing an answer or waiting its turn. Example: `@agent !status`
 - **`!restart`**: [Starts the thread's work over](/sessions/waiting-and-resume). Only someone who can stop the session can use it. Anyone else, and anyone who uses it in a thread with no work, sees a notice only they can see. The line saying the work started over is posted once, in a muted thread too, with **Wait again** beside each wait that ended. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. Example: `@agent !restart`
 - **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its routine draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
@@ -251,7 +251,7 @@ When the judgment model's answer cannot be read, Werft asks once more. If that a
 
 ### Task proposals [#task-proposals]
 
-An agent whose conversation switch is `on` and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
+An agent that answers when called and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
 
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), those grounds and its plan go only to the task that is started, not into the post. The post says what is suggested and why in one or two sentences, and a line under it says so when the task would change files or GitHub. Its button and lines are in the language fixed on the agent card, or else in the language of the post.
