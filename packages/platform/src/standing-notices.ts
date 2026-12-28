@@ -8,15 +8,24 @@ import type { RoutineRunOutcome, SlackStandingName } from "@werft-ai/contracts";
 export type StandingFact =
   /** Its session is closed or hidden: nothing is left to go on. */
   | "session_over"
+  /** Its session is hidden, which an admin may take back. */
+  | "session_hidden"
+  /** Its session does not wrap up any more: all of it ended, or it is open. */
+  | "wrapped_up"
   /**
    * Its session began a turn after the one the notice is of; for one with no
    * session, its thread's work or conversation did.
    */
   | "later_turn"
-  /** A turn goes on from its own, or waits to: a [Continue] would make none. */
+  /**
+   * A turn goes on from its own, or waits to: a [Continue] would make none,
+   * until that turn is cancelled before it begins.
+   */
   | "gone_on"
   /** Its session is not stopped, paused or held for a person any more. */
   | "session_goes_on"
+  /** An answer let its turn run on. */
+  | "turn_answered"
   /** No request of its turn takes an answer. */
   | "request_settled"
   /** Its wait is over. */
@@ -57,37 +66,51 @@ export type StandingFact =
 /** What became of the thing: work went on, or there is nothing left to do. */
 export type StandingEnd = "went_on" | "over" | "muted";
 export type Standing = "up" | StandingEnd;
+/**
+ * The same as one word, `now:` before an end that may be taken back: its post
+ * is drawn so, and drawn anew once it changes.
+ */
+export type StandingMark = Standing | `now:${StandingEnd}`;
 
 /** How the thing a notice is about stands as its post is redrawn. */
 export type SurfaceCardStanding = {
   standing: Standing;
+  /** The end may be taken back, and the notice stand again. */
+  forNow?: true;
   /** How a routine's run came out, on its first line. */
   run?: RoutineRunOutcome;
+  /** When its routine was turned back on, in seconds; none where not known. */
+  resumedAt?: number;
 };
 
-/** The facts that end a notice, the first that holds deciding how. */
-type Rule = readonly (readonly [StandingFact, StandingEnd])[];
+/**
+ * The facts that end a notice, the first that holds deciding how; `for_now`
+ * where the fact may cease to hold, and the notice come back.
+ */
+type Rule = readonly (
+  | readonly [StandingFact, StandingEnd]
+  | readonly [StandingFact, StandingEnd, "for_now"]
+)[];
 
-const WORK = [
-  ["session_over", "over"],
-  ["later_turn", "went_on"],
-] as const satisfies Rule;
+const HIDDEN = ["session_hidden", "over", "for_now"] as const;
+const SESSION = [HIDDEN, ["session_over", "over"]] as const satisfies Rule;
+const WORK = [...SESSION, ["later_turn", "went_on"]] as const satisfies Rule;
 /** A cut-off turn's, with its [Continue]. */
-const CUT = [...WORK, ["gone_on", "went_on"]] as const satisfies Rule;
+const CUT = [
+  ...WORK,
+  ["gone_on", "went_on", "for_now"],
+] as const satisfies Rule;
 const HELD = [
-  ["session_over", "over"],
+  ...SESSION,
   ["session_goes_on", "went_on"],
 ] as const satisfies Rule;
-const REQUEST = [["request_settled", "over"]] as const satisfies Rule;
+const REQUEST = [HIDDEN, ["request_settled", "over"]] as const satisfies Rule;
 const WAIT = [["wait_over", "over"]] as const satisfies Rule;
 const MENTION = [
   ["mention_over", "over"],
   ["thread_muted", "muted"],
 ] as const satisfies Rule;
-const SAVE = [
-  ["session_over", "over"],
-  ["saved", "went_on"],
-] as const satisfies Rule;
+const SAVE = [...SESSION, ["saved", "went_on"]] as const satisfies Rule;
 const RUN = [["run_over", "over"]] as const satisfies Rule;
 const ROUTINE = [
   ["routine_on", "went_on"],
@@ -108,7 +131,7 @@ export const STANDING_RULES = {
   ownershipLost: CUT,
   storageUnavailable: CUT,
   cutTurnRetrying: [
-    ["session_over", "over"],
+    ...SESSION,
     ["thread_muted", "muted"],
     ["later_turn", "went_on"],
   ],
@@ -130,7 +153,7 @@ export const STANDING_RULES = {
   "save.waits": WORK,
   "save.held_by_shutdown": WORK,
 
-  taskClosingWait: [["session_over", "over"]],
+  taskClosingWait: [["wrapped_up", "over"]],
   workStopped: HELD,
   workPaused: HELD,
   workPausedAwaitingInput: HELD,
@@ -143,8 +166,9 @@ export const STANDING_RULES = {
   outsidePauseFailed: WORK,
   outsidePauseBlocked: HELD,
   needsPersonInput: [
-    ["session_over", "over"],
-    ["request_settled", "went_on"],
+    ...SESSION,
+    ["turn_answered", "went_on"],
+    ["request_settled", "over"],
   ],
   needsPersonRecovery: HELD,
 
@@ -212,8 +236,8 @@ export const STANDING_RULES = {
   cleanupNoticeTask: CLEANUP,
   cleanupNoticeSession: CLEANUP,
 
-  codeChannelHeld: [["session_over", "over"]],
-  codeChannelHeldInThread: [["session_over", "over"]],
+  codeChannelHeld: SESSION,
+  codeChannelHeldInThread: SESSION,
 
   "handoff.under_way": HANDED,
   "handoff.done": HANDED,

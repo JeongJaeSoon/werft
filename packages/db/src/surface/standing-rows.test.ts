@@ -47,6 +47,11 @@ beforeAll(async () => {
   world = await askingWorld(db);
   asker = await toldPerson(db, world, "member");
   agentId = (await releaseAgent(db, world.releaseId)).agentId;
+  await client.query(
+    `INSERT INTO agent_admins (workspace_id, agent_id, user_id)
+     VALUES ($1, $2, $3)`,
+    [world.workspaceId, agentId, idOf(asker)],
+  );
   // Only the rows a rule reads; what they point at is not under test.
   await client.exec("SET session_replication_role = replica");
   const { rows } = await client.query<{ app_id: string }>(
@@ -115,6 +120,10 @@ beforeEach(async () => {
   );
   turnRowId = Number(rows[0]?.id);
 }, 60_000);
+
+/** The person's Slack account, as `toldPerson` links it. */
+const accountOf = (person: Caller) =>
+  `U${idOf(person).slice(0, 8).toUpperCase()}`;
 
 /** A notice Slack took an hour ago. */
 async function up(
@@ -330,6 +339,8 @@ type Scene = {
   row?: () => Parameters<typeof up>[2];
   after: () => Promise<unknown>;
   comes: "went_on" | "over" | null;
+  /** The end may be taken back. */
+  back?: true;
 };
 const cut = {
   tells: "ownershipLost",
@@ -341,6 +352,16 @@ const stopped = {
   before: session("stopped"),
   tells: "workStopped",
   key: () => `thread_notice:${randomUUID()}:stopped`,
+} as const;
+const execution = (id: string | null) =>
+  run("UPDATE sessions SET execution_id = $2 WHERE id = $1", sessionId, id);
+const wrapping = {
+  before: async () => {
+    await session("closed")();
+    await execution(randomUUID());
+  },
+  tells: "taskClosingWait",
+  key: () => `thread_notice:${randomUUID()}:closing_wait`,
 } as const;
 const paused = {
   before: () => routine("paused"),
@@ -369,13 +390,17 @@ const docker = {
   before: askedOfDocker,
   tells: "repository.docker_on",
   key: () => `repository-docker:${agentId}:${idOf(asker)}:acme/app`,
-  row: () => ({ kind: "agent_admin_dm", channel: "U0ADMIN", ofSession: false }),
+  row: () => ({
+    kind: "agent_admin_dm",
+    channel: accountOf(asker),
+    ofSession: false,
+  }),
 } as const;
 
 const SCENES: [string, Scene][] = [
   [
     "a cut-off turn's, gone on",
-    { ...cut, after: turn("queued", false), comes: "went_on" },
+    { ...cut, after: turn("queued", false), comes: "went_on", back: true },
   ],
   [
     "a cut-off turn's, its next one cancelled",
@@ -404,6 +429,14 @@ const SCENES: [string, Scene][] = [
   [
     "stopped work's, closed",
     { ...stopped, after: session("closed"), comes: "over" },
+  ],
+  [
+    "closed work's that still wraps up, closed whole",
+    { ...wrapping, after: () => execution(null), comes: "over" },
+  ],
+  [
+    "work's that wrapped up, open again",
+    { ...wrapping, after: session("active"), comes: "over" },
   ],
   [
     "saves that fail, saved since",
@@ -468,11 +501,26 @@ const SCENES: [string, Scene][] = [
         `agent-account-left:${agentId}:${idOf(asker)}:${binding}:2026-12-28T00:00`,
       row: () => ({
         kind: "agent_admin_dm",
-        channel: "U0ADMIN",
+        channel: accountOf(asker),
         ofSession: false,
       }),
       after: bound("agent_account_guest_paused_at = now()"),
       comes: "over",
+    },
+  ],
+  [
+    "the same pause told to one whose Slack account it is no more",
+    {
+      tells: "agentAccountGuestsLeftAdmin",
+      key: () =>
+        `agent-account-left:${agentId}:${idOf(asker)}:${binding}:2026-12-28T00:00`,
+      row: () => ({
+        kind: "agent_admin_dm",
+        channel: "U0ELSE",
+        ofSession: false,
+      }),
+      after: bound("agent_account_guest_paused_at = now()"),
+      comes: null,
     },
   ],
   [
@@ -482,7 +530,7 @@ const SCENES: [string, Scene][] = [
       key: () => `channel-shared:${agentId}:${idOf(asker)}:${binding}:1`,
       row: () => ({
         kind: "agent_admin_dm",
-        channel: "U0ADMIN",
+        channel: accountOf(asker),
         ofSession: false,
       }),
       after: bound("external_shared = false"),
@@ -584,6 +632,9 @@ test.each(SCENES)("%s", async (_, scene) => {
   expect(drawn.map(({ standing }) => standing)).toEqual(
     scene.comes === null ? [] : [scene.comes],
   );
+  expect(drawn.map(({ forNow }) => forNow)).toEqual(
+    scene.comes === null ? [] : [scene.back],
+  );
   expect(await settledNotices(db)).toEqual([]);
 });
 
@@ -682,7 +733,7 @@ test.each([
   });
   await up("approvalCallDm", `approval_wait:${turnRowId}:parked:${userId}`, {
     kind: "approval_dm",
-    channel: `U${userId.slice(0, 8).toUpperCase()}`,
+    channel: accountOf(asker),
     body: { called: true, approver_as: "requester" },
   });
   expect(await settledNotices(db)).toEqual([]);
@@ -695,6 +746,166 @@ test.each([
     ["approvalCallDm", "over"],
   ]);
   expect(await settledNotices(db)).toEqual([]);
+});
+
+const turnIs = (status: string) =>
+  run("UPDATE turns SET status = $2 WHERE session_id = $1", sessionId, status);
+const waitsOnPerson = () =>
+  up("needsPersonInput", `needs_person:${LINK}:needs_input:${turnRowId}:1`);
+
+test.each([
+  ["refused", answer("deny"), "running", "over"],
+  [
+    "expired",
+    requestIs("expires_at = now() - interval '1 minute', resolved_at = now()"),
+    "running",
+    "over",
+  ],
+  [
+    "cancelled",
+    requestIs(
+      "resolved_at = now(), settled_at = now(), settled_outcome = 'cancelled'",
+    ),
+    "interrupted",
+    "over",
+  ],
+  ["allowed, its turn running on", answer("allow"), "running", "went_on"],
+  ["allowed, its turn at its end", answer("allow"), "completed", "went_on"],
+  ["allowed, its turn stopped", answer("allow"), "interrupted", "over"],
+  [
+    "allowed, its answer lost",
+    async () => {
+      await answer("allow")();
+      await requestIs("settled_at = now(), settled_outcome = 'lost'")();
+    },
+    "running",
+    "over",
+  ],
+])(
+  "the line that a turn waits on a person, its request %s",
+  async (_, end, status, comes) => {
+    await waitsOnPerson();
+    expect(await settledNotices(db)).toEqual([]);
+    await end();
+    await turnIs(status);
+    const drawn = await settledNotices(db);
+    expect(drawn.map(({ standing }) => standing)).toEqual([comes as never]);
+  },
+);
+
+test("the line that a turn waits on a person stays while another request of it waits", async () => {
+  await requestIs("parked_at = now(), expires_at = now() + interval '1 day'")();
+  await run(
+    `INSERT INTO pending_requests
+     SELECT (jsonb_populate_record(p, jsonb_build_object(
+       'request_id', gen_random_uuid(),
+       'created_at', p.created_at + interval '1 second',
+       'resolved_at', now(), 'answered_at', now(), 'answer_sequence', 1,
+       'answer', '{"kind":"permission","decision":"allow"}'::jsonb))).*
+     FROM pending_requests p WHERE p.request_id = $1`,
+    requestId,
+  );
+  await turnIs("completed");
+  await session("paused")();
+  await waitsOnPerson();
+  expect(await settledNotices(db)).toEqual([]);
+});
+
+test.each([
+  "ownershipLost",
+  "workerGone",
+  "storageUnavailable",
+  "cutTurnGaveUp",
+] as const)(
+  "%s: a next turn cancelled before it began brings the notice back, and one that begins ends it for good",
+  async (tells) => {
+    await up(tells, `failure:${LINK}:1`, { turn: 1 });
+    await turn("queued", false)();
+    expect(await settledNotices(db)).toMatchObject([
+      { standing: "went_on", forNow: true },
+    ]);
+    expect(await settledNotices(db)).toEqual([]);
+
+    const next = (set: string) =>
+      run(
+        `UPDATE turns SET ${set} WHERE session_id = $1 AND sequence = 2`,
+        sessionId,
+      );
+    await next("status = 'cancelled'");
+    expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
+    expect(await settledNotices(db)).toEqual([]);
+
+    await next("status = 'running', started_at = now()");
+    const [ended] = await settledNotices(db);
+    expect(ended).toMatchObject({ standing: "went_on" });
+    expect(ended?.forNow).toBeUndefined();
+    await next("status = 'cancelled', started_at = NULL");
+    expect(await settledNotices(db)).toEqual([]);
+  },
+);
+
+test("a session hidden and restored has its notices back, and one that would be taken down stays", async () => {
+  const hidden = (state: "deleted" | "restored") =>
+    run(
+      `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+         last_used_at, notified_at, slack_notice, deleted_at, purge_after,
+         restored_at)
+       VALUES ($1, $2, $3, 30, now(), now(), 'sent', now(), now(), now())
+       ON CONFLICT (session_id) DO UPDATE SET state = EXCLUDED.state`,
+      sessionId,
+      state,
+      CLEANUP,
+    );
+  await session("stopped")();
+  await up("ownershipLost", `failure:${LINK}:1`, { turn: 1 });
+  await up("workStopped", "thread_notice:x:stopped");
+  await up("cutTurnRetrying", `cut_turn_retrying:${LINK}:1`, { turn: 1 });
+  await hidden("deleted");
+  const over = { standing: "over", forNow: true };
+  const drawn = await settledNotices(db);
+  expect(drawn).toHaveLength(2);
+  expect(drawn).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tells: "ownershipLost", ...over }),
+      expect.objectContaining({ tells: "workStopped", ...over }),
+    ]),
+  );
+  expect(await settledNotices(db)).toEqual([]);
+
+  await hidden("restored");
+  const up2 = await settledNotices(db);
+  expect(up2.map(({ standing }) => standing)).toEqual(["up", "up"]);
+
+  // Closed while hidden, each ends for good.
+  await hidden("deleted");
+  await settledNotices(db);
+  await session("closed")();
+  await hidden("restored");
+  const last = await settledNotices(db);
+  expect(last).toHaveLength(3);
+  for (const { standing, forNow } of last) {
+    expect([standing, forNow]).toEqual(["over", undefined]);
+  }
+});
+
+test("a paused routine's line carries when it was turned back on, and nothing where that is not kept", async () => {
+  const at = 1_798_000_000;
+  for (const [resumed, resumedAt] of [
+    [`to_timestamp(${at})`, at],
+    ["NULL", undefined],
+  ] as const) {
+    await run("DELETE FROM slack_outbox");
+    await routine("paused");
+    await up("routinePausedMissed", `routine-paused:${RUN}`, paused.row());
+    await routine("on");
+    await run(
+      `UPDATE routines SET resumed_at = ${resumed} WHERE id = $1`,
+      ROUTINE,
+    );
+    const [line] = await settledNotices(db);
+    expect(line).toMatchObject({ standing: "went_on" });
+    expect(line?.resumedAt).toBe(resumedAt);
+  }
 });
 
 test("a notice whose thing ended before it was sent never goes up", async () => {
@@ -785,6 +996,8 @@ test("notices from before they said what they tell come down by their keys, and 
   await up(null, `thread_notice:${place}:bot_talk_wait:1`, { kind: "notice" });
   await up("save.failing", `checkpoint-waits:${randomUUID()}:${LINK}`);
   await up(null, `outside_stop:${LINK}:paused:old`);
+  // Its post says already when the routine was turned back on.
+  await up(null, `routine-paused:${RUN}`, { ofSession: false });
   await run(
     `UPDATE slack_outbox SET created_at = now() - interval '40 days'
      WHERE dedupe_key LIKE 'outside_stop:%'`,

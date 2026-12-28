@@ -1,18 +1,26 @@
 // Whether a notice in the outbox still holds: the rule of its name
 // (`STANDING_RULES`), asked of what is stored now. The one reading of it for a
 // row still to go and for one that is up.
-import type { SlackStandingName, TurnStatus } from "@werft-ai/contracts";
+import {
+  type SlackStandingName,
+  slackNoticeShown,
+  type TurnStatus,
+} from "@werft-ai/contracts";
 import {
   routineRunOutcome,
   STANDING_RULES,
-  type Standing,
+  type StandingEnd,
   type StandingFact,
+  type StandingMark,
   type SurfaceCardSettleStore,
   type SurfaceCardStanding,
   standingRule,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { approvalDmRecipientHolds } from "../access-control/index.ts";
+import {
+  agentAdminDmReaderHolds,
+  approvalDmRecipientHolds,
+} from "../access-control/index.ts";
 import { pushRequestWaiting } from "../action/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -26,10 +34,13 @@ import {
   laterTurnBegan,
   routineTurnStatuses,
   sessionOver,
+  sessionPutAway,
   sessionSavedAfter,
   sessionSourceDeletedBy,
   sessionTakesWork,
+  sessionWrapsUp,
   stillToStart,
+  turnAnswered,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -117,58 +128,68 @@ const laterTurn = (
         AND tt.created_at > ${row}.created_at) END`;
 
 /** Each fact, of outbox row `row`. One a row cannot say of holds for none. */
-const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => ({
-  session_over: sessionOver(expression(sql`${row}.session_id`)),
-  later_turn: laterTurn(row),
-  gone_on: goneOnFrom(expression(sql`${row}.session_id`), turnOf(row)),
-  session_goes_on: sessionTakesWork(expression(sql`${row}.session_id`)),
-  request_settled: sql`(${row}.session_id IS NOT NULL AND (${firstAnswerableTurn(
+const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
+  const requestSettled = sql`(${row}.session_id IS NOT NULL AND (${firstAnswerableTurn(
     db,
     expression(sql`${row}.session_id`),
-  )}) IS NULL)`,
-  wait_over: sql`NOT EXISTS (
+  )}) IS NULL)`;
+  return {
+    session_over: sessionOver(expression(sql`${row}.session_id`)),
+    session_hidden: sessionPutAway(expression(sql`${row}.session_id`)),
+    // A line that a person is needed names the turn's row in its key.
+    turn_answered: sql`(${requestSettled} AND ${turnAnswered(
+      expression(
+        sql`substring(split_part(${row}.dedupe_key, ':', 4) FROM '^[0-9]{1,18}$')::bigint`,
+      ),
+    )})`,
+    wrapped_up: sql`NOT ${sessionWrapsUp(expression(sql`${row}.session_id`))}`,
+    later_turn: laterTurn(row),
+    gone_on: goneOnFrom(expression(sql`${row}.session_id`), turnOf(row)),
+    session_goes_on: sessionTakesWork(expression(sql`${row}.session_id`)),
+    request_settled: requestSettled,
+    wait_over: sql`NOT EXISTS (
     SELECT 1 FROM agent_waits hw
     WHERE hw.id = ${idAt(row, 2)} AND hw.state <> 'ended')`,
-  wait_goes_on: sql`EXISTS (
+    wait_goes_on: sql`EXISTS (
     SELECT 1 FROM agent_waits hw
     WHERE hw.id = ${idAt(row, 2)} AND hw.state NOT IN ('held', 'ended'))`,
-  // Until its last try is dealt with, answer and all: one between tries still
-  // waits, though none of them is queued.
-  mention_over: sql`NOT EXISTS (
+    // Until its last try is dealt with, answer and all: one between tries still
+    // waits, though none of them is queued.
+    mention_over: sql`NOT EXISTS (
     SELECT 1 FROM conversation_turn_queue mq
     JOIN conversation_turns mt ON mt.id = mq.turn_id
     WHERE mq.input_id = ${idAtEnd(row)}
       AND (mq.state IN ('queued', 'leased')
         OR mt.slack_status_reset_at IS NULL))`,
-  thread_muted: lineMuted(row),
-  start_over: sql`NOT ${stillToStart(
-    expression(sql`${row}.session_id`),
-    numberOf(row),
-  )}`,
-  saved: sessionSavedAfter(
-    expression(sql`${row}.session_id`),
-    expression(sql`${row}.created_at`),
-  ),
-  run_over: sql`NOT EXISTS (
+    thread_muted: lineMuted(row),
+    start_over: sql`NOT ${stillToStart(
+      expression(sql`${row}.session_id`),
+      numberOf(row),
+    )}`,
+    saved: sessionSavedAfter(
+      expression(sql`${row}.session_id`),
+      expression(sql`${row}.created_at`),
+    ),
+    run_over: sql`NOT EXISTS (
     SELECT 1 FROM routine_runs rr
     WHERE rr.id = ${idAt(row, 2)} AND rr.state = 'open')`,
-  routine_on: sql`EXISTS (
+    routine_on: sql`EXISTS (
     SELECT 1 FROM routines r WHERE r.id = ${routineOf(row)} AND r.state = 'on')`,
-  routine_over: sql`EXISTS (
+    routine_over: sql`EXISTS (
     SELECT 1 FROM routines r
     WHERE r.id = ${routineOf(row)} AND r.state IN ('ended', 'deleted'))`,
-  look_back_over: sql`NOT EXISTS (
+    look_back_over: sql`NOT EXISTS (
     SELECT 1 FROM conversation_follow_ups lb
     WHERE lb.id = (${row}.body ->> 'stop_follow_up_id')::uuid
       AND lb.ended_at IS NULL)`,
-  listen_changed: sql`NOT EXISTS (
+    listen_changed: sql`NOT EXISTS (
     SELECT 1 FROM surface_bindings lb
     WHERE lb.id = (${row}.body ->> 'binding_id')::uuid
       AND lb.listen = 'mention')`,
-  // An account's question by its own id; an emoji's by the pick, kept as the
-  // chosen agent's event (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn
-  // left as it ended by the next turn.
-  ask_over: sql`CASE
+    // An account's question by its own id; an emoji's by the pick, kept as the
+    // chosen agent's event (`pick:<agent>:<post>:<ask>:<ts>`); one that a turn
+    // left as it ended by the next turn.
+    ask_over: sql`CASE
     WHEN ${row}.dedupe_key ~ '^(everyone:)?mcp_ask:' THEN EXISTS (
       SELECT 1 FROM mcp_account_asks ma
       WHERE ma.id = ${idAtEnd(row)} AND (ma.state IN ('chosen', 'dropped')
@@ -183,27 +204,28 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => ({
       WHERE pa.workspace_id = ${row}.workspace_id)
     ELSE ${sessionOver(expression(sql`${row}.session_id`))}
       OR ${laterTurn(row)} END`,
-  guest_pause_over: sql`NOT EXISTS (
+    guest_pause_over: sql`NOT EXISTS (
     SELECT 1 FROM surface_bindings gb
     WHERE gb.id = CASE WHEN ${row}.kind = 'agent_admin_dm'
         THEN ${idAt(row, 4)} ELSE ${idAt(row, 3)} END
       AND gb.agent_account_guest_paused_at <= ${row}.created_at)`,
-  channel_unshared: sql`NOT EXISTS (
+    channel_unshared: sql`NOT EXISTS (
     SELECT 1 FROM surface_bindings gb
     WHERE gb.id = ${idAt(row, 4)} AND gb.external_shared)`,
-  docker_settled: sql`NOT EXISTS (
+    docker_settled: sql`NOT EXISTS (
     SELECT 1 FROM agents da
     JOIN repository_docker_notices dn ON dn.agent_id = da.id
     WHERE da.id = ${row}.agent_id AND da.status <> 'archived'
       AND da.docker_policy = 'repository' AND dn.cleared_at IS NULL
       AND ${row}.dedupe_key LIKE '%:' || dn.repository_id)`,
-  cleanup_over: sql`NOT EXISTS (
+    cleanup_over: sql`NOT EXISTS (
     SELECT 1 FROM session_cleanups sc
     WHERE sc.session_id = ${row}.session_id
       AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'notified')`,
-  // The line's own reader keeps it as its work stands (handoff-lines.ts).
-  handed_work_over: sql`false`,
-});
+    // The line's own reader keeps it as its work stands (handoff-lines.ts).
+    handed_work_over: sql`false`,
+  };
+};
 
 // The names under each rule, so a rule is written out once in a statement.
 const BY_RULE = [
@@ -214,11 +236,11 @@ const BY_RULE = [
 ];
 
 /**
- * How the thing outbox row `row` tells of stands (`Standing`), as text: `up`
- * for a row that says nothing that ends.
+ * How the thing outbox row `row` tells of stands (`StandingMark`): `up` for a
+ * row that says nothing that ends.
  */
 const standingOfRow = (db: Database, row: Expression) => {
-  const up: Standing = "up";
+  const up: StandingMark = "up";
   const facts = factsOf(db, row);
   return sql`CASE ${sql.join(
     BY_RULE.map((names) => {
@@ -226,8 +248,12 @@ const standingOfRow = (db: Database, row: Expression) => {
       return sql`WHEN ${row}.body ->> 'tells' IN (${sqlLiterals(names)}) THEN
         CASE ${sql.join(
           standingRule(first).map(
-            ([fact, end]) =>
-              sql`WHEN ${facts[fact]} THEN ${sqlLiterals([end])}`,
+            ([fact, end, forNow]) =>
+              sql`WHEN ${facts[fact]} THEN ${sqlLiterals([
+                (forNow === undefined
+                  ? end
+                  : `now:${end}`) satisfies StandingMark,
+              ])}`,
           ),
           sql` `,
         )} ELSE ${sqlLiterals([up])} END`;
@@ -267,6 +293,29 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
   ELSE ${standingOfRow(db, row)} = 'up' END
 )`;
+};
+
+/** The notices whose posts go with their thing: taken down, none comes back. */
+const TAKEN_DOWN = NAMES.filter((name) => {
+  const { later, to } = slackNoticeShown(name);
+  return later === "gone" || to === "one";
+});
+
+/**
+ * Whether sent row `o`'s post is owed a redraw by how its thing stands. One
+ * whose end may be taken back is owed another once that changes, and one that
+ * would be taken down stays up until then. A direct message to an agent's
+ * admin is changed only while its reader is still one.
+ */
+export const standsOtherwise = (db: Database) => {
+  const { o } = ROWS;
+  const mark = sql`CASE WHEN ${rowStands(db, "o")} THEN 'up' ELSE ${standingOfRow(db, o)} END`;
+  return sql`(CASE
+    WHEN o.settle_rendered LIKE 'now:%' THEN ${mark} <> o.settle_rendered
+    WHEN o.body ->> 'tells' IN (${sqlLiterals(TAKEN_DOWN)})
+      THEN ${mark} <> 'up' AND ${mark} NOT LIKE 'now:%'
+    ELSE NOT ${rowStands(db, "o")} END
+    AND (o.kind <> 'agent_admin_dm' OR ${agentAdminDmReaderHolds(db, o)}))`;
 };
 
 // What a run's first line says, by its run's own turns. One stopped on a
@@ -316,7 +365,9 @@ async function standingNow(
   const { o } = ROWS;
   const [row] = rowsOf<{
     stands: boolean;
-    standing: Standing;
+    reads: boolean;
+    standing: StandingMark;
+    resumed_at: number | null;
     run: {
       state: Parameters<typeof routineRunOutcome>[0];
       source_deleted: boolean;
@@ -325,13 +376,26 @@ async function standingNow(
   }>(
     await db.execute(sql`
       SELECT ${rowStands(db, "o")} AS stands,
-        ${standingOfRow(db, o)} AS standing, ${runOfRow(o)} AS run
+        (o.kind <> 'agent_admin_dm' OR ${agentAdminDmReaderHolds(db, o)}) AS reads,
+        ${standingOfRow(db, o)} AS standing, ${runOfRow(o)} AS run,
+        (SELECT extract(epoch FROM r.resumed_at)::float8 FROM routines r
+          WHERE r.id = ${routineOf(o)} AND r.state = 'on') AS resumed_at
       FROM slack_outbox o WHERE o.id = ${id}::uuid`),
   );
   if (row === undefined) return { standing: "over" };
-  if (row.stands) return { standing: "up" };
-  const standing = row.standing === "up" ? "over" : row.standing;
-  if (row.run === null) return { standing };
+  if (row.stands || !row.reads) return { standing: "up" };
+  if (row.standing.startsWith("now:")) {
+    const standing = row.standing.slice("now:".length) as StandingEnd;
+    return { standing, forNow: true };
+  }
+  const standing =
+    row.standing === "up" ? "over" : (row.standing as StandingEnd);
+  if (row.run === null) {
+    return {
+      standing,
+      ...(row.resumed_at !== null && { resumedAt: row.resumed_at }),
+    };
+  }
   const { state, source_deleted, turns } = row.run;
   return {
     standing,

@@ -31,8 +31,7 @@ const RUN_LINES = {
 /** How the thing came out, and the notice its post is from then on, if other. */
 function resultOf(
   body: SurfaceOutboxBody,
-  { standing, run }: SurfaceCardStanding,
-  at: number,
+  { standing, run, resumedAt }: SurfaceCardStanding,
 ): {
   tells?: SlackNoticeName;
   words: string | ((guard: SlackTextGuard) => string);
@@ -55,7 +54,10 @@ function resultOf(
       tells?.startsWith("routinePaused") === true)
   ) {
     // Whoever turned it on may not be in the channel, so they are not named.
-    const words = slackWerftWord(locale, "resumed", { at: slackClock(at) });
+    const words =
+      resumedAt === undefined
+        ? slackWerftWord(locale, "wentOn")
+        : slackWerftWord(locale, "resumed", { at: slackClock(resumedAt) });
     return { tells: "routineResumed", words };
   }
   if (tells === "listenChanged") {
@@ -80,7 +82,6 @@ export async function slackNoticeNow(
   claim: SurfaceCardClaim,
   tells: SlackNoticeName,
   now: SurfaceCardStanding,
-  at: number,
 ): Promise<
   | "keep"
   | {
@@ -91,7 +92,7 @@ export async function slackNoticeNow(
       removed?: true;
     }
 > {
-  const { standing } = now;
+  const { standing, forNow } = now;
   if (standing === "up") {
     // Drawn again only where it may show other words than its row's.
     const says = `said:${tells}` as const;
@@ -112,6 +113,8 @@ export async function slackNoticeNow(
   }
   const { later, to } = slackNoticeShown(tells);
   if (later === "gone" || to === "one") {
+    // Taken down, it could not come back.
+    if (forNow) return "keep";
     return {
       rendered: standing,
       text: "",
@@ -120,7 +123,8 @@ export async function slackNoticeNow(
       removed: true,
     };
   }
-  const result = resultOf(claim.body, now, at);
+  const rendered = forNow ? (`now:${standing}` as const) : standing;
+  const result = resultOf(claim.body, now);
   const { link_url: _, ...body } = claim.body;
   const again = await slackPostAgain(
     { ...claim, body: { ...body, tells: result.tells ?? tells } },
@@ -132,12 +136,12 @@ export async function slackNoticeNow(
   const under = [slackContextLine(words)];
   // No longer its thread's to read: how it came out, and no more.
   if (claim.detached) {
-    return { rendered: standing, text: words, blocks: under, whole: true };
+    return { rendered, text: words, blocks: under, whole: true };
   }
   const said =
     again.blocks.length === 0 ? slackTextSections(again.text) : again.blocks;
   return {
-    rendered: standing,
+    rendered,
     text: `${again.text}\n${words}`,
     // Too long for blocks, its text carries both.
     blocks:

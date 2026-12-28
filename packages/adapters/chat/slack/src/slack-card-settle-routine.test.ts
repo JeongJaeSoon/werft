@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { RoutineLocalTime } from "@werft-ai/contracts";
+import { type RoutineLocalTime, slackWerftWord } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardProposal,
   SurfaceCardRendered,
   SurfaceCardSettleStore,
+  SurfaceCardStanding,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
@@ -70,14 +71,20 @@ const claimOf = (): SurfaceCardClaim => ({
 });
 
 /** One pass over the card, its proposal read as `proposal`. */
-const settleWith = async (proposal: SurfaceCardProposal | null) => {
+const settleWith = (proposal: SurfaceCardProposal | null) =>
+  settle(claimOf(), { proposal: async () => proposal });
+
+const settle = async (
+  claim: SurfaceCardClaim,
+  reads: Partial<SurfaceCardSettleStore>,
+) => {
   const calls: unknown[][] = [];
-  const batches = [[claimOf()], []];
+  const batches = [[claim], []];
   const store = {
     expireInflight: async () => 0,
     markDue: async () => 0,
     claim: async () => batches.shift() ?? [],
-    proposal: async () => proposal,
+    ...reads,
     turnWaits: async () => {
       throw new Error("a routine draft's card is not a turn's notice");
     },
@@ -200,5 +207,39 @@ describe("a routine draft's card in the card settle pass", () => {
     expect(await settleWith(proposal as SurfaceCardProposal | null)).toEqual([
       ["skip"],
     ]);
+  });
+});
+
+describe("a paused routine's line in the card settle pass", () => {
+  const settled = async (now: SurfaceCardStanding) => {
+    const calls = await settle(
+      {
+        ...claimOf(),
+        dedupeKey: `routine-paused:${crypto.randomUUID()}`,
+        kind: "routine_notice",
+        body: {
+          tells: "routinePausedIgnored",
+          text: WORDS,
+          locale: "ko",
+          resume_routine_id: crypto.randomUUID(),
+        },
+      },
+      { standing: async () => now },
+    );
+    expect(calls.at(-1)).toEqual(["finish", now.standing]);
+    return JSON.stringify(calls[0]);
+  };
+
+  test("once turned back on, it says when", async () => {
+    const at = Math.floor(Date.UTC(2026, 11, 18, 3, 20) / 1000);
+    expect(await settled({ standing: "went_on", resumedAt: at })).toContain(
+      `<!date^${at}^`,
+    );
+  });
+
+  test("where it is not known when, it names no time", async () => {
+    const said = await settled({ standing: "went_on" });
+    expect(said).toContain(slackWerftWord("ko", "wentOn"));
+    expect(said).not.toContain("<!date^");
   });
 });

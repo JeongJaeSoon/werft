@@ -56,7 +56,7 @@ test.each(NAMES)(
   "%s: a person's turn keeps its words and says how it came out, and anything else goes",
   async (name) => {
     for (const standing of ["went_on", "over"] as const) {
-      const now = await slackNoticeNow(claimOf(name), name, { standing }, 0);
+      const now = await slackNoticeNow(claimOf(name), name, { standing });
       if (now === "keep") throw new Error("left as it was");
       expect(now.rendered).toBe(standing);
       const drawn = JSON.stringify(now);
@@ -87,12 +87,9 @@ test("work that goes on reads the same whatever had cut it", async () => {
         "needsPersonInput",
       ] as const
     ).map(async (name) => {
-      const now = await slackNoticeNow(
-        claimOf(name),
-        name,
-        { standing: "went_on" },
-        0,
-      );
+      const now = await slackNoticeNow(claimOf(name), name, {
+        standing: "went_on",
+      });
       return now === "keep" ? now : now.text.split("\n").at(-1);
     }),
   );
@@ -102,7 +99,7 @@ test("work that goes on reads the same whatever had cut it", async () => {
 test("one that still holds is left alone, and drawn again only where its post may show other words", async () => {
   const name = "mentionLate";
   const now = (over: Partial<SurfaceCardClaim>) =>
-    slackNoticeNow(claimOf(name, over), name, { standing: "up" }, 0);
+    slackNoticeNow(claimOf(name, over), name, { standing: "up" });
   expect(await now({})).toBe("keep");
   expect(await now({ rendered: "said:mentionLate" })).toBe("keep");
   const again = { rendered: "said:mentionLate" };
@@ -113,12 +110,9 @@ test("one that still holds is left alone, and drawn again only where its post ma
 
 test("a muted thread's line on progress says that it stops there", async () => {
   expect(
-    await slackNoticeNow(
-      claimOf("mentionWaiting"),
-      "mentionWaiting",
-      { standing: "muted" },
-      0,
-    ),
+    await slackNoticeNow(claimOf("mentionWaiting"), "mentionWaiting", {
+      standing: "muted",
+    }),
   ).toMatchObject({
     rendered: "muted",
     text: SLACK_NOTICE_MESSAGES.ko.mentionMuted,
@@ -130,10 +124,29 @@ test("a thread its session's no more is told how it came out, and not of what", 
     claimOf("ownershipLost", { detached: true }),
     "ownershipLost",
     { standing: "went_on" },
-    0,
   );
   expect(JSON.stringify(now)).not.toContain(SAID);
   expect(now).toMatchObject({ text: slackWerftWord("ko", "wentOn") });
+});
+
+test("an end that may be taken back is drawn as one, with its buttons back once it is, and takes no post down", async () => {
+  const name = "ownershipLost";
+  const ended = { standing: "went_on", forNow: true } as const;
+  const drawn = await slackNoticeNow(claimOf(name), name, ended);
+  expect(drawn).toMatchObject({ rendered: "now:went_on" });
+  expect(JSON.stringify(drawn)).not.toContain('"button"');
+
+  const claim = claimOf(name, { rendered: "now:went_on" });
+  const again = await slackNoticeNow(claim, name, { standing: "up" });
+  expect(again).toMatchObject({ rendered: `said:${name}` });
+  expect(JSON.stringify(again)).toContain('"button"');
+  expect(JSON.stringify(again)).not.toContain(slackWerftWord("ko", "wentOn"));
+
+  for (const gone of NAMES.filter(
+    (each) => slackNoticeShown(each).later === "gone",
+  )) {
+    expect(await slackNoticeNow(claimOf(gone), gone, ended)).toBe("keep");
+  }
 });
 
 test("the first fact that holds says how it ended, whatever else does", () => {
