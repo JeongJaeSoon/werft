@@ -131,6 +131,7 @@ function server(
       }),
       hasBranch: answer(true),
       mergeStatus: answer({
+        note: "Data",
         repository_id: "app",
         number: 7,
         url: "https://github.com/acme/app/pull/7",

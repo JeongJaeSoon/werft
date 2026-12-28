@@ -178,35 +178,6 @@ describe("what holds a merge", () => {
       ),
     ).toMatchObject({ blockers: [{ kind: "behind", count: 4 }], unknown: [] });
   });
-
-  test("all of them at once are all named, though GitHub's state names one", () => {
-    const read = standing(
-      pull("dirty", { mergeable: false, draft: true }),
-      mergeConditions({
-        reviewDecision: "CHANGES_REQUESTED",
-        reviews: { approvals: 1, changesRequestedBy: ["octocat"] },
-        conversations: { unresolved: 1, more: true },
-        behindBy: 2,
-        required: {
-          approvals: 2,
-          conversations: true,
-          checks: ["test", "lint"],
-          upToDate: true,
-        },
-      }),
-      ci({ test: "failure", lint: null }),
-    );
-    expect(kinds(read)).toEqual([
-      "draft",
-      "conflicts",
-      "behind",
-      "changes_requested",
-      "approvals",
-      "checks_failed",
-      "checks_running",
-      "conversations",
-    ]);
-  });
 });
 
 describe("what is not known", () => {

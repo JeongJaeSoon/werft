@@ -14,7 +14,7 @@ type RuleRefusal = {
   person: string;
 };
 
-export const RULE_REFUSALS: readonly RuleRefusal[] = [
+const RULE_REFUSALS: readonly RuleRefusal[] = [
   {
     patterns: ["git -c*", "git -* -c*"],
     why: "`git -c` changes git's settings for one command, and one of those settings can run a program.",

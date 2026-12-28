@@ -596,7 +596,7 @@ function writtenIn(requestText: string): string {
   const language = textLanguage(requestText);
   if (language === null) return "";
   const name = LANGUAGE_NAMES[language];
-  return `\n\nThe person wrote in ${name}. Write to them in ${name}, whatever language the reading above is in, unless your settings or your instructions name another language to answer in, or they write to you in another.`;
+  return `\n\nThe person wrote in ${name}. Write to them in ${name}, whatever language the reading above is in, unless your settings or your instructions name another language to answer in, they ask for another themselves, or they write to you in another.`;
 }
 
 /** What a task's first message says before the conversation's reading. */

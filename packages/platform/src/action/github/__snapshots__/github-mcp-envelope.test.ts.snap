@@ -1222,6 +1222,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                   ],
                   "type": "object",
                 },
+                "note": {
+                  "type": "string",
+                },
                 "number": {
                   "type": "number",
                 },
@@ -1243,6 +1246,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                 "blockers",
                 "unknown",
                 "meaning",
+                "note",
                 "repository_id",
                 "number",
                 "url",

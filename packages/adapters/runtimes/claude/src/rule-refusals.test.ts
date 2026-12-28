@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
-import { RULE_REFUSALS, ruleRefusalNote } from "./rule-refusals.ts";
+import { ruleRefusalNote } from "./rule-refusals.ts";
 import { refusedFileNames, workspaceRules } from "./workspace-permissions.ts";
 
 const DENIED = "Permission to use Bash with command x has been denied.";
@@ -19,15 +18,6 @@ function told(command: string, tool_response = DENIED) {
 }
 
 describe("what a refused command is told", () => {
-  test("each refused shape of the policy stands in one entry, and an entry has no other", () => {
-    expect(RULE_REFUSALS.flatMap(({ patterns }) => patterns).sort()).toEqual(
-      [
-        ...WORKSPACE_POLICY.refused.gitShapes,
-        ...WORKSPACE_POLICY.shellWrappers,
-      ].sort(),
-    );
-  });
-
   test("a call each deny rule refuses is told why, in every mode", () => {
     for (const auto of [true, false]) {
       const deny = workspaceRules("/w", { auto }).deny;

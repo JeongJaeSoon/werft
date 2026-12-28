@@ -204,11 +204,17 @@ export function refusedFileNote(
   return call.tool_name === "Bash" ? `${note} ${CODE_AND_NO_FILE}` : note;
 }
 
-/** What the model is told of the calls of one batch that rules refused. */
+/**
+ * What the model is told of the calls of one batch that rules refused.
+ * `otherwise` holds those that ran or that something else refused, as the hooks
+ * saw them: a result's words do not say which it was.
+ */
 export function rulesNotes(
   calls: readonly Parameters<typeof ruleRefusalNote>[0][],
+  otherwise: ReadonlySet<string>,
 ): string[] {
   const notes = calls.flatMap((call) => {
+    if (otherwise.has(call.tool_use_id)) return [];
     const names = refusedFileNames(call);
     const rule = ruleRefusalNote(call, names.length > 0);
     return [
@@ -468,8 +474,13 @@ export function buildSdkOptions(
   const folders = new Map<string, string | null>();
   const folderOf = (cwd: string | undefined) =>
     cwd === undefined ? undefined : workingFolder(config.cwd, cwd);
+  // Calls that ended in any other way than by a rule, until their batch does.
+  // The engine runs PostToolUse or PostToolUseFailure for every call that ran
+  // and none for one a rule refused.
+  const notByRule = new Set<string>();
   const settle: HookCallback = async (input) => {
     if (!("tool_use_id" in input)) return {};
+    notByRule.add(input.tool_use_id);
     folders.delete(input.tool_use_id);
     ledger.toolSettled(input.tool_use_id);
     decisions.ran(input.tool_use_id);
@@ -613,6 +624,7 @@ export function buildSdkOptions(
   };
   const settleRefused: HookCallback = async (input, toolUseId, options) => {
     if (!("tool_use_id" in input)) return {};
+    notByRule.add(input.tool_use_id);
     folders.delete(input.tool_use_id);
     if (notes.delete(input.tool_use_id)) {
       hooks.noteSettled?.(input.tool_use_id, false);
@@ -648,7 +660,8 @@ export function buildSdkOptions(
       else if (said === BLOCKED) blocked.push(call);
       else told.push(refusedNote(call, said));
     }
-    told.push(...rulesNotes(others));
+    told.push(...rulesNotes(others, notByRule));
+    for (const call of input.tool_calls) notByRule.delete(call.tool_use_id);
     if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
     if (told.length === 0) return {};
@@ -665,6 +678,7 @@ export function buildSdkOptions(
       // A denied tool never runs and no PostToolUse follows, so the gate
       // settles it here rather than waiting on a tool_result.
       const deny = (message: string, basis: "not_permitted" | "hook_deny") => {
+        notByRule.add(options.toolUseID);
         ledger.toolSettled(options.toolUseID);
         decisions.decide({
           toolUseId: options.toolUseID,
@@ -768,7 +782,10 @@ export function buildSdkOptions(
       } finally {
         folders.delete(options.toolUseID);
         ledger.permissionSettled(options.toolUseID);
-        if (!allowed) ledger.toolSettled(options.toolUseID);
+        if (!allowed) {
+          notByRule.add(options.toolUseID);
+          ledger.toolSettled(options.toolUseID);
+        }
       }
     },
     cwd: config.cwd,
@@ -798,6 +815,7 @@ export function buildSdkOptions(
                 reason: string,
                 basis: "not_permitted" | "hook_deny",
               ) => {
+                notByRule.add(input.tool_use_id);
                 decisions.decide({
                   toolUseId: input.tool_use_id,
                   tool: toolName,

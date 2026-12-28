@@ -82,5 +82,6 @@ test("the line gives way to the settings, the instructions and the person", () =
   const line = askedInLine("ko");
   expect(line).toContain("Write to them in Korean");
   expect(line).toContain("unless your settings or your instructions name");
+  expect(line).toContain("they ask for another themselves");
   expect(line).toContain("or they write to you in another");
 });

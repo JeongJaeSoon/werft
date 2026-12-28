@@ -307,6 +307,7 @@ export const mergeStandingSchema = z.object({
 export type MergeStanding = z.infer<typeof mergeStandingSchema>;
 
 export const readMergeStatusResponseSchema = mergeStandingSchema.extend({
+  note: z.string(),
   repository_id: z.string(),
   number: z.number(),
   url: z.string(),

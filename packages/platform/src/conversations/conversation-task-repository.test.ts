@@ -168,7 +168,7 @@ describe("a spawn_task's task", () => {
   test("is told the person's words first, then how they were read and when it is done; its kept request and its title are the words alone", async () => {
     const opening = await openingOf("the build is red");
     expect(opening?.message).toBe(
-      "the build is red\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n<<<DATA\n| Goal: fix the build\n| Done when: it passes\nDATA>>>\n\nThe person wrote in English. Write to them in English, whatever language the reading above is in, unless your settings or your instructions name another language to answer in, or they write to you in another.",
+      "the build is red\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n<<<DATA\n| Goal: fix the build\n| Done when: it passes\nDATA>>>\n\nThe person wrote in English. Write to them in English, whatever language the reading above is in, unless your settings or your instructions name another language to answer in, they ask for another themselves, or they write to you in another.",
     );
     expect(opening?.task?.requestText).toBe("the build is red");
     expect(opening?.titleFrom).toBe("the build is red");

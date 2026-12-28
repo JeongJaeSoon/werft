@@ -5,6 +5,7 @@ import {
   type GitHubMergeConditions,
 } from "@werft-ai/platform";
 import { statusOf } from "./once-failure.ts";
+import { githubRetryAt } from "./retry-at.ts";
 import { graphqlBaseOf, unexpected } from "./skill-blobs.ts";
 
 const CONDITIONS = `query($owner: String!, $repo: String!, $number: Int!) {
@@ -119,8 +120,14 @@ export function mergeReadsOf(deps: {
       );
       return data as RawRule[];
     } catch (error) {
-      // A plan or an Enterprise Server without rulesets.
-      if ([403, 404].includes(statusOf(error) ?? 0)) return [];
+      // A plan or an Enterprise Server without rulesets. A 403 for the rate
+      // limit says nothing of them.
+      if (
+        [403, 404].includes(statusOf(error) ?? 0) &&
+        githubRetryAt(error, new Date()) === null
+      ) {
+        return [];
+      }
       throw error;
     }
   }

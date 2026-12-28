@@ -58,5 +58,5 @@ const OWN_NAME: Readonly<Record<UserLocale, string>> = {
  */
 export const askedInLine = (language: UserLocale): string => {
   const name = `${LANGUAGE_NAMES[language]}${OWN_NAME[language]}`;
-  return `The person this work is for asked for it in ${name}. Write to them in ${name}, your final answer above all, whatever language the text above and what you read are in, unless your settings or your instructions name another language to answer in, or they write to you in another.`;
+  return `The person this work is for asked for it in ${name}. Write to them in ${name}, your final answer above all, whatever language the text above and what you read are in, unless your settings or your instructions name another language to answer in, they ask for another themselves, or they write to you in another.`;
 };

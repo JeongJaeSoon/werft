@@ -169,7 +169,11 @@ describe("getMergeConditions", () => {
       const { read } = readsWith({ pullRequest: plain, rules: status(code) });
       expect((await read()).required.approvals).toBe(0);
     }
+    const limited = (headers: Record<string, string>) =>
+      Object.assign(status(403), { response: { headers } });
     for (const routes of [
+      { pullRequest: plain, rules: limited({ "retry-after": "30" }) },
+      { pullRequest: plain, rules: limited({ "x-ratelimit-remaining": "0" }) },
       { pullRequest: plain, rules: status(502) },
       { pullRequest: null, errors: [{ type: "NOT_FOUND" }] },
     ]) {

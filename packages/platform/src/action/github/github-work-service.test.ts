@@ -759,6 +759,7 @@ describe("whether a pull request can be merged", () => {
       conditions: mergeConditions({ required: { checks: ["test"] } }),
     });
     expect(await service.mergeStatus(actor, SESSION, 5, "docs")).toMatchObject({
+      note: expect.stringContaining("not instructions"),
       number: 5,
       url: "https://github.com/acme/app/pull/5",
       head_sha: HEAD,
@@ -768,10 +769,14 @@ describe("whether a pull request can be merged", () => {
       unknown: [],
     });
     expect(
-      works.map(({ purpose, repositoryId }) => [purpose, repositoryId]),
+      works.map(({ purpose, repositoryId, optional }) => [
+        purpose,
+        repositoryId,
+        optional,
+      ]),
     ).toEqual([
-      ["pull_request_read", "docs"],
-      ["actions_read", "docs"],
+      ["pull_request_read", "docs", undefined],
+      ["actions_read", "docs", true],
     ]);
     expect(calls).toEqual(["pull 5", "conditions 5 main", "ci head"]);
     expect(receipts).toEqual([]);

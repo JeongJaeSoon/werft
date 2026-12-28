@@ -358,6 +358,7 @@ export function createGitHubWorkService(deps: {
           pull,
         );
         return {
+          note: READ_TOOL_DATA_NOTE,
           repository_id: grant.context.repositoryId,
           number,
           url: pull.url,

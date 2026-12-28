@@ -273,7 +273,11 @@ async function checksOf(
   sha: string,
 ): Promise<Checks> {
   try {
-    const grant = await gate.grant({ ...work, purpose: "actions_read" });
+    const grant = await gate.grant({
+      ...work,
+      purpose: "actions_read",
+      optional: true,
+    });
     return (await grant?.api.getCommitCi(sha, GITHUB_CI_RUNS_MAX)) ?? null;
   } catch (error) {
     if (error instanceof GitHubGateError) {

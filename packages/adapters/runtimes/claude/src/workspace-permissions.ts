@@ -414,7 +414,10 @@ export function rulesSize(rules: { ask: string[]; deny: string[] }): number {
 const REFUSED_BY_RULE =
   /denied by your permission settings|covered by a Read deny rule|^Permission to use Bash .*has been denied\.$/s;
 
-/** Whether a call's result is the engine's own refusal by a deny rule. */
+/**
+ * Whether the engine refused a call by a deny rule, of a call that neither ran
+ * nor was refused by anything else: the caller leaves those out.
+ */
 export function refusedByRule(response: unknown): boolean {
   return (
     typeof response === "string" &&

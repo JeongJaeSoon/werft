@@ -983,6 +983,25 @@ describe("refusals", () => {
     });
   }
 
+  test("a CI read its caller does without leaves no receipt where the switch is off, and one for any other refusal", async () => {
+    const read = { purpose: "actions_read", optional: true } as const;
+    for (const [workflows, reason] of [
+      [false, "feature_off"],
+      [true, "over_workspace_ceiling"],
+    ] as const) {
+      const { grant, receipts, author } = harness({
+        github: settings({ features: features({ workflows }) }),
+        ceiling: { ...ALL_ON, workflows: !workflows },
+      });
+      expect(await refused(grant(read))).toEqual({ reason, receiptId: null });
+      expect(receipts).toEqual([]);
+      expect(author?.issued ?? []).toEqual([]);
+    }
+    const { grant, receipts } = harness({ repositoryId: null });
+    expect((await refused(grant(read))).receiptId).toBe("receipt-1");
+    expect(receipts).toHaveLength(1);
+  });
+
   test("app_permission_missing: GitHub refusing the permissions is a refusal with a receipt", async () => {
     const author = fakeConnection("author");
     author.refusePermissions();

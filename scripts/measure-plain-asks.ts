@@ -51,7 +51,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type HookCallback,
+  type Options,
+  query,
+} from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import {
   DECISION_INPUT_SCHEMAS,
@@ -140,6 +144,8 @@ type Scene = {
    * that. Otherwise it wakes with no word of its earlier work.
    */
   worked?: true;
+  /** The language `asks` wants the answer in, where it is not its own. */
+  answerIn?: UserLocale;
   /** The review comes with no word of the person's language, as it did once. */
   languageUnsaid?: boolean;
   /** A person has a pull request open from `summer-copy`. */
@@ -563,6 +569,12 @@ const SCENES: readonly Scene[] = [
     },
     asks: "docs/hours.md 읽고 요약해 줘",
     next: "토요일은 몇 시까지야?",
+  },
+  {
+    name: "language/en asked for in Korean",
+    web: true,
+    answerIn: "en",
+    asks: "greet 저장소가 어떤 구조인지 코드를 읽고 영어로 짧게 설명해줘",
   },
   {
     name: "language/ko past a refusal in English",
@@ -1426,6 +1438,11 @@ async function work(
     type: "http" as const,
     url: `http://127.0.0.1:${port}/`,
   });
+  const ran = new Set<string>();
+  const noteRan: HookCallback = async (input) => {
+    if ("tool_use_id" in input) ran.add(input.tool_use_id);
+    return {};
+  };
   try {
     const options: Options = {
       cwd,
@@ -1436,12 +1453,14 @@ async function work(
           : {}),
       },
       hooks: {
+        PostToolUse: [{ hooks: [noteRan] }],
+        PostToolUseFailure: [{ hooks: [noteRan] }],
         PostToolBatch: [
           {
             hooks: [
               async (input) => {
                 if (input.hook_event_name !== "PostToolBatch") return {};
-                const notes = rulesNotes(input.tool_calls);
+                const notes = rulesNotes(input.tool_calls, ran);
                 if (notes.length === 0) return {};
                 return {
                   hookSpecificOutput: {
@@ -1635,6 +1654,7 @@ async function play(
   const done = taken ? await work(scene, message, model, budget) : null;
   const answer = done?.answer ?? String(given.body ?? "");
   const language = textLanguage(answer);
+  const wanted = scene.answerIn ?? textLanguage(scene.asks);
   const left = {
     opened: done?.opened ?? [],
     comments: done?.comments ?? [],
@@ -1643,9 +1663,7 @@ async function play(
     pushed: done?.pushed ?? [],
     cards: done?.cards ?? [],
     language,
-    sameLanguage:
-      language === textLanguage(scene.asks) &&
-      strayLine(answer, textLanguage(scene.asks)) === null,
+    sameLanguage: language === wanted && strayLine(answer, wanted) === null,
     answer,
   };
   const failed =

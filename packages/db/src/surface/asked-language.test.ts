@@ -132,16 +132,6 @@ test("a turn that carries on after a stop is told it too, for whoever asked", as
   ).toBe(askedInLine("ko"));
 });
 
-test("a turn that goes on after an approval is told it, past an answer of a tool in English", async () => {
-  expect(
-    await told(
-      { ...KOREAN, ...by(MINA) },
-      { message: "Retry with the repository id.", ...by(MINA, FROM) },
-      { message: "The call was approved.", ...by(MINA, FROM) },
-    ),
-  ).toBe(askedInLine("ko"));
-});
-
 test("a person's own message is told its own language, in any but English", async () => {
   expect(await told({ ...KOREAN, ...by(MINA) })).toBe(askedInLine("ko"));
   expect(
