@@ -260,18 +260,44 @@ export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
 
 const UNSAVED_WORK_KEYS = {
   saves_failing: {
-    saved: "session.event.unsavedWorkDropped",
-    neverSaved: "session.event.unsavedWorkDropped.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped",
+      neverSaved: "session.event.unsavedWorkDropped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.noRepository",
+      neverSaved: "session.event.unsavedWorkDropped.neverSaved.noRepository",
+    },
   },
   session_limit: {
-    saved: "session.event.unsavedWorkDropped.sessionLimit",
-    neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.sessionLimit",
+      neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.sessionLimit.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.sessionLimit.neverSaved.noRepository",
+    },
   },
   worker_replaced: {
-    saved: "session.event.unsavedWorkDropped.workerReplaced",
-    neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+    repository: {
+      saved: "session.event.unsavedWorkDropped.workerReplaced",
+      neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.workerReplaced.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.workerReplaced.neverSaved.noRepository",
+    },
   },
-} as const satisfies Record<UnsavedLeftFor, unknown>;
+} as const satisfies Record<
+  UnsavedLeftFor,
+  Record<
+    "repository" | "noRepository",
+    Record<"saved" | "neverSaved", TurnEventMessageKey>
+  >
+>;
 
 const SUMMARY_MAX = 200;
 // Tool inputs can carry tokens or long scripts: a summary shows only a start.
@@ -751,16 +777,14 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     const unsaved = unsavedWorkOf(data);
     if (unsaved !== null) {
       const { savedAt, leftFor, repository } = unsaved;
-      const keyOf = (saved: "saved" | "neverSaved"): TurnEventMessageKey => {
-        const key = UNSAVED_WORK_KEYS[leftFor][saved];
-        return repository ? key : `${key}.noRepository`;
-      };
+      const keys =
+        UNSAVED_WORK_KEYS[leftFor][repository ? "repository" : "noRepository"];
       return {
         label,
         summary: [
           savedAt === null
-            ? message(keyOf("neverSaved"))
-            : message(keyOf("saved"), { savedAt }),
+            ? message(keys.neverSaved)
+            : message(keys.saved, { savedAt }),
         ],
       };
     }
