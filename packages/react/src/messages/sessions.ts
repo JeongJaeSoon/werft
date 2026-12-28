@@ -491,6 +491,8 @@ export const sessionsKo = {
   "session.event.codeChannelArchived": "코드 채널이 보관됨",
   "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
+  "session.event.takenAlong":
+    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다. 사람이 다음 메시지를 보내면 함께 에이전트에게 전합니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   ...turnOutputKo,
@@ -963,6 +965,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "Code channel archived",
   "session.event.turnStopped": "This work was stopped before it finished.",
   "session.event.turnCancelled": "This work was cancelled.",
+  "session.event.takenAlong":
+    "This came in while the work was stopped, so it did not run on its own. It goes to the agent with a person's next message.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   ...turnOutputEn,
@@ -1423,6 +1427,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.codeChannelArchived": "コードチャンネルがアーカイブされました",
   "session.event.turnStopped": "この作業は完了する前に停止しました。",
   "session.event.turnCancelled": "この作業はキャンセルされました。",
+  "session.event.takenAlong":
+    "作業が止まっている間に届いたため、単独では実行しませんでした。人が次のメッセージを送ると、一緒にエージェントに渡します。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   ...turnOutputJa,

@@ -22,7 +22,6 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { ControlStageMeasure } from "./control-locks.ts";
-import { restsOnDenial, sessionRests } from "./denial-rest.ts";
 import { actionableOfSession, awaitingInputAt } from "./pending-status.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 
@@ -185,8 +184,7 @@ export async function recordStatus(
  * What a statement's `sessions` row reads as while it takes input (admission
  * `active`), by its turns alone: running, else queued, else failed when the
  * last turn that ran failed, else idle. Who stopped a turn, or that it was
- * cut off, is that turn's to say; one cancelled before it ran is not the last,
- * and what a rest on a denial holds back is not queued to run.
+ * cut off, is that turn's to say; one cancelled before it ran is not the last.
  */
 export const STATUS_OF_TURNS = sql<
   "running" | "queued" | "failed" | "idle"
@@ -194,13 +192,11 @@ export const STATUS_OF_TURNS = sql<
   WHEN EXISTS (SELECT 1 FROM ${turns} t WHERE t.session_id = ${sessions}.id
     AND t.status IN (${sqlLiterals(IN_FLIGHT_STATUSES)})) THEN 'running'
   WHEN EXISTS (SELECT 1 FROM ${turns} t WHERE t.session_id = ${sessions}.id
-    AND t.status = 'queued')
-    AND NOT ${restsOnDenial(sql`${sessions}.id`)} THEN 'queued'
+    AND t.status = 'queued') THEN 'queued'
   WHEN (SELECT t.status = 'failed' AND (t.terminal_reason IS NULL
       OR t.terminal_reason NOT IN (${sqlLiterals(CUT_OFF_TURN_REASONS)}))
     FROM ${turns} t
-    WHERE t.session_id = ${sessions}.id
-      AND t.status NOT IN ('cancelled', 'queued')
+    WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
     ORDER BY t.sequence DESC LIMIT 1) THEN 'failed'
   ELSE 'idle' END)::session_status`;
 
@@ -268,10 +264,10 @@ export async function takeInputAgain(
 
 /**
  * Puts a session that admits work again back in line for a worker when it
- * has input waiting, in its partition; the row may still be there from before,
- * in which case it is re-dated. With nothing queued, or nothing a rest on a
- * denial lets run, a leftover signal would launch a worker with no input, so
- * it goes; the next message re-signals.
+ * has input waiting, in its partition; the row may still be
+ * there from before, in which case it is re-dated. With nothing queued a
+ * leftover signal would launch a worker with no input, so it goes; the next
+ * message re-signals.
  */
 export async function signalQueuedInput(
   tx: Database,
@@ -279,7 +275,7 @@ export async function signalQueuedInput(
   queued: number,
   now: Date,
 ) {
-  if (queued === 0 || (await sessionRests(tx, session.id))) {
+  if (queued === 0) {
     await tx
       .delete(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, session.id));
@@ -318,7 +314,6 @@ export async function settleStaleStatuses(
         SELECT s.id FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
         WHERE t.status = 'queued'
           AND s.admission_state = 'active' AND s.status = 'idle'
-          AND NOT ${restsOnDenial(sql.raw("s.id"))}
         UNION
         SELECT s.id FROM ${sessions} s
         WHERE s.admission_state = 'active' AND (s.status = 'stopped'

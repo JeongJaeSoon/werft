@@ -1819,7 +1819,7 @@ describe("a task's time rules", () => {
       );
       expect(await timeRules()).toBe(0);
 
-      // It waits for a person's word after their denial: that is no work.
+      // After a person's denial what comes is no work: it moves no day.
       const [turn] = await db
         .select({ id: turns.id })
         .from(turns)
@@ -1839,7 +1839,10 @@ describe("a task's time rules", () => {
         answeredAt: at,
         settledReason: REQUEST_DENIED,
       });
+      await queueTurn(sessionId, 3);
       expect(await timeRules()).toBe(1);
+      expect(await dormantOf(sessionId)).toBe(true);
+      await queueTurn(sessionId, 4);
       expect(await dormantOf(sessionId)).toBe(true);
     });
 

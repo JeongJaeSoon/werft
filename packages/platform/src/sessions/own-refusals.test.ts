@@ -11,6 +11,7 @@ const by = (actor: Record<string, unknown> | undefined) =>
 const turn = (requester: { kind: string; id: string } | null) =>
   ({
     turn_id: "1",
+    message: "list the tickets",
     requester,
     mcp_refusals: [{ server: "linear", reason: "blocked" }],
   }) as unknown as TurnSummary;
@@ -27,6 +28,7 @@ test("what was told of a refused MCP call is read by the person who asked for th
   ]) {
     expect(withOwnRefusals(theirs, reader)).toEqual({
       turn_id: "1",
+      message: "list the tickets",
       requester: { kind: "user", id: asker },
     } as unknown as TurnSummary);
   }

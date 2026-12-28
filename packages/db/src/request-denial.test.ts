@@ -463,6 +463,15 @@ describe("a denial after the worker left, by what waits with the session", () =>
       "paused",
     ],
     ["what a wait brought", { requesterKind: "agent" }, "paused"],
+    [
+      "a message sent with a service key",
+      {
+        requesterKind: "api_key",
+        requesterId: randomUUID(),
+        requesterAuth: { method: "agent_key" },
+      },
+      "paused",
+    ],
     ["a routine's run", BY_ROUTINE, "resuming"],
   ] as const)("%s", async (_, sender, admission) => {
     const values = sender as Partial<typeof turns.$inferInsert>;

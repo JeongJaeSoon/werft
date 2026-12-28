@@ -6,6 +6,7 @@ import {
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
+  TURN_TAKEN_ALONG_REASON,
   UNFINISHED_TURN_STATUSES,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
@@ -28,7 +29,6 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { restsOnDenial } from "./denial-rest.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import {
   type Expression,
@@ -413,6 +413,14 @@ export const releaseOfSession = (session: Expression) =>
   sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${session})`;
 
 /**
+ * Whether the turn `t` is one of its own: not one a rest set aside, whose
+ * input went to another (taken-along.ts). What a session's last turn says of
+ * its work is read from these.
+ */
+export const ownTurn = (t: SQL) =>
+  sql`${t}.terminal_reason IS DISTINCT FROM ${TURN_TAKEN_ALONG_REASON}`;
+
+/**
  * The sequence of `session`'s last turn, 0 for none, read by alias `as`: a
  * query the caller puts in parentheses.
  */
@@ -422,7 +430,7 @@ export const lastTurnSequence = (
 ) => {
   const t = sql.raw(as);
   return sql`SELECT coalesce(max(${t}.sequence), 0) FROM turns ${t}
-    WHERE ${t}.session_id = ${session}`;
+    WHERE ${t}.session_id = ${session} AND ${ownTurn(t)}`;
 };
 
 /**
@@ -438,16 +446,13 @@ export const firstTurnFrom = (session: Expression, since: Expression) =>
 
 /**
  * `session`'s first turn not ended, as queued:<turn> or running:<turn>. A
- * stored needs_input from before reads like running. One a rest on a denial
- * holds back is not on its way.
+ * stored needs_input from before reads like running.
  */
 export const unfinishedTurnMark = (session: Expression) =>
   sql`(SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
      FROM turns ot
      WHERE ot.session_id = ${session}
-       AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
-       AND NOT (ot.status = 'queued' AND ${restsOnDenial(session)})
-     ORDER BY ot.sequence
+       AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})     ORDER BY ot.sequence
      LIMIT 1)`;
 
 // A query the caller puts in parentheses.

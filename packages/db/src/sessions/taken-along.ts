@@ -1,0 +1,184 @@
+import { TURN_TAKEN_ALONG_REASON } from "@werft-ai/contracts";
+import {
+  REQUEST_DENIED,
+  type TakenAlongInput,
+  takenAlongText,
+} from "@werft-ai/platform";
+import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
+import { DB_NOW, dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { pendingRequests, turns } from "../schema.ts";
+import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
+import { failInputReceipts, settleCancelledTurns } from "./cancelled-turns.ts";
+import { type InputSources, readCutOff } from "./cut-off-input.ts";
+import { endsRest, handedInVain, waitsOut } from "./denial-rest.ts";
+import { settleStatus } from "./session-events.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
+import { cancelledFor } from "./turn-stops.ts";
+
+/** What the receipt of an input set aside says. */
+const SET_ASIDE = {
+  code: "CONTROL_SUPERSEDED",
+  message:
+    "a denied call holds the session: the input does not run by itself, and is kept for the agent to read with the next message that takes the work on",
+} as const;
+
+/** The same, for an input set aside before its receipt was written. */
+export async function settleSetAsideReceipt(
+  tx: Database,
+  input: { sessionId: string; sequence: number },
+): Promise<void> {
+  await failInputReceipts(tx, {
+    sessionId: input.sessionId,
+    cancelled: [input],
+    now: await dbNow(tx),
+    error: SET_ASIDE,
+  });
+}
+
+/**
+ * Has `sessionId` rest as its denials say. A queued turn that waits the rest
+ * out is closed and never runs: its input is kept for the turn that ends the
+ * rest, which takes along all that was. So does the next one when that turn
+ * was handed it in vain. Called under the session's lock wherever a turn is
+ * queued, a call denied or an input handed out; again, it changes nothing.
+ */
+export async function settleRest(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  const [denied] = await tx
+    .select({ id: pendingRequests.requestId })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.sessionId, sessionId),
+        eq(pendingRequests.settledReason, REQUEST_DENIED),
+      ),
+    )
+    .limit(1);
+  if (denied === undefined) return;
+  const queued = and(
+    eq(turns.sessionId, sessionId),
+    eq(turns.status, "queued"),
+  );
+  const cancelled = await tx
+    .update(turns)
+    .set({
+      status: "cancelled",
+      endedAt: DB_NOW,
+      terminalReason: cancelledFor(TURN_TAKEN_ALONG_REASON),
+    })
+    .where(and(queued, waitsOut(TURNS)))
+    .returning({ id: turns.id, sequence: turns.sequence });
+  if (cancelled.length > 0) {
+    const now = await dbNow(tx);
+    await settleCancelledTurns(tx, {
+      sessionId,
+      cancelled,
+      now,
+      error: SET_ASIDE,
+    });
+    await settleStatus(tx, { sessionId, now });
+  }
+  const [word] = await tx
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(and(queued, endsRest(TURNS)))
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  if (word === undefined) return;
+  await tx
+    .update(turns)
+    .set({ takenAlongBy: word.sequence })
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.terminalReason, TURN_TAKEN_ALONG_REASON),
+        sql`${turns.takenAlongBy} IS DISTINCT FROM ${word.sequence}`,
+        notTakenYet(TURNS),
+      ),
+    );
+}
+
+const TURNS = sql.raw('"turns"');
+
+/** Whether no turn took the set-aside turn `h` along yet, or only in vain. */
+export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL
+  OR EXISTS (SELECT 1 FROM turns took
+    WHERE took.session_id = ${h}.session_id
+      AND took.sequence = ${h}.taken_along_by
+      AND ${handedInVain(sql.raw("took"))}))`;
+
+/**
+ * Has a turn handed out name what it takes along among what it inherited:
+ * what came behind it, as it was queued with what came before.
+ */
+export async function nameTakenAlong(
+  tx: Database,
+  turn: { id: number; sessionId: string; sequence: number },
+  sources: Pick<SessionSourceParticipation, "alsoInheriting">,
+): Promise<void> {
+  const behind = await tx
+    .select({ sources: turns.sources })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        eq(turns.takenAlongBy, turn.sequence),
+        gt(turns.sequence, turn.sequence),
+      ),
+    )
+    .orderBy(asc(turns.sequence));
+  if (behind.length === 0) return;
+  const [its] = await tx
+    .select({ sources: turns.sources })
+    .from(turns)
+    .where(eq(turns.id, turn.id));
+  await tx
+    .update(turns)
+    .set({
+      sources: sources.alsoInheriting(
+        its?.sources ?? null,
+        behind.map((one) => one.sources),
+      ),
+    })
+    .where(eq(turns.id, turn.id));
+}
+
+/**
+ * What goes ahead of a turn's input for what it takes along; null for a turn
+ * that takes nothing. A redelivery reads the same.
+ */
+export async function takenAlongLine(
+  tx: Database,
+  turn: { sessionId: string; sequence: number },
+  workspaceId: string | null,
+  sources: InputSources,
+): Promise<string | null> {
+  const along = await tx
+    .select({
+      sessionId: turns.sessionId,
+      sequence: turns.sequence,
+      message: turns.message,
+      sources: turns.sources,
+      at: turns.createdAt,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        eq(turns.takenAlongBy, turn.sequence),
+        // The platform's own word to go on, which brought nothing.
+        sql`${turns.requesterAuth} #>> '{carried_from,reason}'
+          IS DISTINCT FROM ${CARRIED_BY_BOUNDARY_STOP}`,
+      ),
+    )
+    .orderBy(asc(turns.sequence));
+  const inputs: TakenAlongInput[] = [];
+  for (const { at, ...input } of along) {
+    const read = await readCutOff(tx, input, workspaceId, sources);
+    inputs.push({ at, text: "text" in read ? read.text : null });
+  }
+  return takenAlongText(inputs);
+}

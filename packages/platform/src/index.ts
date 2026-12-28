@@ -471,6 +471,7 @@ export * from "./sessions/launch-record-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/audit-export.ts";
+export * from "./sessions/taken-along.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/outcome-refresher.ts";
 export * from "./sessions/session-ending-reads.ts";

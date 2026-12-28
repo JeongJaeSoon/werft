@@ -21,7 +21,6 @@ import {
   type CutTurnRequesterParticipation,
   requesterStands,
 } from "./cut-turn-retry.ts";
-import { heldInputLine } from "./denial-rest.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import {
   handedOther,
@@ -32,9 +31,12 @@ import {
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { settleStatus } from "./session-events.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
+import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
+  Pick<SessionSourceParticipation, "alsoInheriting"> &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -188,6 +190,7 @@ export async function prepareTurnHandoff(
   );
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
+  await nameTakenAlong(tx, turn, sources);
   for (const line of [
     await sources.threadPosts(tx, turn, {
       attemptId: attempt.id,
@@ -197,7 +200,7 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
-    await heldInputLine(tx, turn),
+    await takenAlongLine(tx, turn, session.workspaceId, sources),
     await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;

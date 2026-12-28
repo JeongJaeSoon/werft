@@ -59,6 +59,7 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
+export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -404,6 +405,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export { notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -459,6 +461,7 @@ export {
   laterTurnEnded,
   laterTurnLeft,
   nobodyAsked,
+  ownTurn,
   type PassedTurnAlias,
   pendingRequestsJoined,
   previousAfterTurnResult,
