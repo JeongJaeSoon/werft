@@ -98,15 +98,22 @@ async function sent(
 }
 
 const REVIEWED = { text: "The summary." };
+/** As an earlier release queued a post nobody read first. */
 const UNREAD = { ...REVIEWED, members_only: true as const };
 
-test.each([
-  ["one its person approved", REVIEWED],
-  ["one nobody read first", UNREAD],
-])("%s goes to a channel of the company's", async (_name, body) => {
-  expect(await sent(body)).toEqual({
-    posted: ["The summary."],
-    end: [["sent"]],
+test("one its person approved goes to a channel of the company's, whoever is there", async () => {
+  for (const who of ["absent", "present"] as const) {
+    expect(await sent(REVIEWED, { outsidersIn: async () => who })).toEqual({
+      posted: ["The summary."],
+      end: [["sent"]],
+    });
+  }
+});
+
+test("one an earlier release queued with nobody reading it first does not go", async () => {
+  expect(await sent(UNREAD)).toEqual({
+    posted: [],
+    end: [["failed", "post_unreviewed"]],
   });
 });
 
@@ -128,15 +135,6 @@ test("a channel Slack does not tell of is asked about again, and the post is giv
   expect(
     await sent(REVIEWED, { sharingOf, attempts: SLACK_SEND_MAX_ATTEMPTS }),
   ).toMatchObject({ posted: [], end: [["failed", expect.any(String)]] });
-});
-
-test("one nobody read first does not go where a guest is by then; one its person approved does", async () => {
-  const outsidersIn = async () => "present" as const;
-  expect(await sent(UNREAD, { outsidersIn })).toEqual({
-    posted: [],
-    end: [["failed", "outsiders_present"]],
-  });
-  expect((await sent(REVIEWED, { outsidersIn })).posted).toHaveLength(1);
 });
 
 test("a post Slack would show nothing of does not go, and no other words go for it", async () => {

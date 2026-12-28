@@ -3504,8 +3504,9 @@ describe("a press on the MCP account question, as Slack sends it", () => {
   }
 
   test.each([
-    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "allowed"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "reviewed"],
+    // A button only an earlier release's card has.
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "taken"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "taken"],
     [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "declined"],
   ] as const)(
     "the requester's press of %s leaves one line in the card's place, then does it",
@@ -3546,19 +3547,14 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
   test.each([
     [
-      SLACK_INTERACTION_ACTIONS.mcpAskAllow,
-      "allow",
-      "I'll use your Linear account. I won't ask about it again in this channel.",
-    ],
-    [
       SLACK_INTERACTION_ACTIONS.mcpAskReview,
       "review",
-      "I'll use your Linear account and show you each answer before posting it. I won't ask about the account again in this channel.",
+      "Your Linear account is used in this channel. You see each answer before it is posted.",
     ],
     [
       SLACK_INTERACTION_ACTIONS.mcpAskDecline,
       "decline",
-      "I won't use your Linear account in this channel. If you change your mind, ask in a new message in another channel.",
+      "Your Linear account is not used in this channel. To use it, ask in a new message in another channel.",
     ],
   ] as const)(
     "after %s in a code channel, the line speaks of the channel",

@@ -168,10 +168,13 @@ const unusedServices = {
   githubWork: {
     dispatch: unused,
     hasBranch: unused,
+    mergeStatus: unused,
+    readCiLog: unused,
     rerun: unused,
     review: unused,
   },
   attachments: { list: unused, attach: unused },
+  followReviews: async () => {},
 };
 
 let client: PGlite;
@@ -218,7 +221,6 @@ beforeEach(async () => {
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },
-        guests: { guestsIn: async () => "unknown" },
       },
     },
   );
@@ -517,6 +519,8 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__comment_pull_request",
       "mcp__github__close_other_pull_request",
       "mcp__github__merge_pull_request",
+      "mcp__github__read_merge_status",
+      "mcp__github__read_ci_log",
       "mcp__github__check_github_switches",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
@@ -661,6 +665,7 @@ describe("the built-in github MCP server on stored rows", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "read_merge_status",
       "check_github_switches",
       "list_repositories",
       "attach_repository",

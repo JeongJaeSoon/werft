@@ -8,19 +8,16 @@ import {
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
-  personalPostMode,
   type StoredSourceSet,
   surfaceOutboxSaid,
   THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TOOL,
-  type ThreadPostMode,
   type ThreadPostOutcome,
   type ThreadPostStore,
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { holdsUnseen, maskForReader } from "@werft-ai/system";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -48,8 +45,7 @@ import {
   retireUnsent,
 } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
-import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
-import { stoppedInEarlierTurn } from "./stopped-thread-posts.ts";
+import { sessionSlackPlace } from "./session-slack-place.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -98,7 +94,6 @@ async function attachedThread(db: Database, sessionId: string) {
       requesterSlackUserId: linkedAccounts.externalUserId,
       /** What the requester alone reads is in their own language. */
       requesterLocale: users.locale,
-      postMode: p.postMode,
       unmarkedAttemptId: p.unmarkedAttemptId,
       attachedAt: p.createdAt,
       /** What everyone in the thread reads. */
@@ -127,23 +122,6 @@ async function attachedThread(db: Database, sessionId: string) {
     )
     .limit(1);
   return row;
-}
-
-/** How the session posts now, by the one function that decides it. */
-async function postModeNow(
-  db: Database,
-  to: Pick<
-    AttachedThread,
-    "workspaceId" | "installationId" | "channelId" | "postMode"
-  >,
-): Promise<ThreadPostMode> {
-  return personalPostMode({
-    chosen: to.postMode,
-    reviewAll: await createPostgresPersonalMcpReviewSetting(db).reviewAll(
-      to.workspaceId,
-    ),
-    guests: await channelGuestsNow(db, to),
-  });
 }
 
 /**
@@ -304,29 +282,6 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
       };
     },
 
-    listed({ sessionId, attemptId }) {
-      return db.transaction(async (tx) => {
-        const to = await attachedThread(tx, sessionId);
-        if (to === undefined) return "review";
-        // An attempt that lost the session is told the strict way and is
-        // not kept: the column names the attempt that runs the session.
-        if (await holdAttemptFence(tx, { sessionId, attemptId })) {
-          return "review";
-        }
-        const mode = await postModeNow(tx, to);
-        // Kept only when listed unmarked, and never taken back by a later
-        // listing: whichever entry the attempt's engine holds, its calls
-        // are held to the loosest one it was given.
-        if (mode === "allow" && to.unmarkedAttemptId !== attemptId) {
-          await tx
-            .update(threadPersonalSessions)
-            .set({ unmarkedAttemptId: attemptId })
-            .where(eq(threadPersonalSessions.sessionId, sessionId));
-        }
-        return mode;
-      });
-    },
-
     async post(input) {
       const { sessionId, attemptId } = input;
       const outcome = await db.transaction(async (tx) => {
@@ -384,12 +339,10 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           );
           return refused;
         }
-        const mode = await postModeNow(tx, to);
-        // The way the session posts, worked out again at every call. The
-        // attempt's engine listed the tool unmarked and keeps that entry, so
-        // nobody was asked about this call: once the session posts after
-        // review, it posts nothing, whatever the turn or the text.
-        if (to.unmarkedAttemptId === attemptId && mode === "review") {
+        // A release that let posts go unread listed the tool to this
+        // attempt's engine unmarked, and the engine keeps that entry: nobody
+        // was asked about this call.
+        if (to.unmarkedAttemptId === attemptId) {
           await refuse(
             "post_unreviewed",
             "The session's posts wait for its requester's review, and nobody was asked about this call",
@@ -422,19 +375,13 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         if (before !== null && before !== "not_sent") return before;
         const reviewed = await requesterApproved(tx, to, input);
         // One that never got to Slack goes again only on a new approval, as
-        // a row of its own; one an emergency stop ended, where posts need no
-        // approval, also from a later turn, whose person can have asked.
+        // a row of its own.
         if (before === "not_sent") {
-          if (
-            !reviewed &&
-            (mode === "review" ||
-              !(await stoppedInEarlierTurn(tx, dedupeKey, turnId)))
-          ) {
-            return "undelivered";
-          }
+          if (!reviewed) return "undelivered";
           await retireUnsent(tx, dedupeKey);
         }
-        if (mode === "review" && !reviewed) {
+        // Whatever the person chose before, and whoever reads the channel.
+        if (!reviewed) {
           await refuse(
             "post_unapproved",
             "The session's posts wait for its requester's review, and no approval of this text is left to use",
@@ -456,9 +403,6 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
                 text: input.text,
                 ...made.foot,
                 ...(to.locale === null ? {} : { locale: to.locale }),
-                // Nobody read it first: a guest who comes in before it is
-                // sent stops it.
-                ...(reviewed ? {} : { members_only: true as const }),
               },
             }),
             channelId: to.channelId,

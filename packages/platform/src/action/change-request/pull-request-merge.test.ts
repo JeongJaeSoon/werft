@@ -9,6 +9,7 @@ import {
   type ChangedFile,
   HEAD,
   MOVED,
+  mergeConditions,
   PUSHED,
   type PullRequestWorld,
   type PullRequestWorldOptions,
@@ -319,9 +320,11 @@ describe("what GitHub says", () => {
     );
     expect(await blocked(world)).toMatchObject({
       mergeable_state: "blocked",
-      mergeable: false,
+      mergeable: true,
       draft: false,
       reason: "GitHub refused the merge: [REDACTED]",
+      blockers: [],
+      url: RECORDED.url,
     });
     world.onMerge = failWith(405, "Required status check “ci” is expected.");
     expect((await blocked(world)).reason).toBe(
@@ -340,11 +343,11 @@ describe("what GitHub says", () => {
     );
     const expected: Record<string, RegExp> = {
       dirty: /merge conflicts/,
-      blocked: /required reviews, required status checks/,
-      behind: /behind the base branch/,
+      blocked: /does not say why/,
+      behind: /up to date with the base branch, and is behind/,
       draft: /is a draft/,
-      unknown: /not computed/,
-      weird: /reported no further cause/,
+      unknown: /does not say why/,
+      weird: /does not say why/,
     };
     for (const [state, reason] of Object.entries(expected)) {
       const world = opened();
@@ -358,6 +361,33 @@ describe("what GitHub says", () => {
       expect(details.reason).toMatch(reason);
       expect(details.reason).not.toMatch(/\b(please|should|try|retry|must)\b/i);
     }
+  });
+
+  test("a refusal has all that GitHub waits for, and what of it could not be read", async () => {
+    const world = opened();
+    world.mergeableState = "blocked";
+    world.onMerge = () => ({ merged: false, sha: null });
+    world.conditions = mergeConditions({
+      reviewDecision: "REVIEW_REQUIRED",
+      conversations: { unresolved: 2, more: false },
+      required: { approvals: 1, conversations: true },
+    });
+    const details = await blocked(world);
+    expect(details).toMatchObject({
+      blockers: [
+        { kind: "approvals", count: 1 },
+        { kind: "conversations", count: 2 },
+      ],
+      unknown: [],
+    });
+    expect(details.reason).toMatch(/1 more approval .* 2 review conversations/);
+    // No check is asked for, so no token to read one is.
+    expect(world.works.map(({ purpose }) => purpose)).toEqual(["merge"]);
+    world.conditions = "unread";
+    expect(await blocked(world)).toMatchObject({
+      blockers: [],
+      unknown: [expect.stringContaining("could not be read")],
+    });
   });
 
   test("409 is head_moved, 404 no_pull_request, and no answer forge_failed, which its receipt says may have merged", async () => {
