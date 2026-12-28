@@ -8,7 +8,6 @@ import type {
   ConversationTurnId,
   ProgressNoteText,
   PushRequestState,
-  RoutineRunOutcome,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
@@ -21,6 +20,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
+import type { StandingEnd, SurfaceCardStanding } from "../standing-notices.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
@@ -33,7 +33,6 @@ import type {
 import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-status-store.ts";
 import type { SurfaceTurnNotes } from "../surface/ports/surface-turn-notes.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
-import type { Standing, StandingEnd } from "../surface/standing-notices.ts";
 import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
 import type {
   SurfaceOutboxEntry,
@@ -1127,13 +1126,6 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   detached?: boolean;
   /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */
   told?: SurfaceToldPlace | null;
-};
-
-/** How the thing a notice is about stands as its post is redrawn. */
-export type SurfaceCardStanding = {
-  standing: Standing;
-  /** How a routine's run came out, on its first line. */
-  run?: RoutineRunOutcome;
 };
 
 /** A card still waiting on its request. */

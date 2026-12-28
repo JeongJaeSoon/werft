@@ -1,4 +1,4 @@
-import type { SlackStandingName } from "@werft-ai/contracts";
+import type { RoutineRunOutcome, SlackStandingName } from "@werft-ai/contracts";
 
 /**
  * What the database can say of the thing a standing notice is about. Each is
@@ -57,6 +57,13 @@ export type StandingFact =
 /** What became of the thing: work went on, or there is nothing left to do. */
 export type StandingEnd = "went_on" | "over" | "muted";
 export type Standing = "up" | StandingEnd;
+
+/** How the thing a notice is about stands as its post is redrawn. */
+export type SurfaceCardStanding = {
+  standing: Standing;
+  /** How a routine's run came out, on its first line. */
+  run?: RoutineRunOutcome;
+};
 
 /** The facts that end a notice, the first that holds deciding how. */
 type Rule = readonly (readonly [StandingFact, StandingEnd])[];

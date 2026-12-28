@@ -1,6 +1,8 @@
-import { sql } from "drizzle-orm";
+import type { StandingFact } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { turns } from "../schema.ts";
 import { sessionHidden } from "./hidden-session.ts";
-import type { Expression } from "./session-fragments.ts";
+import { type Expression, expression } from "./session-fragments.ts";
 
 // What a session says of a notice about it that is still up, as SQL another
 // domain puts in its own statement.
@@ -39,6 +41,37 @@ export const goneOnFrom = (
 ) => sql`EXISTS (
   SELECT 1 FROM turns gt WHERE gt.session_id = ${session}
     AND gt.sequence > ${turn} AND gt.status <> 'cancelled')`;
+
+// A turn's question about an account is over with its session, or by the next
+// turn: nothing else tells of one that a turn left as it ended.
+const factOfTurn = (turn: {
+  session: Expression;
+  sequence: Expression;
+  at: Expression;
+}) => {
+  const over = sessionOver(turn.session);
+  const later = laterTurnBegan(turn.session, turn.sequence, turn.at);
+  return {
+    session_over: over,
+    later_turn: later,
+    gone_on: goneOnFrom(turn.session, turn.sequence),
+    ask_over: sql`(${over} OR ${later})`,
+  } satisfies { [fact in StandingFact]?: SQL };
+};
+
+/** Which facts hold of the turn a builder statement reads, as an array. */
+export const standingFactsOfTurn = sql<
+  StandingFact[]
+>`to_json(array_remove(ARRAY[${sql.join(
+  Object.entries(
+    factOfTurn({
+      session: expression(sql`${turns.sessionId}`),
+      sequence: expression(sql`${turns.sequence}`),
+      at: expression(sql`${turns.createdAt}`),
+    }),
+  ).map(([fact, holds]) => sql`CASE WHEN ${holds} THEN ${fact}::text END`),
+  sql`, `,
+)}], NULL))`;
 
 /** Whether a source of `session` was deleted by `at`, which stops its work. */
 export const sessionSourceDeletedBy = (session: Expression, at: Expression) =>

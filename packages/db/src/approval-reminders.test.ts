@@ -1307,10 +1307,12 @@ describe("once one person has answered, the calls to the others", () => {
             },
           },
         );
+        // The line on the park that calls nobody goes with the call.
+        const sent = (await w.rows()).filter((row) => row.status === "sent");
         const taken = await take();
         expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
           (thread
-            ? [w.keyOf("day_1", w.linkId ?? "", true)]
+            ? sent.map((row) => row.dedupeKey)
             : [
                 w.keyOf("parked", w.requester),
                 w.keyOf("day_1", w.requester),
@@ -1319,7 +1321,6 @@ describe("once one person has answered, the calls to the others", () => {
           ).sort(),
         );
         for (const claim of taken) {
-          expect(claim.body.called).toBe(true);
           expect(await cards.turnWaits(claim)).toBe(false);
         }
       }

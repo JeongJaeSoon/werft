@@ -18,6 +18,7 @@ import {
   type ApprovalWaitNotice,
   type ApprovalWaitNotices,
   answerableInParkedTurn,
+  type Expression,
   expression,
   parkedGroupWaits,
   sessionOver,
@@ -56,15 +57,18 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
  * is neither closed nor hidden, and the person of a direct message may still
  * give it.
  */
-const approvalCallStands = (db: Database, row: SQL) => sql`(
+const approvalCallStands = (db: Database, row: Expression) => sql`(
   NOT ${sessionOver(expression(sql`${row}.session_id`))}
   AND EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
   AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 
 /** Whether an approval wait's row, `sent` or still to go, holds. */
-export const approvalRowHolds = (db: Database, row: SQL, sent: boolean) =>
-  sent ? approvalCallStands(db, row) : approvalWaits(db, row);
+export const approvalRowHolds = (
+  db: Database,
+  row: Expression,
+  sent: boolean,
+) => (sent ? approvalCallStands(db, row) : approvalWaits(db, row));
 
 /**
  * The outbox row `row` is a thread's line of an approval wait that ended with

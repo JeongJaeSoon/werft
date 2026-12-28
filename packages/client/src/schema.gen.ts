@@ -13048,6 +13048,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
         };
         TurnDetail: {
             turn_id: string;
@@ -13252,6 +13271,25 @@ export interface components {
                 /** @enum {string} */
                 reason: "not_connected" | "no_account" | "blocked" | "unavailable";
             })[];
+            /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+            notices?: {
+                /**
+                 * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                 * @enum {string}
+                 */
+                name: "cut_off" | "reconnect_account" | "connect_account";
+                /**
+                 * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                 * @enum {string}
+                 */
+                standing: "up" | "went_on" | "over";
+                server?: string;
+                /**
+                 * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                 * @constant
+                 */
+                only_you?: true;
+            }[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -14408,6 +14446,25 @@ export interface components {
                         /** @enum {string} */
                         reason: "not_connected" | "no_account" | "blocked" | "unavailable";
                     })[];
+                    /** @description What the platform has to say of the turn that stands only for a while, and how each stands now. The notices in its Slack thread come down by the same rule. A person's own notice is there while it is `up` only. Absent when there is none, and from a server before the field. */
+                    notices?: {
+                        /**
+                         * @description `cut_off`: the turn was cut off before its result, `terminal_reason` says by what. `reconnect_account`: the connection of the person's own account to `server` has ended. `connect_account`: the person has connected no account to `server`. More may be added.
+                         * @enum {string}
+                         */
+                        name: "cut_off" | "reconnect_account" | "connect_account";
+                        /**
+                         * @description `up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.
+                         * @enum {string}
+                         */
+                        standing: "up" | "went_on" | "over";
+                        server?: string;
+                        /**
+                         * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
+                         * @constant
+                         */
+                        only_you?: true;
+                    }[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false

@@ -916,6 +916,62 @@ test("a turn names each server it called on another account once, from its own c
   ]);
 });
 
+test("a turn's notices stand as its session does: up, gone on from wherever that was asked, then over", async () => {
+  const { ownerId } = await state();
+  await insertUnlinkedReceipt(db, {
+    id: randomUUID(),
+    ownerId,
+    requestId: null,
+    operation: "call_mcp",
+    targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
+    status: "failed",
+    result: {
+      server_id: "tracker",
+      told: { server: "tracker", reason: "reconnect", account: "own" },
+    },
+  });
+  await turn(1, {
+    status: "failed",
+    terminalReason: "worker_gone",
+    ...asked(owner),
+  });
+  const reader = createPostgresSessionReader(db);
+  const notices = async () => {
+    const one = await reader.getTurn(ownerId, sessionId, "1");
+    const listed = await reader.listTurns(ownerId, sessionId, { limit: 10 });
+    expect(listed?.items.find((item) => item.turn_id === "1")?.notices).toEqual(
+      one?.notices,
+    );
+    return one?.notices;
+  };
+  const account = {
+    name: "reconnect_account",
+    standing: "up",
+    server: "tracker",
+    only_you: true,
+  } as const;
+  expect(await notices()).toEqual([
+    { name: "cut_off", standing: "up" },
+    account,
+  ]);
+  // One stopped before it began carried nothing on.
+  await turn(2, { status: "cancelled", startedAt: null, ...asked(owner) });
+  expect(await notices()).toHaveLength(2);
+  // Pressed in Slack: it waits its turn, and the console asks no more.
+  await turn(2, { status: "queued", startedAt: null, ...asked(owner) });
+  expect(await notices()).toEqual([
+    { name: "cut_off", standing: "went_on" },
+    account,
+  ]);
+  await turn(2, { status: "running", ...asked(owner) });
+  expect(await notices()).toEqual([{ name: "cut_off", standing: "went_on" }]);
+  await db
+    .update(sessions)
+    .set({ admissionState: "closed" })
+    .where(eq(sessions.id, sessionId));
+  expect(await notices()).toEqual([{ name: "cut_off", standing: "over" }]);
+});
+
 test("an audit read is told whose connection each of a turn's tools used, from the calls on record", async () => {
   const { ownerId } = await state();
   const accounts = (turnId: string, of = ownerId) =>

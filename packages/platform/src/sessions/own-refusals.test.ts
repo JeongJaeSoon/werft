@@ -40,6 +40,29 @@ test("what was told of a refused MCP call is read by the person who asked for th
   }
 });
 
+test("a notice for one person is read by who asked for the turn alone, and everyone reads the rest", () => {
+  const cut = { name: "cut_off", standing: "up" } as const;
+  const own = {
+    name: "reconnect_account",
+    standing: "up",
+    server: "linear",
+    only_you: true,
+  } as const;
+  const theirs = {
+    ...turn({ kind: "user", id: asker }),
+    notices: [cut, own],
+  } as TurnSummary;
+  const other = by({ userId: crypto.randomUUID() });
+  expect(withOwnRefusals(theirs, by({ userId: asker })).notices).toEqual([
+    cut,
+    own,
+  ]);
+  expect(withOwnRefusals(theirs, other).notices).toEqual([cut]);
+  expect(
+    withOwnRefusals({ ...theirs, notices: [own] }, other),
+  ).not.toHaveProperty("notices");
+});
+
 const theirTurn = turn({ kind: "user", id: asker });
 const reads = sessionReads(
   {
