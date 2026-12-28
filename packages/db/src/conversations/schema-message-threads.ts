@@ -47,6 +47,8 @@ export const conversationMessageThreads = pgTable(
      * an answer to the talk, and is told there too.
      */
     sessionTurn: integer("session_turn"),
+    /** Of one moved away: the turn that has the work undo what it did for it. */
+    undoTurn: integer("undo_turn"),
   },
   (table) => [
     primaryKey({
