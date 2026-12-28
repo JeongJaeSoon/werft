@@ -12,6 +12,8 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+// The tab loads on its first open: see slack.test.tsx.
+await import("./slack.tsx");
 
 const PATH = `/v1/agents/${AGENT_ID}`;
 const AT = "2026-12-12T01:20:00.000Z";
