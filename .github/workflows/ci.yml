@@ -1662,7 +1662,8 @@ jobs:
 
   # The built console in a real browser against the demo fixtures
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
-  # connection and a double press. A pull request runs it for the screens' own
+  # connection, a double press, and buttons that keep their place while a
+  # write is out and once it is refused. A pull request runs it for the screens' own
   # files (ci-plan.sh is_web_path), a main push when a release needs the
   # commit, and daily-suites.yml once a day; `integration` holds the result to
   # that plan.
@@ -1686,7 +1687,7 @@ jobs:
           WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
         run: |
           mkdir -p "$WEB_E2E_OUT"
-          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts --timeout 60000
+          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts ./tests/web-e2e/steady.web.ts --timeout 60000
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

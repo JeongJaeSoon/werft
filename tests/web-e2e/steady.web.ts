@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Page, Route } from "playwright-core";
+import type { Locator, Page, Route } from "playwright-core";
 import {
   apiError,
   type Console,
@@ -30,6 +30,8 @@ afterAll(async () => {
 
 async function open(site: Console, path: string, width: number) {
   const page = await openPage(site, { width, locale: "ko-KR", trace: false });
+  // Under a test's own time, which would take the browser down with it.
+  page.setDefaultTimeout(10_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(new Date(NOW));
   await page.goto(`${site.url}${path}`);
@@ -47,6 +49,200 @@ async function holdWrite(page: Page) {
   );
   return write;
 }
+
+/**
+ * Notes where every control is, in the window on top or else on the page. The
+ * returned call names those that are elsewhere, or another size, by then.
+ */
+async function watch(page: Page) {
+  const marks = await page.evaluateHandle(() => {
+    const controls =
+      'button, a[href], input, select, textarea, [role="switch"]';
+    const top = [
+      ...document.querySelectorAll('[role="dialog"], [role="alertdialog"]'),
+    ].at(-1);
+    return [...(top ?? document).querySelectorAll<HTMLElement>(controls)]
+      .filter((element) => element.checkVisibility())
+      .map((element) => ({ element, at: element.getBoundingClientRect() }));
+  });
+  return () =>
+    marks.evaluate((all) =>
+      all.flatMap(({ element, at }) => {
+        if (!element.isConnected) return ["gone"];
+        const now = element.getBoundingClientRect();
+        const moved = (["x", "y", "width", "height"] as const).map((side) =>
+          Math.round(now[side] - at[side]),
+        );
+        return moved.some(Boolean)
+          ? [`${element.ariaLabel ?? element.textContent}: ${moved}`]
+          : [];
+      }),
+    );
+}
+
+const note = (page: Page) => page.locator("[data-refusal-note]");
+const AT_WORK = 300;
+
+describe("a write held, then refused, moves nothing and says why beside its button", () => {
+  type Scene = {
+    readonly path: string;
+    /** Opens what holds the button, and gives it. */
+    readonly button: (page: Page) => Promise<Locator> | Locator;
+  };
+  const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
+  const SCENES: Record<string, Scene> = {
+    "a switch far down a long settings screen": {
+      path: "/settings/workspace/integrations/github",
+      button: (page) => page.getByRole("switch").last(),
+    },
+    "a choice an agent's screen saves at once": {
+      path: `/agents/${AGENT}?tab=memory`,
+      button: (page) => page.getByRole("button", { name: "읽기 전용" }),
+    },
+    "a request allowed in the inbox's list": {
+      path: "/inbox",
+      button: (page) => page.getByRole("button", { name: /^허용: / }).first(),
+    },
+    "a request allowed on its session": {
+      path: SESSION,
+      button: (page) => page.getByRole("button", { name: /^허용: / }),
+    },
+    "a session paused": {
+      path: SESSION,
+      button: (page) => page.getByRole("button", { name: "일시 정지" }),
+    },
+    "a form in a window": {
+      path: "/members/teams",
+      button: async (page) => {
+        await page.getByRole("button", { name: "팀 만들기" }).click();
+        const window = page.getByRole("dialog");
+        await window.getByLabel("팀 이름").fill("결제팀");
+        return window.getByRole("button", { name: "팀 만들기" });
+      },
+    },
+  };
+
+  for (const [name, { path, button }] of Object.entries(SCENES))
+    for (const width of [1440, 390])
+      test(`${name} at ${width}`, async () => {
+        const page = await open(linked, path, width);
+        try {
+          const pressed = await button(page);
+          await pressed.scrollIntoViewIfNeeded();
+          await page.evaluate(() => document.fonts.ready);
+          // What the page reads after it shows; its event streams never end.
+          await page.waitForTimeout(500);
+          const chosen = async () =>
+            (await pressed.getAttribute("aria-checked")) ??
+            (await pressed.getAttribute("aria-pressed"));
+          const before = await chosen();
+          const moved = await watch(page);
+          const write = holdWrite(page);
+          await pressed.click();
+          const route = await await write;
+          await page.waitForTimeout(AT_WORK);
+          expect(await moved()).toEqual([]);
+          await apiError(route, 403, "FORBIDDEN");
+          await note(page).waitFor();
+          expect(await moved()).toEqual([]);
+          expect(await chosen()).toBe(before);
+          expect(
+            await pressed.evaluate((it) => it === document.activeElement),
+          ).toBe(true);
+          const said = await note(page).boundingBox();
+          const from = await pressed.boundingBox();
+          if (!said || !from) throw new Error("nothing to see");
+          const view = page.viewportSize();
+          expect(said.x).toBeGreaterThanOrEqual(0);
+          expect(said.y).toBeGreaterThanOrEqual(0);
+          expect(said.x + said.width).toBeLessThanOrEqual(view?.width ?? 0);
+          expect(said.y + said.height).toBeLessThanOrEqual(view?.height ?? 0);
+          // Over the button or under it, never on it.
+          expect(
+            said.y + said.height <= from.y || said.y >= from.y + from.height,
+          ).toBe(true);
+        } finally {
+          await page.context().close();
+        }
+      }, 30_000);
+});
+
+test("a language refused goes back to the one before, and says why there", async () => {
+  const page = await open(linked, "/account", 390);
+  try {
+    const korean = page.getByRole("button", { name: "한국어" });
+    const english = page.getByRole("button", { name: "English" });
+    await english.waitFor();
+    const write = holdWrite(page);
+    await english.click();
+    await apiError(await await write, 500, "INTERNAL");
+    await note(page).waitFor();
+    expect(await korean.getAttribute("aria-pressed")).toBe("true");
+    expect(await page.evaluate(() => document.documentElement.lang)).toBe("ko");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a button is as wide once it has copied", async () => {
+  const page = await open(linked, `/agents/${AGENT}?tab=settings`, 1440);
+  try {
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    const copy = page.locator("[data-slot=copy-button]").first();
+    await copy.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await copy.boundingBox();
+    await copy.click();
+    await page.locator("[data-slot=copy-button][data-copied]").waitFor();
+    expect(await copy.boundingBox()).toEqual(before);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a window opened leaves the page behind where it was, with scrollbars that take room", async () => {
+  const site = await startConsole({
+    fixtures: withProposals(true),
+    now: () => NOW,
+    scrollbars: true,
+  });
+  try {
+    // One page longer than the screen, and one that is not.
+    for (const height of [400, 2000]) {
+      const page = await openPage(site, {
+        height,
+        locale: "ko-KR",
+        trace: false,
+      });
+      // Where the system draws them over the page, they take room like this.
+      await page.addInitScript(() => {
+        addEventListener("DOMContentLoaded", () => {
+          const style = document.createElement("style");
+          style.textContent = "::-webkit-scrollbar { width: 15px }";
+          document.head.append(style);
+        });
+      });
+      await page.goto(`${site.url}/members/teams`);
+      const open = page.getByRole("button", { name: "팀 만들기" });
+      await open.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      expect(
+        await page.evaluate(
+          () => innerWidth - document.body.getBoundingClientRect().width,
+        ),
+      ).toBe(15);
+      const moved = await watch(page);
+      await open.click();
+      await page.getByRole("dialog").waitFor();
+      expect(await moved()).toEqual([]);
+      await page.context().close();
+    }
+  } finally {
+    await site.close();
+  }
+}, 30_000);
 
 describe("a proposal's [시작] and [넘기기]", () => {
   const PLACES = {

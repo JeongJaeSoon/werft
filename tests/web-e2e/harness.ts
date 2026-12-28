@@ -33,6 +33,8 @@ export async function startConsole(
     readonly fixtures?: DemoFixtures;
     /** Answers as at this time instead of now: a fixed day, fixed dates. */
     readonly now?: () => number;
+    /** Scrollbars that take room, as with "always show" set. */
+    readonly scrollbars?: boolean;
   } = {},
 ): Promise<Console> {
   if (!existsSync(join(DIST, "index.html"))) {
@@ -63,6 +65,7 @@ export async function startConsole(
     process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
+    ...(options.scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}),
     headless: true,
   });
   return {
