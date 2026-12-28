@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ErrorCode,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
@@ -34,6 +35,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
@@ -47,6 +49,7 @@ import {
   NEW_WORKER_LINE,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
+import { LAST_TURN_LINE } from "./last-turn-error.ts";
 
 /**
  * The turn right after one its worker's lost lease cut off is handed the
@@ -152,11 +155,13 @@ async function nextWorker(sessionId: string) {
   return workerOf(claimed, executionId);
 }
 
-/** The input, without the line every new worker's first one starts with. */
+/** The input, without the lines on the worker and the turn before. */
 async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  const message = withoutLastTurn(
+    next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, ""),
+  );
   return { ...next.input, message };
 }
 
@@ -194,6 +199,69 @@ async function sourceOfFirstTurn(sessionId: string, source: object) {
     .set({ sources: { direct: [source], inherited: [] } as never })
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 }
+
+describe("a turn starts with why the one before it did not finish", () => {
+  const afterEnd = async (
+    end: Partial<Pick<typeof turns.$inferSelect, "status" | "terminalReason">> &
+      Partial<Pick<typeof turns.$inferSelect, "errorCode">>,
+  ) => {
+    const worker = await runningTurn();
+    await cutOff(worker);
+    await send(worker.sessionId, "second input");
+    const next = await nextWorker(worker.sessionId);
+    // Only a turn no checkpoint covers keeps the next worker out, so the end
+    // is written once that worker is in.
+    await db
+      .update(turns)
+      .set(end)
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    const said = async () =>
+      (await gateway.nextInput(next.principal, next.scope)).input?.message;
+    const message = await said();
+    expect(await said()).toBe(message);
+    if (!message?.startsWith(LAST_TURN_LINE)) return null;
+    return JSON.parse(message.split("\n")[1] ?? "").error;
+  };
+
+  test.each<[string, ErrorCode | null, string, string]>([
+    ["worker_gone", null, "turn_cut_off", "check_first"],
+    ["worker_ownership_lost", null, "turn_cut_off", "check_first"],
+    [
+      "storage_unavailable",
+      "BACKEND_UNAVAILABLE",
+      "turn_not_saved",
+      "check_first",
+    ],
+    ["emergency_stopped", "SESSION_STOPPED", "turn_stopped", "check_first"],
+    ["conversation_hidden", "SESSION_STOPPED", "turn_stopped", "check_first"],
+    ["budget_exceeded", "BUDGET_EXCEEDED", "budget_exceeded", "ask_person"],
+    ["api_error", "PROVIDER_BUSY", "provider_busy", "retry_later"],
+    ["api_error", "PROVIDER_REFUSED", "provider_refused", "ask_person"],
+    ["turn_stalled", null, "turn_stalled", "check_first"],
+    ["turn_timeout", null, "turn_timed_out", "check_first"],
+    // Nothing the table has a code of, and a code worded for a refused call.
+    ["api_error", null, "turn_failed", "check_first"],
+    ["permission_revoked", "FORBIDDEN", "turn_failed", "check_first"],
+  ])("%s, %s", async (terminalReason, errorCode, code, next) => {
+    const error = await afterEnd({ terminalReason, errorCode });
+    expect(error).toMatchObject({ code, next });
+    expect(error.message).not.toContain("{");
+  });
+
+  test("one whose end is not known says so", async () => {
+    expect(await afterEnd({ status: "outcome_unknown" })).toMatchObject({
+      code: "recovery_required",
+      reason: "unknown",
+    });
+  });
+
+  test.each(["completed", "interrupted", "cancelled"])(
+    "not one that ended %s",
+    async (status) => {
+      expect(await afterEnd({ status, terminalReason: null })).toBeNull();
+    },
+  );
+});
 
 describe("the turn right after a cut-off turn", () => {
   test("a message sent after the cut gets the cut-off input first, recorded on the turn", async () => {

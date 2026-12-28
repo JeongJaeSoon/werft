@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
-import { notBeforeInput } from "./cut-off-input.ts";
+import { notBeforeInput } from "./status-sets.ts";
 
 /**
  * The turn an attempt takes next, before it is handed out, with its session;

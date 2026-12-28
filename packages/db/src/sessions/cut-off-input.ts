@@ -31,6 +31,7 @@ import {
 } from "./cut-turn-trace.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
+import { lastTurnErrorLine } from "./last-turn-error.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
@@ -40,21 +41,17 @@ import {
   WAKEUP_NOTICE,
 } from "./session-wakeups.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { notBeforeInput } from "./status-sets.ts";
 import { startsOverFrom } from "./stopped-before-answer.ts";
 
-export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-  BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
-  sql`, `,
-)})`;
-
-/** The line before a cut-off turn's input, in the turn after it. */
-export const CUT_OFF_INPUT_LINE =
-  "The request before this one was cut off midway. It was:";
+/** The line before a cut-off turn's input, in the turn after it. Why it was
+ * cut off is `lastTurnErrorLine`'s to say, here and below. */
+export const CUT_OFF_INPUT_LINE = "The request that was not finished:";
 
 /** The first line of a turn that starts a session over which stopped before
  * its first answer. */
 export const START_OVER_LINE =
-  "An earlier attempt in this conversation was cut off before it answered, and you start over without its context. Read the conversation so far, such as the thread this message came from, before you answer. The earlier request is not run again: do what the new one asks.";
+  "You start over without the context of an earlier attempt in this conversation, which gave no answer. Read the conversation so far, such as the thread this message came from, before you answer. The earlier request is not run again: do what the new one asks.";
 
 /** After it, when what the earlier attempt did outside is not known. */
 export const OUTSIDE_UNKNOWN_LINE =
@@ -105,7 +102,7 @@ export function unsavedWorkLine(everSaved: boolean): string {
  * save: some of that work may not have been finished.
  */
 export const WENT_ON_LINE =
-  "This session was cut off and goes on from its last save: the conversation and the workspace folder are back as they were at that save, and the files changed after it are gone. No request made after that save is run again by itself. What was done outside the workspace since (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.";
+  "This session goes on from its last save: the conversation and the workspace folder are back as they were at that save, and the files changed after it are gone. No request made after that save is run again by itself. What was done outside the workspace since (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.";
 
 /** Before the list of what that cut-off work was doing outside. */
 export const UNCONFIRMED_LINE =
@@ -125,12 +122,12 @@ export const NEXT_REQUEST_LINE = "---";
 /** Before the input of a cut-off turn that is not run again, as it may have
  * done something outside. */
 export const LEFT_TRACE_LINE =
-  "The request before this one was cut off midway and is not run again by itself. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. That request was:";
+  "The request that was not finished. It may already have done something outside, such as a push or a tool call that changes something, so it is not run again by itself; where you have no way to look whether something is done, ask the person once:";
 
 /** Before the input of a cut-off turn a person asked to go on with, as it may
  * have done something outside. */
 export const CONTINUED_TRACE_LINE =
-  "This request was cut off midway before, and the person asked you to go on with it. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. The request:";
+  "The person asked you to go on with the request that was not finished. It may already have done something outside, such as a push or a tool call that changes something; where you have no way to look whether something is done, ask the person once. The request:";
 
 /** Before the list of what that cut-off work is known to have done outside. */
 export const CONFIRMED_LINE =
@@ -138,7 +135,7 @@ export const CONFIRMED_LINE =
 
 /** Stands for a cut-off request whose message was edited since: neither text. */
 export const EDITED_INPUT_LINE =
-  "The request before this one was cut off, and its message was edited after that, so it is left out here. If you need it, ask the person who wrote it again.";
+  "The message of the request that was not finished was edited after that, so it is left out here. If you need it, ask the person who wrote it again.";
 
 // How far back from the newest event of the notice's attempt it is looked
 // for. Only what the engine says while the exiting worker waits for it to
@@ -258,7 +255,9 @@ export async function deliveredTurnInput(
           ? `${NEW_REQUEST_LINE}\n\n${own}`
           : own
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
+  const failed = await lastTurnErrorLine(tx, input.turn);
   const lines = [
+    ...(failed === null ? [] : [failed]),
     ...(unsaved === null ? [] : [unsaved.text]),
     ...(leftTrace === null ? [] : [`${LEFT_TRACE_LINE}\n\n${leftTrace}`]),
     ...(over === null ? [] : [START_OVER_LINE]),
