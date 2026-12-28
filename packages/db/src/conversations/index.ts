@@ -141,11 +141,9 @@ export {
   lockedTopicHidden,
   lockThreadHiding,
   proposalOfHidden,
-  sessionHiddenAt,
   threadHidden,
   threadHidingOf,
   topicHidden,
-  topicHiddenAt,
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
@@ -231,7 +229,6 @@ export {
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
-export { TURN_SAID_HERE, TURN_UNDELETED } from "./turn-listed.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

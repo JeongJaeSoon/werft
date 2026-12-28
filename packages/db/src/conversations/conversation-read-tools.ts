@@ -9,6 +9,7 @@ import {
   ENDED_ADMISSION_STATES,
   type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
@@ -48,10 +49,15 @@ import {
   touchSlackPostAuthors,
 } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
-import { lockedDeletedSource, servedTitle } from "./deleted-sources.ts";
-import { turnAskedTs } from "./engagements.ts";
-import { inHiddenThreads } from "./hidden-conversations.ts";
 import {
+  directSourceDeletedAt,
+  lockedDeletedSource,
+  servedTitle,
+} from "./deleted-sources.ts";
+import { turnAskedTs } from "./engagements.ts";
+import { inHiddenThreads, topicIdHidden } from "./hidden-conversations.ts";
+import {
+  ANSWER_DELETED,
   answersForLaterTurns,
   leftForLaterTurns,
   POST_DELETED,
@@ -67,7 +73,6 @@ import {
   toolTurnOf,
   toolTurnTables,
 } from "./tool-turn.ts";
-import { TURN_SAID_HERE, TURN_UNDELETED } from "./turn-listed.ts";
 import {
   recordTurnRepositoryRead,
   tallyRepositoryRead,
@@ -175,6 +180,18 @@ const newestPullRequest = (s: SQL) =>
   WHERE o.session_id = ${s}.id AND o.type = 'github_pull_request'
   ORDER BY o.created_at DESC, o.id DESC LIMIT 1)`;
 
+/** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
+const allSources = (sources: string) =>
+  sql.raw(
+    `jsonb_build_object('direct', COALESCE(${sources} -> 'direct', '[]'::jsonb) || COALESCE(${sources} -> 'inherited', '[]'::jsonb))`,
+  );
+
+/** The tools kept by name on a turn's permit as what it read. */
+const NAMED_READS: readonly string[] = [
+  ...CONVERSATION_READ_TOOL_VALUES,
+  SCHEDULED_WORK_TOOL,
+];
+
 /**
  * The read tools' side of the database. A call is admitted, and counted, in
  * one transaction holding the turn's permit, so every API process holds a
@@ -249,13 +266,9 @@ export function createPostgresConversationReadToolStore(
         const admitted =
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           (input.tool !== "read_thread" || readsThread);
-        // A decision tool counts the same, but only a read tool's name is
-        // what the turn read.
-        const named =
-          admitted &&
-          (CONVERSATION_READ_TOOL_VALUES as readonly string[]).includes(
-            input.tool,
-          );
+        // A decision tool counts the same, but only the name of a tool that
+        // tells the turn of its agent's own work is what the turn read.
+        const named = admitted && NAMED_READS.includes(input.tool);
         // The call past the limit is counted too, which is how the turn's end
         // knows the server refused one. Only an admitted read's name is kept,
         // once; a permit from before the names were kept stays null.
@@ -589,11 +602,22 @@ export function createPostgresConversationReadToolStore(
               WHERE ct.conversation_id = ${turn.conversationId}::uuid
                 AND ct.workspace_id = ${turn.workspaceId}::uuid
                 AND ct.agent_id = ${turn.agentId}::uuid
-                AND ct.id <> ${turn.turnId}::uuid AND ${TURN_SAID_HERE}
+                AND ct.origin = 'm2'
+                AND ct.state IN ('decided', 'no_decision')
+                AND ct.ended_at IS NOT NULL
+                AND ct.id <> ${turn.turnId}::uuid
+                -- One that read a channel for a look-around said nothing here.
+                AND NOT EXISTS (SELECT 1 FROM look_around_channels lc
+                  WHERE lc.turn_id = ct.id)
                 ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
               ORDER BY ct.ended_at DESC, ct.id DESC OFFSET 0
             ) ct
-            WHERE ${TURN_UNDELETED}
+            WHERE CASE
+              WHEN ${topicIdHidden(sql`ct.topic_id`)} THEN false
+              -- Past its list, a deleted source would not be seen.
+              WHEN COALESCE(ct.sources ? 'overflow', false) THEN false
+              WHEN ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NOT NULL THEN false
+              ELSE NOT ${ANSWER_DELETED} END
             ORDER BY ct.ended_at DESC, ct.id DESC
             LIMIT ${limit}`),
         );
@@ -835,11 +859,13 @@ export function createPostgresConversationReadToolStore(
             AND e.attempt < q.attempt
           JOIN conversation_turn_permits p ON p.turn_id = e.turn_id
           WHERE q.turn_id = ${turnId}::uuid
-            AND cardinality(p.read_tools) > 0
+            AND p.read_tools && ARRAY[${sqlLiterals(CONVERSATION_READ_TOOL_VALUES)}]
           ORDER BY e.attempt DESC
           LIMIT 1`),
       );
-      return row?.read_tools ?? [];
+      // Read again with no argument, which the others take.
+      const again: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
+      return (row?.read_tools ?? []).filter((tool) => again.includes(tool));
     },
   };
 }

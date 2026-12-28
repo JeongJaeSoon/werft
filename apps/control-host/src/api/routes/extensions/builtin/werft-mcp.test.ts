@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   createWerftMcpServer,
+  handoffPart,
   WERFT_WAIT_TOOL,
   werftMcpToolNames,
 } from "@werft-ai/platform";
@@ -28,4 +29,38 @@ test("while waits are off no session has the tool that arms one, by the list or 
     "req-1",
   );
   expect(answer?.error?.message).toBe("Unknown tool");
+});
+
+// What a session's words may hold is judged in packages/db/src/monitoring/
+// words-open.ts: a tool that tells it of other work is to be judged there
+// before it is added here.
+test("a session has only these tools of Werft's own", () => {
+  const all = werftMcpParts({ version: "test" }, {
+    waits: "on",
+    threadFiles: {},
+    fileSender: {},
+  } as never).concat(handoffPart({} as never));
+  expect(werftMcpToolNames(all).sort()).toEqual([
+    "answer_handoff",
+    "answer_handoff_confirmed",
+    "ask_handoff_question",
+    "decline_handoff",
+    "get_status",
+    "hand_off_work",
+    "hand_off_work_confirmed",
+    "list_handoff_agents",
+    "move_to_code_channel",
+    "needs_own_account",
+    "open_thread_file",
+    "people_in_thread",
+    "propose_task",
+    "read_handoffs",
+    "read_skill",
+    "report_repository_commands",
+    "search_docs",
+    "send_files",
+    "thread_files",
+    "update_progress",
+    "wait_for",
+  ]);
 });
