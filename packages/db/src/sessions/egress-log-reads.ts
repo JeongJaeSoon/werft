@@ -92,20 +92,6 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
       const asked = (row: SQL) =>
         sql`${input.from === undefined ? sql`true` : sql`${row}.last_at >= ${input.from}::date::timestamp AT TIME ZONE 'UTC'`}
           AND ${input.q === undefined ? sql`true` : sql`strpos(${row}.host || ':' || ${row}.port, lower(${input.q})) > 0`}`;
-      // The latest sessions of the line `l`, of those the reader may view.
-      const sessionsIn = (rows: SQL, ofLine: SQL) => sql`(
-        SELECT json_agg(json_build_object('id', s.id, 'title', s.title, 'last_at', s.last_at) ORDER BY s.last_at DESC, s.id)
-        FROM (
-          SELECT ${sessions.id} AS id, ${sessions.title} AS title, x.last_at
-          FROM (SELECT r.session_id, max(r.last_at) AS last_at FROM ${rows} r
-            WHERE r.agent_id IS NOT DISTINCT FROM l.agent_id
-              AND r.host = l.host AND r.port = l.port AND ${ofLine}
-            GROUP BY r.session_id) x
-          JOIN ${sessions} ON ${sessions.id} = x.session_id
-          WHERE ${sessionShownTo(db, input.viewer)}
-          ORDER BY x.last_at DESC, ${sessions.id}
-          LIMIT ${EGRESS_LOG_SESSIONS_MAX}
-        ) s)`;
       const named = sql`u.host, u.port, u.result, u.route, u.route_ref, coalesce(u.agent_id::text, '')`;
       const rows = rowsOf<LineRow>(
         await db.execute(sql`
@@ -169,13 +155,37 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
             }
             ORDER BY u.last_on DESC, ${named}
             LIMIT ${input.limit + 1}
+          ), of_line AS MATERIALIZED (
+            -- A refusal has no route, which tells the two results apart.
+            SELECT l.agent_id, l.host, l.port, l.route, l.route_ref,
+              r.session_id, max(r.last_at) AS last_at
+            FROM l JOIN (
+              SELECT agent_id, host, port, route, route_ref, session_id,
+                last_at FROM reached
+              UNION ALL
+              SELECT agent_id, host, port, '', '', session_id, last_at
+              FROM refused
+            ) r ON r.host = l.host AND r.port = l.port
+              AND r.route = l.route AND r.route_ref = l.route_ref
+              AND r.agent_id IS NOT DISTINCT FROM l.agent_id
+            GROUP BY 1, 2, 3, 4, 5, 6
           )
           SELECT l.*, (SELECT ag.name FROM ${agents} ag
               WHERE ag.id = l.agent_id AND ag.deleted_at IS NULL) AS agent_name,
-            CASE l.result
-              WHEN 'reached' THEN ${sessionsIn(sql`reached`, sql`r.route = l.route AND r.route_ref = l.route_ref`)}
-              ELSE ${sessionsIn(sql`refused`, sql`true`)}
-            END AS sessions
+            -- The latest sessions of the line, of those the reader may view.
+            (SELECT json_agg(json_build_object('id', s.id, 'title', s.title, 'last_at', s.last_at) ORDER BY s.last_at DESC, s.id)
+              FROM (
+                SELECT ${sessions.id} AS id, ${sessions.title} AS title, x.last_at
+                FROM of_line x
+                JOIN ${sessions} ON ${sessions.id} = x.session_id
+                WHERE x.agent_id IS NOT DISTINCT FROM l.agent_id
+                  AND x.host = l.host AND x.port = l.port
+                  AND x.route = l.route AND x.route_ref = l.route_ref
+                  AND ${sessionShownTo(db, input.viewer)}
+                -- By x alone: whether a session is shown is asked until enough are.
+                ORDER BY x.last_at DESC, x.session_id
+                LIMIT ${EGRESS_LOG_SESSIONS_MAX}
+              ) s) AS sessions
           FROM l
           ORDER BY l.last_on DESC, l.host, l.port, l.result, l.route,
             l.route_ref, coalesce(l.agent_id::text, '')`),

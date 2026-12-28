@@ -2,7 +2,6 @@ import type { AdvisoryList } from "@werft-ai/system/package-advisories";
 import {
   failedBeforeRequest,
   type UpstreamBody,
-  upstreamExchange,
   wroteNothing,
 } from "@werft-ai/system/upstream-http";
 import type { Server } from "bun";
@@ -58,7 +57,7 @@ import {
 import {
   askedAtConnection,
   createDialing,
-  type Dialable,
+  createSend,
   RefusedAtConnection,
   UnrenewedAtConnection,
 } from "./credential-dial.ts";
@@ -592,39 +591,7 @@ export function startCredentialProxy(
       retryLater,
     });
 
-  function send(
-    grant: EgressGrant,
-    upstream: URL,
-    at: Dialable,
-    exchange: Parameters<typeof upstreamExchange>[1],
-    connectTimeoutMs?: number,
-    // Asked once the connection stands, before the request is written.
-    beforeRequest?: () => Promise<void>,
-  ): Promise<Response> {
-    const traffic = grant.count?.({
-      host: at.host,
-      port: at.port,
-      network: at.refusal === undefined ? "public" : "private",
-    });
-    return upstreamExchange(
-      {
-        address: at.address,
-        port: at.port,
-        ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
-        ...(beforeRequest === undefined ? {} : { beforeRequest }),
-        tls:
-          upstream.protocol === "https:"
-            ? {
-                serverName: at.host,
-                ...(options.upstreamCa === undefined
-                  ? {}
-                  : { ca: options.upstreamCa }),
-              }
-            : null,
-      },
-      traffic === undefined ? exchange : { ...exchange, traffic },
-    );
-  }
+  const send = createSend(options.upstreamCa);
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,

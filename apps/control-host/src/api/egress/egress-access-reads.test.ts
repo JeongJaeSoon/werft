@@ -1311,6 +1311,32 @@ describe("the access log", () => {
     ]);
   });
 
+  test("[보안] a line names the sessions of its own agent and result, though others are of the same address", async () => {
+    await refused(sessionsOf.loose, { minute: 9, host: "api.example.com" });
+    const { items } = await log.listWorkspaceEgressLog(admin(), {
+      limit: 50,
+      q: "api.example.com",
+    });
+    expect(
+      items.map((line) => ({
+        agent: line.agent_id,
+        result: line.result,
+        sessions: line.sessions.map(({ id }) => id),
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { agent: null, result: "denied", sessions: [sessionsOf.loose] },
+        {
+          agent: agentsOf.a1,
+          result: "reached",
+          sessions: [sessionsOf.a1Second, sessionsOf.a1First],
+        },
+        { agent: agentsOf.a2, result: "reached", sessions: [sessionsOf.a2] },
+      ]),
+    );
+    expect(items).toHaveLength(3);
+  });
+
   test("[보안] a line names the latest three sessions the reader may view, and nothing says there are others", async () => {
     const shared = "shared.example.com";
     const reach = (minute: number) =>
@@ -1387,6 +1413,71 @@ describe("the access log", () => {
       request: null,
       action: "allow",
     });
+  });
+
+  test("[보안] hiding sessions changes the sessions named and nothing else: no line, count, order, page end or cursor, under any filter", async () => {
+    // The later in the day, the earlier in the alphabet, and one the day after.
+    const ids: string[] = [];
+    for (const [n, host] of ["c.example.com", "b.example.com"].entries()) {
+      ids.push(
+        await reached(ws.a, releases.a1, [
+          { turn: 1, host, first: 11 + n, last: 11 + n },
+        ]),
+      );
+    }
+    await refused(ids[0] as string, { minute: 30, host: "d.example.com" });
+    await refused(ids[1] as string, { minute: 40, host: "a.example.com" });
+    const everything = async () => {
+      const read: unknown[] = [];
+      for (const query of [
+        {},
+        { result: "reached" as const },
+        { result: "denied" as const },
+        { from: "2026-12-08" },
+        { from: "2026-12-09" },
+        { q: "b.example" },
+      ]) {
+        let cursor: string | null = null;
+        do {
+          const page: ListEgressLogResponse = await ofAgent(admin(), {
+            ...query,
+            limit: 2,
+            ...(cursor === null ? {} : { cursor }),
+          });
+          cursor = page.next_cursor;
+          read.push([
+            query,
+            page.items.map(({ sessions, ...line }) => line),
+            cursor,
+          ]);
+        } while (cursor !== null);
+      }
+      return read;
+    };
+    await pool.query(
+      "UPDATE sessions SET title = 'Weekly' WHERE id = ANY($1)",
+      [ids],
+    );
+    const before = await everything();
+    const lines = async () => (await ofAgent(admin())).items;
+    expect(
+      (await lines())
+        .filter((line) => /^[a-d]\.example/.test(line.host))
+        .map((line) => [line.host, line.sessions.length]),
+    ).toEqual([
+      ["a.example.com", 1],
+      ["b.example.com", 1],
+      ["c.example.com", 1],
+      ["d.example.com", 1],
+    ]);
+    for (const id of ids) await sharedAs(id, "private");
+    expect(await everything()).toEqual(before);
+    // What is of a session finds no address.
+    for (const q of ["weekly", (ids[0] as string).slice(0, 8)])
+      expect((await ofAgent(admin(), { q })).items).toEqual([]);
+    const told = JSON.stringify(await lines());
+    for (const id of ids) expect(told).not.toContain(id);
+    expect(told).not.toContain("Weekly");
   });
 
   test("[보안] an agent's admin reads nothing of before its present managing team came to it: no line, session or request", async () => {
