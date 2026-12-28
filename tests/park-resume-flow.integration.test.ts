@@ -33,6 +33,7 @@ import type {
   WorkerCheckpointState,
 } from "@werft-ai/runtime-core";
 import { and, eq } from "drizzle-orm";
+import { signedIn } from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import type { WorkerCheckpointPort } from "../apps/worker/src/checkpoint.ts";
 import { HttpWorkerGatewayClient } from "../apps/worker/src/gateway-client.ts";
@@ -622,10 +623,21 @@ integration(
           .where(eq(permissionGrants.sessionId, parked.sessionId)),
       ).toEqual([]);
 
-      const said = await post(`/v1/sessions/${parked.sessionId}/messages`, {
-        message: "deploy it after all",
-        mode: "enqueue",
-      });
+      // Signed in, as whoever denied: a key's words would wait out the rest.
+      const said = await fetch(
+        `${base()}/v1/sessions/${parked.sessionId}/messages`,
+        {
+          method: "POST",
+          headers: signedIn(flow.owner, {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          }),
+          body: JSON.stringify({
+            message: "deploy it after all",
+            mode: "enqueue",
+          }),
+        },
+      );
       expect(said.status).toBe(202);
       const [next] = await flow.db
         .select({ turn: turns, queueId: queueMessages.id })
