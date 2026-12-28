@@ -711,6 +711,7 @@ describe("routine store", () => {
   test.each([
     ["server_down", 1],
     ["sharing_unconfirmed", 0],
+    ["membership_unconfirmed", 0],
   ] as const)(
     "an open run skipped as %s counts %i down times, and the misses in a row stay",
     async (reason, missedCount) => {

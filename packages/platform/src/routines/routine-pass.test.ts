@@ -569,7 +569,7 @@ function stage(
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
     /** What the people of a code channel are judged now, and each link asked of. */
-    codeChannel: "yes" as "yes" | "no" | "unknown" | null,
+    codeChannel: "yes" as "yes" | "no" | "unknown" | "refused" | null,
     judged: [] as string[],
     /** Each line of a run kept from its thread's work: [where, another to come]. */
     heldLines: [] as [string, boolean][],
@@ -2350,7 +2350,43 @@ describe("runRoutinePass for a routine made in a thread", () => {
       expect(world.heldLines).toEqual([]);
     });
 
-    test.each([["no"], ["unknown"], [null]] as const)(
+    test("a Slack that does not say who is there skips the run, and neither counts nor clears a miss", async () => {
+      const { world, pass } = moved();
+      const answers = [
+        ["no", 1],
+        ["unknown", 1],
+        ["unknown", 1],
+        ["unknown", 1],
+        ["refused", 2],
+      ] as const;
+      for (const [index, [answer, misses]] of answers.entries()) {
+        world.codeChannel = answer;
+        world.nowMs = DUE + index * DAY;
+        await pass();
+        expect(world.routine).toMatchObject({
+          state: "on",
+          consecutiveMisses: misses,
+        });
+      }
+      expect(world.runs.map(({ state, reason }) => [state, reason])).toEqual(
+        answers.map(([answer]) =>
+          answer === "unknown"
+            ? ["skipped", "membership_unconfirmed"]
+            : ["failed", "failed"],
+        ),
+      );
+      expect(world.appended).toEqual([]);
+      expect(world.heldLines.map(([, again]) => again)).toEqual(
+        answers.map(() => true),
+      );
+      expect(world.closed.map(([, outcome]) => outcome)).toEqual(
+        answers.map(([answer]) =>
+          answer === "unknown" ? "skipped" : "failed",
+        ),
+      );
+    });
+
+    test.each([["no"], ["refused"], [null]] as const)(
       "judged %p the run fails with one line in the thread, the routine stays on, and its next time asks anew",
       async (codeChannel) => {
         const { world, pass, sessionId } = moved();

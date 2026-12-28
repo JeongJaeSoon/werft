@@ -246,6 +246,7 @@ export function wireCodeChannelGate(
     store: createPostgresCodeChannelStore(deps.db),
     lists: createPostgresChannelMemberStore(deps.db),
     fill: (ref) => deps.access.channelMembers.fill(ref),
+    refused: (ref) => deps.access.channelMembers.refused(ref),
     readKinds: wireOutboxOutsiders(deps),
     logger: deps.logger,
   });

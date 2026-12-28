@@ -433,12 +433,12 @@ export interface RoutineStore {
   runBudgetRefused(run: RoutineRunRecord): Promise<boolean>;
   /**
    * `open` to `skipped`, as one time the server was down or for a Slack that
-   * could not say who shares the channel: the misses in a row stay as they
-   * are.
+   * could not say who shares the channel or who is in it: the misses in a row
+   * stay as they are.
    */
   skipRun(
     runId: string,
-    reason: "server_down" | "sharing_unconfirmed",
+    reason: "server_down" | "sharing_unconfirmed" | "membership_unconfirmed",
   ): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;

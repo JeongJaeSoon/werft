@@ -36,9 +36,10 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * has given the agent a budget, so nothing of it runs; `provider_refused`, the
  * agent's model connection stands refused by its provider, its key or its
  * model, until an admin puts it right;
- * `membership_unconfirmed` is only on runs an earlier release recorded, which
- * asked Slack before each run whether the routine's maker was in its private
- * channel; `guest_instructions` and `writer_unconfirmed`, whoever last wrote
+ * `membership_unconfirmed`, Slack did not say who is in the code channel its
+ * thread's work moved to, asked again at its next time, or, on runs an earlier
+ * release recorded, whether the routine's maker was in its private channel;
+ * `guest_instructions` and `writer_unconfirmed`, whoever last wrote
  * its instructions is a guest, or could not be told to be a member: none runs
  * until a member reads and saves them.
  *

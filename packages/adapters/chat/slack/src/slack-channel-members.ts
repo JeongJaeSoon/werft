@@ -24,7 +24,10 @@ import {
 } from "./slack-config-api.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
-import { memberCheckCauseOf } from "./slack-member-check-cause.ts";
+import {
+  memberCheckCauseOf,
+  memberCheckNeedsPerson,
+} from "./slack-member-check-cause.ts";
 
 /**
  * Every member of a channel, page after page. A cursor this read already
@@ -111,6 +114,11 @@ export type SlackChannelMembers = ChannelMemberCheckable & {
    * a failed read is still held. Settles once no such read is under way.
    */
   fill(ref: SlackChannelRef): Promise<void>;
+  /**
+   * Whether the channel's list could not be read just now for what only a
+   * person can put right (`memberCheckNeedsPerson`).
+   */
+  refused(ref: SlackChannelRef): boolean;
   /**
    * Why a Slack app of the workspace cannot tell who is in its channels, for
    * the person told; null while every one can. Once Slack may be asked again,
@@ -396,7 +404,7 @@ export function createSlackChannelMembers(deps: {
   }
 
   const fills = new Map<string, Promise<void>>();
-  const failedUntil = new Map<string, number>();
+  const failedUntil = new Map<string, { until: number; refused: boolean }>();
   const waiting: (() => void)[] = [];
   let reading = 0;
   async function slot(): Promise<void> {
@@ -411,9 +419,13 @@ export function createSlackChannelMembers(deps: {
     if (next === undefined) reading -= 1;
     else next();
   }
-  function hold(key: string, seconds = FILL_FAILED_HOLD_SECONDS): void {
+  function hold(
+    key: string,
+    refused: boolean,
+    seconds = FILL_FAILED_HOLD_SECONDS,
+  ): void {
     const at = now();
-    for (const [held, until] of failedUntil) {
+    for (const [held, { until }] of failedUntil) {
       if (until <= at) failedUntil.delete(held);
     }
     failedUntil.delete(key);
@@ -421,13 +433,13 @@ export function createSlackChannelMembers(deps: {
       const oldest = failedUntil.keys().next();
       if (!oldest.done) failedUntil.delete(oldest.value);
     }
-    failedUntil.set(key, at + seconds * 1_000);
+    failedUntil.set(key, { until: at + seconds * 1_000, refused });
   }
   // Whether a failed read still holds the channel; a hold past is dropped.
   function holding(key: string): boolean {
-    const until = failedUntil.get(key);
-    if (until === undefined) return false;
-    if (until > now()) return true;
+    const held = failedUntil.get(key);
+    if (held === undefined) return false;
+    if (held.until > now()) return true;
     failedUntil.delete(key);
     return false;
   }
@@ -443,13 +455,13 @@ export function createSlackChannelMembers(deps: {
           warnUnconfirmed(ref, list);
           // Overtaken is a void or a newer list, whose own read follows or
           // was kept: no failure. A stale read has none behind it.
-          if (list !== "overtaken") hold(key);
+          if (list !== "overtaken") hold(key, list === "no_bot_token");
         } else {
           failedUntil.delete(key);
         }
       } catch (error) {
         warnUnconfirmed(ref, unconfirmedOf(error), error);
-        hold(key, holdSecondsOf(error));
+        hold(key, memberCheckNeedsPerson(error), holdSecondsOf(error));
       } finally {
         free();
         fills.delete(key);
@@ -509,6 +521,7 @@ export function createSlackChannelMembers(deps: {
       if (!holding(key)) fill(ref);
       await fills.get(key);
     },
+    refused: (ref) => failedUntil.get(keyOf(ref))?.refused === true,
     async appFailure({ workspaceId, userId }) {
       const failure =
         (await deps.checks?.failureFor({ workspaceId, userId })) ?? null;

@@ -1031,7 +1031,7 @@ export async function runRoutinePass(
       }
       tokensAtStart = before.providerTokens;
       const held = await deps.threads.route(routine.installationId, surfaceRef);
-      if (
+      const kept =
         held !== "revoked" &&
         held.link !== null &&
         held.sessionId === work.sessionId &&
@@ -1043,18 +1043,21 @@ export async function runRoutinePass(
             threadTs: held.link.threadId,
           },
           { channelId: routine.channelId, threadTs: threadId },
-        ))
-      ) {
+        ));
+      if (kept !== false) {
+        const reason = kept === "unknown" ? "membership_unconfirmed" : "failed";
         const again =
           routine.state === "on" &&
           routine.nextRunAt !== null &&
-          !nextFailStreak(routine.consecutiveMisses, "failed").stop;
+          !nextFailStreak(routine.consecutiveMisses, reason).stop;
         await deps.codeChannelHeld(open, place, threadId, {
           sessionId: work.sessionId,
           again,
         });
         await deps.turns.settle(turnId, "refused");
-        return fail(run, "code_channel_audience");
+        if (reason === "failed") return fail(run, "code_channel_audience");
+        await skip(run, reason);
+        return closeNotice(run.id, routineRunOutcome("skipped"));
       }
     } else {
       // As a message in the channel opens one: a private channel's

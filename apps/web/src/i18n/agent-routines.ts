@@ -138,7 +138,7 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.provider_refused":
     "모델 연결에 문제가 있어 이번 회차를 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
   "agent.routines.run.reason.membership_unconfirmed":
-    "봇이 채널에 있는지 확인하지 못했습니다",
+    "채널에 누가 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.guest_instructions":
     "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
   "agent.routines.run.reason.writer_unconfirmed":
@@ -445,7 +445,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.provider_refused":
     "This run was skipped because of a problem with the model connection. Please let a workspace admin know.",
   "agent.routines.run.reason.membership_unconfirmed":
-    "Could not confirm the bot is in the channel",
+    "Could not check who is in the channel",
   "agent.routines.run.reason.guest_instructions":
     "Stopped because a guest made this routine. It runs again once a member checks and saves it.",
   "agent.routines.run.reason.writer_unconfirmed":
@@ -757,7 +757,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.provider_refused":
     "モデル接続に問題があるため、今回の実行をスキップしました。ワークスペース管理者に知らせてください。",
   "agent.routines.run.reason.membership_unconfirmed":
-    "ボットがチャンネルにいるか確認できませんでした",
+    "チャンネルに誰がいるか確認できませんでした",
   "agent.routines.run.reason.guest_instructions":
     "ゲストが作ったルーティンのため停止しました。メンバーが確認して保存すると、再び動きます。",
   "agent.routines.run.reason.writer_unconfirmed":
