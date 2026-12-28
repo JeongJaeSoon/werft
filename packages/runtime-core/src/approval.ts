@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
-import {
-  canonicalJson,
-  type PendingQuestion,
-  type PermissionClassifier,
-  type QuestionAnswer,
+import type {
+  PendingQuestion,
+  PermissionClassifier,
+  QuestionAnswer,
 } from "@werft-ai/contracts";
+
+export { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 
 /**
  * A rule the engine proposed to keep allowing for the session, as people see
@@ -78,6 +78,11 @@ export type ApprovalRequested = {
        * session allow a host holds may answer it.
        */
       held?: true;
+      /**
+       * An allow is for this very call: one its person gave it while its turn
+       * was parked is their own answer to it, and nothing else held is.
+       */
+      oneCall?: true;
       /**
        * Auto mode refused this same call in a parked turn, and the run asks
        * in its place because the host carried an allow for it
@@ -155,18 +160,6 @@ export type AnswerResult = "applied" | "stale" | "unknown";
 
 /** The engine withdrew the request itself: its call was aborted. */
 export type ApprovalOutcome = "withdrawn";
-
-/**
- * Over the arguments the engine will act on, before any redaction: an
- * approval is for exactly these, and a display copy cannot tell apart two
- * calls that differ only in a redacted value. Throws for arguments that are
- * not JSON.
- */
-export function approvalInputHash(tool: string, input: unknown): string {
-  return createHash("sha256")
-    .update(canonicalJson({ tool, input }))
-    .digest("hex");
-}
 
 type Waiting = {
   inputHash: string;

@@ -27,6 +27,7 @@
     "./errors": "./src/shared/error-definitions.ts"
   },
   "dependencies": {
+    "@werft-ai/system": "workspace:*",
     "zod": "4.6.7"
   },
   "scripts": {
