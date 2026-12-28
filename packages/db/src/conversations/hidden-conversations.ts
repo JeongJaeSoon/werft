@@ -73,6 +73,18 @@ export const topicIdHidden = (topicId: SQL): SQL =>
     WHERE tp.id = ${topicId} AND ${topicHidden("tp")})`;
 
 /**
+ * Whether the message of a talk went to a thread an admin hid: it was put
+ * there, or the thread is the one under its post.
+ */
+export const wentToHidden = (
+  message: Omit<ThreadAt, "threadTs"> & { id: SQL; ts: SQL },
+): SQL => sql`(EXISTS (
+    SELECT 1 FROM conversation_message_threads mt
+    WHERE mt.message_id = ${message.id}
+      AND ${topicIdHidden(sql`mt.topic_id`)})
+  OR ${threadHidden({ ...message, threadTs: message.ts })})`;
+
+/**
  * Whether summary line `l` came, in part or whole, from the thread of one of
  * the hidden conversations `which` holds, as `hc`. A source whose thread was
  * not kept is told by its input's topic; one whose input is gone too may be

@@ -8,6 +8,7 @@ import {
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
+  createPostgresDmTalkReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
   createPostgresSessionRestartStore,
@@ -141,6 +142,7 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
     postTexts,
     store: dms,
+    talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
   });
   // A message's first try starts here; the Slack role's pass ends it and

@@ -109,6 +109,23 @@ async function joinManagingTeam(agentId: string, userId: string) {
   );
 }
 
+/** A thread of the person's DM, from before the DM was one talk. */
+async function olderThread(agentId: string, userId: string) {
+  const store = schema.createPostgresConversationStore(db);
+  const dm = await store.findOrCreateConversation({
+    kind: "dm",
+    workspaceId,
+    agentId,
+    personUserId: userId,
+  });
+  const thread = await store.findOrCreateThreadTopic(dm.id, {
+    teamId: "T1",
+    channelId: `D${userId.slice(0, 8)}`,
+    threadTs: "1700000000.000100",
+  });
+  return thread.id;
+}
+
 async function count(table: string, agentId: string, extra = "") {
   return (
     await client.query<{ n: number }>(
@@ -247,6 +264,7 @@ function world(
   });
   const reads = createDirectMessageReads({
     store: schema.createPostgresDirectMessageReadStore(db),
+    talks: schema.createPostgresDmTalkReadStore(db),
     postTexts: { texts: async () => new Map() },
     agents,
     catalog,
@@ -430,14 +448,16 @@ describe("writing to an agent in the person's own DM", () => {
     const agentId = await agent();
     const me = await person();
     const { service, queued } = world();
-    const a = await service.post(callerOf(me), agentId, async () => message());
-    const b = await service.post(callerOf(me), agentId, async () => message());
-    const sent = message({ topic_id: a.topic_id, body: "and the rollback?" });
+    const talk = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    const thread = await olderThread(agentId, me);
+    const sent = message({ topic_id: thread, body: "and the rollback?" });
     const first = await service.post(callerOf(me), agentId, async () => sent);
-    expect([first.topic_id, first.seq]).toEqual([a.topic_id, 2]);
+    expect([first.topic_id, first.seq]).toEqual([thread, 1]);
     const again = await service.post(callerOf(me), agentId, async () => sent);
     expect(again).toEqual(first);
-    for (const topic_id of [b.topic_id, null]) {
+    for (const topic_id of [talk.topic_id, null]) {
       expect(
         await refusal(
           service.post(callerOf(me), agentId, async () => ({
@@ -454,8 +474,8 @@ describe("writing to an agent in the person's own DM", () => {
     }
     expect(await rows(agentId)).toEqual({
       conversations: 1,
-      inputs: 3,
-      turns: 3,
+      inputs: 2,
+      turns: 2,
     });
     expect(await count("conversation_topics", agentId)).toBe(2);
     expect(
@@ -465,23 +485,30 @@ describe("writing to an agent in the person's own DM", () => {
           [first.id],
         )
       ).rows,
-    ).toEqual([{ topic_id: a.topic_id, seq: 2 }]);
-    expect(queued).toHaveLength(3);
+    ).toEqual([{ topic_id: thread, seq: 1 }]);
+    expect(queued).toHaveLength(2);
   });
 
-  test("a client_message_id that opened a topic (topic_id null): null again answers the same message and topic; the topic it opened is 409 IDEMPOTENCY_CONFLICT, one input and one topic kept", async () => {
+  test("a client_message_id sent with no topic_id: null again, or the talk it went to, answers the same message; a thread is 409 IDEMPOTENCY_CONFLICT, the one input kept", async () => {
     const agentId = await agent();
     const me = await person();
     const { service, queued } = world();
     const sent = message();
     const first = await service.post(callerOf(me), agentId, async () => sent);
-    const again = await service.post(callerOf(me), agentId, async () => sent);
-    expect(again).toEqual(first);
+    for (const topic_id of [null, first.topic_id]) {
+      expect(
+        await service.post(callerOf(me), agentId, async () => ({
+          ...sent,
+          topic_id,
+        })),
+      ).toEqual(first);
+    }
+    const thread = await olderThread(agentId, me);
     expect(
       await refusal(
         service.post(callerOf(me), agentId, async () => ({
           ...sent,
-          topic_id: first.topic_id,
+          topic_id: thread,
         })),
       ),
     ).toEqual({
@@ -495,7 +522,6 @@ describe("writing to an agent in the person's own DM", () => {
       inputs: 1,
       turns: 1,
     });
-    expect(await count("conversation_topics", agentId)).toBe(1);
     expect(queued).toHaveLength(1);
   });
 

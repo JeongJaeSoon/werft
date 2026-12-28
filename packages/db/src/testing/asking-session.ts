@@ -138,6 +138,15 @@ export async function askingSession(
     agentReleaseId: world.releaseId,
     repository: "none",
   });
+  return { sessionId, ...(await asks(db, sessionId, request)) };
+}
+
+/** The session's next turn, taken by a worker, waits on `request`. */
+export async function asks(
+  db: Database,
+  sessionId: string,
+  request: RegisterPendingRequest["request"],
+) {
   const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
     authorization: createAuthorizationPolicy(),
     pending: createPostgresWorkerPendingStore(db),
@@ -153,7 +162,7 @@ export async function askingSession(
     input_hash: "a".repeat(64),
     request,
   });
-  return { sessionId, requestId, attemptId: worker.scope.attempt_id };
+  return { requestId, attemptId: worker.scope.attempt_id };
 }
 
 /** Puts the session in `caller`'s own list, so its refusals name a reason. */

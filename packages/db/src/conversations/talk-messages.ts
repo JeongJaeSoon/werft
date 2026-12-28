@@ -22,7 +22,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
 import { taskTitle } from "./conversation-read-tools.ts";
-import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import { topicHidden, wentToHidden } from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -131,10 +131,13 @@ export async function talkMessages(
           ORDER BY q.input_id, ct.created_at) t
       ), picked AS (
         SELECT said.* FROM said
-        WHERE NOT EXISTS (
-            SELECT 1 FROM conversation_message_threads mt
-            WHERE mt.message_id = said.id
-              AND ${topicIdHidden(sql`mt.topic_id`)})
+        WHERE NOT ${wentToHidden({
+          id: sql`said.id`,
+          workspaceId: sql`said.workspace_id`,
+          teamId: sql`said.team_id`,
+          channelId: sql`said.channel_id`,
+          ts: sql`said.ts`,
+        })}
           AND NOT EXISTS (
             SELECT 1 FROM deleted_sources d
             WHERE d.workspace_id = said.workspace_id

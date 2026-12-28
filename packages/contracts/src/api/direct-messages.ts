@@ -264,7 +264,7 @@ export const dmConversationMessageSchema = dmMessageSchema
   })
   .strict();
 
-const dmHiddenTopicSchema = z
+export const dmHiddenTopicSchema = z
   .object({
     topic_id: conversationTopicIdSchema,
     started_at: timestampSchema,

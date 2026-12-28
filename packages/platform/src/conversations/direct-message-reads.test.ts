@@ -10,6 +10,7 @@ import {
   conversationTopicIdSchema,
   type DmMessage,
   type DmNotStartedReason,
+  type DmTalkItem,
   type Principal,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -28,6 +29,7 @@ import {
   createDirectMessageReads,
 } from "./direct-message-reads.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import type { DmTalkReadStore } from "./ports/dm-talk-read-store.ts";
 import type {
   ThreadPostText,
   ThreadPostTexts,
@@ -101,6 +103,25 @@ const THREAD: SourcePlace = {
 
 const SECOND_TOPIC = conversationTopicIdSchema.parse(randomUUID());
 const SECOND_THREAD: SourcePlace = { ...THREAD, ts: "1765083700.000100" };
+
+const ANSWER: DmTalkItem = {
+  kind: "answer",
+  id: randomUUID(),
+  topic_id: SECOND_TOPIC,
+  session_id: randomUUID(),
+  turn_id: "1",
+  sent_at: new Date(0).toISOString(),
+  status: "completed",
+  text: "what the thread found",
+};
+const NO_TALKS: DmTalkReadStore = {
+  talk: async () => {
+    throw new Error("not expected");
+  },
+  threads: async () => {
+    throw new Error("not expected");
+  },
+};
 
 type SlackAsk = Parameters<ThreadPostTexts["texts"]>[0];
 
@@ -236,6 +257,33 @@ function world(
       return "on";
     },
   };
+  const talks: DmTalkReadStore = {
+    // The same messages, with a thread's answer after the first.
+    async talk(input) {
+      const { places, messages: said } = await store.messages(input);
+      const items = said.map(
+        ({ session_ids: _, ...message }): DmTalkItem => ({
+          ...message,
+          kind: "message",
+          threads: [],
+        }),
+      );
+      items.splice(1, 0, ANSWER);
+      return {
+        items,
+        places,
+        nextCursor: null,
+        topic_id: null,
+        in_slack: null,
+        hidden_topics: [],
+        open: true,
+      };
+    },
+    async threads({ conversationId }) {
+      calls.push(`threads:${conversationId}`);
+      return { items: [], nextCursor: null };
+    },
+  };
   const conversations: ConversationAccess = {
     async placeOf(_workspaceId, id) {
       const dm = dms.find((d) => d.id === id);
@@ -307,6 +355,7 @@ function world(
   const service = createDirectMessageReadService({
     authorization,
     store,
+    talks,
     postTexts: slack.postTexts,
     agents: {
       get: async (workspaceId: string, agentId: string) => {
@@ -405,6 +454,22 @@ describe("who reads a DM through the person's own DM routes", () => {
         own === null ? [] : [`messages:${own.id}`],
       );
     }
+    for (const [who, own] of [
+      ["member", members],
+      ["admin", ownOfAdmin],
+      ["agent_admin", null],
+      ["other", null],
+    ] as const) {
+      calls.length = 0;
+      const talk = await service.readTalk(caller(who), AGENT, query);
+      await service.listThreads(caller(who), AGENT, query);
+      expect(talk.items.map((item) => item.id)).toEqual(
+        own === null ? [] : [...own.messages.map((m) => m.id), ANSWER.id],
+      );
+      expect(calls.filter((call) => /^(messages|threads):/.test(call))).toEqual(
+        own === null ? [] : [`messages:${own.id}`, `threads:${own.id}`],
+      );
+    }
     // No DM answers as an agent that is not there: a cursor changes nothing.
     expect(
       await service.listMessages(caller("other"), AGENT, {
@@ -442,23 +507,24 @@ describe("who reads a DM through the person's own DM routes", () => {
       query,
     );
     const all = await service.listMessages(caller("member"), AGENT, query);
-    for (const read of [topic, all]) {
-      expect(read.messages[0]?.turns.map((turn) => turn.channels_read)).toEqual(
-        [
-          {
-            history: [
-              { id: "C0OPEN", name: "open", days: 7 },
-              { id: "C0CLOSED", name: null, is_private: true, days: 2 },
-            ],
-            search: [
-              { id: "C0CLOSED", name: null, is_private: true },
-              { id: "C0NEVER", name: null },
-            ],
-            found_at: new Date(0).toISOString(),
-          },
-          undefined,
-        ],
-      );
+    const [said] = (await service.readTalk(caller("member"), AGENT, query))
+      .items;
+    if (said?.kind !== "message") throw new Error("no message");
+    for (const message of [topic.messages[0], all.messages[0], said]) {
+      expect(message?.turns.map((turn) => turn.channels_read)).toEqual([
+        {
+          history: [
+            { id: "C0OPEN", name: "open", days: 7 },
+            { id: "C0CLOSED", name: null, is_private: true, days: 2 },
+          ],
+          search: [
+            { id: "C0CLOSED", name: null, is_private: true },
+            { id: "C0NEVER", name: null },
+          ],
+          found_at: new Date(0).toISOString(),
+        },
+        undefined,
+      ]);
     }
   });
 
@@ -565,9 +631,11 @@ describe("who reads a DM through the person's own DM routes", () => {
       expect(
         await refusal(service.readTopic(keyCaller, AGENT, mine.topicId, query)),
       ).toBe("FORBIDDEN");
-      expect(await refusal(service.listMessages(keyCaller, AGENT, query))).toBe(
-        "FORBIDDEN",
-      );
+      for (const read of ["listMessages", "readTalk", "listThreads"] as const) {
+        expect(await refusal(service[read](keyCaller, AGENT, query))).toBe(
+          "FORBIDDEN",
+        );
+      }
     }
     expect(calls).toEqual([]);
     expect(
@@ -575,7 +643,7 @@ describe("who reads a DM through the person's own DM routes", () => {
         entry.decision.outcome,
         entry.decision.reason_code,
       ]),
-    ).toEqual(Array.from({ length: 6 }, () => ["deny", "role"]));
+    ).toEqual(Array.from({ length: 10 }, () => ["deny", "role"]));
   });
 });
 
@@ -594,6 +662,7 @@ describe("a DM read on a decision", () => {
   ) =>
     createDirectMessageReads({
       store,
+      talks: NO_TALKS,
       postTexts,
       agents: { get: async () => null },
       catalog: { connections: {} },
@@ -703,6 +772,7 @@ describe("a web message no turn answered", () => {
         ? { connection: CONNECTION, model: "claude-sonnet-4-5" }
         : state.release;
     const reads = createDirectMessageReads({
+      talks: NO_TALKS,
       postTexts: slackFake().postTexts,
       store: {
         dmConversation: async () => conversationId,
@@ -930,6 +1000,7 @@ describe("whether a new DM message may be sent", () => {
       };
       const reads = createDirectMessageReads({
         store,
+        talks: NO_TALKS,
         postTexts: slackFake().postTexts,
         agents,
         catalog: { connections: {} },
@@ -1057,6 +1128,19 @@ describe("a Slack message's text in a topic's read", () => {
       [THREAD.ts, ["1765083600.000100", "1765083602.000300"]],
       [SECOND_THREAD.ts, ["1765083700.000100"]],
     ]);
+    // As one talk, each stays in its place among the threads' answers.
+    const talk = await service.readTalk(caller("member"), AGENT, query);
+    expect(
+      talk.items.map((item) =>
+        item.kind === "message" ? item.body : item.kind,
+      ),
+    ).toEqual([
+      "text of 1765083600.000100",
+      "answer",
+      "hello",
+      "text of 1765083602.000300",
+      "text of 1765083700.000100",
+    ]);
   });
 
   test("a topic its row does not hold to be a DM's is read from Slack as no DM", async () => {
@@ -1164,6 +1248,7 @@ describe("a Slack message's text in a topic's read", () => {
     const conversationId = conversationIdSchema.parse(randomUUID());
     const topicId = conversationTopicIdSchema.parse(randomUUID());
     const reads = createDirectMessageReads({
+      talks: NO_TALKS,
       postTexts: slack.postTexts,
       store: {
         dmConversation: async () => conversationId,

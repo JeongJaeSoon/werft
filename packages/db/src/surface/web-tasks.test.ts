@@ -1,146 +1,33 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnId, SessionId } from "@werft-ai/contracts";
-import {
-  type Caller,
-  callerFor,
-  EMPTY_SOURCE_SET,
-  routeWebTurn,
-  type SessionService,
-  SessionServiceError,
-  spawnWebTask,
-  storedSourceSet,
-} from "@werft-ai/platform";
-import { userPrincipal } from "@werft-ai/testkit/callers";
+import { EMPTY_SOURCE_SET, storedSourceSet } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
-import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
-import { TEST_MODEL } from "../testing/spec-pins.ts";
+import { dmWork } from "../testing/dm-work.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
-import { createPostgresWebTasks } from "./web-tasks.ts";
 
 let client: PGlite;
 let db: Database;
 let world: Awaited<ReturnType<typeof dmTalkWorld>>;
+let effects: ReturnType<typeof dmWork>["effects"];
+let threadsOf: ReturnType<typeof dmWork>["threadsOf"];
+let createSession: ReturnType<typeof dmWork>["createSession"];
+let saidInThread: ReturnType<typeof dmWork>["saidInThread"];
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await dmTalkWorld(db);
+  ({ effects, threadsOf, createSession, saidInThread } = dmWork(db, world));
 }, 60_000);
 
 afterAll(() => client.close());
 
 type Dm = Awaited<ReturnType<typeof world.person>>;
-
-/** The session a start makes, by the real acceptance. */
-const createSession: SessionService["createSession"] = async (
-  caller,
-  { body, idempotencyKey, ...given },
-) => {
-  const taken = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    principal: caller,
-    callerSubject: caller.subject,
-    idempotencyKey,
-    payloadHash: idempotencyKey,
-    repository: "none",
-    agentReleaseId: world.releaseId,
-    model: TEST_MODEL,
-    message: body.message,
-    channel: "web",
-    limits: { storageLimitBytes: 1e15 },
-    ...given,
-  } as Parameters<
-    ReturnType<typeof createPostgresSessionUnitOfWork>["acceptInputAtomic"]
-  >[0]);
-  if (taken.outcome === "source_deleted") {
-    throw new SessionServiceError("SOURCE_DELETED", "deleted");
-  }
-  if (!("response" in taken)) throw new Error(taken.outcome);
-  return taken.response;
-};
-
-/** A message in a session, by the real acceptance: of a turn, or its own. */
-const appendMessage: SessionService["appendMessage"] = async (
-  caller,
-  sessionId,
-  { body, ...given },
-) => {
-  const taken = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: caller,
-    callerSubject: caller.subject,
-    sessionId,
-    payloadHash: given.idempotencyKey,
-    message: body.message,
-    channel: "web",
-    limits: { storageLimitBytes: 1e15 },
-    ...given,
-  } as Parameters<
-    ReturnType<typeof createPostgresSessionUnitOfWork>["appendInputAtomic"]
-  >[0]);
-  if (!("response" in taken)) throw new Error(taken.outcome);
-  return taken.response;
-};
-
-function effects(dm: Dm, over: { allowed?: boolean } = {}) {
-  const caller: Caller = callerFor(
-    userPrincipal(dm.userId, world.workspaceId, "member") as never,
-    { kind: "web" },
-    crypto.randomUUID(),
-  );
-  const deps: Parameters<typeof spawnWebTask>[0] = {
-    store: createPostgresWebTasks(db, world.secretKey),
-    sessions: { createSession, appendMessage },
-    authorization: {
-      authorize: async () =>
-        ({ outcome: "allow", reason_code: "allowed" }) as never,
-    },
-    requester: async () =>
-      over.allowed === false ? "requester_not_allowed" : caller,
-    repositoriesOf: async () => null,
-    channelReads: {
-      standing: async () => ({
-        open: true,
-        elsewhere: false,
-        channels: [],
-        found: null,
-      }),
-    },
-    talkBefore: createPostgresTopicTurnContexts(db, async () => null)
-      .talkBefore,
-    carriedAuthors: async () => [],
-    logger: { info() {}, warn() {} },
-  };
-  return {
-    caller,
-    spawn: (turnId: ConversationTurnId) => spawnWebTask(deps, turnId),
-    route: (turnId: ConversationTurnId) => routeWebTurn(deps, turnId),
-  };
-}
-
-/** Where each of the DM's messages went, with the thread's work and place. */
-const threadsOf = async (dm: Dm) =>
-  (
-    await client.query<{
-      message_id: string;
-      topic_id: string;
-      session_id: string;
-      slack_thread_ts: string | null;
-      link_thread: string | null;
-    }>(
-      `SELECT mt.message_id, th.id AS topic_id, th.session_id,
-         th.slack_thread_ts, l.thread_id AS link_thread
-       FROM conversation_message_threads mt
-       JOIN conversation_topics th ON th.id = mt.topic_id
-       LEFT JOIN session_links l ON l.session_id = th.session_id
-       WHERE th.conversation_id = $1 ORDER BY mt.placed_at`,
-      [dm.conversationId],
-    )
-  ).rows;
 
 describe("work a web message of the talk asks for", () => {
   test("opens a thread of its own that is the person's alone, with no Slack to be in", async () => {
@@ -329,10 +216,7 @@ describe("what the work of a thread says", () => {
     await effects(dm).spawn(first.turnId);
     const [thread] = await threadsOf(dm);
     if (thread === undefined) throw new Error("no thread");
-    await appendMessage(effects(dm).caller, thread.session_id, {
-      idempotencyKey: crypto.randomUUID(),
-      body: { message: "in the thread", mode: "enqueue" },
-    });
+    await saidInThread(dm, thread.session_id, "in the thread");
     const third = await dm.writeOnWeb("and the logs");
     await dm.askedForWork(third.turnId, thread.session_id);
     await effects(dm).route(third.turnId);
@@ -362,9 +246,9 @@ describe("what the work of a thread says", () => {
         surfaceUserId: null,
         sessionLinkId: links[0]?.id ?? null,
         sessionId: thread.session_id,
-        body: { tells: "answer", text: "done" },
+        body: { text: "done" },
         dedupeKey,
-        sources: EMPTY_SOURCE_SET,
+        sources: { direct: [], inherited: [] },
         sourcesTurn: turn,
       });
       const claims = await world.outbox.claim({ limit: 10, leaseMs: 60_000 });
@@ -395,14 +279,10 @@ describe("work a Slack message of the talk asks for", () => {
     const thread = await tasks().threadOf(task);
     expect(thread).not.toBe(topicId);
 
-    const made = await createSession(
-      callerFor(
-        userPrincipal(dm.userId, world.workspaceId, "member") as never,
-        { kind: "web" },
-        crypto.randomUUID(),
-      ),
-      { idempotencyKey: crypto.randomUUID(), body: { message: "look" } },
-    );
+    const made = await createSession(effects(dm).caller, {
+      idempotencyKey: crypto.randomUUID(),
+      body: { message: "look" },
+    });
     await tasks().settle(
       task,
       { effect: "opened", sessionId: made.session_id as SessionId },

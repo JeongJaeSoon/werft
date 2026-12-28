@@ -6378,6 +6378,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/dm/talk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own DM with the agent as one talk
+         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readDmTalk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/dm/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The threads of the caller's own DM with the agent
+         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and status, null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A thread an admin hid is left out. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listDmThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/dm/messages": {
         parameters: {
             query?: never;
@@ -10334,6 +10378,16 @@ export interface components {
             limit: number;
         };
         ReadDmTopicQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ReadDmTalkQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListDmThreadsQuery: {
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -26797,6 +26851,168 @@ export interface components {
             next_cursor: string | null;
             dm_enabled: boolean;
             rollout_on?: boolean;
+        };
+        ReadDmTalkResponse: {
+            items: ({
+                id: string | null;
+                /** @enum {string} */
+                source: "web" | "slack";
+                /** Format: date-time */
+                sent_at: string;
+                body: string | null;
+                body_state: ("not_loaded" | "loading" | "unavailable" | "deleted") | null;
+                slack: {
+                    ts: string;
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                mirror: ("not_target" | "pending" | "unconfirmed" | "posted") | null;
+                not_started: {
+                    /** @enum {string} */
+                    reason: "agent_deleted" | "agent_archived" | "agent_paused" | "dm_off" | "rollout_not_on" | "no_active_release" | "connection_unavailable" | "too_long" | "can_start";
+                } | null;
+                turns: {
+                    /** Format: uuid */
+                    id: string;
+                    attempt: number | null;
+                    /** @enum {string} */
+                    state: "waiting" | "running" | "ended";
+                    waiting: {
+                        /** Format: date-time */
+                        since: string;
+                        /** @enum {string} */
+                        reason: "queued";
+                    } | null;
+                    /** Format: date-time */
+                    started_at: string;
+                    ended_at: string | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    /** @constant */
+                    budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
+                    refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
+                    answer: string | null;
+                    channels_read?: {
+                        history: {
+                            id: string;
+                            name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
+                            days: number;
+                        }[];
+                        search: {
+                            id: string;
+                            name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
+                        }[];
+                        /** Format: date-time */
+                        found_at?: string;
+                        /** @constant */
+                        in_conversation?: true;
+                    } | null;
+                }[];
+                /** @constant */
+                kind: "message";
+                /** Format: uuid */
+                topic_id: string;
+                threads: {
+                    /** Format: uuid */
+                    topic_id: string;
+                    placed_by: ("agent" | "person") | null;
+                }[];
+            } | {
+                /** @constant */
+                kind: "answer";
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: uuid */
+                session_id: string;
+                turn_id: string;
+                /** Format: date-time */
+                sent_at: string;
+                /** @enum {string} */
+                status: "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
+                text: string | null;
+            } | {
+                /** @constant */
+                kind: "request";
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: uuid */
+                session_id: string;
+                turn_id: string;
+                /** Format: date-time */
+                sent_at: string;
+                request_id: string;
+                /** @enum {string} */
+                asks: "permission" | "question";
+                open: boolean;
+            })[];
+            next_cursor: string | null;
+            topic_id: string | null;
+            in_slack: {
+                /** Format: uri */
+                url: string;
+            } | null;
+            hidden_topics: {
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                hidden_at: string;
+                requested_at: string | null;
+                deletion: ("deleting" | "deleted") | null;
+                in_slack: boolean;
+            }[];
+            open: boolean;
+            dm_enabled: boolean;
+            rollout_on: boolean;
+        };
+        ListDmThreadsResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                last_activity_at: string;
+                first_message: {
+                    /** @enum {string} */
+                    source: "web" | "slack";
+                    preview: string | null;
+                    body_state: ("not_loaded" | "loading" | "unavailable" | "deleted") | null;
+                } | null;
+                open: boolean;
+                slack_thread: {
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                /** @enum {string} */
+                group: "waiting" | "working" | "resting";
+                session: {
+                    /** Format: uuid */
+                    id: string;
+                    title: string | null;
+                    /** @enum {string} */
+                    status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                } | null;
+                from_talk: {
+                    turn_id: string;
+                    /** Format: uuid */
+                    message_id: string;
+                    moved: boolean;
+                }[];
+            }[];
+            next_cursor: string | null;
         };
         PostDmMessageRequest: {
             topic_id: string | null;
@@ -73458,6 +73674,292 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ReadDmTopicResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readDmTalk: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's own DM, oldest first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "message",
+                     *           "id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "topic_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *           "threads": [
+                     *             {
+                     *               "topic_id": "019a0000-0000-7000-8000-0000000000d2",
+                     *               "placed_by": "agent"
+                     *             }
+                     *           ],
+                     *           "source": "web",
+                     *           "sent_at": "2026-12-07T05:02:00.000Z",
+                     *           "body": "Compare the staging and production settings.",
+                     *           "body_state": null,
+                     *           "slack": null,
+                     *           "mirror": "not_target",
+                     *           "not_started": null,
+                     *           "turns": []
+                     *         },
+                     *         {
+                     *           "kind": "answer",
+                     *           "id": "019a0000-0000-4000-8000-0000000000a1",
+                     *           "topic_id": "019a0000-0000-7000-8000-0000000000d2",
+                     *           "session_id": "019a0000-0000-7000-8000-0000000000f1",
+                     *           "turn_id": "1",
+                     *           "sent_at": "2026-12-07T05:09:00.000Z",
+                     *           "status": "completed",
+                     *           "text": "Two settings differ: …"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "topic_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *       "in_slack": null,
+                     *       "hidden_topics": [],
+                     *       "open": false,
+                     *       "dm_enabled": true,
+                     *       "rollout_on": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReadDmTalkResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listDmThreads: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's own DM's threads. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-0000000000d2",
+                     *           "started_at": "2026-12-07T05:02:00.000Z",
+                     *           "last_activity_at": "2026-12-07T05:09:00.000Z",
+                     *           "first_message": {
+                     *             "source": "web",
+                     *             "preview": "Compare the staging and production settings.",
+                     *             "body_state": null
+                     *           },
+                     *           "open": false,
+                     *           "slack_thread": null,
+                     *           "group": "resting",
+                     *           "session": {
+                     *             "id": "019a0000-0000-7000-8000-0000000000f1",
+                     *             "title": "Staging and production settings",
+                     *             "status": "idle"
+                     *           },
+                     *           "from_talk": [
+                     *             {
+                     *               "turn_id": "1",
+                     *               "message_id": "019a0000-0000-7000-8000-0000000000e1",
+                     *               "moved": false
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListDmThreadsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

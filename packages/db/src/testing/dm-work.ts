@@ -1,0 +1,151 @@
+// Test fixtures only: the work a DM's web messages ask for, opened and gone on
+// with by the real start and acceptance.
+import {
+  type ConversationInputId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import {
+  type Caller,
+  callerFor,
+  routeWebTurn,
+  type SessionService,
+  SessionServiceError,
+  spawnWebTask,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
+import { createPostgresSessionUnitOfWork } from "../index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { createPostgresWebTasks } from "../surface/web-tasks.ts";
+import type { dmTalkWorld } from "./dm-talk.ts";
+import { TEST_MODEL } from "./spec-pins.ts";
+
+type World = Awaited<ReturnType<typeof dmTalkWorld>>;
+type Dm = Awaited<ReturnType<World["person"]>>;
+
+export function dmWork(db: Database, world: World) {
+  /** The session a start makes, by the real acceptance. */
+  const createSession: SessionService["createSession"] = async (
+    caller,
+    { body, idempotencyKey, ...given },
+  ) => {
+    const taken = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      principal: caller,
+      callerSubject: caller.subject,
+      idempotencyKey,
+      payloadHash: idempotencyKey,
+      repository: "none",
+      agentReleaseId: world.releaseId,
+      model: TEST_MODEL,
+      message: body.message,
+      channel: "web",
+      limits: { storageLimitBytes: 1e15 },
+      ...given,
+    } as Parameters<
+      ReturnType<typeof createPostgresSessionUnitOfWork>["acceptInputAtomic"]
+    >[0]);
+    if (taken.outcome === "source_deleted") {
+      throw new SessionServiceError("SOURCE_DELETED", "deleted");
+    }
+    if (!("response" in taken)) throw new Error(taken.outcome);
+    return taken.response;
+  };
+
+  /** A message in a session, by the real acceptance: of a turn, or its own. */
+  const appendMessage: SessionService["appendMessage"] = async (
+    caller,
+    sessionId,
+    { body, ...given },
+  ) => {
+    const taken = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      principal: caller,
+      callerSubject: caller.subject,
+      sessionId,
+      payloadHash: given.idempotencyKey,
+      message: body.message,
+      channel: "web",
+      limits: { storageLimitBytes: 1e15 },
+      ...given,
+    } as unknown as Parameters<
+      ReturnType<typeof createPostgresSessionUnitOfWork>["appendInputAtomic"]
+    >[0]);
+    if (!("response" in taken)) throw new Error(taken.outcome);
+    return taken.response;
+  };
+
+  function effects(dm: Dm, over: { allowed?: boolean } = {}) {
+    const caller: Caller = callerFor(
+      {
+        kind: "user",
+        id: dm.userId,
+        workspace_id: world.workspaceId,
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+    const deps: Parameters<typeof spawnWebTask>[0] = {
+      store: createPostgresWebTasks(db, world.secretKey),
+      sessions: { createSession, appendMessage },
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "allowed" }) as never,
+      },
+      requester: async () =>
+        over.allowed === false ? "requester_not_allowed" : caller,
+      repositoriesOf: async () => null,
+      channelReads: {
+        standing: async () => ({
+          open: true,
+          elsewhere: false,
+          channels: [],
+          found: null,
+        }),
+      },
+      talkBefore: createPostgresTopicTurnContexts(db, async () => null)
+        .talkBefore,
+      carriedAuthors: async () => [],
+      logger: { info() {}, warn() {} },
+    };
+    return {
+      caller,
+      spawn: (turnId: ConversationTurnId) => spawnWebTask(deps, turnId),
+      route: (turnId: ConversationTurnId) => routeWebTurn(deps, turnId),
+    };
+  }
+
+  return {
+    createSession,
+    effects,
+
+    /** A message written inside the thread's work itself. */
+    saidInThread: (dm: Dm, sessionId: string, message: string) =>
+      appendMessage(effects(dm).caller, sessionId, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { message, mode: "enqueue" },
+      }),
+
+    /** Where each of the DM's messages went, with the thread's work and place. */
+    threadsOf: async (dm: Dm) =>
+      rowsOf<{
+        message_id: ConversationInputId;
+        topic_id: ConversationTopicId;
+        session_id: string;
+        slack_thread_ts: string | null;
+        link_thread: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT mt.message_id, th.id AS topic_id, th.session_id,
+            th.slack_thread_ts, l.thread_id AS link_thread
+          FROM conversation_message_threads mt
+          JOIN conversation_topics th ON th.id = mt.topic_id
+          LEFT JOIN session_links l ON l.session_id = th.session_id
+          WHERE th.conversation_id = ${dm.conversationId}::uuid
+          ORDER BY mt.placed_at`),
+      ),
+  };
+}

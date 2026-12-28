@@ -571,8 +571,9 @@ export const conversationRuntimeTurnSchema = z
     /**
      * The tools the engine hands work to other agents with, whole: a runtime
      * gives them to it as they are and sends each call on as it came. Of a
-     * person's call, and of a turn such an agent's answer woke. Only in a turn
-     * handed to a runtime that said it takes the field (`takes`).
+     * person's call, and of a turn such an agent's answer woke. The tool that
+     * reads a DM's own record comes the same way. Only in a turn handed to a
+     * runtime that said it takes the field (`takes`).
      */
     handoff_tools: z
       .array(conversationHandoffToolSchema)

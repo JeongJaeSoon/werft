@@ -43,6 +43,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": "404",
   "GET /v1/agents/{id}/departed-requester-sessions": "404",
   "GET /v1/agents/{id}/dm/messages": "itself",
+  "GET /v1/agents/{id}/dm/talk": "itself",
+  "GET /v1/agents/{id}/dm/threads": "itself",
   "GET /v1/agents/{id}/dm/topics": "itself",
   "GET /v1/agents/{id}/dm/topics/{topic_id}": "itself",
   "GET /v1/agents/{id}/egress-accesses": "404",

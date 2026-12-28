@@ -220,6 +220,7 @@ export * from "./conversations/web-tasks.ts";
 export * from "./conversations/direct-message-reads.ts";
 export * from "./conversations/direct-message-writes.ts";
 export * from "./conversations/ports/direct-message-read-store.ts";
+export * from "./conversations/ports/dm-talk-read-store.ts";
 export * from "./conversations/ports/thread-post-texts.ts";
 export * from "./conversations/thread-post-texts.ts";
 export * from "./conversations/task-proposal-rules.ts";

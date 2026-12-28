@@ -34,6 +34,7 @@ import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
+import { createPostgresDmTalkReadStore } from "./dm-talk-reads.ts";
 
 let client: PGlite;
 let db: Database;
@@ -1406,6 +1407,7 @@ describe("the DM read service on these rows", () => {
           return base.topic(input);
         },
       },
+      talks: createPostgresDmTalkReadStore(db),
       postTexts: {
         texts: async () => {
           read.push("slack");

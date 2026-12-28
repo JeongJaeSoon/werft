@@ -1,0 +1,407 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  listDmThreadsResponseSchema,
+  readDmTalkResponseSchema,
+} from "@werft-ai/contracts";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createDirectMessageReadService,
+  InvalidCursorError,
+} from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { asks, QUESTION } from "../testing/asking-session.ts";
+import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { dmWork } from "../testing/dm-work.ts";
+import { idOf, person } from "../testing/people.ts";
+import { createPostgresConversationAccess } from "./conversation-access.ts";
+import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
+import { createPostgresDmTalkReadStore } from "./dm-talk-reads.ts";
+
+let client: PGlite;
+let db: Database;
+let world: Awaited<ReturnType<typeof dmTalkWorld>>;
+let work: ReturnType<typeof dmWork>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await dmTalkWorld(db);
+  work = dmWork(db, world);
+}, 60_000);
+
+afterAll(() => client.close());
+
+type Dm = Awaited<ReturnType<typeof world.person>>;
+
+const service = () =>
+  createDirectMessageReadService({
+    authorization: createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({ status: "ok", principal: s.principal }),
+      },
+      agents: {
+        agentOf: async () => null,
+        isAdmin: async () => false,
+        isInside: async () => false,
+        usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
+      },
+      conversations: createPostgresConversationAccess(db, {
+        members: { subject: async () => null },
+        channelMembers: { isMember: async () => false },
+      }),
+    }),
+    store: createPostgresDirectMessageReadStore(db),
+    talks: createPostgresDmTalkReadStore(db),
+    // Slack's own words, named by the thread they are read in.
+    postTexts: {
+      texts: async ({ thread, posts }) =>
+        new Map(
+          posts.map(({ ts }) => [ts, { state: "read", text: thread.ts }]),
+        ),
+    },
+    agents: { get: async () => null },
+    catalog: { connections: {} },
+    runtimeKinds: [],
+    channelNames: async () => new Set(),
+  });
+const callerOf = (dm: Dm) =>
+  callerFor(
+    userPrincipal(dm.userId, world.workspaceId, "member"),
+    { kind: "web" },
+    "r",
+  );
+const talkOf = async (
+  dm: Dm,
+  query: { limit?: number; cursor?: string } = {},
+) =>
+  readDmTalkResponseSchema.parse(
+    await service().readTalk(callerOf(dm), world.agentId, {
+      limit: 50,
+      ...query,
+    }),
+  );
+const threadsOf = async (
+  dm: Dm,
+  query: { limit?: number; cursor?: string } = {},
+) =>
+  listDmThreadsResponseSchema.parse(
+    await service().listThreads(callerOf(dm), world.agentId, {
+      limit: 50,
+      ...query,
+    }),
+  );
+
+/** A web message whose work a thread of its own does. */
+async function askedFor(dm: Dm, text: string) {
+  const { receipt, turnId } = await dm.writeOnWeb(text);
+  await dm.askedForWork(turnId);
+  await work.effects(dm).spawn(turnId);
+  const thread = (await work.threadsOf(dm)).find(
+    (each) => each.message_id === receipt.inputId,
+  );
+  if (thread === undefined) throw new Error("no thread");
+  return {
+    messageId: receipt.inputId,
+    topicId: thread.topic_id,
+    sessionId: thread.session_id,
+  };
+}
+
+async function ended(
+  sessionId: string,
+  turn: number,
+  result: string | null,
+  status = "completed",
+) {
+  await client.query(
+    `UPDATE turns SET status = $3, ended_at = now(), result_json = $4::jsonb
+     WHERE session_id = $1 AND sequence = $2`,
+    [
+      sessionId,
+      turn,
+      status,
+      JSON.stringify(result === null ? {} : { result }),
+    ],
+  );
+  await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
+    sessionId,
+  ]);
+}
+
+const linesOf = (read: Awaited<ReturnType<typeof talkOf>>) =>
+  read.items.map((item) =>
+    item.kind === "message"
+      ? item.body
+      : item.kind === "answer"
+        ? `> ${item.text}`
+        : `? ${item.asks}`,
+  );
+
+describe("a DM read as one talk", () => {
+  test("is empty before its first message, and nothing is made", async () => {
+    const dm = await world.person({ linked: false });
+    expect(await talkOf(dm)).toMatchObject({
+      items: [],
+      topic_id: null,
+      in_slack: null,
+    });
+    expect((await threadsOf(dm)).items).toEqual([]);
+  });
+
+  test("has the messages of the talk with the threads they went to, and an older conversation as the message it began with", async () => {
+    const dm = await world.person();
+    const thread = world.nextTs();
+    const older = await dm.writeInSlack("before", thread);
+    await dm.writeInSlack("more of it", thread);
+    const chat = await dm.writeOnWeb("hello");
+    await dm.decided(chat.turnId, "hi");
+    const asked = await askedFor(dm, "look into it");
+    const inSlack = await dm.writeInSlack("from Slack");
+    const under = await dm.writeInSlack("a reply under it", inSlack.ts);
+
+    const read = await talkOf(dm);
+    expect(
+      read.items.map((item) =>
+        item.kind === "message"
+          ? [item.id, item.topic_id, item.threads]
+          : item.kind,
+      ),
+    ).toEqual([
+      [
+        older.messageId,
+        older.topicId,
+        [{ topic_id: older.topicId, placed_by: null }],
+      ],
+      [chat.receipt.inputId, chat.receipt.topicId, []],
+      [
+        asked.messageId,
+        chat.receipt.topicId,
+        [{ topic_id: asked.topicId, placed_by: "agent" }],
+      ],
+      [
+        inSlack.messageId,
+        chat.receipt.topicId,
+        [{ topic_id: under.topicId, placed_by: null }],
+      ],
+    ]);
+    expect(read.topic_id).toBe(chat.receipt.topicId);
+    expect(read.in_slack?.url).toEndWith(dm.channelId);
+    // Slack's text of the talk is read in the DM itself, not in a thread.
+    expect(linesOf(read)[3]).not.toBe(inSlack.ts);
+  });
+
+  test("tells what a thread's work answered the talk with, and nothing of what was asked in the thread", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    await ended(asked.sessionId, 1, "Found two.");
+    await work.saidInThread(dm, asked.sessionId, "and the third?");
+    await ended(asked.sessionId, 2, "Only in the thread.");
+    // It failed, and what ran in its place is the answer.
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, asked_sequence, ended_at, result_json)
+       VALUES ($1, 3, 'go on', 'failed', 1, now(), '{}'),
+         ($1, 4, 'go on', 'completed', 1, now(), '{"result":"Found three."}')`,
+      [asked.sessionId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual([
+      "look into it",
+      "> Found two.",
+      "> Found three.",
+    ]);
+  });
+
+  test("tells what a thread's work asks the person, open while it waits", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    const { requestId } = await asks(db, asked.sessionId, QUESTION);
+    const open = (await talkOf(dm)).items[1];
+    expect(open).toMatchObject({
+      kind: "request",
+      request_id: requestId,
+      session_id: asked.sessionId,
+      asks: "question",
+      open: true,
+    });
+    await client.query(
+      "UPDATE pending_requests SET expires_at = now() WHERE request_id = $1",
+      [requestId],
+    );
+    expect((await talkOf(dm)).items[1]).toMatchObject({ open: false });
+  });
+
+  test("pages back through messages and answers with none lost or twice", async () => {
+    const dm = await world.person({ linked: false });
+    for (const text of ["one", "two"]) {
+      const { sessionId } = await askedFor(dm, text);
+      await ended(sessionId, 1, `${text} done`);
+    }
+    const whole = linesOf(await talkOf(dm));
+    expect(whole).toHaveLength(4);
+    const paged: typeof whole = [];
+    let cursor: string | undefined;
+    do {
+      const page = await talkOf(dm, { limit: 1, ...(cursor && { cursor }) });
+      paged.unshift(...linesOf(page));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(paged).toEqual(whole);
+    await expect(talkOf(dm, { cursor: "forged" })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+});
+
+describe("a DM's threads", () => {
+  test("stand as waiting, working and resting, the latest first, across pages", async () => {
+    const dm = await world.person({ linked: false });
+    const rested = await askedFor(dm, "rested");
+    const waits = await askedFor(dm, "waits");
+    const works = await askedFor(dm, "works");
+    const later = await askedFor(dm, "rested later");
+    await asks(db, waits.sessionId, QUESTION);
+    await ended(rested.sessionId, 1, "done");
+    await client.query(
+      "UPDATE sessions SET updated_at = now() - interval '1 day' WHERE id = $1",
+      [rested.sessionId],
+    );
+    await client.query(
+      "UPDATE conversation_topics SET created_at = now() - interval '2 days' WHERE id = $1",
+      [rested.topicId],
+    );
+    await ended(later.sessionId, 1, "done");
+
+    const { items } = await threadsOf(dm);
+    expect(
+      items.map(({ id, group, session, first_message }) => [
+        id,
+        group,
+        session?.status,
+        first_message?.preview,
+      ]),
+    ).toEqual([
+      [waits.topicId, "waiting", "needs_input", "waits"],
+      [works.topicId, "working", "queued", "works"],
+      [later.topicId, "resting", "idle", "rested later"],
+      [rested.topicId, "resting", "idle", "rested"],
+    ]);
+    expect(items[0]?.from_talk).toEqual([
+      { turn_id: "1", message_id: waits.messageId, moved: false },
+    ]);
+
+    const paged: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await threadsOf(dm, { limit: 1, ...(cursor && { cursor }) });
+      paged.push(...page.items.map(({ id }) => id));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(paged).toEqual(items.map(({ id }) => id));
+    await expect(threadsOf(dm, { cursor: "forged" })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+});
+
+describe("[보안] a DM's talk and threads", () => {
+  test("are its person's alone", async () => {
+    const mine = await world.person({ linked: false });
+    const other = await world.person({ linked: false });
+    const asked = await askedFor(other, "my own secret plan");
+    await ended(asked.sessionId, 1, "kept to us");
+    await askedFor(mine, "mine");
+    expect(linesOf(await talkOf(mine))).toEqual(["mine"]);
+    expect(
+      (await threadsOf(mine)).items.map((item) => item.first_message?.preview),
+    ).toEqual(["mine"]);
+  });
+
+  test("tell nothing of work their person may not see", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "look into it");
+    await ended(asked.sessionId, 1, "Found two.");
+    await client.query("UPDATE sessions SET title = 'two' WHERE id = $1", [
+      asked.sessionId,
+    ]);
+    const someone = await world.person({ linked: false });
+    // The work is another person's now.
+    await client.query(
+      `UPDATE sessions SET created_by_user_id = $2, parent_conversation_id = $3
+       WHERE id = $1`,
+      [asked.sessionId, someone.userId, someone.conversationId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual(["look into it"]);
+    expect((await threadsOf(dm)).items).toMatchObject([
+      { id: asked.topicId, group: "resting", session: null, from_talk: [] },
+    ]);
+  });
+
+  test("tell nothing of a thread an admin hid, nor the message that went there", async () => {
+    const dm = await world.person({ linked: false });
+    const kept = await dm.writeOnWeb("hello");
+    await dm.decided(kept.turnId, "hi");
+    const asked = await askedFor(dm, "look into the leak");
+    await ended(asked.sessionId, 1, "The leak is there.");
+    const owner = await person(db, world.workspaceId, "admin");
+    await client.query(
+      "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
+      [world.workspaceId, idOf(owner)],
+    );
+    const hidden = await createPostgresConversationHiding(db, "disabled").hide({
+      workspaceId: world.workspaceId,
+      userId: idOf(owner),
+      viewer: {
+        userId: idOf(owner),
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [world.agentId],
+        privateChannels: [],
+      },
+      all: true,
+      principal: owner,
+      receiptId: randomUUID(),
+      ref: { by: "id", id: asked.topicId },
+      reason: "sensitive",
+      keep: [],
+    });
+    expect(hidden.outcome).toBe("hidden");
+    const read = await talkOf(dm);
+    expect(linesOf(read)).toEqual(["hello"]);
+    expect(read.hidden_topics.map((each) => each.topic_id)).toEqual([
+      asked.topicId,
+    ]);
+    expect((await threadsOf(dm)).items).toEqual([]);
+    const messages = await service().listMessages(callerOf(dm), world.agentId, {
+      limit: 50,
+    });
+    expect(messages.messages.map((message) => message.body)).toEqual(["hello"]);
+  });
+
+  test("keep back the answer to a message deleted in Slack", async () => {
+    const dm = await world.person();
+    await dm.writeInSlack("so the DM is known");
+    const { receipt, turnId } = await dm.writeOnWeb("look into it");
+    const { ts } = await dm.mirrored(receipt.inputId);
+    await dm.askedForWork(turnId);
+    await work.effects(dm).spawn(turnId);
+    const [thread] = await work.threadsOf(dm);
+    await ended(thread?.session_id ?? "", 1, "Found two.");
+    expect(linesOf(await talkOf(dm)).at(-1)).toBe("> Found two.");
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts,
+      at: new Date(),
+    });
+    expect(linesOf(await talkOf(dm)).at(-1)).toBe("> null");
+  });
+});
