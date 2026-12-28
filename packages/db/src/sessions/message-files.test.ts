@@ -121,6 +121,13 @@ describe("a message to a session", () => {
       });
     }
     expect(await turnsOf(sessionId)).toEqual(before);
+    // Nor is one's name told, but their own sent file's to a message sent twice.
+    const names = (id: string) =>
+      files().namesOf({ workspaceId: me.ownerId, userId: idOf(me) }, [id]);
+    expect(await names(sent)).toEqual(["sent.csv"]);
+    for (const other of [elsewhere, theirs]) {
+      expect(await names(other)).toBeNull();
+    }
     expect((await send(sessionId, "read", [mine])).outcome).toBe("accepted");
   });
 
