@@ -162,7 +162,7 @@ describe("ConversationTools", () => {
     // folds into a proposal's goal before the contract reads it.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
-      propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
+      propose_task: ["repository", "evidence", "grounds", "plan"],
       propose_routine: ["time_zone", "run_token_max", "sources"],
     };
     for (const field of PROPOSAL_FOLDED_FIELDS) {
@@ -187,11 +187,12 @@ describe("ConversationTools", () => {
       expect(Object.keys(schema.properties).sort()).toEqual(
         [...schema.required, ...(OPTIONAL[tool] ?? [])].sort(),
       );
+      // A proposal's title is asked for too, and folded like the rest.
+      const taken = schema.required.filter(
+        (field) => tool !== "propose_task" || field !== "title",
+      );
       const input = Object.fromEntries(
-        schema.required.map((field) => [
-          field,
-          samples[field as keyof typeof samples],
-        ]),
+        taken.map((field) => [field, samples[field as keyof typeof samples]]),
       );
       expect(conversationDecisionSchema.parse({ tool, ...input })).toEqual({
         tool,
@@ -199,7 +200,7 @@ describe("ConversationTools", () => {
       } as never);
       // One field short is not the contract's, but the two a runtime from
       // before them leaves out.
-      for (const field of schema.required) {
+      for (const field of taken) {
         const { [field]: _, ...short } = input;
         expect(
           conversationDecisionSchema.safeParse({ tool, ...short }).success,
@@ -521,7 +522,33 @@ describe("a proposal's grounds and plan", () => {
     ]);
   });
 
-  test("past what a task is given, nothing is sent and the model is told to shorten grounds and plan", async () => {
+  test("its title is the goal's first line, read or not", async () => {
+    const titled = { ...prepared, title: " Nightly build\n failure " };
+    for (const [read, goal] of [
+      [true, `Nightly build failure\n\n${handed}`],
+      [false, `Nightly build failure\n\n${proposal.goal}`],
+    ] as const) {
+      const { t, decisions } = tools(() =>
+        read ? { outcome: "read", text: "{}" } : unread(),
+      );
+      t.hold("key-1", turn);
+      await callOf(t, "key-1", "read_thread");
+      await callOf(t, "key-1", "propose_task", titled);
+      expect(decisions).toEqual([
+        {
+          turn,
+          decision: {
+            tool: "propose_task",
+            ...proposal,
+            goal,
+            evidence: prepared.evidence,
+          },
+        },
+      ]);
+    }
+  });
+
+  test("past what a task is given, nothing is sent and the model is told what to shorten", async () => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
     t.hold("key-1", turn);
     await callOf(t, "key-1", "read_thread");
@@ -531,7 +558,7 @@ describe("a proposal's grounds and plan", () => {
       plan: long,
     });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("Shorten grounds and plan");
+    expect(refused.text).toContain("title, goal, grounds and plan come to");
     expect(refused.text).not.toContain(long);
     expect(decisions).toEqual([]);
     // Shortened, it goes in the same turn.
