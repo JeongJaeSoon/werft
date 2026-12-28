@@ -26,6 +26,18 @@ import {
   messageOf,
   withinHandshakeWait,
 } from "@werft-ai/runtime-core";
+import {
+  callThatAsks,
+  fetchReadingRefusals,
+  type McpAskHost,
+  wantsToAsk,
+} from "./mcp-ask.ts";
+import {
+  type FilesPlace,
+  fillFileArguments,
+  saveResultFiles,
+  withFileHints,
+} from "./mcp-files.ts";
 
 const CALL_TIMEOUT_MS = 30 * 60_000;
 const MAX_LIST_PAGES = 50;
@@ -86,6 +98,25 @@ export function relayedToolDescriptions(
   return descriptions;
 }
 
+const askHosts = new WeakMap<McpServer, McpAskHost>();
+
+/** Has the relays among `servers` put what their servers ask to `host`. */
+export function askThrough(
+  servers: Record<string, unknown> | undefined,
+  host: McpAskHost,
+): void {
+  for (const server of Object.values(servers ?? {})) {
+    const instance = (server as { instance?: unknown } | null)?.instance;
+    if (instance instanceof McpServer) askHosts.set(instance, host);
+  }
+}
+
+/** The engine's id of the tool call, as it names it to a server. */
+function toolUseIdOf(meta: Record<string, unknown> | undefined) {
+  const id = meta?.["claudecode/toolUseId"];
+  return typeof id === "string" ? id : undefined;
+}
+
 export type RemoteMcpServer = {
   /** The registry name: the engine names its tools `mcp__<name>__<tool>`. */
   name: string;
@@ -104,6 +135,11 @@ export type RemoteMcpServer = {
   platform?: boolean;
   /** How long the engine's handshake waits for a platform server's own. */
   handshakeWaitMs?: number;
+  /**
+   * Where the session's files are: a call may name one as an argument, and
+   * the files of an answer are saved there. Not for a platform server.
+   */
+  files?: FilesPlace;
 };
 
 /**
@@ -131,6 +167,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       const client = new Client({ name: "werft-worker", version: "1" });
       // The SDK's own transport, typed without exactOptionalPropertyTypes.
       const transport = new StreamableHTTPClientTransport(new URL(server.url), {
+        fetch: fetchReadingRefusals,
         requestInit: { headers: { authorization: `Bearer ${server.token}` } },
       }) as Transport;
       // A transport closed when a wait ran out serves nothing more.
@@ -149,6 +186,10 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     return opening;
   };
   const platform = server.platform === true;
+  const files = platform ? undefined : server.files;
+  const listed = new Map<string, Tool>();
+  // Set by the server's first refusal of a client that cannot be asked.
+  let asks = false;
   // The run lets the engine's resource tools run unasked; they reach only
   // the built-in `werft` server's resources because no other relay has any.
   const resources = builtinWerft(server);
@@ -178,14 +219,14 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     const tools: Tool[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
-      const listed = await withinRelayWait(
+      const answer = await withinRelayWait(
         transport,
         (options) =>
           client.listTools(cursor === undefined ? {} : { cursor }, options),
         extra.signal,
       );
-      tools.push(...listed.tools.filter((tool) => pinned.has(tool.name)));
-      cursor = listed.nextCursor;
+      tools.push(...answer.tools.filter((tool) => pinned.has(tool.name)));
+      cursor = answer.nextCursor;
       if (cursor === undefined) break;
     }
     listedDescriptions.set(
@@ -198,19 +239,65 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         ),
       ),
     );
-    return { tools };
+    if (files === undefined) return { tools };
+    for (const tool of tools) listed.set(tool.name, tool);
+    return { tools: tools.map(withFileHints) };
   });
   relay.server.setRequestHandler(
     CallToolRequestSchema,
     async (request, extra): Promise<CallToolResult> => {
-      const { name } = request.params;
+      const { name, arguments: input = {} } = request.params;
       if (!pinned.has(name)) return failed(`Tool ${name} is not allowed`);
       try {
-        const { client } = await connected();
-        return (await client.callTool(request.params, undefined, {
-          signal: extra.signal,
-          timeout: CALL_TIMEOUT_MS,
-        })) as CallToolResult;
+        const { args, contents } =
+          files === undefined
+            ? { args: input, contents: [] }
+            : await fillFileArguments(listed.get(name), input, files);
+        const host = platform ? undefined : askHosts.get(relay);
+        const asking = (to: McpAskHost) =>
+          callThatAsks(
+            server,
+            {
+              toolUseId: toolUseIdOf(request.params._meta),
+              engineTool: `${prefix}${name}`,
+              input,
+              name,
+              args,
+              contents,
+            },
+            to,
+            {
+              call: extra.signal,
+              exchange: () =>
+                AbortSignal.any([
+                  extra.signal,
+                  AbortSignal.timeout(CALL_TIMEOUT_MS),
+                ]),
+            },
+          );
+        const plain = async () => {
+          const { client } = await connected();
+          return (await client.callTool(
+            { ...request.params, arguments: args },
+            undefined,
+            { signal: extra.signal, timeout: CALL_TIMEOUT_MS },
+          )) as CallToolResult;
+        };
+        let result: CallToolResult;
+        if (host !== undefined && asks) {
+          result = await asking(host);
+        } else {
+          try {
+            result = await plain();
+          } catch (error) {
+            if (host === undefined || !wantsToAsk(error)) throw error;
+            asks = true;
+            result = await asking(host);
+          }
+        }
+        return files === undefined
+          ? result
+          : await saveResultFiles(result, name, files);
       } catch (error) {
         return failed(messageOf(error));
       }

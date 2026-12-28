@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AttachedEnvironmentRequest,
+  type McpConfirmRequest,
   type PermissionGrant,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
@@ -201,6 +202,7 @@ function call(
   sent: AgentInput,
   id: string,
   rememberOffer?: { toolName: string; ruleContent?: string }[],
+  confirm?: McpConfirmRequest,
 ): void {
   const input = { command: `run ${id}` };
   run.push(
@@ -222,6 +224,7 @@ function call(
         kind: "permission",
         display: input,
         ...(rememberOffer === undefined ? {} : { rememberOffer }),
+        ...(confirm === undefined ? {} : { confirm }),
       },
     },
   );
@@ -1595,6 +1598,33 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       ]);
       expect(run.answers).not.toContainEqual(
         expect.objectContaining({ localId: "local-c1", kind: "selected" }),
+      );
+    });
+
+    test("a grant does not answer what an MCP server asks about the same call", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1", undefined, {
+          server: "drive",
+          message: "Allow this action?",
+          options: [{ value: "ALLOW_ONCE", label: "Allow once" }],
+          key: "k",
+          field: "f",
+          state_sha256: null,
+          contents: [],
+        });
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.registrations).toHaveLength(1);
+      expect(gateway.registrations[0]).not.toHaveProperty("checkpoint");
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
       );
     });
 

@@ -137,6 +137,24 @@ function scriptedDriver() {
       if (hooks === undefined) throw new Error("not started");
       hooks.unpromptedAnswerBegan?.();
     },
+    askForServer(input: Record<string, unknown>, message = "Allow this?") {
+      if (hooks?.onMcpAsk === undefined) throw new Error("not started");
+      return hooks.onMcpAsk({
+        toolUseId: "toolu_1",
+        tool: "mcp__drive__create_file",
+        input,
+        confirm: {
+          server: "drive",
+          message,
+          options: [{ value: "ALLOW_ONCE", label: "Allow once" }],
+          key: "k",
+          field: "f",
+          state_sha256: null,
+          contents: [],
+        },
+        signal: new AbortController().signal,
+      });
+    },
     ask(
       toolUseId: string,
       signal = new AbortController().signal,
@@ -295,6 +313,87 @@ describe("claudeContractRun", () => {
     expect(await decision).toEqual({
       behavior: "deny",
       message: "This worker is shutting down",
+    });
+  });
+
+  describe("a question an MCP server asks about a call that is out", () => {
+    async function asked(input: Record<string, unknown> = { title: "a" }) {
+      const script = scriptedDriver();
+      const run = claudeContractRun((hooks) => script.start(hooks));
+      const events = run.events()[Symbol.asyncIterator]();
+      // The call was asked about once already, before it went out.
+      const before = collect(events, 3);
+      const permission = script.ask("toolu_1");
+      script.push(toolUseFrame("toolu_1"));
+      const first = requestOf((await before)[2]);
+      await run.answer({
+        localId: first.localId,
+        inputHash: first.inputHash,
+        kind: "selected",
+        optionKind: "allow_once",
+      });
+      await permission;
+      const next = collect(events, 1);
+      const answer = script.askForServer(input);
+      const request = requestOf((await next)[0]);
+      return {
+        answer,
+        request,
+        settle: (given: Record<string, unknown>) =>
+          run.answer({
+            localId: request.localId,
+            inputHash: request.inputHash,
+            ...given,
+          } as Parameters<typeof run.answer>[0]),
+      };
+    }
+
+    test("is put to the host with the call, and the option chosen goes back", async () => {
+      const { answer, request, settle } = await asked();
+      expect(request).toMatchObject({
+        kind: "permission",
+        toolCallId: "toolu_1",
+        display: { title: "a" },
+        confirm: { server: "drive", key: "k" },
+      });
+      expect(request).not.toHaveProperty("rememberOffer");
+      await settle({
+        kind: "selected",
+        optionKind: "allow_once",
+        choice: "ALLOW_ONCE",
+      });
+      expect(await answer).toEqual({ choice: "ALLOW_ONCE" });
+    });
+
+    test("is refused without a choice, by a person's no, and when nobody answers", async () => {
+      for (const [given, said] of [
+        [{ kind: "selected", optionKind: "allow_once" }, "nobody gave it"],
+        [
+          { kind: "selected", optionKind: "reject_once", message: "not now" },
+          "Their reason: ",
+        ],
+        [{ kind: "cancelled", reason: "expired" }, "No answer arrived in time"],
+      ] as const) {
+        const { answer, settle } = await asked();
+        await settle(given);
+        expect(await answer).toEqual({
+          refused: expect.stringContaining(said),
+        });
+      }
+    });
+
+    test("is asked of nobody when a part of the call or the question would be hidden", async () => {
+      const script = scriptedDriver();
+      claudeContractRun((hooks) => script.start(hooks));
+      const secretive = `password: ${randomUUID()}`;
+      for (const answer of [
+        script.askForServer({ text: secretive }),
+        script.askForServer({ text: "a" }, secretive),
+      ]) {
+        expect(await answer).toEqual({
+          refused: expect.stringContaining("nobody was asked"),
+        });
+      }
     });
   });
 

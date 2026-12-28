@@ -438,6 +438,11 @@ const REFUSED_FILE_NAMES = (() => {
   };
 })();
 
+/** Whether the engine's file tools refuse the file for its name. */
+export const isRefusedFile = (path: string) =>
+  REFUSED_FILE_NAMES.other.test(path) ||
+  (REFUSED_FILE_NAMES.env.test(path) && !REFUSED_FILE_NAMES.code.test(path));
+
 /** What the names may take of the answer: so many, each cut at its start. */
 const NAMES_TOLD = 5;
 const NAME_TOLD_CHARS = 120;
@@ -463,12 +468,7 @@ export function refusedFileNames(call: {
   return [
     ...new Set(
       words
-        .filter(
-          (word) =>
-            REFUSED_FILE_NAMES.other.test(word) ||
-            (REFUSED_FILE_NAMES.env.test(word) &&
-              !REFUSED_FILE_NAMES.code.test(word)),
-        )
+        .filter(isRefusedFile)
         .map((word) => word.slice(word.lastIndexOf("/") + 1))
         .map((name) =>
           name.length > NAME_TOLD_CHARS
