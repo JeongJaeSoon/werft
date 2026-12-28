@@ -45,6 +45,7 @@ import {
   parkedGroupWaits,
   sessionCleanedUp,
 } from "../sessions/index.ts";
+import { withoutJit } from "../statement-rows.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
 // Postgres `left` counts code points; the contract counts UTF-16 units.
@@ -217,24 +218,29 @@ export async function agentSummaries(
   const awaiting = sql`exists (${actionableOfSession(db)})`;
   const live = new Map(
     (
-      await db
-        .select({
-          agentId: agentReleases.agentId,
-          needsInput: sql<number>`(count(*) filter (where ${awaiting}))::int`,
-          running: sql<number>`(count(*) filter (where not ${awaiting}))::int`,
-        })
-        .from(sessions)
-        .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-        .where(
-          and(
-            eq(sessions.ownerId, workspaceId),
-            inArray(agentReleases.agentId, found),
-            inArray(sessions.status, IN_FLIGHT_STATUSES),
-            sessionVisibleTo(db, viewer),
-            sql`NOT ${sessionCleanedUp(sessions.id)}`,
-          ),
-        )
-        .groupBy(agentReleases.agentId)
+      await withoutJit(db, (tx) =>
+        tx
+          .select({
+            agentId: agentReleases.agentId,
+            needsInput: sql<number>`(count(*) filter (where ${awaiting}))::int`,
+            running: sql<number>`(count(*) filter (where not ${awaiting}))::int`,
+          })
+          .from(sessions)
+          .innerJoin(
+            agentReleases,
+            eq(agentReleases.id, sessions.agentReleaseId),
+          )
+          .where(
+            and(
+              eq(sessions.ownerId, workspaceId),
+              inArray(agentReleases.agentId, found),
+              inArray(sessions.status, IN_FLIGHT_STATUSES),
+              sessionVisibleTo(db, viewer),
+              sql`NOT ${sessionCleanedUp(sessions.id)}`,
+            ),
+          )
+          .groupBy(agentReleases.agentId),
+      )
     ).map((row) => [row.agentId, row]),
   );
 
@@ -378,19 +384,21 @@ export async function agentSummaries(
   // The role adds nothing: an agent admin may answer wherever a workspace
   // manager may.
   const viewerAsAdmin = { userId, role: "member" as const, agentAdmin: true };
-  for (const at of await turnPlacesWithoutChannels(
-    db,
-    (turnRowId) =>
-      and(
-        eq(sessions.ownerId, workspaceId),
-        inArray(
-          agentReleases.agentId,
-          found.filter((id) => approves.has(id)),
-        ),
-        sessionVisibleTo(db, viewer),
-        sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,
-        parkedGroupWaits(sql`"sessions"."id"`, turnRowId),
-      ) as SQL,
+  for (const at of await withoutJit(db, (tx) =>
+    turnPlacesWithoutChannels(
+      tx,
+      (turnRowId) =>
+        and(
+          eq(sessions.ownerId, workspaceId),
+          inArray(
+            agentReleases.agentId,
+            found.filter((id) => approves.has(id)),
+          ),
+          sessionVisibleTo(db, viewer),
+          sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,
+          parkedGroupWaits(sql`"sessions"."id"`, turnRowId),
+        ) as SQL,
+    ),
   )) {
     if (at.agentId === null) continue;
     if ((await approversOf(at, [viewerAsAdmin], undefined)).length === 0) {
