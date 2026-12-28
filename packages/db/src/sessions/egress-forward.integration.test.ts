@@ -4,7 +4,6 @@ import {
   type EgressClientAddress,
   type EgressTraceElsewhere,
   egressClientAddressOf,
-  type SessionCatalog,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -27,8 +26,8 @@ import {
 } from "../schema.ts";
 import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { placedBundle } from "./egress-destinations.ts";
 import { createPostgresEgressForwardRead } from "./egress-forward.ts";
 import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
@@ -42,25 +41,6 @@ import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
  */
 
 const OWNER = testCaller(crypto.randomUUID());
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 const WORKER = "10.0.3.2";
 const OTHER = "10.0.9.9";

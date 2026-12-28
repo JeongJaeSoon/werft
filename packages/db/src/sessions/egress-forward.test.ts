@@ -7,7 +7,6 @@ import {
   type EgressTraceElsewhere,
   egressClientAddressOf,
   forwardHostOf,
-  type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
@@ -31,10 +30,10 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
 import {
   insertEgressBundleEntries,
@@ -45,25 +44,6 @@ import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

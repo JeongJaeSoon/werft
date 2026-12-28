@@ -13,10 +13,10 @@ import {
   descriptionOf,
   isLong,
 } from "../components/session/call-view.tsx";
+import { formatSpan } from "./format-span.ts";
 import type { ChatItem } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { formatSpan } from "./turn-figures.tsx";
 
 export type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
 
@@ -104,7 +104,7 @@ export function ToolCalls({
                           label: t("call.took"),
                           value: (
                             <span className="tabular-nums">
-                              {formatSpan(took, locale, true)}
+                              {formatSpan(took, locale)}
                             </span>
                           ),
                         },

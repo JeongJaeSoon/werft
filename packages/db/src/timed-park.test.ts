@@ -9,7 +9,6 @@ import {
 import {
   type Caller,
   createPendingRequestService,
-  type SessionCatalog,
   type TimedParkSettings,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -45,10 +44,10 @@ import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { linkSlackAccount } from "./testing/linked-slack.ts";
+import { CATALOG } from "./testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
  * Timed parks: a request a worker that parks on a timer registered with an
@@ -56,25 +55,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * the system park once it is due. Nothing turns it off.
  */
 
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LIVE_MS = 1_800_000;
 const ON: TimedParkSettings = {
   parkAfterMs: 300_000,

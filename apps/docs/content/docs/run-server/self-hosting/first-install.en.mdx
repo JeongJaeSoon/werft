@@ -66,7 +66,7 @@ The console needs a workspace App Configuration Token to create an agent's Slack
 1. Open `api.slack.com/apps` and choose **Generate Token** for this Slack workspace under App Configuration Tokens.
 2. Paste the Refresh Token starting with `xoxe-1-` (not the Access Token) and choose **Register**.
 
-The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. The Slack user who issued the token becomes a collaborator on the apps the console creates. Continue once **Token verified** appears.
+The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. The Slack user who issued the token becomes a collaborator on the apps the console creates. Continue once the token shows **Verified**.
 
 ### 6. Create an agent [#6-에이전트-만들기]
 
@@ -85,7 +85,7 @@ In the **Connect channel** step or the agent detail's **Slack** tab, follow step
 1. Choose **Create and install Slack app** and approve the install on Slack's consent screen.
 2. Back in Werft, pick a public channel under **Choose a home channel**.
 
-Use a public channel for the first check, because the server adds the bot to it automatically. A private channel works only after you invite the bot in Slack with `/invite @<agent slug>` and an agent manager approves the channel; until then it cannot be the home channel. Continue once the **Slack** card badge shows **Connected** and **Event Request URL** under **Addresses for a Slack app** is verified.
+Use a public channel for the first check, because the server adds the bot to it automatically. A private channel works only after you invite the bot in Slack with `/invite @<agent slug>` and an agent manager approves the channel; until then it cannot be the home channel. Continue once the **Slack** card badge shows **Connected** and **Events Request URL** shows **Checked by Slack**.
 
 ### 8. Link a Slack account [#8-slack-계정-연결]
 
@@ -107,7 +107,7 @@ Your first install is done when the agent replies in the mention's thread. `/rea
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Create and install Slack app is disabled**: Read the reason below the button. Return to step 5 if the token is missing or must be registered again, or set `CONSOLE_ORIGIN` from step 1 if the console address is unknown.
-- **Event Request URL stays pending or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** in the **Slack** tab.
+- **Events Request URL stays at Waiting for Slack or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** in the **Slack** tab.
 - **No reply after mentioning the agent**: In the **Slack** tab's channel table, check the connection state and the **Enabled** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack action needed** link on the agents list collects what is left to do.
 - **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Do step 8.
 - **Error saying no usable key exists for the model connection**: Add a usable key to the model connection from step 4.

@@ -14,6 +14,19 @@ import {
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 /**
+ * Whether a read failed. One refused or not there did not: what it would list
+ * is not the reader's to see.
+ */
+export function failedRead(read: {
+  readonly isError: boolean;
+  readonly error: unknown;
+}): boolean {
+  if (!read.isError) return false;
+  const code = read.error instanceof ApiError ? read.error.code : undefined;
+  return code !== "FORBIDDEN" && code !== "NOT_FOUND";
+}
+
+/**
  * A read that failed, with a button that asks again. A first read shows
  * `ApiErrorState` in the reader's language; a read that failed while an
  * earlier answer is still on screen (`kept`) is an alert above it. A 403 is

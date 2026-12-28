@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useSearch } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
   AgentListItem,
@@ -35,7 +35,6 @@ import {
 } from "@werft-ai/ui";
 import { Fragment, type ReactNode, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
@@ -43,35 +42,17 @@ import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { OutcomeCosts } from "./achievement-outcomes.tsx";
 import {
+  ACHIEVEMENT_PERIODS,
+  type AchievementPeriod,
+  achievementPeriod,
+  achievementsSearch,
+  usageAchievementsQuery,
+  useAchievementScope,
+} from "./achievements-data.ts";
+import {
   ACHIEVEMENT_STATE_STATUS,
   EstimatedCalls,
 } from "./session-achievements.tsx";
-
-const DAY_MS = 86_400_000;
-
-const ACHIEVEMENT_PERIODS = ["30", "7", "month"] as const;
-export type AchievementPeriod = (typeof ACHIEVEMENT_PERIODS)[number];
-
-// Cut at the next UTC midnight, as the usage screens are, so the query key
-// stays the same all day.
-export function achievementPeriod(
-  period: AchievementPeriod | "1",
-  now = new Date(),
-): { readonly since: string; readonly until: string } {
-  const until = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-  );
-  const since =
-    period === "month"
-      ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-      : until - Number(period) * DAY_MS;
-  return {
-    since: new Date(since).toISOString(),
-    until: new Date(until).toISOString(),
-  };
-}
 
 type Recent = UsageAchievementsResponse["recent"][number];
 
@@ -130,29 +111,26 @@ export function AchievementsScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const format = OPERATIONS_MESSAGES[locale].format;
-  const scope = useHasPermission("usage.installation_read")
-    ? "installation"
-    : "me";
-  const [period, setPeriod] = useState<AchievementPeriod>("30");
-  const [agentId, setAgentId] = useState("");
+  // Validated again: the root route passes the raw query through.
+  const address = achievementsSearch(useSearch({ strict: false }));
+  const [period, setPeriod] = useState<AchievementPeriod>(
+    address.period ?? "30",
+  );
+  const [agentId, setAgentId] = useState(address.agent_id ?? "");
   const [categoryId, setCategoryId] = useState("");
   const { since, until } = achievementPeriod(period);
-  const query = {
-    scope,
-    since,
-    until,
-    ...(agentId ? { agent_id: agentId } : {}),
-    ...(categoryId ? { category_id: categoryId } : {}),
-  } as const;
+  const scope = useAchievementScope()(agentId);
   const figures = useQuery({
-    queryKey: scopedKey(client, "usage-achievements", query),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/achievements", { params: { query } }),
-      ) as Promise<UsageAchievementsResponse>,
+    ...usageAchievementsQuery(client, {
+      scope: scope ?? "me",
+      since,
+      until,
+      ...(agentId ? { agent_id: agentId } : {}),
+      ...(categoryId ? { category_id: categoryId } : {}),
+    }),
+    enabled: scope !== undefined,
     placeholderData: keepPreviousData,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const agents = useQuery(agentsQuery(client));
   const categories = useQuery({
@@ -520,7 +498,7 @@ export function AchievementsScreen() {
       {/* Its API takes no category, so a chosen one would not narrow it. */}
       {categoryId === "" ? (
         <OutcomeCosts
-          scope={scope}
+          scope={scope === "installation" ? scope : "me"}
           since={since}
           until={until}
           agentId={agentId || undefined}

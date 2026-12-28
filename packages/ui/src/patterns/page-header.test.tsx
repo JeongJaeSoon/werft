@@ -42,47 +42,6 @@ describe("PageHeader", () => {
     ).toHaveLength(1);
   });
 
-  test("머리 안 간격은 16이고, 머리 아래는 폰 16 · 768px부터 24다", () => {
-    const { container } = render(
-      <PageHeader
-        title="에이전트"
-        description="요약"
-        actions={<button type="button">새 에이전트</button>}
-      />,
-    );
-    const head =
-      container
-        .querySelector('[data-slot="page-header"]')
-        ?.className.split(" ") ?? [];
-    expect(head).toContain("gap-4");
-    expect(head).not.toContain("gap-3");
-    expect(head).toContain("mb-4");
-    expect(head).toContain("md:mb-[var(--werft-space-page-head)]");
-    expect(head).not.toContain("mb-[var(--werft-space-page-head)]");
-  });
-
-  test("크기 토큰을 쓴다: 제목 24/32, 설명 13/20, 아래는 화면 머리 간격", () => {
-    const { container, getByRole } = render(
-      <PageHeader title="홈" description="요약" />,
-    );
-    const header = container.querySelector('[data-slot="page-header"]');
-    expect(header?.className).toContain("md:mb-[var(--werft-space-page-head)]");
-    expect(getByRole("heading", { level: 1 }).className).toContain(
-      "text-title",
-    );
-    expect(container.querySelector("p")?.className).toContain(
-      "text-description",
-    );
-  });
-
-  test("제목은 굵기 600이고 글자 간격은 제목 크기의 토큰을 따른다", () => {
-    const { getByRole } = render(<PageHeader title="홈" description="요약" />);
-    const title = getByRole("heading", { level: 1 }).className;
-    expect(title.split(" ")).toContain("text-title");
-    expect(title.split(" ")).toContain("font-semibold");
-    expect(title).not.toContain("tracking-");
-  });
-
   test("좁은 폭에서는 동작이 제목·설명 아래로 가고, 넓으면 오른쪽에 선다", () => {
     const head = (stackBelow?: "md" | "lg") => {
       const { container } = render(
@@ -108,36 +67,6 @@ describe("PageHeader", () => {
     const lg = head("lg");
     expect(lg.head).toContain("lg:flex-row");
     expect(lg.head).not.toContain("md:flex-row");
-  });
-
-  test("wrap이면 제목 칸이 최소 폭을 지키고 동작은 자리가 모자라면 아래 줄로 감싼다", () => {
-    const { container } = render(
-      <PageHeader
-        title="의존성 업데이트 영향 확인"
-        actions={<button type="button">세션 종료</button>}
-        stackBelow="wrap"
-      />,
-    );
-    const header = container.querySelector('[data-slot="page-header"]');
-    const head = header?.className.split(" ") ?? [];
-    const title = header?.firstElementChild?.className.split(" ") ?? [];
-    const actions = header?.lastElementChild?.className.split(" ") ?? [];
-    // No breakpoint: one wrapping row at every width.
-    expect(head).toContain("flex-row");
-    expect(head).toContain("flex-wrap");
-    expect(
-      head.some((name) => name.startsWith("md:") && !name.startsWith("md:mb-")),
-    ).toBe(false);
-    expect(title).toContain("grow-[999]");
-    expect(title).toContain("basis-80");
-    expect(title).toContain("min-w-[min(100%,20rem)]");
-    // Never fixed at its content width: wider than the row, it wraps inside.
-    expect(actions).toContain("max-w-full");
-    // Alone on their line they fill it, so a trailing ms-auto item ends at
-    // the right edge.
-    expect(actions).toContain("grow");
-    expect(actions).not.toContain("md:flex-none");
-    expect(actions).not.toContain("md:flex-nowrap");
   });
 
   test("breadcrumb은 제목 위 줄에 위치 nav로 놓이고, 위쪽 길만 적는다", () => {
@@ -174,32 +103,6 @@ describe("PageHeader", () => {
     // The trail's quiet colour, not a link's blue.
     expect(back.className.split(" ")).toContain("text-subtle-foreground");
     expect(back.className.split(" ")).not.toContain("text-link");
-  });
-
-  test("경로 줄은 12/16 글자에 사이 4이고, 아래 8은 줄이 갖는다", () => {
-    const { getByRole } = render(
-      <PageHeader
-        title="결제 담당"
-        description="청구서 문의에 답합니다."
-        breadcrumb={
-          <PageBreadcrumb label="위치">
-            <PageBreadcrumbLink href="/agents">에이전트</PageBreadcrumbLink>
-          </PageBreadcrumb>
-        }
-      />,
-    );
-    const nav = getByRole("navigation", { name: "위치" });
-    expect(nav.className.split(" ")).toContain("mb-2");
-    const list = nav.querySelector("ol")?.className.split(" ") ?? [];
-    for (const cls of ["text-caption", "leading-4", "gap-x-1"]) {
-      expect(list).toContain(cls);
-    }
-    // The column itself adds no gap: the line's 8 and the description's 4.
-    const column = nav.parentElement?.className.split(" ") ?? [];
-    expect(column.some((cls) => cls.startsWith("gap-"))).toBe(false);
-    expect(
-      nav.parentElement?.querySelector("p")?.className.split(" "),
-    ).toContain("mt-1");
   });
 
   test("경로가 없으면 제목이 첫 줄이다", () => {

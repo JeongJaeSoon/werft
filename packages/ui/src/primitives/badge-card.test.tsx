@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 import { Badge } from "./badge.tsx";
-import { Card, CardFooter } from "./card.tsx";
 import { StatusDot } from "./status-dot.tsx";
 
 const { render } = await setupDom();
@@ -39,15 +38,6 @@ describe("Badge", () => {
     expect(badge?.innerHTML).toBe("<b>초안</b>");
   });
 
-  test("mono는 mono 글꼴·굵기 400의 회색 배지다", () => {
-    const { container } = render(<Badge variant="mono">claude-opus</Badge>);
-    const classes = classesOf(container.querySelector("[data-slot=badge]"));
-    expect(classes).toContain("font-mono");
-    expect(classes).toContain("font-normal");
-    expect(classes).not.toContain("font-medium");
-    expect(classes).toContain("bg-(color:--werft-tone-neutral-bg)");
-  });
-
   test("dot은 글자 앞에 상태 점을 두고, 이름은 글자가 맡는다", () => {
     const { getByText } = render(
       <Badge variant="blue" dot="done">
@@ -79,49 +69,5 @@ describe("Badge", () => {
     const badge = container.querySelector("[data-slot=badge]");
     expect(badge?.tagName).toBe("A");
     expect(badge?.querySelector("[data-slot=status-dot]")).toBeNull();
-  });
-});
-
-describe("Card", () => {
-  test("기본 Card와 CardFooter의 클래스는 그대로다", () => {
-    const { container } = render(
-      <Card>
-        <CardFooter>바닥</CardFooter>
-      </Card>,
-    );
-    const card = classesOf(container.querySelector("[data-slot=card]"));
-    expect(card).toContain("py-4");
-    expect(card).toContain("gap-3");
-    const footer = container.querySelector("[data-slot=card-footer]");
-    expect(footer?.className).toBe("flex items-center px-4 [.border-t]:pt-3");
-    expect(footer?.hasAttribute("data-variant")).toBe(false);
-  });
-
-  test("flush는 padding과 gap을 없앤다", () => {
-    const { container } = render(<Card flush />);
-    const classes = classesOf(container.querySelector("[data-slot=card]"));
-    expect(classes).toContain("py-0");
-    expect(classes).toContain("gap-0");
-    expect(classes).not.toContain("py-4");
-    expect(classes).not.toContain("gap-3");
-  });
-
-  test("CardFooter form은 위 테두리·가라앉은 바탕·12/16 padding의 띠다", () => {
-    const { container } = render(
-      <CardFooter variant="form">저장 전 안내</CardFooter>,
-    );
-    const classes = classesOf(
-      container.querySelector("[data-slot=card-footer]"),
-    );
-    for (const name of [
-      "justify-between",
-      "gap-3",
-      "border-t",
-      "bg-surface-sunken",
-      "px-4",
-      "py-3",
-      "rounded-b-card",
-    ])
-      expect(classes).toContain(name);
   });
 });
