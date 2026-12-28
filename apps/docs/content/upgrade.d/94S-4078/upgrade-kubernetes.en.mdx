@@ -1,3 +1,10 @@
+### Release that brings the Werft Assistant [#werft-비서를-켤-수-있는-릴리스]
+
+From this release a workspace can turn on one assistant. Nothing changes while it is not turned on, and the assistant's Slack app is not made.
+
+- **Turn it on once every api, scheduler, worker and egress proxy runs this release.** Do not turn it on during the upgrade.
+- **Do not go back to `vPREVIOUS` once the assistant is on.** If you must, delete the assistant first. Deleting it also ends the routines each person set with it. If it was never turned on, you can go back to `vPREVIOUS`.
+
 ### Release that renames the Werft app in Slack [#slack의-werft-앱-이름이-바뀌는-릴리스]
 
 After the upgrade, Werft itself changes the name and description of the Werft app it already made. There is no app to create, install or approve again.

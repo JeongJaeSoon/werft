@@ -43,6 +43,8 @@
 
 콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
 
+"Werft 비서" 앱은 비서의 앱이라 목록이 따로 있습니다(`SLACK_ASSISTANT_FEATURES`). 사람과의 DM에 드는 것뿐이고, 채널을 읽거나 채널에 들어가는 권한과 이벤트는 없습니다. 어느 목록을 쓰는지는 `slackFeaturesOf`가 정하고, 앱 설정과 승인 판단이 모두 그것을 씁니다. 비서를 켜지 않은 워크스페이스에는 이 앱이 없습니다. 앱을 만들 때 `assets/branding/assistant-512.png`를 앱의 아이콘으로 함께 올립니다. 올리지 못해도 앱은 만들어지고 로그에 남으니, 그때는 Slack의 앱 설정(**Basic Information → Display Information**)에서 같은 파일을 올립니다. "Werft 알림" 앱의 아이콘은 비서의 앱에 쓰지 않습니다.
+
 워크스페이스의 "Werft 알림" 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write` 하나만 묻고, `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. 전에 만든 앱의 설정에 남은 `chat:write.customize`는 api가 앱의 이름을 맞출 때(시작할 때와 한 시간마다) 함께 뺍니다. 이미 허락받은 설치는 그대로 쓰고 다시 승인받지 않습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
 
 ## 상태
