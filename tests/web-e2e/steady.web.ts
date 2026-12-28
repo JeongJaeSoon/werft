@@ -20,11 +20,9 @@ const NOW = Date.parse(DEMO_FIXTURES.recorded_at);
 let linked: Console;
 let unlinked: Console;
 beforeAll(async () => {
-  [linked, unlinked] = await Promise.all(
-    [true, false].map((is) =>
-      startConsole({ fixtures: withProposals(is), now: () => NOW }),
-    ),
-  );
+  const start = (is: boolean) =>
+    startConsole({ fixtures: withProposals(is), now: () => NOW });
+  [linked, unlinked] = await Promise.all([start(true), start(false)]);
 });
 afterAll(async () => {
   await Promise.all([linked?.close(), unlinked?.close()]);

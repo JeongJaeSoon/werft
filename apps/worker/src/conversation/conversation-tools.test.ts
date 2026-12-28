@@ -423,7 +423,10 @@ describe("a proposal's grounds and plan", () => {
     evidence: ["1765432100.000100"],
   };
   const handed = `${proposal.goal}\n\n${prepared.grounds}\n\n${prepared.plan}`;
-  const unread = () => ({ outcome: "refused", reason: "not_channel_member" });
+  const unread = (): Answer => ({
+    outcome: "refused",
+    reason: "not_channel_member",
+  });
 
   test("after a read, they go to the task after its goal and never to the card, in the one decision sent", async () => {
     const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
