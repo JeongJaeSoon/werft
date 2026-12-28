@@ -451,6 +451,22 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
   });
 
+  test("누가 이어 갈 수 있는지 읽지 못했으면, 고른 사람이 읽기만 한다고 말한다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({ scope: "people", user_ids: [HANA] }),
+      })),
+      ...listsMembers,
+      [`GET ${SHARE_PATH}/access`]: () => apiError(403, "FORBIDDEN", "no"),
+    });
+    const { dialog } = await openChange();
+    await waitFor(() =>
+      expect(notesOf(dialog)[0]).toBe(
+        "‘보기만’인 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+      ),
+    );
+  });
+
   test("한 명도 고르지 않으면 보내지 않고 고르라고 한다", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...(await routes()),
