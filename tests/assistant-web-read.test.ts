@@ -28,6 +28,7 @@ import {
   createWerftMcpServer,
   webReadPart,
 } from "../packages/platform/src/index.ts";
+import { startLocalSite } from "../packages/testkit/src/fakes/local-site.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 
 // The tool, the API's judgment, the authorizer and the proxy as they are
@@ -109,17 +110,16 @@ beforeAll(async () => {
   );
   expect(await generate.exited).toBe(0);
   certificate = await Bun.file(certPath).text();
-  const server = Bun.serve({
-    hostname: lan ?? "127.0.0.1",
-    port: 0,
-    tls: { cert: certificate, key: await Bun.file(pairPath).text() },
-    fetch: (request) => {
-      const { method, url, headers } = request;
+  site = startLocalSite(
+    ({ method, url, headers }) => {
       seen.push({ method, url, headers: Object.fromEntries(headers) });
       return answer();
     },
-  });
-  site = { port: server.port ?? 0, stop: () => void server.stop(true) };
+    {
+      hostname: lan ?? "127.0.0.1",
+      tls: { cert: certificate, key: await Bun.file(pairPath).text() },
+    },
+  );
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   assistant = await working("assistant");
@@ -152,18 +152,15 @@ async function reading(
     sinks: [{ write: (record) => void logged.push(JSON.stringify(record)) }],
   });
   let grants: ReturnType<typeof wireWebReads>["grants"] | undefined;
-  const authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: (request) =>
-      createEgressAuthorizer({
-        gateway: {} as never,
-        logger,
-        token: bearer,
-        privateDeny: async () => hosts,
-        ...(grants === undefined ? {} : { webReads: grants }),
-      })(request),
-  });
+  const authorizer = startLocalSite((request) =>
+    createEgressAuthorizer({
+      gateway: {} as never,
+      logger,
+      token: bearer,
+      privateDeny: async () => hosts,
+      ...(grants === undefined ? {} : { webReads: grants }),
+    })(request),
+  );
   const proxy = startCredentialProxy({
     authorizer: { url: `http://127.0.0.1:${authorizer.port}`, token: bearer },
     hostname: "127.0.0.1",
@@ -175,11 +172,9 @@ async function reading(
     selfAddresses: () => [],
     upstreamCa: certificate,
   });
-  const before = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => new Response("Not found", { status: 404 }),
-  });
+  const before = startLocalSite(
+    () => new Response("Not found", { status: 404 }),
+  );
   try {
     const wired = wireWebReads({
       db,
@@ -222,8 +217,8 @@ async function reading(
     };
   } finally {
     proxy.stop();
-    before.stop(true);
-    authorizer.stop(true);
+    before.stop();
+    authorizer.stop();
   }
 }
 

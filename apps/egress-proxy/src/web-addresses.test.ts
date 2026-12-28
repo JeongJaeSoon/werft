@@ -5,6 +5,7 @@ import {
   givenDigests,
   webAddressDigests,
 } from "@werft-ai/system/web-addresses";
+import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 
@@ -44,9 +45,9 @@ function before(
   const lines: string[] = [];
   let sent = 0;
   const serve = (fetch: (request: Request) => Promise<Response>) => {
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
+    const server = startLocalSite(fetch);
     servers.push(server);
-    return server.port ?? 0;
+    return server.port;
   };
   const upstreamPort = serve(async (request) => {
     await request.text();

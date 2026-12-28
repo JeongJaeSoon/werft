@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 import {
@@ -20,9 +21,9 @@ afterEach(() => {
 });
 
 function serve(handle: (request: Request) => Response | Promise<Response>) {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handle });
+  const server = startLocalSite(handle);
   servers.push(server);
-  return server.port ?? 0;
+  return server.port;
 }
 
 /**

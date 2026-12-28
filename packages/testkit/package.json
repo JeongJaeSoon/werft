@@ -21,6 +21,7 @@
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
     "./fakes/endless-file": "./src/fakes/endless-file.ts",
     "./fakes/kms": "./src/fakes/kms.ts",
+    "./fakes/local-site": "./src/fakes/local-site.ts",
     "./fakes/model-calls": "./src/fakes/model-calls.ts",
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
     "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",

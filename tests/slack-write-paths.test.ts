@@ -49,6 +49,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/look-around-posts.ts`]: 2,
     [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 2,
+    // The name of a person's own routine, to that person alone.
+    [`${db}/person-routine-lines.ts`]: 1,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 3,
     // What a person asked for in the thread itself, or pressed there.

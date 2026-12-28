@@ -461,6 +461,7 @@ domains:
     paths:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
+      - tests/assistant-web-read.
       - tests/credential-routes.
       - tests/package-routes.
       - tests/mcp-session-renewal.
@@ -766,6 +767,7 @@ domains:
       - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/company-github-ways.
       - tests/docs-budget-held.
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
@@ -800,6 +802,7 @@ domains:
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.
+      - tests/person-routine-readers.
       - tests/personal-result-ways.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
@@ -825,4 +828,5 @@ domains:
       - tests/turn-words-readers.
       - tests/upgrade-notes.
       - tests/viewing-decisions.
+      - tests/web-address-readers.
       - tests/wire-values.
