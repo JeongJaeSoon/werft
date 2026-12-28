@@ -65,7 +65,7 @@ export const LAST_EVENT_AT = sql<Date | null>`coalesce((
 // escapes newlines, so one row is one line.
 const LINE = sql`json_build_object(
   'id', e.id, 'type', e.type, 'payload', e.payload, 'neutral', e.neutral,
-  'turn_id', e.turn_id, 'attempt_id', e.attempt_id,
+  'sent_hash', e.sent_hash, 'turn_id', e.turn_id, 'attempt_id', e.attempt_id,
   'source_sequence', e.source_sequence, 'occurred_at', e.occurred_at,
   'created_at', e.created_at)::text`;
 
@@ -544,10 +544,10 @@ export async function restoreSessionEvents(
         sql`SELECT 1 FROM ${sessions} WHERE id = ${sessionId} FOR UPDATE`,
       );
       await tx.execute(sql`
-        INSERT INTO ${events} (id, session_id, type, payload, neutral, turn_id,
-          attempt_id, source_sequence, occurred_at, created_at)
-        SELECT r.id, ${sessionId}, r.type, r.payload, r.neutral, r.turn_id,
-          r.attempt_id, r.source_sequence, r.occurred_at, r.created_at
+        INSERT INTO ${events} (id, session_id, type, payload, neutral, sent_hash,
+          turn_id, attempt_id, source_sequence, occurred_at, created_at)
+        SELECT r.id, ${sessionId}, r.type, r.payload, r.neutral, r.sent_hash,
+          r.turn_id, r.attempt_id, r.source_sequence, r.occurred_at, r.created_at
         FROM ${archivedRows(lines.map(({ line }) => line))}`);
       await tx.execute(sql`
         DELETE FROM ${sessionEventArchives}

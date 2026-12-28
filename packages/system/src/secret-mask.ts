@@ -149,10 +149,15 @@ function markerOf(
       );
     }
   }
-  return ofCompany === undefined || ofCompany.name === ""
-    ? markers.value
-    : COMPANY_MARKERS[language](ofCompany.name);
+  return companyMarker(ofCompany?.name ?? "", language);
 }
+
+const companyMarker = (name: string, language: TextLanguage): string =>
+  name === "" ? MARKERS[language].value : COMPANY_MARKERS[language](name);
+
+/** What stands in `text` for what the company's rule of that name found. */
+export const companyMarkerIn = (text: string, name: string): string =>
+  companyMarker(name, textLanguage(text) ?? "en");
 
 const ANY_MARKER = new RegExp(
   [

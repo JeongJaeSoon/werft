@@ -69,6 +69,7 @@ import {
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
+  eventsBefore,
   fillSessionParents,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
@@ -172,7 +173,10 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
-import { wireMaskingRules } from "../wiring/masking-rules.ts";
+import {
+  wireCompanyMasking,
+  wireMaskingRules,
+} from "../wiring/masking-rules.ts";
 import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -556,6 +560,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
+const companyMasking = wireCompanyMasking(db);
 const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
   "key service",
   () => openSecretBox(db, configuredKey),
@@ -1714,6 +1719,10 @@ const workers = createWorkerGateway({
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
+  companyRules: {
+    rulesOf: companyMasking.rulesOf,
+    eventsBefore: (fence, sequence) => eventsBefore(db, fence, sequence),
+  },
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its
   // manifest, objects and workspace bundle were read back from S3 (checked by

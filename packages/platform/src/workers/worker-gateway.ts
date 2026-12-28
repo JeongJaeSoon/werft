@@ -193,6 +193,7 @@ import {
   type EgressTrustSource,
   egressTrustForClaim,
 } from "./egress-trust-wire.ts";
+import { type CompanyRulesOfWorkers, companyKept } from "./event-words.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   type ConnectedToolsRefusal,
@@ -569,6 +570,8 @@ export function createWorkerGateway(
     authorization?: AuthorizationPolicy;
     // Absent, events are stored without the engine-neutral fields beside them.
     neutralize?: NeutralizeEvent;
+    // Absent, what a worker sends is kept under Werft's own rules alone.
+    companyRules?: CompanyRulesOfWorkers;
     // Absent, a claim carries no `git` and the worker adds no commit trailer.
     attribution?: {
       store: Pick<SessionAttributionStore, "attribution" | "githubLinkOf">;
@@ -2611,7 +2614,7 @@ export function createWorkerGateway(
         fence,
         turnId: request.turn_id,
         now: now(),
-        events: request.events,
+        events: await companyKept(deps.companyRules, fence, request.events),
         ...(toolAudits.length === 0 ? {} : { toolAudits }),
         ...(neutralize === undefined
           ? {}

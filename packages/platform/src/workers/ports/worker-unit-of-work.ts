@@ -624,11 +624,18 @@ export type ToolAuditOutcome = {
   refused: number;
 };
 
+/**
+ * An event as it is stored. `sent_as` is there when a rule of the workspace
+ * hid something in it: what the worker sent, which only its hash is kept of,
+ * for a resend to be compared against whatever the rules are by then.
+ */
+export type KeptEvent = WorkerEvent & { sent_as?: WorkerEvent["data"] };
+
 export type CommitEventsInput = {
   fence: WorkerFence;
   turnId: string | null;
   now: Date;
-  events: WorkerEvent[];
+  events: KeptEvent[];
   // An append for no turn has no turn to attribute them to and drops them.
   toolAudits?: readonly SanitizedToolDecision[];
   // The engine-neutral fields stored beside a new event's data, never in it:

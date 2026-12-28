@@ -1,5 +1,5 @@
 import type { WorkerFence } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, max, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, max, ne, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { events, turns } from "../schema.ts";
@@ -37,6 +37,36 @@ function durableThrough(tx: Database, fence: WorkerFence) {
       ),
     );
   return sql<number | null>`CASE WHEN (${first}) = 1 THEN (${end}) END`;
+}
+
+/** Of an answer that comes in pieces, how many are read back to join on. */
+const PIECES_BEFORE = 8;
+
+/**
+ * The attempt's events stored right before `sequence`, oldest first and
+ * without a hole. Read outside the append's transaction: a stored event no
+ * longer changes, and one still missing makes the append a gap.
+ */
+export async function eventsBefore(
+  db: Database,
+  fence: WorkerFence,
+  sequence: number,
+): Promise<{ event: string; data: unknown }[]> {
+  const rows = await db
+    .select({
+      event: events.type,
+      data: events.payload,
+      sequence: events.sourceSequence,
+    })
+    .from(events)
+    .where(and(ownEvents(fence), lt(events.sourceSequence, sequence)))
+    .orderBy(desc(events.sourceSequence))
+    .limit(PIECES_BEFORE);
+  const hole = rows.findIndex((row, at) => row.sequence !== sequence - 1 - at);
+  return rows
+    .slice(0, hole === -1 ? rows.length : hole)
+    .map(({ event, data }) => ({ event, data }))
+    .reverse();
 }
 
 /**

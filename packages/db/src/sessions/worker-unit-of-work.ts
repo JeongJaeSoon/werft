@@ -12,7 +12,6 @@ import {
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
-  type WorkerEvent,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -41,6 +40,7 @@ import {
   type FinalizeInput,
   type FinalizeResult,
   type InstalledEngine,
+  type KeptEvent,
   legacyExtensions,
   mostWorkspaceServers,
   type NextInputInput,
@@ -241,7 +241,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
-import { sameEvent } from "./same-event.ts";
+import { sameEvent, sentHashOf } from "./same-event.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
@@ -2254,14 +2254,14 @@ export function createPostgresWorkerUnitOfWork(
 
         // One batch must not carry two different events under one sequence:
         // which of them survived would then depend on insert order.
-        const batch = new Map<number, WorkerEvent>();
+        const batch = new Map<number, KeptEvent>();
         for (const event of input.events) {
           const twin = batch.get(event.source_sequence);
           if (
             twin &&
             (twin.event !== event.event ||
               twin.occurred_at !== event.occurred_at ||
-              payloadHash(twin.data) !== payloadHash(event.data))
+              sentHashOf(twin) !== sentHashOf(event))
           ) {
             return { outcome: "event_conflict" };
           }
@@ -2309,6 +2309,7 @@ export function createPostgresWorkerUnitOfWork(
             type: events.type,
             payload: events.payload,
             neutral: events.neutral,
+            sentHash: events.sentHash,
             turnId: events.turnId,
             occurredAt: events.occurredAt,
             sourceSequence: events.sourceSequence,
@@ -2324,7 +2325,7 @@ export function createPostgresWorkerUnitOfWork(
         const stored = new Map(
           existing.map((row) => [row.sourceSequence, row]),
         );
-        const fresh: WorkerEvent[] = [];
+        const fresh: KeptEvent[] = [];
         for (const [sequence, event] of batch) {
           const row = stored.get(sequence);
           if (!row) {
@@ -2395,6 +2396,7 @@ export function createPostgresWorkerUnitOfWork(
                 afterTurn === null
                   ? (input.neutral?.(event) ?? null)
                   : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+              sentHash: event.sent_as === undefined ? null : sentHashOf(event),
               turnId: turnRowId,
               attemptId: fence.attemptId,
               sourceSequence: event.source_sequence,

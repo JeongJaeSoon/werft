@@ -1,5 +1,4 @@
-import type { WorkerEvent } from "@werft-ai/contracts";
-import { payloadHash } from "@werft-ai/platform";
+import { type KeptEvent, payloadHash } from "@werft-ai/platform";
 import { notBefore } from "./session-events.ts";
 
 // Two submissions of one source_sequence are the same event only if every
@@ -10,10 +9,11 @@ export function sameEvent(
   stored: {
     type: string;
     payload: unknown;
+    sentHash: string | null;
     turnId: number | null;
     occurredAt: Date | null;
   },
-  event: WorkerEvent,
+  event: KeptEvent,
   turnRowId: number | null,
   floor: Date | null = null,
 ): boolean {
@@ -22,6 +22,10 @@ export function sameEvent(
     stored.turnId === turnRowId &&
     stored.occurredAt?.getTime() ===
       notBefore(new Date(event.occurred_at), floor).getTime() &&
-    payloadHash(stored.payload) === payloadHash(event.data)
+    (stored.sentHash ?? payloadHash(stored.payload)) === sentHashOf(event)
   );
 }
+
+/** Of the event as its worker sent it, whatever is stored of it. */
+export const sentHashOf = (event: KeptEvent): string =>
+  payloadHash(event.sent_as ?? event.data);

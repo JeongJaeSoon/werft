@@ -7,6 +7,8 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type CompanyMasking,
+  createCompanyMasking,
   createMaskingRepositoryCheck,
   createMaskingRulePreview,
   createMaskingRuleService,
@@ -29,6 +31,13 @@ export const maskingRuleReader: MaskingRuleReader & MaskingRuleFinder = {
   read: noReader,
   find: noReader,
 };
+
+/** The rules in use, for the places that check a text by them. */
+export const wireCompanyMasking = (db: Database): CompanyMasking =>
+  createCompanyMasking({
+    store: createPostgresMaskingRuleStore(db),
+    finder: maskingRuleReader,
+  });
 
 /** The workspace's masking rules: the screen's, and the company repository's. */
 export function wireMaskingRules(deps: {

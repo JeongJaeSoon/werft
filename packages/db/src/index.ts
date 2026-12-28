@@ -1260,6 +1260,7 @@ export type {
   ArchivedObjectSource,
   ArchiveObjectStore,
 } from "./sessions/archive-objects.ts";
+export { eventsBefore } from "./sessions/attempt-stream.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

@@ -838,6 +838,9 @@ export const events = pgTable(
     // kept apart so payload stays what the worker sent (a resend is compared
     // against it). Null until derived; read merged under payload's own keys.
     neutral: jsonb(),
+    // Of what the worker sent, where a rule of the workspace hid part of it
+    // in `payload`. Null where `payload` is what was sent.
+    sentHash: text("sent_hash"),
     turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
     attemptId: text("attempt_id"),
     sourceSequence: integer("source_sequence"),
