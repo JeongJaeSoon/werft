@@ -477,4 +477,26 @@ describe("createSlackRoutineDigests", () => {
     }
     expect(JSON.stringify(rows[1]?.body)).toContain("#dev");
   });
+
+  test("an answer that could not be checked is told of nowhere, and its digest goes up with the rest", async () => {
+    // Past the size the check takes.
+    const unchecked = `첫 문장입니다. ${"a ".repeat(9 * 1024 * 1024)}\n실행하지 않은 작업: 올리기`;
+    const { rows, seen, pass } = stage({
+      runs: [
+        run({ name: "하나", answer: unchecked, refused: true }),
+        run({ name: "둘", answer: "다 했습니다." }),
+      ],
+      answer: unchecked,
+    });
+    await pass(10);
+    expect(rows.map(({ body }) => body.tells)).toEqual(["routine.digest"]);
+    const all = JSON.stringify(rows[0]?.body);
+    for (const told of ["하나", "둘", "다 했습니다."]) {
+      expect(all.includes(told)).toBe(true);
+    }
+    for (const kept of ["첫 문장", "올리기"]) {
+      expect(all.includes(kept)).toBe(false);
+    }
+    expect(seen.handled).toEqual([NOW]);
+  });
 });

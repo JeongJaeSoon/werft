@@ -355,7 +355,16 @@ describe("what the overnight digest reads", () => {
     );
     const places = async () =>
       (await read()).map(({ place }) => place.channelId);
-    expect(await places()).toEqual(["C1"]);
+    const madeIn = (kind: string | null) =>
+      client.query(
+        "UPDATE surface_bindings SET surface_kind = $1, status = $2 WHERE external_surface_id = 'C1'",
+        // One of a kind not known is not ready.
+        [kind, kind === null ? "pending_approval" : "ready"],
+      );
+    for (const kind of ["private_channel", null, "public_channel"]) {
+      await madeIn(kind);
+      expect([kind, await places()]).toEqual([kind, ["C1"]]);
+    }
     await client.query(
       "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, 'C2')",
       [runId, randomUUID()],
@@ -380,6 +389,43 @@ describe("what the overnight digest reads", () => {
     expect(await runs()).toMatchObject([{ post: null }]);
     await share(sessionId, "private_channel");
     expect(await places()).toEqual([]);
+    await share(sessionId, "workspace");
+
+    // Told there while its own channel is known to be public, as the digest
+    // is made and as it goes, with a session or without.
+    const outbox = createPostgresSlackOutboxStore(db);
+    const goes = async (whenClaimed: () => Promise<unknown>) => {
+      await digest(new Date(NOW), "CHOME", [runId]);
+      const [row] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+      await whenClaimed();
+      const began = row && (await outbox.beginSend(row));
+      await db.delete(schema.slackOutbox);
+      return typeof began === "object";
+    };
+    for (const session of ["with", "without"]) {
+      if (session === "without") {
+        await client.query(
+          "UPDATE routine_runs SET state = 'skipped', reason = 'unchanged', session_id = NULL, turn_sequence = NULL WHERE id = $1",
+          [runId],
+        );
+      }
+      for (const kind of ["public_channel", "private_channel", null]) {
+        const told = kind === "public_channel";
+        await madeIn(kind);
+        expect([
+          session,
+          kind,
+          await places(),
+          await goes(async () => {}),
+        ]).toEqual([session, kind, told ? ["CHOME"] : [], told]);
+        await madeIn("public_channel");
+        expect([session, kind, await goes(() => madeIn(kind))]).toEqual([
+          session,
+          kind,
+          told,
+        ]);
+      }
+    }
   });
 
   test("the names people of the workspace have in Werft, of accounts linked in the install's own team", async () => {

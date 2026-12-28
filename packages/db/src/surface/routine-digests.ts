@@ -271,7 +271,7 @@ export function createPostgresRoutineDigestStore(
             AND r.agent_id = ${agent.agentId}::uuid AND r.state <> 'deleted'
             AND ${within(sql`rr`)}
             AND NOT EXISTS (SELECT 1 FROM routine_runs x
-              JOIN sessions s ON s.id = x.session_id
+              LEFT JOIN sessions s ON s.id = x.session_id
               WHERE x.routine_id = r.id
                 AND (${within(sql`x`)} OR r.thread_ts IS NOT NULL)
                 AND ${kept})

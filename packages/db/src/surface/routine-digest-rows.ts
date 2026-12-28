@@ -1,6 +1,10 @@
 import type { RoutineDigestPlace } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { codeChannelOpenTo, readScope } from "../access-control/index.ts";
+import {
+  channelKindOf,
+  codeChannelOpenTo,
+  readScope,
+} from "../access-control/index.ts";
 import { sessionCleanedUp, sessionHiddenByAdmin } from "../sessions/index.ts";
 
 // The outbox rows that hold a routine run's words and name no session: the
@@ -40,26 +44,35 @@ export const routineRowKeysOf = (sessionId: string): SQL => sql`(
     WHERE b.agent_id = runs.agent_id AND b.surface = 'slack'
       AND b.installation_id = runs.installation_id) place)`;
 
+/** The kind of `routine`'s channel now, null when none is known. */
+const kindOfChannel = (routine: SQL): SQL => sql`(
+  SELECT ${channelKindOf(sql.raw("made_in"))} FROM (
+    SELECT ${routine}.workspace_id, ri.team_id, ${routine}.channel_id
+    FROM slack_installations ri
+    WHERE ri.id = ${routine}.installation_id) made_in)`;
+
 /**
- * Whether not everyone in `channelId` may open `session`, a `sessions` row of
- * a run of `routine`: any narrower scope than the channel's own, a private
- * channel's run told elsewhere, one that moved to a private code channel, or
- * a hidden one.
+ * Whether not everyone in `channelId` may open `session`, the `sessions` row
+ * of a run of `routine`, all null for a run without one: any narrower scope
+ * than the channel's own, a run told outside a channel that is not known to be
+ * public (as `behindPrivateChannel`), one that moved to a private code channel,
+ * or a hidden one.
  */
 export const keptFromChannel = (
   session: SQL,
   routine: SQL,
   channelId: SQL,
 ): SQL => sql`(${readScope(session)} NOT IN ('workspace', 'private_channel')
-  OR (${readScope(session)} = 'private_channel'
-    AND ${channelId} <> ${routine}.channel_id)
+  OR (${channelId} <> ${routine}.channel_id
+    AND (${readScope(session)} = 'private_channel'
+      OR ${kindOfChannel(routine)} IS DISTINCT FROM 'public_channel'))
   OR NOT ${codeChannelOpenTo(sql`${session}.id`, [])}
   OR ${sessionCleanedUp(sql`${session}.id`)})`;
 
-/** Whether `row` tells of a run whose session `s`, of routine `r`, is `so`. */
+/** Whether `row` tells of a run of routine `r`, of session `s` if any, that is `so`. */
 const tellsOfRun = (row: SQL, so: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
-  JOIN sessions s ON s.id = rr.session_id
+  LEFT JOIN sessions s ON s.id = rr.session_id
   WHERE rr.id = ANY(ARRAY(
       SELECT jsonb_array_elements_text(${row}.body -> 'run_ids')::uuid
       UNION ALL SELECT (${row}.body ->> 'continue_run_id')::uuid))
