@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
@@ -18,8 +18,8 @@ import {
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
-import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
@@ -35,25 +35,6 @@ import { createPostgresTelemetryIngestStore } from "./telemetry-ingest-store.ts"
  */
 
 const OWNER = testCaller(crypto.randomUUID());
-const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 const LONG_AGO = new Date(Date.now() - 3_600_000);
 
 type AttemptColumns = Partial<typeof attempts.$inferInsert>;

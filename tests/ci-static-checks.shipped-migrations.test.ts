@@ -13,7 +13,6 @@ import { join } from "node:path";
 import {
   changedSince,
   FOLDER,
-  newest,
   resolveBase,
 } from "../.github/scripts/shipped-migrations.ts";
 
@@ -77,7 +76,10 @@ const problem = (path: string, what: string, ref: string) =>
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "shipped-migrations-"));
   git("init", "-q");
+  git("remote", "add", "origin", ".");
   mkdirSync(join(dir, FOLDER, "meta"), { recursive: true });
+  const list = (text: string) => writeFileSync(join(dir, "CHANGELOG.md"), text);
+  list("## v0.9.0\n");
   put(first, "stale");
   put(timed, second);
   put(
@@ -86,8 +88,11 @@ beforeAll(() => {
   );
   git("add", ".");
   git("commit", "-q", "-m", "ship");
-  // An older tag with other bytes must not be the one compared with.
+  // Neither an older release with other bytes nor a tag of no release is the
+  // one compared with.
   git("tag", "v0.9.0");
+  git("tag", "v9.9.9");
+  list("## v0.10.0\n\n## v0.9.0\n");
   put(first, body);
   git("commit", "-qam", "ship again");
   git("tag", "v0.10.0-rc.1");
@@ -112,13 +117,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("shipped-migrations.ts", () => {
   afterEach(reset);
-
-  test("the newest release is the highest version, not a prerelease", () => {
-    expect(newest(["v0.9.0", "v0.10.0", "v0.10.0-rc.1", "x"])).toBe("v0.10.0");
-    expect(newest(["v0.6.9", "v0.6.10"])).toBe("v0.6.10");
-    expect(newest(["v0.6.10", "v0.6.9"])).toBe("v0.6.10");
-    expect(newest([])).toBeUndefined();
-  });
 
   test("one changed character in a comment fails, and restoring it passes", () => {
     put(first, body.replace("one", "two"));
@@ -245,6 +243,7 @@ describe("shipped-migrations.ts", () => {
       sh("init", "-q");
       mkdirSync(join(bare, FOLDER), { recursive: true });
       writeFileSync(join(bare, FOLDER, first), body);
+      writeFileSync(join(bare, "CHANGELOG.md"), "## v0.1.0\n");
       sh("add", ".");
       sh("commit", "-q", "-m", "x");
       const red = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
@@ -255,7 +254,7 @@ describe("shipped-migrations.ts", () => {
       sh("remote", "add", "origin", empty);
       const none = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
       expect(none.exitCode).toBe(1);
-      expect(none.stderr.toString()).toContain("no v* release tag");
+      expect(none.stderr.toString()).toContain("has a release tag");
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

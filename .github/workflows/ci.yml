@@ -6,8 +6,12 @@ on:
     branches: [main]
   # A pull request into a feature branch runs none of this; retargeting it to
   # main starts nothing by itself, so it takes a new push or a reopen.
+  # The types are the default ones and a person turning on auto-merge: what
+  # release-pr.yml pushes with its GITHUB_TOKEN starts no check by itself, and
+  # that click does, for every workflow with a required check.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, auto_merge_enabled]
   workflow_dispatch:
     inputs:
       only:
@@ -303,6 +307,9 @@ jobs:
         env:
           SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
+      # The release gate's check, before the release is merged.
+      - if: '!cancelled() && steps.install.outcome == ''success'' && github.head_ref == ''release/next'''
+        run: bun .github/scripts/bundle-size.ts
 
   # The baselines only shrink against the main this run merges the head onto.
   # A job of its own, not a step of `static`: the label is read live, so once
@@ -320,10 +327,45 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge's first parent, which baseline-ratchet.ts compares with.
+          # The merge's first parent, which both checks here compare with.
           fetch-depth: 2
+      # What the push of this merge will make images.yml's release-detect do:
+      # a merge it would refuse fails here. One it reads as a release has to be
+      # the release pull request as release-pr.yml makes it, its number and
+      # ticks read live too. main's own files decide, so this stands before
+      # any step that runs the pull request's.
+      - name: The main this merge is onto
+        id: main
+        run: |
+          echo "merge=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          git checkout --quiet --detach HEAD^1
       - uses: ./.github/actions/bun-setup
-      - env:
+      - name: The release this merge makes
+        env:
+          EVENT: push
+          MERGE: ${{ steps.main.outputs.merge }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BEFORE=$(git rev-parse HEAD) AFTER=$MERGE
+          export BEFORE AFTER
+          found=$(.github/scripts/release-auto.sh detect)
+          echo "$found"
+          if [ "$found" != "release tag: none" ] || [ "$HEAD_REF" = release/next ]; then
+            PR_BODY=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}" --jq .body)
+            export PR_BODY
+            bun .github/scripts/release-pr.ts check "$MERGE"
+          fi
+      - if: '!cancelled()'
+        env:
+          MERGE: ${{ steps.main.outputs.merge }}
+        run: git checkout --quiet --force --detach "$MERGE"
+      - if: '!cancelled()'
+        uses: ./.github/actions/bun-setup
+      - if: '!cancelled()'
+        env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_REPO: ${{ github.repository }}

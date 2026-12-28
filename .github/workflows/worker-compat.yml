@@ -6,8 +6,7 @@
 # stays. Completed turns and a resumed checkpoint are the pass
 # (tests/compat/run.sh).
 #
-#   plan    the old image sets (.github/scripts/worker-compat-plan.sh), and
-#           for a release, the protocol baseline against the newest of them
+#   plan    the old image sets (.github/scripts/worker-compat-plan.sh)
 #   compat  each set × engine, through tests/compat/run.sh
 #   resume  the same, then the new worker image resumes a checkpoint the old
 #           one sealed (stages 5 and 6): the restorable-runtimes artifact
@@ -16,7 +15,7 @@
 #           out: the job shows red and says why, and the run still passes
 #           (continue-on-error), so the release goes on.
 #
-# images.yml calls it before either release path promotes an image, with the
+# images.yml calls it before a release promotes an image, with the
 # control-host and proxy digests it is about to promote; a failure stops the
 # release. The schedule and a dispatch build both from the checkout. It is
 # a check to pass before a release, not on every pull request: a pull request
@@ -81,24 +80,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/worker-compat-plan.sh
-      # A release's baseline must be the protocol of the release before it;
-      # a maintainer refreshes it in a pull request after
-      # each tag. Elsewhere a stale baseline is only a warning.
-      - if: steps.plan.outputs.baseline_ref != ''
-        uses: ./.github/actions/bun-setup
-      - if: steps.plan.outputs.baseline_ref != ''
-        run: scripts/bun-install.sh --frozen-lockfile
-      - if: steps.plan.outputs.baseline_ref != ''
-        name: The protocol baseline is the newest release's
-        env:
-          REF: ${{ steps.plan.outputs.baseline_ref }}
-          GATE: ${{ inputs.release_tag != '' }}
-        run: |
-          if bun scripts/worker-protocol-baseline.ts --ref "$REF" --check; then
-            exit 0
-          fi
-          [ "$GATE" = true ] && exit 1
-          echo "::warning::the protocol baseline is not ${REF}'s yet; a release would stop here"
 
   compat:
     needs: plan

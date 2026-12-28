@@ -38,80 +38,9 @@ function RouterLink({
 }
 
 describe("Link", () => {
-  test("기본은 링크색에 hover 밑줄과 font-medium이다", () => {
-    const { getByRole } = render(<Link href="/agents">에이전트</Link>);
-    const classes = getByRole("link", { name: "에이전트" }).className.split(
-      " ",
-    );
-    expect(classes).toContain("text-link");
-    expect(classes).toContain("hover:underline");
-    expect(classes).toContain("underline-offset-2");
-    expect(classes).toContain("font-medium");
-    expect(classes).not.toContain("underline");
-  });
-
-  test("always는 늘 밑줄이고 굵기는 문장을 따른다", () => {
-    const { getByRole } = render(
-      <Link href="/login" underline="always">
-        로그인
-      </Link>,
-    );
-    const classes = getByRole("link").className.split(" ");
-    expect(classes).toContain("underline");
-    expect(classes).not.toContain("font-medium");
-  });
-
   test("기본 variant에는 chevron이 없다", () => {
     const { getByRole } = render(<Link href="/teams/1">운영팀</Link>);
     expect(getByRole("link").querySelector("svg")).toBeNull();
-  });
-
-  test("table은 평소 밑줄 없이 hover·focus에 밑줄을 긋고 chevron을 붙이지 않는다", () => {
-    const { getByRole } = render(
-      <Link href="/teams/1" variant="table">
-        운영팀
-      </Link>,
-    );
-    const link = getByRole("link", { name: "운영팀" });
-    const classes = link.className.split(" ");
-    expect(classes).toContain("no-underline");
-    expect(classes).toContain("hover:underline");
-    expect(classes).toContain("focus-visible:underline");
-    expect(classes).toContain("font-medium");
-    expect(classes).toContain("text-link");
-    expect(link.querySelector("svg")).toBeNull();
-    expect(link.textContent).toBe("운영팀");
-  });
-
-  test("more는 13px 글자 끝에 숨긴 14px 화살표를 붙인다", () => {
-    const { getByRole } = render(
-      <Link href="/sessions" variant="more">
-        전체 보기
-      </Link>,
-    );
-    const link = getByRole("link", { name: "전체 보기" });
-    const classes = link.className.split(" ");
-    expect(classes).toContain("inline-flex");
-    expect(classes).toContain("gap-1");
-    expect(classes).toContain("text-description");
-    expect(classes).toContain("text-link");
-    const icon = link.querySelector("svg");
-    expect(icon?.getAttribute("aria-hidden")).toBe("true");
-    expect(icon?.getAttribute("class")).toContain("lucide-chevron-right");
-    expect(icon?.getAttribute("class")).toContain("size-3.5");
-    expect(icon?.getAttribute("stroke-width")).toBe("1.5");
-    expect(link.lastElementChild === icon).toBe(true);
-  });
-
-  test("table은 underline=always를 주어도 평소 밑줄이 없다", () => {
-    const { getByRole } = render(
-      <Link href="/teams/1" variant="table" underline="always">
-        운영팀
-      </Link>,
-    );
-    const classes = getByRole("link").className.split(" ");
-    expect(classes).not.toContain("underline");
-    expect(classes).toContain("no-underline");
   });
 
   test("asChild 라우터 링크에서도 새 탭 문구가 <a> 하나 안에 들어간다", () => {

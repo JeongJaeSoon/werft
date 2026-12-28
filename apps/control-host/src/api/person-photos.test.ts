@@ -39,6 +39,8 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
+    "admins_added.admin_name",
+    "admins_added.by_name",
     "api_keys.created_by_name",
     "awaiting_budget.admins",
     "listen_changed.by_name",
@@ -206,6 +208,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "routine.name",
     "routine_source.name",
     "routines.name",
+    "stopped_routines.name",
     "type.name",
     "type_name",
   ],

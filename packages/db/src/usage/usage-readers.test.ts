@@ -22,10 +22,16 @@ import { createDatabaseIdentityReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  achievementCategories,
+  achievementJudgments,
+  achievementRules,
+  achievementTypes,
   agentAdmins,
   agentAdminTeams,
   agentReleases,
   agents,
+  sessionAchievements,
+  sessionShares,
   sessions,
   workspaces,
 } from "../schema.ts";
@@ -184,5 +190,172 @@ describe("who reads an agent's usage", () => {
       before: { agent: [true, true, true, false], people: false },
       after: FIGURES,
     });
+  });
+
+  test("a month's achievements count an agent's every session, and list only those the reader can see", async () => {
+    const workspaceId = randomUUID();
+    const mine = await makeFixtureRelease(db, { workspaceId });
+    const other = await makeFixtureRelease(db, { workspaceId });
+    const agentOf = async (releaseId: string) => {
+      const [release] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      return release?.agentId as string;
+    };
+    const [agentId, otherAgentId] = [await agentOf(mine), await agentOf(other)];
+    const admin = await person(db, workspaceId, "admin");
+    const keeper = await person(db, workspaceId, "member");
+    const asker = await person(db, workspaceId, "member");
+    await db
+      .insert(agentAdmins)
+      .values({ workspaceId, agentId, userId: idOf(keeper) });
+
+    const [categoryId, typeId, ruleId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const createdBy = idOf(admin);
+    await db.insert(achievementCategories).values({
+      id: categoryId,
+      workspaceId,
+      name: "Dev",
+      position: 100,
+      createdBy,
+    });
+    await db.insert(achievementTypes).values({
+      id: typeId,
+      workspaceId,
+      key: "merged_change",
+      name: "Merged change",
+      evidenceKind: "github_pull_request",
+      builtin: false,
+      createdBy,
+    });
+    await db.insert(achievementRules).values({
+      id: ruleId,
+      workspaceId,
+      familyId: ruleId,
+      version: 1,
+      categoryId,
+      title: "Merged PR",
+      typeId,
+      definition: "A merged pull request.",
+      judge: "always",
+      createdBy,
+    });
+    const achieved = async (
+      title: string,
+      at: string,
+      { release = mine, alone = false } = {},
+    ) => {
+      const sessionId = randomUUID();
+      const judgmentId = randomUUID();
+      const owned = { ownerId: workspaceId, workspaceId, sessionId };
+      await db.insert(sessions).values({
+        id: sessionId,
+        ownerId: workspaceId,
+        workspaceId,
+        title,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        agentReleaseId: release,
+        createdByUserId: idOf(asker),
+        createdAt: new Date(at),
+        ...sessionPinColumns(),
+      });
+      if (alone)
+        await db.insert(sessionShares).values({ ...owned, scope: "private" });
+      await db.insert(achievementJudgments).values({
+        id: judgmentId,
+        ...owned,
+        trigger: "evidence",
+        status: "succeeded",
+        nextAttemptAt: new Date(at),
+      });
+      await db.insert(sessionAchievements).values({
+        id: randomUUID(),
+        ...owned,
+        ruleId,
+        ruleFamilyId: ruleId,
+        typeId,
+        title: `result of ${title}`,
+        link: "https://example.invalid/pull/1",
+        evidenceKind: "github_pull_request",
+        evidenceId: randomUUID(),
+        judge: "always",
+        judgmentId,
+        reviewState: "auto",
+      });
+    };
+    await achieved("november", "2026-11-30T23:59:59.999Z");
+    await achieved("november alone", "2026-11-30T23:59:59.999Z", {
+      alone: true,
+    });
+    await achieved("december", "2026-12-01T00:00:00.000Z");
+    await achieved("december alone", "2026-12-01T00:00:00.000Z", {
+      alone: true,
+    });
+    await achieved("december alone too", "2026-12-02T00:00:00.000Z", {
+      alone: true,
+    });
+    await achieved("another agent's", "2026-12-02T00:00:00.000Z", {
+      release: other,
+    });
+
+    const month = async (
+      caller: Caller,
+      scope: "agent" | "installation",
+      since: string,
+      until: string,
+    ) => {
+      const read = await service.getUsageAchievements(
+        caller,
+        usageAchievementsQuerySchema.parse({
+          scope,
+          agent_id: agentId,
+          since,
+          until,
+        }),
+      );
+      return {
+        count: read.achievement_count,
+        agents: read.by_agent.map((row) => [row.id, row.achievement_count]),
+        listed: read.recent.map((row) => [row.session_title, row.title]),
+        unseen: JSON.stringify(read).includes("alone"),
+      };
+    };
+    const november = ["2026-11-01", "2026-12-01"] as const;
+    const december = ["2026-12-01", "2027-01-01"] as const;
+    for (const [caller, scope] of [
+      [keeper, "agent"],
+      [admin, "installation"],
+    ] as const) {
+      expect(await month(caller, scope, ...november)).toEqual({
+        count: 2,
+        agents: [[agentId, 2]],
+        listed: [["november", "result of november"]],
+        unseen: false,
+      });
+      expect(await month(caller, scope, ...december)).toEqual({
+        count: 3,
+        agents: [[agentId, 3]],
+        listed: [["december", "result of december"]],
+        unseen: false,
+      });
+    }
+    expect((await reads(keeper, otherAgentId)).agent).toEqual(NOTHING.agent);
+    expect(
+      await ok(
+        service.getUsageAchievements(
+          keeper,
+          usageAchievementsQuerySchema.parse({
+            scope: "installation",
+            since: "2026-12-01",
+          }),
+        ),
+      ),
+    ).toBe(false);
   });
 });
