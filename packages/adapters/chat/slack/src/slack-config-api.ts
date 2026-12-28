@@ -730,6 +730,8 @@ export interface SlackBotSender {
       };
       /** A person's own words, posted under their name and left as written. */
       personsWords?: true;
+      /** Shown once in the channel as well as in its thread. */
+      broadcast?: true;
     },
   ): Promise<SlackSendResponse>;
   /**
@@ -1250,6 +1252,7 @@ export function createSlackBotApi(
       const body = {
         channel: input.channelId,
         ...slackThreadField(input.threadTs),
+        ...(input.broadcast && { reply_broadcast: true }),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),

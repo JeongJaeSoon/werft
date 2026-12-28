@@ -36,6 +36,7 @@ import {
   lockConversationTurnInput,
   sessionMadeUnderKey,
   turnInputHanded,
+  turnInputHandedAs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { tellEffect } from "./conversation-tasks.ts";
@@ -143,12 +144,12 @@ export function createPostgresWebTasks(
     );
   }
 
-  const handed = (route: PendingWebRoute) =>
-    turnInputHanded({
-      workspaceId: route.workspaceId,
-      sessionId: parseSessionId(route.sessionId),
-      turnId: route.turnId,
-    });
+  const handOf = (route: PendingWebRoute) => ({
+    workspaceId: route.workspaceId,
+    sessionId: parseSessionId(route.sessionId),
+    turnId: route.turnId,
+  });
+  const handed = (route: PendingWebRoute) => turnInputHanded(handOf(route));
 
   const store: WebTaskStore = {
     async pendingTask(turnId) {
@@ -205,7 +206,7 @@ export function createPostgresWebTasks(
           const { sessionId } = settled;
           await recordOpenedSession(tx, task.turnId, sessionId);
           const topicId = await threadOfWebWork(tx, { ...task, sessionId });
-          await placeTurnMessage(tx, task.turnId, topicId, "agent");
+          await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
         }
         await tell(tx, task, effect, written.stopped_by, line);
         return true;
@@ -229,6 +230,7 @@ export function createPostgresWebTasks(
             route.turnId,
             await threadOfSession(tx, route.topicId, route.sessionId),
             "agent",
+            turnInputHandedAs(handOf(route)),
           );
         }
         await tell(tx, route, effect, written.stopped_by, line);

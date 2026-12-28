@@ -4,14 +4,17 @@ import type { ConversationTurnId, SessionId } from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
+  EMPTY_SOURCE_SET,
   routeWebTurn,
   type SessionService,
   SessionServiceError,
   spawnWebTask,
+  storedSourceSet,
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -61,10 +64,29 @@ const createSession: SessionService["createSession"] = async (
   return taken.response;
 };
 
-function effects(
-  dm: Dm,
-  over: { allowed?: boolean; appended?: unknown[] } = {},
-) {
+/** A message in a session, by the real acceptance: of a turn, or its own. */
+const appendMessage: SessionService["appendMessage"] = async (
+  caller,
+  sessionId,
+  { body, ...given },
+) => {
+  const taken = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: caller,
+    callerSubject: caller.subject,
+    sessionId,
+    payloadHash: given.idempotencyKey,
+    message: body.message,
+    channel: "web",
+    limits: { storageLimitBytes: 1e15 },
+    ...given,
+  } as Parameters<
+    ReturnType<typeof createPostgresSessionUnitOfWork>["appendInputAtomic"]
+  >[0]);
+  if (!("response" in taken)) throw new Error(taken.outcome);
+  return taken.response;
+};
+
+function effects(dm: Dm, over: { allowed?: boolean } = {}) {
   const caller: Caller = callerFor(
     userPrincipal(dm.userId, world.workspaceId, "member") as never,
     { kind: "web" },
@@ -72,17 +94,7 @@ function effects(
   );
   const deps: Parameters<typeof spawnWebTask>[0] = {
     store: createPostgresWebTasks(db, world.secretKey),
-    sessions: {
-      createSession,
-      appendMessage: async (_caller, sessionId, input) => {
-        over.appended?.push({ sessionId, text: input.body.message });
-        return {
-          turn_id: crypto.randomUUID(),
-          receipt_id: crypto.randomUUID(),
-          receipt_status: "accepted",
-        };
-      },
-    },
+    sessions: { createSession, appendMessage },
     authorization: {
       authorize: async () =>
         ({ outcome: "allow", reason_code: "allowed" }) as never,
@@ -98,10 +110,13 @@ function effects(
         found: null,
       }),
     },
+    talkBefore: createPostgresTopicTurnContexts(db, async () => null)
+      .talkBefore,
     carriedAuthors: async () => [],
     logger: { info() {}, warn() {} },
   };
   return {
+    caller,
     spawn: (turnId: ConversationTurnId) => spawnWebTask(deps, turnId),
     route: (turnId: ConversationTurnId) => routeWebTurn(deps, turnId),
   };
@@ -206,6 +221,72 @@ describe("work a web message of the talk asks for", () => {
     ]);
   });
 
+  describe("starts knowing the talk before it", () => {
+    /** What the opened work's first turn was given, and all of its sources. */
+    const given = async (turnId: ConversationTurnId) => {
+      const { rows } = await client.query<{ message: string; sources: string }>(
+        `SELECT t.message, t.sources::text AS sources
+         FROM conversation_turn_sessions l
+         JOIN turns t ON t.session_id = l.session_id
+         WHERE l.turn_id = $1`,
+        [turnId],
+      );
+      return rows[0];
+    };
+    const said = async (dm: Dm, text: string, answer: string) => {
+      const { receipt, turnId } = await dm.writeOnWeb(text);
+      await dm.decided(turnId, answer);
+      return { inputId: receipt.inputId, turnId };
+    };
+
+    test("[보안] and no word of another person's, nor what came after", async () => {
+      const [dm, other] = [await world.person(), await world.person()];
+      const before = await said(dm, "the launch is Friday", "noted, Friday");
+      await said(other, "my own secret plan", "kept to us");
+      const { turnId } = await dm.writeOnWeb("look into it");
+      await dm.askedForWork(turnId);
+      await said(dm, "and lunch?", "noodles");
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const first = await given(turnId);
+      expect(first?.message.startsWith("look into it")).toBe(true);
+      expect(first?.message).toContain("the launch is Friday");
+      expect(first?.message).toContain("noted, Friday");
+      expect(first?.message).not.toContain("secret plan");
+      expect(first?.message).not.toContain("noodles");
+      expect(first?.sources).toContain(before.inputId);
+    });
+
+    test("[보안] but not an answer made from another channel", async () => {
+      const dm = await world.person();
+      const { turnId: asked } = await said(dm, "what is new?", "the merger");
+      await client.query(
+        `UPDATE conversation_turns SET sources = $2 WHERE id = $1`,
+        [
+          asked,
+          storedSourceSet({
+            ...EMPTY_SOURCE_SET,
+            direct: [
+              {
+                inputId: null,
+                place: {
+                  teamId: world.teamId,
+                  channelId: "C0OTHER",
+                  ts: world.nextTs(),
+                },
+              },
+            ],
+          }),
+        ],
+      );
+      const { turnId } = await dm.writeOnWeb("look into it");
+      await dm.askedForWork(turnId);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const first = await given(turnId);
+      expect(first?.message).toContain("what is new?");
+      expect(first?.message).not.toContain("the merger");
+    });
+  });
+
   test("[보안] is not opened for someone who may no longer ask it", async () => {
     const dm = await world.person();
     const { turnId } = await dm.writeOnWeb("look into it");
@@ -222,15 +303,81 @@ describe("work a web message of the talk asks for", () => {
     const [opened] = await threadsOf(dm);
     const second = await dm.writeOnWeb("and the logs");
     await dm.askedForWork(second.turnId, opened?.session_id);
-    const appended: unknown[] = [];
-    expect(await effects(dm, { appended }).route(second.turnId)).toBe("routed");
-    expect(appended).toEqual([
-      { sessionId: opened?.session_id, text: "and the logs" },
-    ]);
+    expect(await effects(dm).route(second.turnId)).toBe("routed");
     expect(await threadsOf(dm)).toMatchObject([
       { message_id: first.receipt.inputId, topic_id: opened?.topic_id },
       { message_id: second.receipt.inputId, topic_id: opened?.topic_id },
     ]);
+    const { rows } = await client.query(
+      "SELECT sequence, message FROM turns WHERE session_id = $1 ORDER BY sequence",
+      [opened?.session_id],
+    );
+    expect(rows).toMatchObject([
+      { sequence: 1 },
+      { sequence: 2, message: "and the logs" },
+    ]);
+  });
+});
+
+describe("what the work of a thread says", () => {
+  test("is told in the DM too when it answers the DM, and in the thread alone when asked there", async () => {
+    const dm = await world.person();
+    await dm.writeInSlack("so the DM is known");
+    const first = await dm.writeOnWeb("look into it");
+    const { ts } = await dm.mirrored(first.receipt.inputId);
+    await dm.askedForWork(first.turnId);
+    await effects(dm).spawn(first.turnId);
+    const [thread] = await threadsOf(dm);
+    if (thread === undefined) throw new Error("no thread");
+    await appendMessage(effects(dm).caller, thread.session_id, {
+      idempotencyKey: crypto.randomUUID(),
+      body: { message: "in the thread", mode: "enqueue" },
+    });
+    const third = await dm.writeOnWeb("and the logs");
+    await dm.askedForWork(third.turnId, thread.session_id);
+    await effects(dm).route(third.turnId);
+    // The work woke by itself, to go on with what the DM asked first.
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, asked_sequence)
+       VALUES ($1, 4, 'go on', 'completed', 1)`,
+      [thread.session_id],
+    );
+
+    const { rows: links } = await client.query<{ id: string }>(
+      "SELECT id FROM session_links WHERE session_id = $1",
+      [thread.session_id],
+    );
+    const told = async (turn: number) => {
+      // What went out before is not in the way of this one.
+      await client.query("DELETE FROM slack_outbox WHERE kind = 'reply'");
+      const dedupeKey = `reply:${links[0]?.id}:${turn}`;
+      await world.outbox.enqueue({
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        appId: world.slackAppId,
+        installationId: world.installationId,
+        kind: "reply",
+        channelId: dm.channelId,
+        threadTs: ts,
+        surfaceUserId: null,
+        sessionLinkId: links[0]?.id ?? null,
+        sessionId: thread.session_id,
+        body: { tells: "answer", text: "done" },
+        dedupeKey,
+        sources: EMPTY_SOURCE_SET,
+        sourcesTurn: turn,
+      });
+      const claims = await world.outbox.claim({ limit: 10, leaseMs: 60_000 });
+      const row = claims.find((each) => each.dedupeKey === dedupeKey);
+      if (row === undefined) throw new Error("nothing to send");
+      const begun = await world.outbox.beginSend(row);
+      if (typeof begun !== "object") throw new Error(`not sent: ${begun}`);
+      return begun.alsoInTalk === true;
+    };
+    expect(await told(1)).toBe(true);
+    expect(await told(2)).toBe(false);
+    expect(await told(3)).toBe(true);
+    expect(await told(4)).toBe(true);
   });
 });
 

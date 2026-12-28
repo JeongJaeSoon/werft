@@ -69,8 +69,9 @@ export async function dmTalkWorld(db: Database) {
     conversationRollout: "on",
   });
   const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
+  const slackAppId = randomUUID();
   await db.insert(slackApps).values({
-    id: randomUUID(),
+    id: slackAppId,
     workspaceId,
     agentId,
     kind: "agent",
@@ -120,6 +121,7 @@ export async function dmTalkWorld(db: Database) {
     workspaceId,
     agentId,
     teamId,
+    slackAppId,
     installationId,
     releaseId,
     outbox,

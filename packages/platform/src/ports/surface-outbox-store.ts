@@ -748,10 +748,11 @@ export type SurfaceAiLabel = {
  * row: the ts of the post its update edits, null when it posts, and whether
  * the message was already put up again once. `aiLabel`: absent while the
  * rollout is `off` or `shadow`. `text`: what goes out in place of the row's
- * own, whose words no longer hold.
+ * own, whose words no longer hold. `alsoInTalk`: the DM shows it once as well.
  */
 export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
   text?: string;
+  alsoInTalk?: true;
   progress?: { ts: string | null; reposted: boolean };
   aiLabel?: SurfaceAiLabel;
 };

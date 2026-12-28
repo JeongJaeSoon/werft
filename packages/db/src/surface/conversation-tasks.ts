@@ -286,7 +286,7 @@ async function settleIn(
     if (task.floor) {
       const topicId = await taskThreadOf(tx, task);
       await threadWorks(tx, topicId, settled.sessionId);
-      await placeTurnMessage(tx, task.turnId, topicId, "agent");
+      await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
     } else {
       await withdrawForThreadWork(tx, task);
     }

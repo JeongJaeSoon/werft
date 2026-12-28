@@ -4,9 +4,23 @@ import type {
   ConversationTurnId,
   MessageThreadPlacer,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+/**
+ * Whether turn `turn` of `session` answers a message of the talk that is still
+ * in the session's thread, itself or by going on with the turn that did. What
+ * was asked in the thread is answered there alone.
+ */
+export const answersTalk = (of: { session: SQL; turn: SQL }) => sql`EXISTS (
+  SELECT 1 ${fromTurns("ot")}
+  JOIN conversation_topics tw ON tw.session_id = ot.session_id
+  JOIN conversation_message_threads tm ON tm.topic_id = tw.id
+    AND tm.moved_at IS NULL
+    AND tm.session_turn = coalesce(ot.asked_sequence, ot.sequence)
+  WHERE ot.session_id = ${of.session} AND ot.sequence = ${of.turn})`;
 
 /** Where a message of a talk stands in Slack. */
 type PostPlace = { teamId: string; channelId: string; ts: string };
@@ -108,22 +122,25 @@ export async function threadWorks(
  * Notes that the message a turn of a talk answers went to the thread. One
  * placed there before, or moved out and back, is there from now on. Nothing
  * for a turn of a thread: its messages are in the thread already.
+ * `sessionTurn` is the turn of the thread's work the message became.
  */
 export async function placeTurnMessage(
   tx: Database,
   turnId: ConversationTurnId,
   topicId: string,
   by: MessageThreadPlacer,
+  sessionTurn: SQL,
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO conversation_message_threads (
-      message_id, floor_topic_id, topic_id, placed_by)
-    SELECT q.input_id, tp.id, ${topicId}::uuid, ${by}
+      message_id, floor_topic_id, topic_id, placed_by, session_turn)
+    SELECT q.input_id, tp.id, ${topicId}::uuid, ${by}, ${sessionTurn}
     FROM conversation_turns t
     JOIN conversation_turn_queue q ON q.turn_id = t.id
     JOIN conversation_topics tp ON tp.id = t.topic_id AND tp.floor
     WHERE t.id = ${turnId}::uuid AND q.input_id IS NOT NULL
     ON CONFLICT (message_id, topic_id) DO UPDATE SET
-      placed_by = excluded.placed_by, placed_at = now(), moved_at = NULL
+      placed_by = excluded.placed_by, placed_at = now(), moved_at = NULL,
+      session_turn = excluded.session_turn
     WHERE conversation_message_threads.moved_at IS NOT NULL`);
 }

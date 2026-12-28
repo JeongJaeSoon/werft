@@ -178,6 +178,7 @@ export {
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export {
+  answersTalk,
   placeTurnMessage,
   threadOfSession,
   threadUnderPost,

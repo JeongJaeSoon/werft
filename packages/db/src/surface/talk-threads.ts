@@ -6,6 +6,7 @@ import type {
 import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import {
+  answersTalk,
   threadOfSession,
   threadUnderPost,
   threadWorks,
@@ -17,6 +18,18 @@ import { insertDmBindingRow } from "./dm-rows.ts";
 import { agentAppInstallJoin } from "./slack-input-mirrors.ts";
 
 type SlackPlace = { teamId: string; channelId: string; ts: string };
+
+/**
+ * Whether the post of outbox row `o` is told in the DM as well as in the
+ * thread it goes to: what came of a message of the talk, and what the agent
+ * needs of the person for it.
+ */
+export const toldInTalkToo = () => sql`((o.kind IN ('reply', 'failure_notice')
+    OR (o.kind = 'input_notice' AND o.dedupe_key LIKE 'prompt:%'))
+  AND ${answersTalk({ session: sql`o.session_id`, turn: sql`o.sources_turn` })}
+  AND EXISTS (SELECT 1 FROM conversation_topics th
+    WHERE th.session_id = o.session_id AND th.slack_channel_id = o.channel_id
+      AND th.slack_thread_ts = o.thread_ts))`;
 
 /**
  * The thread the work of a web message is in, the message's row held: with the

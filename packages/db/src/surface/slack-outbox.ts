@@ -249,6 +249,7 @@ import {
   createPostgresSlackThreadStatusStore,
   touchSlackThreadStatus,
 } from "./slack-thread-status.ts";
+import { toldInTalkToo } from "./talk-threads.ts";
 
 const t = slackOutbox;
 
@@ -2451,9 +2452,10 @@ export function createPostgresSlackOutboxStore(
         const [sender] = rowsOf<{
           posted_as: SurfaceOutboxPostedAs;
           ai_label: SurfaceAiLabel | null;
+          also_in_talk: boolean;
         }>(
           await tx.execute(sql`
-            SELECT json_build_object(
+            SELECT ${toldInTalkToo()} AS also_in_talk, json_build_object(
               'agentName', a.name,
               'taskTitle', (
                 SELECT ${servedTitle("s")} ${fromSessions("s")}
@@ -2474,6 +2476,7 @@ export function createPostgresSlackOutboxStore(
           ...(progress === undefined ? {} : { progress }),
           ...(stopLine.text === undefined ? {} : { text: stopLine.text }),
           ...(sender.ai_label === null ? {} : { aiLabel: sender.ai_label }),
+          ...(sender.also_in_talk && { alsoInTalk: true as const }),
         };
       });
     },

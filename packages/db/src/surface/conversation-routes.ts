@@ -53,6 +53,7 @@ import {
   sessionMatches,
   setTaskClosingIfNone,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -106,11 +107,12 @@ export const taskMirrorDedupeKey = (mirror: { id: string; rev: number }) =>
 
 /** The turn's input is in its task: its own receipt, whoever wrote it. */
 const handedInput = (route: PendingConversationRoute) =>
-  turnInputHanded({
-    workspaceId: route.workspaceId,
-    sessionId: parseSessionId(route.sessionId),
-    turnId: route.turnId,
-  });
+  turnInputHanded(handOf(route));
+const handOf = (route: PendingConversationRoute) => ({
+  workspaceId: route.workspaceId,
+  sessionId: parseSessionId(route.sessionId),
+  turnId: route.turnId,
+});
 
 /**
  * The task's thread while it is an open task of the turn's own conversation;
@@ -516,6 +518,7 @@ export function createPostgresConversationRoutes(
             route.turnId,
             await threadOfSession(tx, route.topicId, route.sessionId),
             "agent",
+            turnInputHandedAs(handOf(route)),
           );
         }
         const { thread } = route;

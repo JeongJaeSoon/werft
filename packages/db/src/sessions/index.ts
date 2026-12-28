@@ -334,6 +334,7 @@ export {
   standaloneSession,
   syncTaskClosing,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "./session-parent-commands.ts";
 export {

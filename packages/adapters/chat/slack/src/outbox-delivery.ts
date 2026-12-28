@@ -368,7 +368,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     text: string,
     iconUrl: string | null,
     guard: SlackTextGuard,
-    postedAs: SurfaceOutboxPostedAs | null,
+    postedAs: (SurfaceOutboxPostedAs & { alsoInTalk?: true }) | null,
     label: SurfaceAiLabel | undefined,
     channelId = claim.channelId,
   ) => {
@@ -376,6 +376,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       channelId,
       threadTs: claim.threadTs,
       text,
+      ...(postedAs?.alsoInTalk && { broadcast: true as const }),
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {
