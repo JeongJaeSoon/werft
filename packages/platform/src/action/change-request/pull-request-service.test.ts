@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  GitHubRefusal,
-  OpenPullRequestRequest,
-  Principal,
-  UpdatePullRequestRequest,
+import {
+  commentPullRequestRequestSchema,
+  type GitHubRefusal,
+  type OpenPullRequestRequest,
+  type Principal,
+  type UpdatePullRequestRequest,
 } from "@werft-ai/contracts";
 import { testCaller, userPrincipal } from "@werft-ai/testkit";
 import {
@@ -71,7 +72,7 @@ const update = (
 ) => world.service.update(by, SESSION, 7, { readBody: async () => asked });
 const comment = (
   world: PullRequestWorld,
-  asked: { body: string; marker?: string },
+  asked: { body: string; marker?: string; in_reply_to?: number },
   by: PushActor = actor,
 ) => world.service.comment(by, SESSION, 7, { readBody: async () => asked });
 const merge = (world: PullRequestWorld, by: PushActor = actor) =>
@@ -737,6 +738,26 @@ describe("commenting on a pull request", () => {
       "status",
       "status",
     ]);
+  });
+
+  test("answers a review's comment in its thread, with the text cleaned and a receipt as any other", async () => {
+    const world = opened();
+    const answered = await comment(world, {
+      body: "Fixed, @mina",
+      in_reply_to: 31,
+    });
+    expect(world.calls).toContain("reply 7 31");
+    expect(world.comments).toEqual([
+      { marker: null, body: `Fixed, @${ZWSP}mina` },
+    ]);
+    expect(answered.comment).toMatchObject({ created: true, marker: null });
+    expect(world.receipts.at(-1)?.result).toMatchObject({
+      verdict: "allow",
+      comment_id: answered.comment.id,
+      comment_url: answered.comment.url,
+    });
+    const both = { body: "x", marker: "status", in_reply_to: 31 };
+    expect(commentPullRequestRequestSchema.safeParse(both).success).toBe(false);
   });
 });
 

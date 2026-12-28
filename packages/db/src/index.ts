@@ -169,6 +169,7 @@ import {
   enqueueApprovalWaitLine,
   takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
+import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
@@ -826,6 +827,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
+  askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,

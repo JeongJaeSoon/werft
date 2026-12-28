@@ -98,6 +98,7 @@ export {
   type RoutinePauser,
   type RoutinePress,
   readIntroductionChannel,
+  readOwnEarlierPosts,
   readOwnReply,
   recordQuestionAnswer,
   SLACK_API_URL,

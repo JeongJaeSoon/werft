@@ -433,6 +433,11 @@ export const mcpAccountAsks = pgTable(
       .$type<"needed" | "open" | "chosen" | "dropped">()
       .notNull()
       .default("open"),
+    /**
+     * The turn's answer tells of something else it was asked, so its words
+     * stay in the thread. False when it had nothing but this to say.
+     */
+    answeredRest: boolean("answered_rest").notNull().default(true),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     chosen: text().$type<McpAskChoice>(),

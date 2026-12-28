@@ -27,6 +27,11 @@ const WAITS: SurfacePostFoot = {
   unreadFiles: 0,
   asked: null,
 };
+const asked = {
+  slackUserId: "U0MINJI",
+  state: "waiting",
+  alone: false,
+} as const;
 const logger = { info: () => {}, warn: () => {} };
 const link = (ts: string) =>
   `https://acme.slack.com/archives/C0ROOM1/p${ts.replace(".", "")}?thread_ts=100.000100&cid=C0ROOM1`;
@@ -84,21 +89,17 @@ describe("the line under a post", () => {
     expect((await read({ ...NONE, unreadFiles: 2 }))?.foot).toBeNull();
   });
 
-  test("says whom the work asked for an account, and names the server only once they declined", async () => {
-    const asked = {
-      slackUserId: "U0MINJI",
-      servers: ["linear", "<!here>"],
-      declined: false,
-    };
+  test("says whose decision the work waits for, and that it stopped, with nothing of what for or why", async () => {
     const progress = { url: link(PROGRESS), label: "진행 글 보기" };
     expect((await read({ ...NONE, asked }))?.foot).toEqual({
-      text: "<@U0MINJI> 님에게 따로 물었어요.",
+      text: "<@U0MINJI> 님의 확인을 기다립니다",
     });
-    const stopped = { ...asked, declined: true };
+    const stopped = { ...asked, state: "stopped" } as const;
     const said = await read({ ...NONE, asked: stopped, progressTs: PROGRESS });
-    expect(said?.foot?.link).toEqual(progress);
-    expect(said?.foot?.text).toContain("<@U0MINJI>");
-    expect(said?.foot?.text).toContain("linear, &lt;!here&gt;");
+    expect(said?.foot).toEqual({
+      text: "이 일은 여기서 멈췄습니다.",
+      link: progress,
+    });
     // A question the work waits for is said first.
     expect((await read({ ...WAITS, asked }))?.foot?.text).toBe(
       "Kim &lt;!channel&gt; 님 답 기다림",
@@ -190,6 +191,7 @@ async function redrawn(input: {
   may?: "yes" | "no" | "unknown";
 }) {
   const edits: Edit[] = [];
+  const removed: string[] = [];
   const ends: unknown[] = [];
   const due = [
     {
@@ -224,6 +226,9 @@ async function redrawn(input: {
       updateMessage: async (_token, edit) => {
         edits.push(edit);
       },
+      removeMessage: async (_token, { ts }) => {
+        removed.push(ts);
+      },
     },
     botToken: async () => crypto.randomUUID(),
     logger,
@@ -232,15 +237,65 @@ async function redrawn(input: {
     batchSize: 1,
     deadline: Date.now() + 1000,
   });
-  return { edits, ends };
+  return { edits, ends, removed };
 }
+
+describe("a reply that only said the work waits for its person", () => {
+  const WAITING = "<@U0MINJI> 님의 확인을 기다립니다";
+  const alone = (state: "waiting" | "stopped" | "done") => ({
+    ...NONE,
+    rendered: `foot:${state}` as SurfacePostFoot["rendered"],
+    asked: { ...asked, state, alone: true },
+    progressTs: PROGRESS,
+  });
+
+  test("says that in Werft's words and nothing of the model's, as it is sent", async () => {
+    const posts: Edit[] = [];
+    const delivery = createRowDelivery({
+      slack: {
+        postMessage: async (_token: string, input: Edit) => {
+          posts.push(input);
+          return {
+            httpStatus: 200,
+            retryAfterHeader: null,
+            body: { ok: true, ts: "100.000900" },
+          };
+        },
+      } as never,
+      botToken: async () => crypto.randomUUID(),
+      consoleOrigin: null,
+      foot: footOf(alone("waiting")),
+    });
+    await delivery.direct({
+      row: ROW,
+      attempts: 1,
+      begin: async () => ({ agentName: "Pay", title: null }),
+    } as never);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.text).toBe(WAITING);
+    expect(posts[0]?.blocks).toHaveLength(1);
+    expect(JSON.stringify(posts[0])).not.toContain("Added it");
+  });
+
+  test("is drawn again as stopped, and taken away once the answer is in the thread", async () => {
+    const stopped = await redrawn({ said: alone("stopped") });
+    expect(stopped.removed).toEqual([]);
+    expect(stopped.edits).toHaveLength(1);
+    expect(stopped.edits[0]?.text).toBe("이 일은 여기서 멈췄습니다.");
+    expect(await redrawn({ said: alone("done") })).toEqual({
+      edits: [],
+      ends: ["foot:done"],
+      removed: ["100.000900"],
+    });
+  });
+});
 
 const TOLD = { channels: ["C0OTHER"] } as unknown as NonNullable<
   SurfaceCardClaim["told"]
 >;
 
 test("[보안] a reply is not written again where its words may no longer be told", async () => {
-  const left = { edits: [], ends: ["reply_withheld"] };
+  const left = { edits: [], ends: ["reply_withheld"], removed: [] };
   expect(
     await redrawn({ said: NONE, may: "no", claim: { told: TOLD } }),
   ).toEqual(left);
@@ -249,13 +304,14 @@ test("[보안] a reply is not written again where its words may no longer be tol
   );
   expect(
     await redrawn({ said: NONE, may: "unknown", claim: { told: TOLD } }),
-  ).toEqual({ edits: [], ends: ["deferred"] });
+  ).toEqual({ edits: [], ends: ["deferred"], removed: [] });
 });
 
 test("a line that says the same already is not sent again, and one of an unknown edit is", async () => {
   expect(await redrawn({ said: WAITS })).toEqual({
     edits: [],
     ends: ["skipped"],
+    removed: [],
   });
   const again = await redrawn({ said: WAITS, claim: { uncertain: true } });
   expect(again.edits).toHaveLength(1);

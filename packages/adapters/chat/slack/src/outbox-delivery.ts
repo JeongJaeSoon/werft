@@ -3,6 +3,7 @@ import {
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
+  type SlackSaid,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -60,6 +61,7 @@ import {
   slackNamedPost,
   slackPostSender,
 } from "./slack-sender-name.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -290,6 +292,14 @@ async function guardedRow(
   };
 }
 
+/** A reply whose words give way to Werft's own notice, as escaped mrkdwn. */
+export function slackReplyInstead({ tells, text }: SlackSaid): {
+  text: string;
+  blocks: unknown[];
+} {
+  return { text, blocks: slackWerftSaid(tells, text) ?? [] };
+}
+
 /** A sent reply as it is drawn again, with the line it should carry now. */
 export async function slackReplyAgain(
   row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
@@ -357,10 +367,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
     if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
     const { id, channelId, body } = claim;
-    const read = await deps
-      .foot?.({ id, channelId, locale: body.locale }, botToken)
-      .catch(() => null);
-    return read?.foot ?? null;
+    return (
+      (await deps
+        .foot?.({ id, channelId, locale: body.locale }, botToken)
+        .catch(() => null)) ?? null
+    );
   };
   const postMessage = async (
     botToken: string,
@@ -673,7 +684,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
-    const foot = await footOf(botToken, claim);
+    const under = await footOf(botToken, claim);
+    const foot = under?.foot ?? null;
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
@@ -729,7 +741,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // The progress message leads on from there.
     if (claim.kind === "reply" && foot?.link) delete body.link_url;
     // The text: the notification, and the post when blocks cannot carry it.
-    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
+    const instead =
+      under?.instead === undefined ? null : slackReplyInstead(under.instead);
+    const { shown, label, text } =
+      instead === null
+        ? words(claim.kind, body, postedAs?.aiLabel)
+        : { shown: instead, label: undefined, text: instead.text };
     // The row as it goes out, so its blocks hold what its text does.
     const byDm = claim.body.by_dm === true;
     const going = {

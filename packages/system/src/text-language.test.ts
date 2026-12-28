@@ -13,6 +13,11 @@ describe("which language a text reads as", () => {
     // Han alone is Japanese here: Korean text is written in Hangul.
     ["配信完了", "ja"],
     ["漢字 병기한 한국어 글입니다", "ko"],
+    // A quote is someone else's.
+    [
+      "맡아 주세요.\n\n> The build is red again.\n> Can anyone take a look?",
+      "ko",
+    ],
   ] as const)("%s", (text, language) => {
     expect(textLanguage(text)).toBe(language);
   });

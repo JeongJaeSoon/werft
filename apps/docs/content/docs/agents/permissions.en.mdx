@@ -46,6 +46,8 @@ In `default` mode, routine development work inside the session workspace runs wi
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
 - **Asks a person**: Writes under `.git`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
+When a shell command is refused, the agent is told why and what to use instead, and goes on that way without asking where there is one. Where there is none, it says once what it could not do and what a person can do. The note holds nothing of what the command said, and it allows no command that was refused.
+
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, `cp cache.env.local x`, or `cp .env.example app.local`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are readable with Read, and in `auto` being a sample is no reason to ask. In other modes a sample asks when it is written, or read or copied via shell.
 
 Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/`, `.vscode/`, and `.mcp.json` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
@@ -445,29 +447,26 @@ When the primary owner reads such a session through [Audit view](/run-server/sel
 
 ### Using your account in a channel thread [#slack-account-card]
 
-When something you ask for in a channel thread needs an account of yours, the agent answers in the thread first, then asks you with a card only you can see whether to use it. That happens when the work needs a server the channel has no account for, or when the server refused the channel's account with `401` or `403`. The answer in the thread carries a line saying that you were asked privately. Nobody else sees the card or can press it for you.
+When something you ask for in a channel thread needs an account of yours, a card only you can see asks whether to use it. That happens when the work needs a server the channel has no account for, or when the server refused the channel's account with `401` or `403`. Nobody else sees the card or can press it for you. The thread shows one line that says whose decision it waits for, and never which server. If you also asked for something that needs no account of yours, that answer is posted right away.
 
 | Button | What it does |
 | --- | --- |
-| **Allow** | Works with your account and posts the answer to the thread. An answer that looks sensitive is shown to you first |
-| **Review before posting** | Works with your account and shows you every answer before it is posted |
-| **Don't** | Stops without using your account. Ask in a new message in the channel to be asked again |
+| **Use it** | Works with your account and shows you every answer before it is posted |
+| **Don't use it** | Stops without using your account. Ask in a new message in the channel to be asked again |
 
 - Once you choose, you are not asked about that server again in that thread. Each server is asked about separately. A card you did not press counts as no choice.
 - When you have not connected your account to the server, the card has a button to connect it. Connecting alone starts nothing: ask again in the thread afterwards.
 - The work runs in a session only you can see. Its progress, approval requests and questions are shown to you alone. Only what you let through is posted to the thread, and only that is given to the session that was answering there.
 - In this session, which continues from a channel thread, the agent does not hand work to another agent. If you need another agent, ask for that separately in the thread.
-- An answer shown to you first is posted once, exactly as you saw it, when you press **Post to thread** (**Post to channel** in a code channel). With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web.
+- An answer is posted once, exactly as you saw it, and only when you press **Post to thread** (**Post to channel** in a code channel). With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web. When you don't post it, or it no longer waits for you, the line in the thread changes to say that the work stopped. It gives no reason.
 - A posted answer says whose account on which server it used. Everyone in the channel can see it, and so can people who can use this agent in Werft on the web.
 - An answer that contains a masked value, such as a password or token, is not posted. The agent is told to write it again without that value.
 - When the work ends with nothing posted, or an answer you chose to post does not reach the thread, only you are told, with a link to the web.
 - For work moved to a code channel, you are asked where you asked for it, and the answer is posted there too: in the code channel, or in the original thread if you asked there. When the work came from a private channel, an answer is posted in the code channel only while everyone there is also in the original channel. Otherwise only you are told, with a link to the web.
 
-In a channel that has guests, or where that could not be checked, and in a workspace with [Personal account MCP review](#personal-mcp-review) on, **Allow** is not offered and every answer is shown to you first. The same holds when this changes after you chose Allow. In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
+In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
 
-With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is a filter, not a guarantee, so a sensitive answer can still be posted. When you directly ask for that content to be posted to the thread, it can be posted without asking you. To see everything before it is posted, choose **Review before posting**. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
-
-**Review before posting** shows you only the answers that go to the thread. Writing to GitHub, such as a push, a pull request or a comment, is judged by auto mode whichever button you choose, and you are asked only when it blocks one. Anyone who can see the repository can read what was written.
+Only the answers that go to the thread are shown to you first. Writing to GitHub, such as a push, a pull request or a comment, is judged by auto mode, and you are asked only when it blocks one. Anyone who can see the repository can read what was written.
 
 ### When an MCP server refuses a call [#mcp-refusal-notice]
 
@@ -495,19 +494,13 @@ Turning a level off disconnects the connections at that level and deletes their 
 
 Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. A server with the workspace level off shows its tools only where the agent's or your own account is used.
 
-### Personal account MCP review switch [#personal-mcp-review]
-
-**Personal account MCP review** (**Review every result from a personal account before posting**), under **Settings › Connections & tools › MCP servers**, is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
-
-It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
-
 ### Built-in `werft` MCP server
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
 Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account` and `post_to_thread`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
-The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. Before a post goes, the engine's auto mode or the account's owner decides.
+The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. At every call the account's owner sees the text first and decides.
 
 ## Blocking a tool in a hurry
 
