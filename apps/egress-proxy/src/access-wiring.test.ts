@@ -40,10 +40,12 @@ function wiringOf(callee: string): { handed: string[]; stopped: string[] } {
   return { handed, stopped };
 }
 
-test("the forward proxy is given the access counts, and stopping waits for them", () => {
-  const { handed, stopped } = wiringOf("startEgressProxy");
-  expect(handed).toContain("...(access === null ? {} : { access })");
-  expect(stopped).toContain("await access?.stop();");
+test("both proxies are given the access counts, and stopping waits for them", () => {
+  for (const callee of ["startEgressProxy", "startCredentialProxy"]) {
+    const { handed, stopped } = wiringOf(callee);
+    expect(handed).toContain("...(access === null ? {} : { access })");
+    expect(stopped).toContain("await access?.stop();");
+  }
 });
 
 test("the credential routes are given the model calls' reporter, and stopping waits for the calls it cut", () => {

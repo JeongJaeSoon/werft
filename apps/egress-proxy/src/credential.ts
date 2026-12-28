@@ -6,6 +6,7 @@ import {
   wroteNothing,
 } from "@werft-ai/system/upstream-http";
 import type { Server } from "bun";
+import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
@@ -65,6 +66,7 @@ import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   type Authorized,
   addressMemory,
+  countedAs,
   deniedNow,
   EGRESS_FEATURES,
   type EgressGrant,
@@ -339,6 +341,8 @@ export type CredentialProxyOptions = {
     token: string,
     attemptId: string | null,
   ) => Promise<DefaultBranchVersions | null>;
+  /** Counts what the repository and packages routes carry; nothing when absent. */
+  access?: AccessCounts;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
@@ -568,6 +572,11 @@ export function startCredentialProxy(
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
     }
+    const counted = countedAs(granted);
+    const { access } = options;
+    if (counted !== null && access !== undefined) {
+      grant.count = (at) => access.open({ token, ...counted, ...at });
+    }
     return { kind: "granted", grant };
   }
 
@@ -584,6 +593,7 @@ export function startCredentialProxy(
     });
 
   function send(
+    grant: EgressGrant,
     upstream: URL,
     at: Dialable,
     exchange: Parameters<typeof upstreamExchange>[1],
@@ -591,6 +601,11 @@ export function startCredentialProxy(
     // Asked once the connection stands, before the request is written.
     beforeRequest?: () => Promise<void>,
   ): Promise<Response> {
+    const traffic = grant.count?.({
+      host: at.host,
+      port: at.port,
+      network: at.refusal === undefined ? "public" : "private",
+    });
     return upstreamExchange(
       {
         address: at.address,
@@ -607,7 +622,7 @@ export function startCredentialProxy(
               }
             : null,
       },
-      exchange,
+      traffic === undefined ? exchange : { ...exchange, traffic },
     );
   }
   const { followRedirects, lfsObject } = createRedirects({
@@ -869,6 +884,7 @@ export function startCredentialProxy(
       since?.sending?.(true);
       written = true;
       response = await send(
+        grant,
         upstream,
         at,
         call,

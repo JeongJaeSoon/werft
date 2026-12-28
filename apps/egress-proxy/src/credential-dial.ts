@@ -4,6 +4,7 @@ import { untilEnded } from "./credential-bodies.ts";
 import {
   addressKeys,
   type addressMemory,
+  type EgressGrant,
   installationHosts,
   installationRefusal,
   portOf,
@@ -42,8 +43,9 @@ export type Dialable = {
   installation?: () => PrivateVerdict | null;
 };
 
-/** Sends one exchange to the address `at` names. */
+/** Sends one exchange of `grant` to the address `at` names, and counts it. */
 export type Send = (
+  grant: EgressGrant,
   upstream: URL,
   at: Dialable,
   exchange: Parameters<typeof upstreamExchange>[1],
