@@ -164,13 +164,6 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     who: "approver",
     actor: "werft",
   }),
-  APPROVAL_UNANSWERED: told("forbidden", {
-    message:
-      "{action} was not done: it needs a person's approval, and nobody answered within {minutes} minutes. Nobody declined it.",
-    next: ["ask_person"],
-    who: "requester",
-    actor: "person",
-  }),
   APPROVAL_UNCONFIRMED: told("forbidden", {
     message:
       "Werft did not run this call: it could not be confirmed that the approval card showed the same input. Approving the same call again does not help.",
@@ -234,11 +227,6 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "Werft did not run this call: no turn of this session is running, so it is not known for whom it would be done.",
     next: ["stop"],
     actor: "werft",
-  }),
-  PERSON_DECLINED: told("forbidden", {
-    message: "{action} was not done: a person declined it.",
-    next: ["stop"],
-    actor: "person",
   }),
   SHARED_CHANNEL_TOOLS_OFF: told("forbidden", {
     message:
