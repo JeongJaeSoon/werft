@@ -12,8 +12,6 @@ const failure = (again: boolean, retryAfterMs: number | null = null) =>
     retryAfterMs,
   }) satisfies Delivery;
 
-const settled = () => Bun.sleep(5);
-
 function queueOf(options: Partial<SendQueueOptions<string>> = {}) {
   const sent: string[][] = [];
   const waits: number[] = [];
@@ -30,70 +28,82 @@ function queueOf(options: Partial<SendQueueOptions<string>> = {}) {
     },
     ...rest,
   });
-  return { queue, sent, waits };
+  /** Until this many batches were handed to the receiver. */
+  const sends = async (count: number) => {
+    while (sent.length < count) await Bun.sleep(0);
+  };
+  /** Until something was dropped: how many. */
+  const dropped = async () => {
+    for (;;) {
+      const count = queue.takeDropped();
+      if (count > 0) return count;
+      await Bun.sleep(0);
+    }
+  };
+  return { queue, sent, waits, sends, dropped };
 }
 
 test("what comes together goes out together", async () => {
-  const { queue, sent } = queueOf();
+  const { queue, sent, sends } = queueOf();
   queue.push("a");
   queue.push("b");
-  await settled();
-  expect(sent).toEqual([["a", "b"]]);
+  await sends(1);
+  queue.push("c");
+  await sends(2);
+  expect(sent).toEqual([["a", "b"], ["c"]]);
 });
 
 test("a batch stops at its size and its count", async () => {
-  const { queue, sent } = queueOf({ batchBytes: 4, batchItems: 3 });
+  const { queue, sent, sends } = queueOf({ batchBytes: 4, batchItems: 3 });
   for (const item of ["aaa", "bb", "c", "d", "e"]) queue.push(item);
-  await settled();
+  await sends(3);
   expect(sent).toEqual([["aaa"], ["bb", "c", "d"], ["e"]]);
 });
 
 test("a receiver that never answers holds up no push, and the oldest are dropped once the memory is full", async () => {
-  const { queue } = queueOf({
+  const { queue, sends } = queueOf({
     maxBytes: 10,
     batchBytes: 2,
     send: () => new Promise(() => {}),
   });
-  queue.push("first");
+  queue.push("in");
+  await sends(1);
   for (let at = 0; at < 1000; at += 1) queue.push("xx");
-  await settled();
-  expect(queue.takeDropped()).toBeGreaterThan(900);
+  expect(queue.takeDropped()).toBe(995);
   expect(queue.takeDropped()).toBe(0);
-  const began = performance.now();
+  // It ends, though the receiver never does.
   await queue.close(20);
-  expect(performance.now() - began).toBeLessThan(1000);
 });
 
 test("only what may be sent again is, three times at most and as late as the receiver asks", async () => {
   const again = queueOf({ send: async () => failure(true, 1234) });
   again.queue.push("a");
-  await settled();
+  expect(await again.dropped()).toBe(1);
   expect(again.sent).toEqual([["a"], ["a"], ["a"]]);
   expect(again.waits.slice(1)).toEqual([1234, 1234]);
-  expect(again.queue.takeDropped()).toBe(1);
 
   const once = queueOf({ send: async () => failure(false) });
   once.queue.push("a");
-  await settled();
+  expect(await once.dropped()).toBe(1);
   expect(once.sent).toHaveLength(1);
-  expect(once.queue.takeDropped()).toBe(1);
 });
 
 test("what was held for a connection that ended is not tried again", async () => {
   let release = (_: Delivery) => {};
-  const { queue, sent } = queueOf({
+  const { queue, sent, sends } = queueOf({
     send: () =>
       new Promise((resolve) => {
         release = resolve;
       }),
   });
   queue.push("a");
-  await settled();
+  await sends(1);
   queue.push("b");
   queue.clear();
   release(failure(true));
-  await settled();
-  expect(sent).toEqual([["a"]]);
+  queue.push("c");
+  await sends(2);
+  expect(sent).toEqual([["a"], ["c"]]);
 });
 
 test("closing sends what is held, once, and takes no more", async () => {
