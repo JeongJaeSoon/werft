@@ -6,13 +6,11 @@ import type {
 } from "@werft-ai/contracts";
 import { sessionCarriedTurnsQuery } from "@werft-ai/core";
 import {
-  Avatar,
   ChatList,
   ChatMessage,
   chatLooks,
   formatTableDateTime,
   type KeyValueItem,
-  personInitials,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
@@ -52,8 +50,8 @@ function saidIn(
 }
 
 /**
- * The words themselves. Who wrote one is known by name alone, and two people
- * may share it, so none is drawn as the reader's own.
+ * The words themselves, every person's across from the agent's. Who wrote one
+ * is known by name alone, so the name stands over it, the reader's own too.
  */
 function CarriedWords({
   said,
@@ -80,16 +78,21 @@ function CarriedWords({
         const look = looks.get(id);
         return (
           <li key={id} data-gap={look?.gap}>
+            {by !== null && look?.named ? (
+              <Text
+                as="p"
+                aria-hidden="true"
+                className="m-0 mb-1 text-end font-semibold text-control wrap-anywhere"
+              >
+                {by}
+              </Text>
+            ) : null}
             <ChatMessage
-              side="other"
+              side={by === null ? "other" : "self"}
               author={by ?? agentName}
               named={look?.named === true}
               face={
-                by === null ? (
-                  <AgentFace agent={agent ?? { name: agentName }} size="lg" />
-                ) : (
-                  <Avatar initials={personInitials(by)} className="size-8" />
-                )
+                <AgentFace agent={agent ?? { name: agentName }} size="lg" />
               }
               time={
                 <time dateTime={at}>

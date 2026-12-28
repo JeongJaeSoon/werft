@@ -22,19 +22,36 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useSession, useWerft } from "@werft-ai/react";
-import { CarriedConversation } from "@werft-ai/react/blocks";
-import { AgentFace, CHAT_FRAME, Composer } from "@werft-ai/react/components";
+import {
+  CarriedConversation,
+  CarryingSessionInfo,
+} from "@werft-ai/react/blocks";
+import {
+  AgentFace,
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+  Composer,
+} from "@werft-ai/react/components";
 import {
   Button,
   ChatHead,
+  DetailLayout,
+  DetailPanel,
+  DetailPanelRoot,
+  DetailPanelTrigger,
   PageFrame,
   PHONE_QUERY,
+  PhoneHeaderButton,
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
+import { PanelRight } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -388,6 +405,7 @@ function NewCarried({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const phone = useMediaQuery(PHONE_QUERY, false);
+  const phoneHeaderSlot = usePhoneHeaderSlot();
   const [under, setUnder] = useState(false);
   const [text, setText] = useState("");
   const [tooLong, setTooLong] = useState(false);
@@ -444,109 +462,148 @@ function NewCarried({
   };
   const team = agent?.agent.managing_team_name;
   const name = session.agent?.name ?? t("sessionList.agentNone");
+  const visibility = t(
+    scope === "private"
+      ? "agent.newSession.share.private"
+      : "agent.newSession.share.workspace",
+  );
+  const open = t("sessionCarry.panelOpen");
   const head = (
     <ChatHead
       face={<AgentFace agent={session.agent ?? { name }} size="lg" />}
       title={t("sessionCarry.title")}
       line={
         <Text variant="sub" className="wrap-anywhere">
-          {[
-            name,
-            t(
-              scope === "private"
-                ? "agent.newSession.share.private"
-                : "agent.newSession.share.workspace",
-            ),
-          ].join(" · ")}
+          {[name, visibility].join(" · ")}
         </Text>
       }
       under={under && !phone}
+      actions={
+        <DetailPanelTrigger
+          asChild
+          className={phoneHeaderSlot ? "max-md:hidden" : undefined}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={open}
+            title={open}
+          >
+            <PanelRight strokeWidth={1.5} aria-hidden="true" />
+          </Button>
+        </DetailPanelTrigger>
+      }
     />
+  );
+  const conversation = (
+    <div className="flex h-full min-h-0 min-w-0 grow flex-col gap-4">
+      <section
+        aria-label={t("sessionCarry.title")}
+        onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard needs a stop to scroll it
+        tabIndex={0}
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 md:pt-6"
+      >
+        {phone ? head : null}
+        {carried.data === undefined && carried.error ? (
+          <LoadFailure
+            error={carried.error}
+            onRetry={() => void carried.refetch()}
+          />
+        ) : (
+          <CarriedConversation
+            from={{
+              session_id: session.id,
+              title: session.title,
+              readable: true,
+            }}
+            items={carried.data?.items}
+            agent={session.agent}
+            defaultOpen
+            sinceRestart={(restarts.data?.items.length ?? 0) > 0}
+            note={
+              <Text as="p" variant="sub" className="m-0 wrap-anywhere">
+                {scope === "private"
+                  ? t("sessionCarry.noteMe")
+                  : team === undefined
+                    ? t("sessionCarry.noteTeamUnnamed")
+                    : t("sessionCarry.noteTeam", { team })}
+              </Text>
+            }
+          />
+        )}
+      </section>
+      <CarryReason session={session} scope={scope} agent={agent}>
+        {(reason) => {
+          const error = tooLong
+            ? t("agent.newSession.messageTooLong", {
+                max: MESSAGE_MAX_BYTES / 1024,
+              })
+            : create.error
+              ? refused(create.error)
+              : null;
+          return (
+            <div className="sticky bottom-0 flex flex-col gap-2 bg-background pb-4">
+              {error === null && reason === undefined ? null : (
+                <Text
+                  as="p"
+                  variant="sub"
+                  role={error === null ? undefined : "alert"}
+                  data-slot="carry-refused"
+                  className="m-0 wrap-anywhere"
+                >
+                  {error ?? reason}
+                </Text>
+              )}
+              <Composer
+                disabled={reason !== undefined}
+                placeholder={t("sessionCarry.write")}
+                messages={{
+                  label: t("sessionCarry.write"),
+                  send: t("dm.composer.send"),
+                  keys: t("dm.composer.hint"),
+                  queued: t("sessionCarry.write"),
+                }}
+                value={text}
+                onValueChange={(next) => {
+                  setTooLong(false);
+                  setText(next);
+                }}
+                onSend={send}
+                pending={create.isPending || create.isSuccess}
+              />
+            </div>
+          );
+        }}
+      </CarryReason>
+    </div>
   );
   return (
     <PageFrame className={CHAT_FRAME}>
-      {phone ? null : head}
-      <div className="flex h-full min-h-0 min-w-0 grow flex-col gap-4">
-        <section
-          aria-label={t("sessionCarry.title")}
-          onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard needs a stop to scroll it
-          tabIndex={0}
-          className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 md:pt-6"
-        >
-          {phone ? head : null}
-          {carried.data === undefined && carried.error ? (
-            <LoadFailure
-              error={carried.error}
-              onRetry={() => void carried.refetch()}
-            />
-          ) : (
-            <CarriedConversation
-              from={{
-                session_id: session.id,
-                title: session.title,
-                readable: true,
-              }}
-              items={carried.data?.items}
-              agent={session.agent}
-              defaultOpen
-              sinceRestart={(restarts.data?.items.length ?? 0) > 0}
-              note={
-                <Text as="p" variant="sub" className="m-0 wrap-anywhere">
-                  {scope === "private"
-                    ? t("sessionCarry.noteMe")
-                    : team === undefined
-                      ? t("sessionCarry.noteTeamUnnamed")
-                      : t("sessionCarry.noteTeam", { team })}
-                </Text>
-              }
-            />
-          )}
-        </section>
-        <CarryReason session={session} scope={scope} agent={agent}>
-          {(reason) => {
-            const error = tooLong
-              ? t("agent.newSession.messageTooLong", {
-                  max: MESSAGE_MAX_BYTES / 1024,
-                })
-              : create.error
-                ? refused(create.error)
-                : null;
-            return (
-              <div className="sticky bottom-0 flex flex-col gap-2 bg-background pb-4">
-                {error === null && reason === undefined ? null : (
-                  <Text
-                    as="p"
-                    variant="sub"
-                    role={error === null ? undefined : "alert"}
-                    data-slot="carry-refused"
-                    className="m-0 wrap-anywhere"
-                  >
-                    {error ?? reason}
-                  </Text>
-                )}
-                <Composer
-                  disabled={reason !== undefined}
-                  placeholder={t("sessionCarry.write")}
-                  messages={{
-                    label: t("sessionCarry.write"),
-                    send: t("dm.composer.send"),
-                    keys: t("dm.composer.hint"),
-                    queued: t("sessionCarry.write"),
-                  }}
-                  value={text}
-                  onValueChange={(next) => {
-                    setTooLong(false);
-                    setText(next);
-                  }}
-                  onSend={send}
-                  pending={create.isPending || create.isSuccess}
-                />
-              </div>
-            );
-          }}
-        </CarryReason>
-      </div>
+      <DetailPanelRoot>
+        {phone ? null : head}
+        {phoneHeaderSlot
+          ? createPortal(
+              <DetailPanelTrigger asChild>
+                <PhoneHeaderButton aria-label={open} title={open}>
+                  <PanelRight aria-hidden="true" />
+                </PhoneHeaderButton>
+              </DetailPanelTrigger>,
+              phoneHeaderSlot,
+            )
+          : null}
+        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
+          {conversation}
+          <DetailPanel
+            label={t("sessionCarry.panel")}
+            closeLabel={t("sessionCarry.panelClose")}
+            className={CHAT_PANEL}
+          >
+            <CarryingSessionInfo from={session} visibility={visibility} />
+          </DetailPanel>
+        </DetailLayout>
+      </DetailPanelRoot>
     </PageFrame>
   );
 }

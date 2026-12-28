@@ -351,6 +351,27 @@ describe("이어 하는 새 세션", () => {
     ]);
   });
 
+  test("옆 칸에 새 세션의 에이전트, 이어받은 세션, 공개 범위가 있고, 이어받은 사람의 말에는 이름이 보인다", async () => {
+    renderAt(`/sessions/${SESSION_ID}/carry`, await routes(viewer));
+    const asked = await screen.findByText(turn.asked);
+    const info = within(
+      await screen.findByRole("complementary", { name: "세션 정보" }),
+    );
+    expect(info.getByRole("heading", { name: "상세" })).toBeTruthy();
+    const values = info
+      .getAllByRole("term")
+      .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+    expect(values).toEqual([
+      ["에이전트", "결제 담당"],
+      ["이어받은 세션", "결제 점검"],
+      ["공개 범위", "나만 보기"],
+    ]);
+    expect(
+      asked.closest("ol > li, ul > li")?.querySelector("p[aria-hidden]")
+        ?.textContent,
+    ).toBe("김하나");
+  });
+
   test("팀 세션으로 가면 누가 보게 되는지 말하고 팀이 보는 세션으로 보낸다", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}/carry?to=workspace`,

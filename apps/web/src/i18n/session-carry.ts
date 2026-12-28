@@ -7,6 +7,9 @@ export const sessionCarryKo = {
   "sessionCarry.go": "새 세션에서 이어 하기",
   "sessionCarry.toTeam": "팀 세션에서 이어 하기",
   "sessionCarry.title": "새 세션",
+  "sessionCarry.panel": "세션 정보",
+  "sessionCarry.panelOpen": "옆 칸 열기",
+  "sessionCarry.panelClose": "닫기",
   "sessionCarry.write": "이어서 부탁할 일",
   "sessionCarry.noteMe":
     "이어받은 것은 위의 대화뿐이고, 파일과 작업 폴더는 넘어오지 않았습니다. 이 세션에서는 내가 볼 수 있는 기억만 읽습니다.",
@@ -51,6 +54,9 @@ export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
   "sessionCarry.go": "Continue in a new session",
   "sessionCarry.toTeam": "Continue in a team session",
   "sessionCarry.title": "New session",
+  "sessionCarry.panel": "Session info",
+  "sessionCarry.panelOpen": "Open side panel",
+  "sessionCarry.panelClose": "Close",
   "sessionCarry.write": "What to ask next",
   "sessionCarry.noteMe":
     "Only the conversation above was carried over, not files or the working folder. This session reads only the memory you can see.",
@@ -95,6 +101,9 @@ export const sessionCarryJa: Record<keyof typeof sessionCarryKo, string> = {
   "sessionCarry.go": "新しいセッションで続ける",
   "sessionCarry.toTeam": "チームのセッションで続ける",
   "sessionCarry.title": "新しいセッション",
+  "sessionCarry.panel": "セッション情報",
+  "sessionCarry.panelOpen": "サイドパネルを開く",
+  "sessionCarry.panelClose": "閉じる",
   "sessionCarry.write": "続けて頼むこと",
   "sessionCarry.noteMe":
     "引き継いだのは上の会話だけで、ファイルや作業フォルダは含まれません。このセッションでは、自分が見られるメモリだけを読みます。",

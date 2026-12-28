@@ -36,6 +36,7 @@ export {
   SessionGlanceRename,
   SessionGlanceShare,
 } from "./session-glance.tsx";
+export { CarryingSessionInfo } from "./session-info.tsx";
 export {
   type NamedSessionListProps,
   RecentSessions,

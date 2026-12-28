@@ -12,6 +12,7 @@ import {
   cn,
   formatSettingLabel,
   formatTableDateTime,
+  Heading,
   type KeyValueItem,
   KeyValueList,
   personInitials,
@@ -441,6 +442,46 @@ export function SessionInfo({
       data-slot="session-info"
       className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
     />
+  );
+}
+
+/** The details of a session that is to carry this one on, before it is made. */
+export function CarryingSessionInfo({
+  from,
+  visibility,
+}: {
+  readonly from: SessionDetailData;
+  readonly visibility: ReactNode;
+}) {
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
+  return (
+    <section className="flex flex-col gap-3 pt-3">
+      <Heading level={2} className="text-control">
+        {t("session.tabs.info")}
+      </Heading>
+      <KeyValueList
+        variant="grid"
+        items={[
+          {
+            id: "agent",
+            label: t("session.info.agent"),
+            value: <AgentName session={from} />,
+          },
+          ...carriedRows(t, renderLink, {
+            session_id: from.id,
+            title: from.title,
+            readable: true,
+          }),
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: visibility,
+          },
+        ]}
+        className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
+      />
+    </section>
   );
 }
 
