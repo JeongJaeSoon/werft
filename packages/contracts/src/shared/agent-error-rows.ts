@@ -240,7 +240,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   ),
   ALLOWED_IN_NEWER_RELEASE: told("forbidden", {
     message:
-      "The repository was not attached: this agent's settings allow it now, and this turn still runs on the settings from before. It can be attached after the next message of the person who asked.",
+      "The repository was not attached: this agent's settings allow it now, and this turn still runs on the settings from before. It can be attached {when}, and nothing has to be allowed again.",
     next: ["ask_person"],
     who: "requester",
     actor: "werft",
@@ -274,6 +274,19 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   GITHUB_HOST_UNSUPPORTED: final(
     "Werft does this only on github.com, and this repository is on another server. That server was not asked.",
   ),
+  GITHUB_NOT_READ: told("outside", {
+    message:
+      "Nothing was done: GitHub did not answer as it should when Werft read there what this call needs.",
+    next: ["retry_later"],
+    actor: "github",
+    reason: "unknown",
+  }),
+  GITHUB_NOT_SENT: told("unavailable", {
+    message:
+      "Nothing was sent to GitHub: other writes from Werft were ahead of this one for too long.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
   GITHUB_SETTINGS_UNSUPPORTED: told("unavailable", {
     message:
       "This version of Werft cannot read this agent's GitHub settings yet, so it did not ask GitHub. Finishing Werft's update puts it right.",
@@ -287,14 +300,15 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first", "fix_call"],
     actor: "werft",
   }),
-  MERGE_OFF: told("forbidden", {
-    message:
-      "Merging is turned off for this agent in Werft's settings. GitHub was not asked.",
-    next: ["ask_person"],
-    who: "workspace_admin",
-    where: "agent_github",
+  MERGE_HELD: told("conflict", {
+    message: "Werft did not ask GitHub to merge the pull request. {why}",
+    next: ["ask_person", "retry_later"],
+    who: "merger",
     actor: "werft",
   }),
+  MERGE_OFF: inGitHubSettings(
+    "Merging is turned off for this agent in Werft's settings. GitHub was not asked.",
+  ),
   NO_FORGE: told("unavailable", {
     message:
       "Werft got no access to GitHub for this repository, so nothing was done there. Whether no GitHub App is connected for it or GitHub did not answer is not known.",
@@ -327,7 +341,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   ),
   PULL_REQUEST_DIFFERS: told("conflict", {
     message:
-      "Nothing was done: on GitHub, pull request {number} has another title or was opened by someone else than the call says.",
+      "Nothing was done: on GitHub, the pull request of that number has another title or was opened by someone else than the call says. GitHub's own are in outside_text.",
     next: ["ask_person", "fix_call"],
     who: "requester",
     actor: "werft",

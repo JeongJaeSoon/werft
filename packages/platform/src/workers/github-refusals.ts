@@ -1,6 +1,7 @@
 import { type GitHubRefusal, githubRefusalStatus } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
   type SharedToolsRefusal,
 } from "../access-control/index.ts";
 import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
@@ -33,5 +34,7 @@ export async function requireConnectedTools(
   ...asked: Parameters<ConnectedToolsRefusal>
 ): Promise<void> {
   const refused = (await refusalOf?.(...asked)) ?? null;
-  if (refused !== null) githubRefused(refused, SHARED_TOOLS_HINTS[refused]);
+  if (refused !== null) {
+    githubRefused(refused, agentError(SHARED_TOOLS_ERRORS[refused]).message);
+  }
 }

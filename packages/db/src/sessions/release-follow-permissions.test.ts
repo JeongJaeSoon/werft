@@ -812,11 +812,15 @@ describe("the GitHub settings an agent session started with, widened while its w
           });
       };
       const isOff = async (attemptId: string) =>
-        (await switchedOff(createPostgresGitHubMcpStore(db), {
-          sessionId: scene.sessionId,
-          attemptId,
-          tool: `mcp__github__${name}`,
-        })) !== null;
+        (await switchedOff(
+          createPostgresGitHubMcpStore(db),
+          {
+            sessionId: scene.sessionId,
+            attemptId,
+            tool: `mcp__github__${name}`,
+          },
+          null,
+        )) !== null;
 
       await workspace(true);
       const first = await claim(scene.sessionId);

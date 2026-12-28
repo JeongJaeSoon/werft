@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-  type SessionToolsGate,
-  SHARED_TOOLS_HINTS,
-} from "../../access-control/index.ts";
+import { agentError } from "@werft-ai/contracts/agent-error";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
@@ -70,7 +68,9 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
-  ...SHARED_TOOLS_HINTS,
+  shared_tools_workspace_off: agentError("SHARED_CHANNEL_TOOLS_OFF").message,
+  shared_tools_channel_off: agentError("SHARED_CHANNEL_TOOLS_OFF").message,
+  shared_tools_unconfirmed: agentError("SHARING_UNCONFIRMED").message,
   mcp_place_external:
     "Workspace MCP servers are not called for a turn a Slack guest or a person of another organization asked for",
   mcp_place_unconfirmed:

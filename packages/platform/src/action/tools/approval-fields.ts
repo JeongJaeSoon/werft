@@ -4,6 +4,7 @@ import {
   isRecord,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import { maskForReader, storable } from "@werft-ai/system";
 
 /**
@@ -82,6 +83,5 @@ export function shownInput(
  * What the agent is told when a card cannot show what a call does: the fields,
  * never their values, and what a person can do instead.
  */
-export function maskedFieldsMessage(fields: readonly string[]): string {
-  return `The call was not run: ${fields.join(", ")} holds a value that is masked on the approval card, so a person cannot see what they would approve. The same call is refused every time, so do not repeat it. Tell the person which field it is, without its value, and that they can do this on GitHub themselves.`;
-}
+export const maskedFieldsError = (fields: readonly string[]): AgentError =>
+  agentError("APPROVAL_FIELD_HIDDEN", { fill: { fields: fields.join(", ") } });

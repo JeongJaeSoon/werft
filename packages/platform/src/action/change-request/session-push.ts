@@ -100,7 +100,8 @@ export function createSessionPush(deps: {
     }
     const lent = gitHubCallRefusal(state.requesterRefusal, tools.refused);
     if (lent !== null) {
-      const { reason, message } = lent;
+      const { reason } = lent;
+      const { message } = lent.error;
       await store.recordRequesterRefusal({
         ownerId: state.ownerId,
         sessionId,

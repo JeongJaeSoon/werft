@@ -49,7 +49,7 @@ import { guardedWrites } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
-import { onceFailure, statusOf } from "./once-failure.ts";
+import { callErrorOf, onceFailure, statusOf } from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -274,11 +274,15 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw failure(logger, what, error);
+        const failed = failure(logger, what, error);
+        if (failed !== error && failed instanceof ForgeCredentialError) {
+          failed.cause = callErrorOf(what, error);
+        }
+        throw failed;
       }
     }
     // The work added with the gate: its errors keep GitHub's status and
-    // request id only, never the body, which may echo what was sent.
+    // request id, and its words for the caller alone, never for a log.
     async function quiet<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
@@ -519,12 +523,7 @@ export function createGitHubConnection(
         ).catch((error: unknown) => {
           // 409 is the request already pending, answered with its options.
           if (statusOf(error) !== 409) {
-            throw onceFailure(
-              logger,
-              "pull request merge",
-              error,
-              githubReason(error).github_reason,
-            );
+            throw onceFailure(logger, "pull request merge", error);
           }
           const { response } = error as { response?: { data?: unknown } };
           return { status: 409, data: response?.data };

@@ -1,4 +1,5 @@
 import { type GitHubMcpTool, givenSubjectSchema } from "@werft-ai/contracts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { trustedGitHubTools } from "../../catalog/index.ts";
@@ -9,7 +10,7 @@ import type {
 import {
   GITHUB_TOOL_PREFIX,
   hiddenFields,
-  maskedFieldsMessage,
+  maskedFieldsError,
   shownInput,
 } from "./approval-fields.ts";
 
@@ -78,16 +79,6 @@ const allowStillStands = async (
   ...judged: Parameters<typeof judgeGiverSafely>
 ) => (await judgeGiverSafely(...judged)) === "allowed";
 
-/** The `details` of a call refused for want of an approval. */
-type ApprovalRefusal = {
-  reason_code: "approval_missing" | "approval_changed" | "approval_unconfirmed";
-  hint?: string;
-};
-
-/** What the agent is told, so it does not have the same card answered again. */
-const UNCONFIRMED_MESSAGE =
-  "The call was not run: it could not be confirmed that the approval card showed the same input. The same call is refused again even if it is approved again, so do not repeat it. Tell the person it did not run, and that they can do this on GitHub themselves.";
-
 /**
  * Why a call of a tool the engine asks a person for (merge, review, a
  * workflow run: every tool the server does not judge itself) may not run, or
@@ -113,7 +104,7 @@ export async function callApproved(
     args: Record<string, unknown>;
     requestId: string;
   },
-): Promise<ApprovalRefusal | null> {
+): Promise<AgentError | null> {
   const name = `${GITHUB_TOOL_PREFIX}${call.tool}`;
   if (trustedGitHubTools([name]).length > 0) return null;
   let inputHash: string;
@@ -121,7 +112,7 @@ export async function callApproved(
     // What the engine hashed: the arguments as the model sent them.
     inputHash = approvalInputHash(name, call.args);
   } catch {
-    return { reason_code: "approval_missing" };
+    return agentError("APPROVAL_MISSING");
   }
   const shown = shownInput(call.args);
   const masked = hiddenFields(
@@ -136,13 +127,11 @@ export async function callApproved(
     shownHash: masked.length > 0 ? null : approvalInputHash(name, shown),
   });
   if (approval.kind === "not_needed") return null;
-  if (approval.kind === "none") return { reason_code: "approval_missing" };
+  if (approval.kind === "none") return agentError("APPROVAL_MISSING");
   if (approval.kind === "unconfirmed") {
-    return {
-      reason_code: "approval_unconfirmed",
-      hint:
-        masked.length > 0 ? maskedFieldsMessage(masked) : UNCONFIRMED_MESSAGE,
-    };
+    return masked.length > 0
+      ? maskedFieldsError(masked)
+      : agentError("APPROVAL_UNCONFIRMED");
   }
   const context = {
     sessionId: call.grant.sessionId,
@@ -162,10 +151,10 @@ export async function callApproved(
   if (approval.kind === "spent") {
     return (await judged(approval.allow))
       ? null
-      : { reason_code: "approval_changed" };
+      : agentError("APPROVAL_CHANGED");
   }
   for (const allow of approval.allows) {
     if (await judged(allow)) return null;
   }
-  return { reason_code: "approval_missing" };
+  return agentError("APPROVAL_MISSING");
 }

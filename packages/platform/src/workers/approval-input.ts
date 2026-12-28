@@ -1,8 +1,9 @@
 import type { RegisterPendingRequest } from "@werft-ai/contracts";
+import { agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REPLACEMENT, showsHidden } from "@werft-ai/system";
 import { SessionServiceError } from "../access-control/index.ts";
-import { hiddenFields, maskedFieldsMessage } from "../action/index.ts";
+import { hiddenFields, maskedFieldsError } from "../action/index.ts";
 
 const hides = (value: unknown) => showsHidden(JSON.stringify(value));
 
@@ -35,7 +36,7 @@ export function registeredInputHash({
     // Not retried, and its message is what the model is told.
     throw new SessionServiceError(
       "GITHUB_REFUSED",
-      maskedFieldsMessage(masked),
+      agentErrorJson(maskedFieldsError(masked)),
     );
   }
   if (hides(input) || JSON.stringify(input).includes(REPLACEMENT)) return sent;

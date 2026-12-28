@@ -1,16 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentGitHub,
+  agentErrorSchema,
   GITHUB_CEILING_NONE,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
-  GITHUB_MCP_TOOL_REFUSALS,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
   type PullRequestRefusal,
   type ReceiptActor,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  agentErrorIdOf,
+} from "@werft-ai/contracts/agent-error";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REPLACEMENT } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit";
@@ -21,7 +26,7 @@ import {
 } from "../../access-control/policy.ts";
 import {
   type SessionTools,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
 } from "../../access-control/session-tools.ts";
 import {
   GitHubCallError,
@@ -46,10 +51,10 @@ import type { PushActor } from "../change-request/push-decision.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import type { GitHubApi } from "../ports/github-api.ts";
 import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
-import { switchOffDetails } from "../tools/dispatch.ts";
+import { REQUESTER_ERRORS } from "../tools/dispatch.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
-import { withMergeHint } from "../tools/merge-refusals.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
+import { switchOffError } from "../tools/tool-error.ts";
 import {
   createGitHubMcpServer,
   signBuiltinMcpGrant,
@@ -79,6 +84,11 @@ const creator: ReceiptActor = {
   principal: { kind: "user", id: "33333333-3333-4333-8333-333333333333" },
   actor_user_id: "33333333-3333-4333-8333-333333333333",
   agent_id: "44444444-4444-4444-8444-444444444444",
+};
+
+const PLACE = {
+  consoleOrigin: "https://werft.example",
+  agentId: creator.agent_id ?? "",
 };
 
 function github(features: Partial<AgentGitHub["features"]> = {}): AgentGitHub {
@@ -142,8 +152,11 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     judged: Parameters<AuthorizationPolicy["authorize"]>[0][];
     /** What was logged of an authorizer that threw. */
     judgeErrors: { message: string; sessionId: string; requestId: string }[];
+    /** What was logged of calls that broke. */
+    faults: unknown[];
   } = {
     judgeErrors: [],
+    faults: [],
     approval: { kind: "not_needed" },
     approvalsAsked: [],
     requesterRefusals: [],
@@ -401,6 +414,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         };
       },
     },
+    consoleOrigin: PLACE.consoleOrigin,
+    onInternalError: (error) => control.faults.push(error),
     onJudgeError: (error, context) =>
       control.judgeErrors.push({
         message: error instanceof Error ? error.message : "",
@@ -443,13 +458,12 @@ function toolNames(answer: unknown): string[] {
 
 /**
  * A tool's answer: its envelope, and `isError` when the call set it. The
- * `text` content must be the same JSON as `structuredContent`, and every
- * refusal must carry exactly code, by, retryable and, optionally, details:
- * never a `message`.
+ * `text` content must be the same JSON as `structuredContent`, and it holds a
+ * result or an error of the one shape, never both.
  */
 function payload(answer: unknown): {
   isError?: boolean;
-  body: { ok: boolean; result?: unknown; refusal?: Record<string, unknown> };
+  body: { ok?: true; result?: unknown; error?: AgentError };
 } {
   const result = (
     answer as {
@@ -463,24 +477,11 @@ function payload(answer: unknown): {
   expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual(
     result.structuredContent as never,
   );
-  const body = result.structuredContent as {
-    ok: boolean;
-    result?: unknown;
-    refusal?: Record<string, unknown>;
-  };
+  const body = result.structuredContent as ReturnType<typeof payload>["body"];
   expect(Object.keys(body).sort()).toEqual(
-    body.ok ? ["ok", "result"] : ["ok", "refusal"],
+    body.ok ? ["ok", "result"] : ["error"],
   );
-  if (!body.ok) {
-    expect(
-      Object.keys(body.refusal ?? {}).every((key) =>
-        ["code", "by", "retryable", "details"].includes(key),
-      ),
-    ).toBe(true);
-    expect(typeof body.refusal?.code).toBe("string");
-    expect(typeof body.refusal?.by).toBe("string");
-    expect(typeof body.refusal?.retryable).toBe("boolean");
-  }
+  if (!body.ok) agentErrorSchema.parse(body.error);
   return { ...(result.isError ? { isError: true } : {}), body };
 }
 
@@ -649,10 +650,7 @@ describe("a session under the agent's settings", () => {
     expect(toolNames(answer)).toEqual([...GITHUB_MCP_FIXED_TOOLS]);
     const refused = payload(await h.call("open_pull_request", OPEN));
     expect(refused).toEqual({
-      body: {
-        ok: false,
-        refusal: { code: "github_disabled", by: "policy", retryable: false },
-      },
+      body: { error: agentError("GITHUB_DISABLED", { place: PLACE }) },
     });
     expect(h.asked).toEqual([]);
   });
@@ -664,15 +662,7 @@ describe("a session under the agent's settings", () => {
       ["rerun_workflow", { run_id: 7 }],
     ] as const) {
       expect(payload(await h.call(tool, args))).toEqual({
-        body: {
-          ok: false,
-          refusal: {
-            code: "feature_off",
-            by: "policy",
-            retryable: false,
-            details: switchOffDetails("actions", "agent"),
-          },
-        },
+        body: { error: switchOffError("actions", "agent", PLACE) },
       });
     }
     expect(
@@ -682,103 +672,52 @@ describe("a session under the agent's settings", () => {
           event: "COMMENT",
           commit_id: "a".repeat(40),
         }),
-      ).body.refusal,
-    ).toEqual({
-      code: "feature_off",
-      by: "policy",
-      retryable: false,
-      details: switchOffDetails("review", "agent"),
-    });
+      ).body.error,
+    ).toEqual(switchOffError("review", "agent", PLACE));
     expect(h.works).toEqual([]);
   });
 
-  test("approving a review with its switch off is review_off, naming where it is off; no service is called (94S-2492)", async () => {
+  test("a switch that is off names the side that has it off, and who turns it on there; no service is called", async () => {
     const review = { number: 1, event: "APPROVE", commit_id: "a".repeat(40) };
-    const refusalOf = async (h: ReturnType<typeof under>) =>
-      payload(await h.call("submit_review", review)).body.refusal as {
-        details: Record<string, unknown>;
-      };
+    const errorOf = async (h: ReturnType<typeof under>) =>
+      payload(await h.call("submit_review", review)).body.error;
     const agentOff = under({
       ceiling: { ...GITHUB_CEILING_NONE, review: true },
     });
-    expect(await refusalOf(agentOff)).toMatchObject({
-      code: "feature_off",
-      details: {
-        reason_code: "review_off",
-        off_in: "agent",
-        switch_labels: {
-          en: "Approve reviews",
-          ko: "리뷰 승인",
-          ja: "レビューの承認",
-        },
-      },
+    expect(await errorOf(agentOff)).toMatchObject({
+      code: "review_off",
+      who: "an admin of this agent or a workspace admin",
+      where: `https://werft.example/agents/${creator.agent_id}?tab=github`,
+      next: "ask_person",
     });
-    expect(
-      (await refusalOf(under({ ceiling: GITHUB_CEILING_NONE }))).details,
-    ).toMatchObject({ reason_code: "review_off", off_in: "both" });
     const ceilingOff = under({
       github: github({ review: true }),
       ceiling: GITHUB_CEILING_NONE,
     });
-    expect((await refusalOf(ceilingOff)).details).toMatchObject({
-      reason_code: "review_off",
-      off_in: "ceiling",
-    });
+    for (const h of [ceilingOff, under({ ceiling: GITHUB_CEILING_NONE })]) {
+      expect(await errorOf(h)).toMatchObject({
+        code: "review_off",
+        who: "a workspace admin",
+        where: "https://werft.example/settings/workspace/integrations/github",
+      });
+      expect(h.works).toEqual([]);
+    }
     // A release's pin with review off refuses the same way.
-    expect(
-      (await refusalOf(harness({ github: github() }))).details,
-    ).toMatchObject({ reason_code: "review_off" });
-    for (const h of [agentOff, ceilingOff]) expect(h.works).toEqual([]);
+    expect(await errorOf(harness({ github: github() }))).toMatchObject({
+      code: "review_off",
+    });
+    expect(agentOff.works).toEqual([]);
   });
 
-  test("a merge refused as merge_off says where merging is off and who turns it on (94S-2492)", async () => {
+  test("a merge refused as merge_off says where merging is off and who turns it on", async () => {
     for (const offIn of ["agent", "ceiling", "both"] as const) {
       const h = under();
       h.control.mergeOffIn = offIn;
       const answer = await h.call("merge_pull_request", MERGE);
       expect(payload(answer).isError).toBeUndefined();
-      expect(payload(answer).body.refusal).toEqual({
-        code: "github_refused",
-        by: "policy",
-        retryable: false,
-        details: {
-          receipt_id: "receipt-pr",
-          ...switchOffDetails("merge", offIn),
-        },
-      });
-    }
-    expect(switchOffDetails("merge", "agent")).toMatchObject({
-      reason_code: "merge_off",
-      off_in: "agent",
-      switch_labels: {
-        en: "Merge PRs",
-        ko: "PR 병합",
-        ja: "PR のマージ",
-      },
-    });
-  });
-
-  test("a switch that is off is told as Werft's, with who turns it on, and as working in the same conversation once it is on", () => {
-    for (const feature of ["review", "actions", "merge"] as const) {
-      const hints = (["agent", "ceiling", "both"] as const).map(
-        (offIn) => switchOffDetails(feature, offIn).hint,
+      expect(payload(answer).body.error).toEqual(
+        switchOffError("merge", offIn, PLACE, "receipt-pr"),
       );
-      for (const hint of hints) {
-        expect(hint).toContain("Werft's settings stop it, not GitHub");
-        expect(hint).toContain(
-          "in this same conversation from the person's next message",
-        );
-        expect(hint).not.toMatch(/new session|next session|next turn/);
-      }
-      expect(hints[0]).toContain("an agent admin or a workspace admin");
-      expect(hints[1]).toContain("only a workspace admin");
-      expect(hints[2]).toContain("for the workspace first, then");
-    }
-    // A session on a release's settings never takes the agent's change.
-    for (const offIn of ["agent", "both"] as const) {
-      const { hint } = switchOffDetails("merge", offIn, "release");
-      expect(hint).toContain("only a session started after the change");
-      expect(hint).not.toContain("same conversation");
     }
   });
 
@@ -814,7 +753,12 @@ describe("a session under the agent's settings", () => {
     const off = (
       feature: "review" | "actions" | "merge",
       offIn: "agent" | "ceiling" | "both",
-    ) => ({ on: false, hint: switchOffDetails(feature, offIn).hint });
+    ) => ({
+      on: false,
+      hint: expect.stringContaining(
+        String(switchOffError(feature, offIn, PLACE).where),
+      ),
+    });
     expect(
       await switches(
         under({
@@ -829,144 +773,6 @@ describe("a session under the agent's settings", () => {
     });
   });
 
-  // Each reason a merge is stopped for, with who stopped it as the agent is
-  // told.
-  const STOPPED: readonly [
-    refusal: PullRequestRefusal,
-    details: Record<string, unknown>,
-    by: string,
-    said: RegExp,
-  ][] = [
-    ["merge_blocked", { held_by: "github" }, "github", /^GitHub stopped/],
-    [
-      "merge_blocked",
-      { held_by: "werft" },
-      "platform",
-      /^Werft stopped the merge, not GitHub.*only for a time, call again.*a person can merge it on GitHub/,
-    ],
-    ["no_pull_request", {}, "platform", /^GitHub shows no.*ask which one/],
-    ["pull_request_differs", {}, "platform", /^Nothing was merged.*ask which/],
-    ["head_moved", {}, "github", /^Nothing was merged.*another commit/],
-    ["pull_request_closed", {}, "platform", /already closed.*opened again/],
-    ["forge_failed", {}, "github", /^GitHub did not answer.*try again later/],
-    ["missing_scope", {}, "platform", /^Werft stopped.*signed in to Werft/],
-    ["unverified_principal", {}, "platform", /^Werft stopped.*signed in/],
-    ["not_found", {}, "platform", /^Werft found no.*tell the person/],
-    ["no_repository", {}, "policy", /ask the person/],
-    [
-      "catalog_changed",
-      {},
-      "platform",
-      /no longer registered.*workspace admin/,
-    ],
-    [
-      "no_forge",
-      {},
-      "platform",
-      /^Nothing was merged.*does not say whether no GitHub App is connected for it or GitHub did not answer.*workspace admin/,
-    ],
-    ["github_settings_unsupported", {}, "platform", /finishing the update/],
-    [
-      "github_refused",
-      { reason_code: "repository_not_allowed" },
-      "policy",
-      /^Werft stopped.*allows it in the agent's GitHub settings/,
-    ],
-    [
-      "github_refused",
-      { reason_code: "session_stopped" },
-      "platform",
-      /^Werft stopped.*session is stopped.*ask again/,
-    ],
-    [
-      "github_refused",
-      { reason_code: "github_disabled" },
-      "policy",
-      /^GitHub is off for this agent in Werft.*turns it on/,
-    ],
-    [
-      "github_refused",
-      { reason_code: "app_permission_missing" },
-      "github",
-      /^The workspace's GitHub App has no permission.*gives the App/,
-    ],
-    ...(
-      [
-        "over_workspace_ceiling",
-        "ambiguous_app",
-        "pinned_app_removed",
-        "app_required",
-      ] as const
-    ).map(
-      (reason_code) =>
-        [
-          "github_refused",
-          { reason_code },
-          "policy",
-          /^Werft's GitHub settings stopped.*workspace admin/,
-        ] as [PullRequestRefusal, Record<string, unknown>, string, RegExp],
-    ),
-  ];
-  test.each(STOPPED)(
-    "a merge stopped as %s %j is told with who stopped it, why and what is next",
-    async (refusal, details, by, said) => {
-      const h = under();
-      h.control.pullRequestRefusal = { refusal, details };
-      const told = payload(await h.call("merge_pull_request", MERGE)).body
-        .refusal as { by: string; details: { hint: string } };
-      expect(told.by).toBe(by);
-      expect(told.details.hint).toMatch(said);
-      // No code, field of an id or receipt is in what is to be passed on.
-      expect(told.details.hint).not.toMatch(/receipt|_refused|_off\b/);
-      expect(told.details.hint).not.toContain(refusal);
-    },
-  );
-
-  test.each([
-    ["github_refused", {}],
-    ["github_refused", { reason_code: "a_later_reason" }],
-    ["github_refused", { reason_code: "workflow_not_allowed" }],
-    ["a_later_code", {}],
-  ])(
-    "a merge refused as %s %j is told as one whose reason is not known",
-    (code, details) => {
-      const { hint } = withMergeHint({
-        code,
-        by: "github",
-        retryable: false,
-        details,
-      }).details as { hint: string };
-      expect(hint).toMatch(
-        /does not give a reason you can use.*the reason is not known/,
-      );
-      expect(hint).not.toMatch(/settings|stopped|failed/);
-    },
-  );
-
-  test("a merge Werft's own storage did not answer for is told as Werft's, and as not merged", async () => {
-    const { hint } = withMergeHint({
-      code: "backend_unavailable",
-      by: "platform",
-      retryable: true,
-    }).details as { hint: string };
-    expect(hint).toMatch(
-      /^Nothing was merged: Werft could not check.*GitHub was not asked to merge it.*Werft is not answering/,
-    );
-  });
-
-  test("every code a merge can be refused with is told, but a wrong call and the switches, which say it themselves", () => {
-    const untold = GITHUB_MCP_TOOL_REFUSALS.merge_pull_request.filter(
-      (code) =>
-        withMergeHint({ code, by: "platform", retryable: false }).details
-          ?.hint === undefined,
-    );
-    expect(untold.sort()).toEqual([
-      "feature_off",
-      "merge_off",
-      "validation_error",
-    ]);
-  });
-
   test("a run the App cannot be given a token for is refused with its reason code, not as a fault", async () => {
     const h = under({ github: github({ actions: true }) });
     h.control.gateRefusal = "app_permission_missing";
@@ -976,75 +782,12 @@ describe("a session under the agent's settings", () => {
     ] as const) {
       const answer = await h.call(tool, args);
       expect(payload(answer).isError).toBeUndefined();
-      expect(payload(answer).body).toEqual({
-        ok: false,
-        refusal: {
-          code: "github_refused",
-          by: "github",
-          retryable: false,
-          details: {
-            reason_code: "app_permission_missing",
-            receipt_id: "receipt-gate",
-          },
-        },
+      expect(payload(answer).body.error).toMatchObject({
+        code: "app_permission_missing",
+        who: "an admin of the GitHub organization or repository",
+        id: agentErrorIdOf("receipt-gate"),
       });
     }
-  });
-
-  test("a switch refusal says where it is off and who turns it on: the agent's settings, the workspace ceiling, or both with the ceiling first (94S-2453)", async () => {
-    const ceilingOn = {
-      ...GITHUB_CEILING_NONE,
-      workflows: true,
-      actions: true,
-    };
-    const refusalOf = async (h: ReturnType<typeof harness>) =>
-      payload(
-        await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
-      ).body.refusal as Record<string, unknown> & {
-        details: Record<string, unknown>;
-      };
-
-    const agentOff = under({ ceiling: ceilingOn });
-    expect(await refusalOf(agentOff)).toMatchObject({
-      code: "feature_off",
-      by: "policy",
-      retryable: false,
-      details: {
-        reason_code: "actions_off",
-        off_in: "agent",
-        hint: 'This agent cannot run workflows: "Run workflows" ("workflow 실행" in Korean, "ワークフローの実行" in Japanese) is off for it. Tell the person that this agent cannot do it, and where it is turned on. Do not start the workflow another way, and do not push a commit only to make it run. Pushes the work itself needs are fine. Werft\'s settings stop it, not GitHub: it is off in this agent\'s GitHub settings, where an agent admin or a workspace admin turns it on. Once it is on, it works in this same conversation from the person\'s next message: tell them to ask again here.',
-      },
-    });
-    // Reading CI is a `gh api` call, whose refusal is told the same way.
-    expect(switchOffDetails("workflows", "agent")).toMatchObject({
-      reason_code: "workflows_off",
-      off_in: "agent",
-      switch_labels: {
-        en: "Edit workflow files and read CI results",
-        ko: "workflow 파일 고치고 CI 결과 보기",
-        ja: "ワークフローファイルの編集と CI 結果の確認",
-      },
-    });
-
-    const bothOff = under({ ceiling: GITHUB_CEILING_NONE });
-    expect((await refusalOf(bothOff)).details).toMatchObject({
-      reason_code: "actions_off",
-      off_in: "both",
-      hint: switchOffDetails("actions", "both").hint,
-    });
-
-    // On for the agent, off in the ceiling: the same code, not the gate's
-    // over_workspace_ceiling, and no service is called.
-    const ceilingOff = under({
-      github: github({ workflows: true, actions: true }),
-      ceiling: GITHUB_CEILING_NONE,
-    });
-    expect((await refusalOf(ceilingOff)).details).toMatchObject({
-      reason_code: "actions_off",
-      off_in: "ceiling",
-      hint: switchOffDetails("actions", "ceiling").hint,
-    });
-    expect(ceilingOff.works).toEqual([]);
   });
 
   test("a feature on reaches the gate, unlike the release's tool off", async () => {
@@ -1059,17 +802,7 @@ describe("a session under the agent's settings", () => {
           ref: "main",
         }),
       ),
-    ).toEqual({
-      body: {
-        ok: false,
-        refusal: {
-          code: "feature_off",
-          by: "policy",
-          retryable: false,
-          details: switchOffDetails("actions", "agent", "release"),
-        },
-      },
-    });
+    ).toEqual({ body: { error: switchOffError("actions", "agent", PLACE) } });
   });
 
   test("a workflow refused for its branch tells the agent why and who can start it", async () => {
@@ -1079,13 +812,9 @@ describe("a session under the agent's settings", () => {
       ["dispatch_workflow", { workflow: "ci.yml", ref: "release/1" }],
       ["rerun_workflow", { run_id: 7 }],
     ] as const) {
-      expect(payload(await h.call(tool, args)).body.refusal).toMatchObject({
-        details: {
-          reason_code: "pushed_ref_refused",
-          hint: expect.stringMatching(
-            /^An agent has pushed a branch or a tag of this name.*ask a person to start it on GitHub$/,
-          ),
-        },
+      expect(payload(await h.call(tool, args)).body.error).toMatchObject({
+        code: "pushed_ref_refused",
+        message: expect.stringMatching(/a person can start it on GitHub\.$/i),
       });
     }
   });
@@ -1113,14 +842,10 @@ describe("a session under the agent's settings", () => {
         commit_id: "a".repeat(40),
       }),
     );
-    expect(stale.body).toMatchObject({
-      ok: false,
-      refusal: {
-        code: "stale_commit",
-        by: "github",
-        retryable: false,
-        details: { head_sha: "b".repeat(40) },
-      },
+    expect(stale.body.error).toMatchObject({
+      code: "stale_commit",
+      message: expect.stringContaining("b".repeat(40)),
+      next: "check_first",
     });
     expect(h.forge.reviews).toHaveLength(1);
   });
@@ -1148,12 +873,10 @@ describe("tools/call", () => {
     expect(answer).toMatchObject({
       isError: true,
       body: {
-        ok: false,
-        refusal: {
-          code: "validation_error",
-          by: "platform",
-          retryable: false,
-          details: { issues: [{ path: "" }] },
+        error: {
+          code: "bad_request",
+          message: expect.stringContaining("session_id"),
+          next: "fix_call",
         },
       },
     });
@@ -1219,7 +942,7 @@ describe("tools/call", () => {
     ] as const) {
       expect(payload(await h.call(tool, args))).toMatchObject({
         isError: true,
-        body: { refusal: { code: "validation_error" } },
+        body: { error: { code: "bad_request" } },
       });
     }
     expect(h.asked).toEqual([]);
@@ -1241,15 +964,7 @@ describe("tools/call", () => {
       await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
     );
     expect(answer).toEqual({
-      body: {
-        ok: false,
-        refusal: {
-          code: "feature_off",
-          by: "policy",
-          retryable: false,
-          details: switchOffDetails("actions", "agent", "release"),
-        },
-      },
+      body: { error: switchOffError("actions", "agent", PLACE) },
     });
     expect(h.works).toEqual([]);
     expect(h.policies).toEqual([]);
@@ -1297,7 +1012,7 @@ describe("tools/call", () => {
     expect(h.works[0]?.actor).toEqual(creator);
   });
 
-  test("a service refusal is a normal result with its code, by, retryable and details", async () => {
+  test("a service refusal is a normal result, told by its own reason", async () => {
     const h = harness({ github: github({ actions: true }) });
     h.gate.grant = async () => {
       throw new GitHubGateError("workflow_not_allowed", "receipt-9");
@@ -1307,16 +1022,10 @@ describe("tools/call", () => {
     );
     expect(answer).toEqual({
       body: {
-        ok: false,
-        refusal: {
-          code: "github_refused",
-          by: "policy",
-          retryable: false,
-          details: {
-            reason_code: "workflow_not_allowed",
-            receipt_id: "receipt-9",
-          },
-        },
+        error: agentError("WORKFLOW_NOT_ALLOWED", {
+          place: PLACE,
+          id: "receipt-9",
+        }),
       },
     });
   });
@@ -1345,6 +1054,7 @@ describe("tools/call", () => {
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       tools: openTools,
+      consoleOrigin: null,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1374,8 +1084,10 @@ describe("tools/call", () => {
     expect(answer).toEqual({
       isError: true,
       body: {
-        ok: false,
-        refusal: { code: "internal_error", by: "platform", retryable: false },
+        error: agentError("INTERNAL_ERROR", {
+          next: "retry_later",
+          id: "req-1",
+        }),
       },
     });
     // The composition logs only the error's name, from this context.
@@ -1408,6 +1120,7 @@ describe("tools/call", () => {
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       tools: openTools,
+      consoleOrigin: null,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
@@ -1442,6 +1155,7 @@ describe("tools/call", () => {
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       tools: openTools,
+      consoleOrigin: null,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1469,7 +1183,7 @@ describe("tools/call", () => {
       ),
     );
     expect(answer.isError).toBe(true);
-    expect(answer.body.refusal).toMatchObject({ code: "internal_error" });
+    expect(answer.body.error).toMatchObject({ code: "internal_error" });
   });
 
   test("a session state that cannot be read is internal_error for a call, a thrown fault for the rest", async () => {
@@ -1486,6 +1200,7 @@ describe("tools/call", () => {
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       tools: openTools,
+      consoleOrigin: null,
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
@@ -1495,47 +1210,21 @@ describe("tools/call", () => {
       payload(await rpc("tools/call", { name: "list_repositories" })),
     ).toMatchObject({
       isError: true,
-      body: { refusal: { code: "internal_error" } },
+      body: { error: { code: "internal_error" } },
     });
     await expect(rpc("tools/list", {})).rejects.toThrow("database unavailable");
   });
 
-  test("a call GitHub did not take is github and retryable", async () => {
+  test("a repository no App gives access to is told as that, not as a fault of GitHub", async () => {
     const h = harness({ github: github({ actions: true }) });
-    h.gate.grant = async () => {
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        "GitHub did not take the call",
-      );
-    };
+    h.gate.grant = async () => null;
     const answer = payload(
       await h.call("dispatch_workflow", { workflow: "x.yml", ref: "main" }),
     );
-    expect(answer.body).toEqual({
-      ok: false,
-      refusal: { code: "backend_unavailable", by: "github", retryable: true },
+    expect(answer.body.error).toMatchObject({
+      code: "no_forge",
+      next: "ask_person",
     });
-  });
-
-  test("a pull request's refusal names its code, who refused and what to mend", async () => {
-    const h = harness();
-    for (const [refusal, details, by, retryable] of [
-      ["no_repository", {}, "policy", false],
-      ["not_pushed", { head: "topic" }, "platform", true],
-      ["secret_found", { places: ["title line 1 (key)"] }, "platform", false],
-      ["secret_check_unfinished", {}, "platform", true],
-    ] as const) {
-      h.control.pullRequestRefusal = { refusal, details };
-      expect(payload(await h.call("open_pull_request", OPEN)).body).toEqual({
-        ok: false,
-        refusal: {
-          code: refusal,
-          by,
-          retryable,
-          details: { receipt_id: "receipt-pr", ...details },
-        },
-      });
-    }
   });
 
   test("a review that holds a secret is refused with its place, and neither the answer nor GitHub has the value", async () => {
@@ -1546,10 +1235,10 @@ describe("tools/call", () => {
       commit_id: "a".repeat(40),
       body: `Looks good\n${SECRET}`,
     });
-    expect(payload(answer).body.refusal).toMatchObject({
+    expect(payload(answer).body.error).toMatchObject({
       code: "secret_found",
-      by: "platform",
-      details: { places: [expect.stringContaining("line 2")] },
+      message: expect.stringContaining("line 2"),
+      next: "fix_call",
     });
     expect(JSON.stringify(answer)).not.toContain(SECRET);
     expect(h.forge.reviews).toEqual([]);
@@ -1567,28 +1256,30 @@ describe("tools/call", () => {
       ref: "main",
       inputs: { env: "staging", token: SECRET },
     });
-    expect(payload(answer).body.refusal).toMatchObject({
+    expect(payload(answer).body.error).toMatchObject({
       code: "secret_found",
-      by: "platform",
-      details: { places: ["inputs.token line 1 (test-secret)"] },
+      message: expect.stringContaining("inputs.token line 1 (test-secret)"),
     });
     expect([h.works, h.dispatches]).toEqual([[], []]);
     expect(receipts).toHaveLength(1);
     expect(JSON.stringify([answer, receipts])).not.toContain(SECRET);
   });
 
-  test("a service code no table names is the platform's and final", async () => {
+  test("a service code with no words for an agent is a fault, which is logged", async () => {
     const h = harness({ github: github({ actions: true }) });
     h.gate.grant = async () => {
-      throw new SessionServiceError("SESSION_STOPPED", "stopped");
+      throw new SessionServiceError("BOOTSTRAP_DONE", "detail");
     };
-    const answer = payload(
-      await h.call("dispatch_workflow", { workflow: "x.yml", ref: "main" }),
-    );
-    expect(answer.body).toEqual({
-      ok: false,
-      refusal: { code: "session_stopped", by: "platform", retryable: false },
+    const answer = await h.call("dispatch_workflow", {
+      workflow: "x.yml",
+      ref: "main",
     });
+    expect(payload(answer).body.error).toMatchObject({
+      code: "internal_error",
+      next: "check_first",
+    });
+    expect(JSON.stringify(answer)).not.toContain("detail");
+    expect(h.control.faults).toHaveLength(1);
   });
 });
 
@@ -1600,17 +1291,10 @@ describe("attach_repository", () => {
     );
     expect(answer).toEqual({
       body: {
-        ok: false,
-        refusal: {
-          code: "repository_not_allowed",
-          by: "policy",
-          retryable: false,
-          details: {
-            reason_code: "repository_not_allowed",
-            receipt_id: "receipt-1",
-            hint: expect.any(String),
-          },
-        },
+        error: agentError("REPOSITORY_NOT_ALLOWED", {
+          place: PLACE,
+          id: "receipt-1",
+        }),
       },
     });
     expect(h.attachmentStore.receipts).toEqual([
@@ -1706,10 +1390,9 @@ describe("attach_repository", () => {
         requested_repository: "acme/docs-api",
       }),
     );
-    expect(answer.body.refusal).toMatchObject({
+    expect(answer.body.error).toMatchObject({
       code: "not_the_requested_repository",
-      by: "platform",
-      retryable: false,
+      next: "ask_person",
     });
     expect(h.attachmentStore.rows.size).toBe(0);
   });
@@ -1781,7 +1464,7 @@ describe("attach_repository", () => {
       );
       expect(answer).toMatchObject({
         isError: true,
-        body: { refusal: { code: "validation_error" } },
+        body: { error: { code: "bad_request" } },
       });
       expect(h.attachmentStore.rows.size).toBe(0);
     }
@@ -1797,7 +1480,7 @@ describe("attach_repository", () => {
     );
     expect(answer).toMatchObject({
       isError: true,
-      body: { refusal: { code: "validation_error" } },
+      body: { error: { code: "bad_request" } },
     });
     expect(h.attachmentStore.receipts).toEqual([]);
   });
@@ -1845,7 +1528,7 @@ describe("list_repositories", () => {
       payload(await h.call("list_repositories", { repository_id: "docs" })),
     ).toMatchObject({
       isError: true,
-      body: { refusal: { code: "validation_error" } },
+      body: { error: { code: "bad_request" } },
     });
   });
 });
@@ -1883,10 +1566,7 @@ describe("a session a routine opened", () => {
     const answer = payload(
       await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
     );
-    expect(answer.body.refusal).toMatchObject({
-      code: "feature_off",
-      details: { reason_code: "actions_off" },
-    });
+    expect(answer.body.error).toMatchObject({ code: "actions_off" });
     expect(h.dispatches).toEqual([]);
   });
 
@@ -1908,13 +1588,9 @@ describe("a session a routine opened", () => {
       "attach_repository",
     ]);
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
-      const refusal = payload(await h.call(tool, {})).body.refusal as
-        | { code?: string; details?: { reason_code?: string } }
-        | undefined;
-      const readsOnlyRefusal =
-        refusal?.code === "forbidden" &&
-        refusal.details?.reason_code === "look_around_reads_only";
-      expect([tool, readsOnlyRefusal]).toEqual([tool, !reads.has(tool)]);
+      const { error } = payload(await h.call(tool, {})).body;
+      const refused = error?.code === "look_around_reads_only";
+      expect([tool, refused]).toEqual([tool, !reads.has(tool)]);
     }
     expect(h.asked).toEqual([]);
     expect(h.dispatches).toEqual([]);
@@ -1930,14 +1606,8 @@ describe("an attempt refused for who asked for its turns", () => {
     issues: true,
     review: true,
   });
-  const refusalOfCall = async (
-    h: ReturnType<typeof harness>,
-    tool: string,
-    args: Record<string, unknown> = {},
-  ) =>
-    payload(await h.call(tool, args)).body.refusal as
-      | { code?: string; details?: { reason_code?: string; hint?: string } }
-      | undefined;
+  const errorOfCall = async (h: ReturnType<typeof harness>, tool: string) =>
+    payload(await h.call(tool, {})).body.error;
 
   for (const reason of [
     "mcp_place_external",
@@ -1951,12 +1621,9 @@ describe("an attempt refused for who asked for its turns", () => {
       // A tool not named here must be refused.
       const kept = new Set<string>(["list_repositories", "attach_repository"]);
       for (const tool of GITHUB_MCP_FIXED_TOOLS) {
-        const refusal = await refusalOfCall(h, tool);
-        expect([
-          tool,
-          refusal?.code === "forbidden" &&
-            refusal.details?.reason_code === reason,
-        ]).toEqual([tool, !kept.has(tool)]);
+        const told = (await errorOfCall(h, tool))?.code;
+        const code = REQUESTER_ERRORS[reason].toLowerCase();
+        expect([tool, told === code]).toEqual([tool, !kept.has(tool)]);
       }
       expect(h.asked).toEqual([]);
       expect(h.dispatches).toEqual([]);
@@ -1983,15 +1650,9 @@ describe("an attempt refused for who asked for its turns", () => {
       const h = harness({ github: everything });
       h.control.tools = { refused };
       for (const tool of GITHUB_MCP_FIXED_TOOLS) {
-        expect([tool, await refusalOfCall(h, tool)]).toMatchObject([
+        expect([tool, await errorOfCall(h, tool)]).toEqual([
           tool,
-          {
-            code: "forbidden",
-            details: {
-              reason_code: refused,
-              hint: SHARED_TOOLS_HINTS[refused],
-            },
-          },
+          agentError(SHARED_TOOLS_ERRORS[refused]),
         ]);
       }
       expect(h.asked).toEqual([]);
@@ -2005,39 +1666,20 @@ describe("an attempt refused for who asked for its turns", () => {
     });
   }
 
-  test("the agent is told that the GitHub tools are off, what still works and who can ask, never who took part", async () => {
+  test("the agent is told what brings the tools back, never who took part", async () => {
     for (const requesterRefusal of [
       "mcp_place_external",
       "attempt_outside_requester",
+      "session_outside_requester",
     ] as const) {
       const h = harness({ github: everything, requesterRefusal });
-      const hint = (await refusalOfCall(h, "open_pull_request"))?.details?.hint;
-      expect(hint).toContain("reading included, are off for now");
-      expect(hint).toContain(
+      const message = (await errorOfCall(h, "open_pull_request"))?.message;
+      expect(message).toContain(
         "a guest or someone who could not be confirmed took part in this work",
       );
-      expect(hint).toContain("cloning and fetching still work");
-      expect(hint).toContain("can ask to go on with this work");
-      expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
+      expect(message).toContain("once a member of the workspace asks to go on");
+      expect(h.control.requesterRefusals[0]?.message).toBe(message as string);
     }
-  });
-
-  test("while it carries on by itself, the agent is told what brings the tools back, never who took part", async () => {
-    const h = harness({
-      github: everything,
-      requesterRefusal: "session_outside_requester",
-    });
-    const hint = (await refusalOfCall(h, "open_pull_request"))?.details?.hint;
-    expect(hint).toContain("are off while you carry on by yourself");
-    expect(hint).toContain(
-      "a guest or someone who could not be confirmed took part in this work",
-    );
-    expect(hint).toContain("cloning and fetching still work");
-    expect(hint).toContain(
-      "once a member of the workspace writes in this session",
-    );
-    expect(hint).not.toContain("in a new session");
-    expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
   });
 
   test("a refusal that cannot be recorded is a refusal all the same", async () => {
@@ -2046,9 +1688,8 @@ describe("an attempt refused for who asked for its turns", () => {
       requesterRefusal: "mcp_place_external",
     });
     h.control.recordFails = true;
-    expect(await refusalOfCall(h, "open_pull_request")).toMatchObject({
-      code: "forbidden",
-      details: { reason_code: "mcp_place_external" },
+    expect(await errorOfCall(h, "open_pull_request")).toMatchObject({
+      code: "guest_took_part",
     });
     expect(h.asked).toEqual([]);
   });
@@ -2145,19 +1786,6 @@ describe("a call the engine asks a person for", () => {
 
   describe("whose card may not have shown its input", () => {
     const secret = () => `https://${crypto.randomUUID()}:x@example.com/`;
-    const hintOf = async (
-      h: ReturnType<typeof harness>,
-      tool: GitHubMcpTool,
-      args: Record<string, unknown>,
-    ) => {
-      const { refusal } = payload(await h.call(tool, args)).body;
-      expect(refusal).toMatchObject({
-        code: "forbidden",
-        retryable: false,
-        details: { reason_code: "approval_unconfirmed" },
-      });
-      return (refusal?.details as { hint: string }).hint;
-    };
 
     test("a text is compared as the card masks and stores it", async () => {
       const h = under();
@@ -2171,12 +1799,12 @@ describe("a call the engine asks a person for", () => {
       );
     });
 
-    test("the agent is told not to repeat it, and hears the same each time", async () => {
+    test("the agent is told that approving it again does not help", async () => {
       const h = under();
       h.control.approval = { kind: "unconfirmed" };
-      const first = await hintOf(h, "submit_review", review);
-      expect(first).toMatch(/even if it is approved again.*on GitHub/);
-      expect(await hintOf(h, "submit_review", review)).toBe(first);
+      expect(payload(await h.call("submit_review", review)).body).toEqual({
+        error: agentError("APPROVAL_UNCONFIRMED"),
+      });
       expect(h.forge.reviews).toEqual([]);
     });
 
@@ -2184,14 +1812,16 @@ describe("a call the engine asks a person for", () => {
       const h = harness({ source: "agent", github: github({ actions: true }) });
       h.control.approval = { kind: "unconfirmed" };
       const value = secret();
-      const hint = await hintOf(h, "dispatch_workflow", {
+      const answer = await h.call("dispatch_workflow", {
         workflow: "ci.yml",
         ref: "main",
         inputs: { target: value },
       });
       expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
-      expect(hint?.includes(value)).toBe(false);
-      expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
+      expect(JSON.stringify(answer).includes(value)).toBe(false);
+      expect(payload(answer).body.error).toEqual(
+        agentError("APPROVAL_FIELD_HIDDEN", { fill: { fields: "inputs" } }),
+      );
       expect(h.dispatches).toEqual([]);
     });
   });
@@ -2199,13 +1829,8 @@ describe("a call the engine asks a person for", () => {
   test("with no allow on record it is refused, and GitHub is not called", async () => {
     const h = under();
     h.control.approval = { kind: "none" };
-    expect(payload(await h.call("submit_review", review)).body).toMatchObject({
-      ok: false,
-      refusal: {
-        code: "forbidden",
-        retryable: false,
-        details: { reason_code: "approval_missing" },
-      },
+    expect(payload(await h.call("submit_review", review)).body).toEqual({
+      error: agentError("APPROVAL_MISSING"),
     });
     expect(h.forge.reviews).toEqual([]);
   });
@@ -2221,9 +1846,9 @@ describe("a call the engine asks a person for", () => {
     };
     expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
     h.control.approverMayApprove = false;
-    expect(
-      payload(await h.call("submit_review", review)).body.refusal?.details,
-    ).toEqual({ reason_code: "approval_missing" });
+    expect(payload(await h.call("submit_review", review)).body.error).toEqual(
+      agentError("APPROVAL_MISSING"),
+    );
     expect(h.forge.reviews).toHaveLength(1);
   });
 
@@ -2243,7 +1868,7 @@ describe("a call the engine asks a person for", () => {
       ownerScope: WORKSPACE,
       allow: { requestId: "req-once", subject },
     });
-    const changed = { reason_code: "approval_changed" };
+    const changed = agentError("APPROVAL_CHANGED");
 
     test("is asked without their Slack click's channel", async () => {
       for (const approval of [kept(clicked), once(clicked)]) {
@@ -2285,9 +1910,9 @@ describe("a call the engine asks a person for", () => {
       const h = under();
       h.control.approval = once(own);
       h.control.approverMayApprove = false;
-      expect(
-        payload(await h.call("submit_review", review)).body.refusal?.details,
-      ).toEqual(changed);
+      expect(payload(await h.call("submit_review", review)).body.error).toEqual(
+        changed,
+      );
       expect(h.forge.reviews).toEqual([]);
     });
 
@@ -2295,9 +1920,9 @@ describe("a call the engine asks a person for", () => {
       const h = under();
       h.control.approval = once(own);
       h.control.authorizerFails = true;
-      expect(
-        payload(await h.call("submit_review", review)).body.refusal?.details,
-      ).toEqual(changed);
+      expect(payload(await h.call("submit_review", review)).body.error).toEqual(
+        changed,
+      );
       expect(h.forge.reviews).toEqual([]);
       expect(h.control.judgeErrors).toEqual([
         {
@@ -2311,9 +1936,9 @@ describe("a call the engine asks a person for", () => {
     test("a one-time allow whose giver is not on record runs nothing", async () => {
       const h = under();
       h.control.approval = once({ unreadable: true });
-      expect(
-        payload(await h.call("submit_review", review)).body.refusal?.details,
-      ).toEqual(changed);
+      expect(payload(await h.call("submit_review", review)).body.error).toEqual(
+        changed,
+      );
       expect(h.forge.reviews).toEqual([]);
       expect(h.control.judgeErrors).toEqual([]);
     });

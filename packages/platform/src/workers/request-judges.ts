@@ -2,6 +2,11 @@ import type {
   ApprovalPlace,
   RegisterPendingRequest,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { turnNoApprover } from "../access-control/index.ts";
 import { switchedOff } from "../action/index.ts";
@@ -26,15 +31,16 @@ export type RequestJudges = {
     sessionId: string;
     attemptId: string;
     tool: string;
-  }) => Promise<string | null>;
+  }) => Promise<AgentError | null>;
 };
 
 export const requestJudges = (
   switches: Parameters<typeof switchedOff>[0],
   approvers: Parameters<typeof turnNoApprover>[0],
+  consoleOrigin: string | null,
 ): Required<RequestJudges> => ({
   noApprover: (turn) => turnNoApprover(approvers, turn),
-  switchedOff: (call) => switchedOff(switches, call),
+  switchedOff: (call) => switchedOff(switches, call, consoleOrigin),
 });
 
 /** What the judges say of one request, as its registration takes it. */
@@ -63,7 +69,7 @@ export async function judgedRequest(
       new WorkerGatewayError(
         API_ERROR_DEFINITIONS.GITHUB_REFUSED.status as WorkerGatewayStatus,
         "GITHUB_REFUSED",
-        off ?? "The tool is off for this agent",
+        agentErrorJson(off ?? agentError("FEATURE_OFF")),
       ),
   };
 }

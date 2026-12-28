@@ -1,34 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { AgentGitHub } from "../agents/agents.ts";
-import { PULL_REQUEST_REFUSAL_VALUES } from "../api/pull-request.ts";
+import { agentError } from "../shared/agent-error.ts";
 import {
   CLOSE_OTHER_PULL_REQUEST_TOOL,
   MERGE_PULL_REQUEST_TOOL,
 } from "../shared/present-action.ts";
 import { runtimeConfigSchema } from "../worker-protocol/index.ts";
 import {
-  ACTION_REFUSAL_CODE_PATTERN,
-  ACTION_REFUSAL_CODES,
-} from "./action-broker.ts";
-import {
   ACTION_CLASS_VALUES,
   type ActionClass,
   allowedOneCallAtATime,
   GITHUB_MCP_FIXED_TOOLS,
-  GITHUB_MCP_REFUSAL_OVERRIDES,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
-  GITHUB_MCP_TOOL_REFUSALS,
   GITHUB_MCP_TOOL_SWITCHES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
-  githubMcpRefusalSpec,
   githubMcpToolNames,
   githubMcpTools,
   LISTED_REPOSITORY_STATUS_VALUES,
@@ -99,7 +92,6 @@ describe("the tool table", () => {
       GITHUB_MCP_TOOL_CLASSES,
       GITHUB_MCP_TOOL_DESCRIPTIONS,
       GITHUB_MCP_TOOL_OUTPUTS,
-      GITHUB_MCP_TOOL_REFUSALS,
       GITHUB_MCP_TOOL_WRITES_AT_ONCE,
       GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
     ]) {
@@ -114,20 +106,6 @@ describe("the tool table", () => {
         (tool) => GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool as GitHubMcpTool],
       ),
     ).toEqual(["list_repositories", "attach_repository"]);
-  });
-
-  test("keeps each refusal override on the tool that had it", () => {
-    expect(
-      Object.fromEntries(
-        Object.entries(GITHUB_MCP_REFUSAL_OVERRIDES).map(
-          ([tool, overrides]) => [tool, Object.keys(overrides ?? {})],
-        ),
-      ),
-    ).toEqual({
-      update_pull_request: ["forge_failed"],
-      close_other_pull_request: ["forge_failed"],
-      merge_pull_request: ["backend_unavailable"],
-    });
   });
 
   test("names the switch each tool is refused without", () => {
@@ -152,19 +130,6 @@ describe("the tool table", () => {
     expect(TOOLS_ALLOWED_ONE_CALL_AT_A_TIME).toEqual(alone);
     for (const other of ["close_other_pull_request", "Bash", "constructor"]) {
       expect(allowedOneCallAtATime(other)).toBe(false);
-    }
-  });
-
-  test("keeps a refusal override only on a row that lists the code", () => {
-    for (const [tool, overrides] of Object.entries(
-      GITHUB_MCP_REFUSAL_OVERRIDES,
-    )) {
-      expect(TOOL_NAMES).toContain(tool);
-      const listed: readonly string[] =
-        GITHUB_MCP_TOOL_REFUSALS[tool as GitHubMcpTool];
-      for (const code of Object.keys(overrides)) {
-        expect(listed).toContain(code);
-      }
     }
   });
 });
@@ -245,89 +210,17 @@ describe("githubMcpTools", () => {
   });
 });
 
-describe("the refusal code tables", () => {
-  const tools = Object.keys(GITHUB_MCP_TOOL_ARGUMENTS) as GitHubMcpTool[];
-
-  test("every listed code has a row, in the code shape, and each tool lists no code twice", () => {
-    for (const tool of tools) {
-      const listed = GITHUB_MCP_TOOL_REFUSALS[tool];
-      expect(new Set(listed).size).toBe(listed.length);
-      for (const code of listed) {
-        expect(code).toMatch(ACTION_REFUSAL_CODE_PATTERN);
-        expect(ACTION_REFUSAL_CODES).toHaveProperty(code);
-      }
-    }
-  });
-
-  test("every pull request refusal has a row", () => {
-    for (const value of PULL_REQUEST_REFUSAL_VALUES) {
-      expect(ACTION_REFUSAL_CODES).toHaveProperty(value);
-    }
-  });
-
-  test("by and retryable are fixed per code (catalog 5.5 to 5.7)", () => {
-    expect(githubMcpRefusalSpec("open_pull_request", "no_repository")).toEqual({
-      by: "policy",
-      retryable: false,
-    });
-    expect(githubMcpRefusalSpec("open_pull_request", "not_pushed")).toEqual({
-      by: "platform",
-      retryable: true,
-    });
-    expect(githubMcpRefusalSpec("open_pull_request", "forge_failed")).toEqual({
-      by: "github",
-      retryable: true,
-    });
-    // An update cannot tell an outage from a final refusal.
-    expect(githubMcpRefusalSpec("update_pull_request", "forge_failed")).toEqual(
-      { by: "github", retryable: false },
-    );
-    expect(
-      githubMcpRefusalSpec("update_pull_request", "pull_request_merged"),
-    ).toEqual({
-      by: "platform",
-      retryable: false,
-    });
-    expect(
-      githubMcpRefusalSpec("attach_repository", "repository_not_allowed"),
-    ).toEqual({
-      by: "policy",
-      retryable: false,
-    });
-    expect(
-      githubMcpRefusalSpec("list_repositories", "no_such_code"),
-    ).toBeNull();
-  });
-});
-
 describe("the tool envelope", () => {
-  test("every tool has an output schema, and a refusal carries no message", () => {
+  test("every tool has an output schema, whose failure is the one shape alone", () => {
+    const error = agentError("GITHUB_DISABLED");
     for (const tool of Object.keys(
       GITHUB_MCP_TOOL_ARGUMENTS,
     ) as GitHubMcpTool[]) {
       const schema = GITHUB_MCP_TOOL_OUTPUTS[tool];
+      expect(schema.safeParse({ error }).success).toBe(true);
+      expect(schema.safeParse({ ok: false, error }).success).toBe(false);
       expect(
-        schema.safeParse({
-          ok: false,
-          refusal: { code: "not_found", by: "platform", retryable: false },
-        }).success,
-      ).toBe(true);
-      expect(
-        schema.safeParse({
-          ok: false,
-          refusal: {
-            code: "not_found",
-            by: "platform",
-            retryable: false,
-            message: "x",
-          },
-        }).success,
-      ).toBe(false);
-      expect(
-        schema.safeParse({
-          ok: false,
-          refusal: { code: "Not Found", by: "platform", retryable: false },
-        }).success,
+        schema.safeParse({ error: { ...error, retryable: false } }).success,
       ).toBe(false);
       expect(() =>
         z.toJSONSchema(schema, { io: "output", unrepresentable: "any" }),
@@ -352,7 +245,7 @@ describe("the tool envelope", () => {
   });
 
   // Only attach_repository may add a purpose sentence to its fields and effects.
-  test("attach_repository says what it is for, what a new attach records and how a transient failure differs from a refusal", () => {
+  test("attach_repository says what it is for and what a new attach records", () => {
     const attach = GITHUB_MCP_TOOL_DESCRIPTIONS.attach_repository;
     expect(attach).toContain(
       "It is meant for a repository whose code the task reads or changes",
@@ -361,9 +254,6 @@ describe("the tool envelope", () => {
     expect(attach).not.toContain("stay unattached");
     expect(attach).toContain(
       "A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded.",
-    );
-    expect(attach).toContain(
-      "A failure that comes from the connection (an `upstream connection failed` answer, or HTTP 502 or 503) is transient and says nothing about the repository; `repository_not_allowed` is a refusal by the agent's settings, not a connection failure, and is the same whether or not there is such a repository.",
     );
     // It says nothing it cannot know: whether a remote exists, or what a
     // repeated refusal returns.

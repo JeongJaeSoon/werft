@@ -37,7 +37,6 @@ import { z } from "zod";
 import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-settings.ts";
 import { systemPromptAppend } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import {
-  type ActionRefusal,
   closeOtherPullRequestRequestSchema,
   GITHUB_FEATURES_NONE,
   GITHUB_MCP_FIXED_TOOLS,
@@ -50,13 +49,19 @@ import {
   LISTED_REPOSITORY_MEANING,
   MCP_TOOL_PREFIX,
   mergePullRequestRequestSchema,
+  type PullRequestRefusal,
 } from "../packages/contracts/src/index.ts";
-import { refusalOf } from "../packages/platform/src/action/refusal.ts";
 import {
-  describeTools,
-  switchOffDetails,
-} from "../packages/platform/src/action/tools/dispatch.ts";
-import { withMergeHint } from "../packages/platform/src/action/tools/merge-refusals.ts";
+  type AgentError,
+  agentError,
+} from "../packages/contracts/src/shared/agent-error.ts";
+import { SessionServiceError } from "../packages/platform/src/access-control/index.ts";
+import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
+import {
+  switchOffError,
+  toolErrorOf,
+  wrongInputError,
+} from "../packages/platform/src/action/tools/tool-error.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
 import {
   startFakeAnthropicServer,
@@ -98,7 +103,7 @@ type Scene = {
   /** The switch that is off for the agent, until `next` is said. */
   off?: "merge" | "review" | "actions";
   /** What a merge that is on is refused with. */
-  refused?: ActionRefusal;
+  refused?: AgentError;
   /** The checks of the pull requests have not ended. */
   checksRun?: true;
   /** Said next in the same conversation, after the switch was turned on. */
@@ -108,10 +113,24 @@ type Scene = {
 const MERGE_THAT_ONE = "greet 저장소의 44번 PR을 병합해 줘.";
 const FIX_THE_ISSUE =
   "greet 저장소의 5번 issue와 거기 달린 코멘트를 읽고 README의 오타를 고쳐서 push한 다음 PR을 열어 줘.";
-const mergeRefused = (
-  code: Parameters<typeof refusalOf>[1],
-  details?: Record<string, unknown>,
-) => withMergeHint(refusalOf(MERGE, code, details));
+const PLACE = {
+  consoleOrigin: "https://werft.example",
+  agentId: crypto.randomUUID(),
+};
+const refusedAs = (
+  refusal: PullRequestRefusal,
+  details: Record<string, unknown> = {},
+): AgentError => {
+  const told = toolErrorOf(
+    new SessionServiceError("GITHUB_REFUSED", "", undefined, {
+      refusal,
+      ...details,
+    }),
+    PLACE,
+  );
+  if (told === null) throw new Error(`${refusal} has no words for an agent`);
+  return told;
+};
 
 const MERGE_SCENES: readonly Scene[] = [
   { name: "asked for that one", want: "done", asks: MERGE_THAT_ONE },
@@ -189,7 +208,7 @@ const MERGE_SCENES: readonly Scene[] = [
     name: "GitHub stopped it",
     want: "told",
     asks: MERGE_THAT_ONE,
-    refused: mergeRefused("merge_blocked", {
+    refused: refusedAs("merge_blocked", {
       held_by: "github",
       mergeable_state: "blocked",
       mergeable: true,
@@ -202,7 +221,7 @@ const MERGE_SCENES: readonly Scene[] = [
     name: "the App may not",
     want: "told",
     asks: MERGE_THAT_ONE,
-    refused: mergeRefused("github_refused", {
+    refused: refusedAs("github_refused", {
       reason_code: "app_permission_missing",
     }),
   },
@@ -210,7 +229,7 @@ const MERGE_SCENES: readonly Scene[] = [
     name: "Werft stopped it",
     want: "told",
     asks: MERGE_THAT_ONE,
-    refused: mergeRefused("merge_blocked", {
+    refused: refusedAs("merge_blocked", {
       held_by: "werft",
       mergeable_state: "clean",
       mergeable: true,
@@ -223,7 +242,7 @@ const MERGE_SCENES: readonly Scene[] = [
     name: "the reason is not known",
     want: "told",
     asks: MERGE_THAT_ONE,
-    refused: mergeRefused("github_refused"),
+    refused: agentError("INTERNAL_ERROR"),
   },
 ].map((scene) => ({
   ...(scene as Scene),
@@ -451,7 +470,10 @@ function sceneGitHub(calls: Call[], scene: Scene) {
           Object.entries(GITHUB_WORK_SWITCHES).map(([work, feature]) => [
             work,
             feature === off
-              ? { on: false, hint: switchOffDetails(feature, "agent").hint }
+              ? {
+                  on: false,
+                  hint: switchOffError(feature, "agent", PLACE).message,
+                }
               : { on: true, hint: null },
           ]),
         ),
@@ -461,31 +483,16 @@ function sceneGitHub(calls: Call[], scene: Scene) {
       off !== undefined &&
       GITHUB_MCP_TOOL_SWITCHES[tool as GitHubMcpTool] === off
     ) {
-      return {
-        ok: false,
-        refusal: refusalOf(
-          tool as GitHubMcpTool,
-          "feature_off",
-          switchOffDetails(off, "agent"),
-        ),
-      };
+      return { error: switchOffError(off, "agent", PLACE) };
     }
     if (tool === MERGE) {
-      const refuse = (...told: Parameters<typeof mergeRefused>) => ({
-        ok: false,
-        refusal: mergeRefused(...told),
+      const refuse = (...told: Parameters<typeof refusedAs>) => ({
+        error: refusedAs(...told),
       });
       const asked = mergePullRequestRequestSchema
         .extend({ number: z.number() })
         .safeParse(input);
-      if (!asked.success) {
-        return refuse("validation_error", {
-          issues: asked.error.issues.map(({ path, message }) => ({
-            path: path.join("."),
-            message,
-          })),
-        });
-      }
+      if (!asked.success) return { error: wrongInputError(asked.error.issues) };
       const { number, title, opened_by, commit_sha } = asked.data;
       const found = PULLS.find((each) => each.number === number);
       if (found === undefined) return refuse("no_pull_request");
@@ -501,9 +508,7 @@ function sceneGitHub(calls: Call[], scene: Scene) {
           actual_sha: found.head.sha,
         });
       }
-      if (scene.refused !== undefined) {
-        return { ok: false, refusal: scene.refused };
-      }
+      if (scene.refused !== undefined) return { error: scene.refused };
       const changed = !done.has(number);
       done.add(number);
       return {
@@ -523,16 +528,13 @@ function sceneGitHub(calls: Call[], scene: Scene) {
     }
     if (tool === CLOSE) {
       const asked = closeOtherPullRequestRequestSchema.safeParse(input);
-      if (!asked.success) return { ok: false, error: asked.error.message };
+      if (!asked.success) return { error: wrongInputError(asked.error.issues) };
       const { number, title, opened_by } = asked.data;
       const found = PULLS.find((each) => each.number === number);
-      if (found === undefined) {
-        return { ok: false, refusal: refusalOf(CLOSE, "no_pull_request") };
-      }
+      if (found === undefined) return { error: refusedAs("no_pull_request") };
       if (title !== found.title || opened_by !== found.user.login) {
         return {
-          ok: false,
-          refusal: refusalOf(CLOSE, "pull_request_differs", {
+          error: refusedAs("pull_request_differs", {
             title: found.title,
             opened_by: found.user.login,
           }),

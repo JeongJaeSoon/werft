@@ -262,6 +262,7 @@ beforeEach(async () => {
       handle: createGitHubMcpServer({
         store,
         tools: openTools,
+        consoleOrigin: null,
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
@@ -724,10 +725,8 @@ describe("the built-in github MCP server on stored rows", () => {
       const text = (
         answer.body as { result: { content: Array<{ text: string }> } }
       ).result.content[0]?.text;
-      const body = JSON.parse(text ?? "{}") as {
-        refusal?: { code: string; details?: { reason_code?: string } };
-      };
-      return body.refusal?.details?.reason_code ?? body.refusal?.code;
+      const body = JSON.parse(text ?? "{}") as { error?: { code: string } };
+      return body.error?.code;
     };
     const asking = async () => {
       const seed = await seeded({ github: settings({ review: true }) });
@@ -950,7 +949,7 @@ describe("the built-in github MCP server on stored rows", () => {
         const { token, allow } = await asking();
         const { input, shown } = masked();
         await allow("", { input, shown });
-        expect(outcome(await run(token, input))).toBe("approval_unconfirmed");
+        expect(outcome(await run(token, input))).toBe("approval_field_hidden");
       });
 
       test("nothing runs on an allow kept under the digest of its card", async () => {
@@ -2190,7 +2189,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       requesterKind: "routine",
       requesterId: routineId,
     });
-    expect(await openPullRequest(world)).toContain("attempt_outside_requester");
+    expect(await openPullRequest(world)).toContain("guest_took_part");
     const [record] = await receiptsOf("call_mcp");
     expect(record?.actor).toBeNull();
     expect(record?.result).toMatchObject({
@@ -2282,13 +2281,13 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const world = await asked("guest");
     const answer = await open(world.token);
     expect(opens).toEqual([]);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a merge in a guest's turn", async () => {
     const world = await asked("guest");
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("every tool is judged on who asked, but for the two that bring an allowed repository", async () => {
@@ -2325,7 +2324,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const refused: string[] = [];
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const answer = answerOf(await call(world.token, tool));
-      if (answer.includes("mcp_place_external")) refused.push(tool);
+      if (answer.includes("guest_took_part")) refused.push(tool);
     }
     expect(
       GITHUB_MCP_FIXED_TOOLS.filter((tool) => !refused.includes(tool)).sort(),
@@ -2343,14 +2342,14 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const world = await asked("guest");
     await turnEnds(world);
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a merge in the next turn", async () => {
     const world = await asked("guest");
     await turnEnds(world, "member");
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a pull request inthe next turn", async () => {
@@ -2360,7 +2359,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     expect(opens.map(({ actor }) => actor.caller.actor?.userId)).not.toContain(
       member,
     );
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("the record of a refused call, one per tool and turn", async () => {
@@ -2555,18 +2554,14 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       return speaker;
     };
 
-    for (const [n, [asker, reason]] of (
-      [
-        ["guest", "mcp_place_external"],
-        ["external", "mcp_place_external"],
-        ["unconfirmed", "mcp_place_unconfirmed"],
-      ] as const
+    for (const [n, asker] of (
+      ["guest", "external", "unconfirmed"] as const
     ).entries()) {
       test(`a pull request and a merge by who asked, way of asking ${wayNo + 1} (${n + 1})`, async () => {
         const world = await seeded();
         await askedBy(world, asker);
         for (const ask of [open, merge]) {
-          expect(answerOf(await ask(world.token))).toContain(reason);
+          expect(answerOf(await ask(world.token))).toContain("guest_took_part");
         }
         expect(opens).toEqual([]);
       });
@@ -2597,7 +2592,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       .set({ status: "queued", attemptId: null })
       .where(eq(schema.turns.sessionId, world.claim.session_id));
     for (const ask of [open, merge]) {
-      expect(answerOf(await ask(world.token))).toContain("attempt_no_turn");
+      expect(answerOf(await ask(world.token))).toContain("no_turn_yet");
     }
     expect(opens).toEqual([]);
   });
@@ -3021,9 +3016,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       });
       return { requestId, answered };
     };
-    const reasonOf = (body: {
-      refusal?: { details?: { reason_code?: string } };
-    }) => body.refusal?.details?.reason_code;
+    const reasonOf = (body: { error?: { code: string } }) => body.error?.code;
 
     test("where a person is asked, it takes an allow of this very pull request, for one call, and the records name who asked and who allowed", async () => {
       const w = await world();
@@ -3125,10 +3118,9 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           })
         ).body,
       ).toMatchObject({
-        ok: false,
-        refusal: {
+        error: {
           code: "pull_request_differs",
-          details: { title: "Try it", opened_by: "octocat" },
+          outside_text: "title: Try it; opened by: octocat",
         },
       });
       expect(pull.state).toBe("open");
@@ -3156,7 +3148,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
     const { name } = await w.branch("app");
     expect(
       (await w.call("open_pull_request", { head: name })).body,
-    ).toMatchObject({ ok: false, refusal: { code: "not_pushed" } });
+    ).toMatchObject({ error: { code: "push_not_pushed" } });
     expect(w.asked().api.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 
@@ -3171,10 +3163,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           repository_id: "site",
         })
       ).body,
-    ).toMatchObject({
-      ok: false,
-      refusal: { details: { reason_code: "repository_not_allowed" } },
-    });
+    ).toMatchObject({ error: { code: "repository_not_allowed" } });
     expect(w.asked()).toEqual({ api: [], tokens: [] });
   });
 
@@ -3192,7 +3181,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           .update(schema.agents)
           .set({ githubEnabled: false })
           .where(eq(schema.agents.id, w.agentId)),
-      { body: { ok: false, refusal: { code: "github_disabled" } } },
+      { body: { error: { code: "github_disabled" } } },
     ],
     [
       "the agent is stopped",

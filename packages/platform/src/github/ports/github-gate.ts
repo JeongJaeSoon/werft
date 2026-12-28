@@ -70,8 +70,9 @@ export type GitHubFailure =
   | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
 
 /**
- * A failed call to GitHub. Carries GitHub's status and request id. Its message
- * may echo what the request sent (dispatch inputs), so only a merge's is kept.
+ * A failed call to GitHub. Carries GitHub's status and request id. What GitHub
+ * said may echo what the request sent (dispatch inputs), so it goes back to the
+ * one who sent it and into no log or receipt.
  */
 export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
@@ -85,13 +86,19 @@ export class GitHubCallError extends OutsideError {
     readonly retryAt: Date | null = null,
     /** Its turn came after the time it had to be sent by: GitHub got nothing. */
     readonly unsent = false,
-    /** GitHub's own words, only for a request that carries no caller value. */
-    readonly said: string | null = null,
+    said: string | null = null,
   ) {
     super(
       "github",
       `GitHub ${what} failed${status === null ? "" : ` (${status})`}`,
     );
+    this.#said = said;
+  }
+
+  readonly #said: string | null;
+  /** GitHub's own words, which no log that writes the error out may hold. */
+  get said(): string | null {
+    return this.#said;
   }
 }
 

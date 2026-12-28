@@ -134,16 +134,19 @@ export function createGitHubWorkService(deps: {
       });
     } catch (error) {
       if (error instanceof GitHubGateError) throw refusedByGate(error);
-      if (error instanceof GitHubUnavailableError) {
-        throw unavailable(error.receiptId);
-      }
-      if (error instanceof ForgeCredentialError) {
-        throw unavailable(error.receiptId);
+      if (
+        error instanceof GitHubUnavailableError ||
+        error instanceof ForgeCredentialError
+      ) {
+        throw unavailable(error.receiptId, error);
       }
       throw error;
     }
     if (grant === null) {
-      throw unavailable(null);
+      throw unavailable(
+        null,
+        new GitHubUnavailableError("No GitHub App reaches the repository"),
+      );
     }
     return grant;
   }
@@ -183,13 +186,14 @@ export function createGitHubWorkService(deps: {
     if (error.unsent) {
       const message =
         "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
-      throw githubWriteNotTaken("BACKEND_UNAVAILABLE", message, {
-        receipt_id: receiptId,
-        // A tool's answer has the details alone.
-        hint: message,
-      });
+      throw githubWriteNotTaken(
+        "BACKEND_UNAVAILABLE",
+        message,
+        { receipt_id: receiptId, hint: message },
+        error,
+      );
     }
-    throw unavailable(receiptId);
+    throw unavailable(receiptId, error);
   }
 
   /** Refuses a call whose text may not go; its receipt says only why. */
@@ -294,7 +298,7 @@ export function createGitHubWorkService(deps: {
         return await grant.api.getWorkflowRun(runId);
       } catch (error) {
         if (!(error instanceof GitHubCallError)) throw error;
-        throw error.status === 404 ? NOT_FOUND() : unavailable(null);
+        throw error.status === 404 ? NOT_FOUND() : unavailable(null, error);
       }
     },
 
@@ -476,7 +480,6 @@ function refusedByGate(error: GitHubGateError): SessionServiceError {
     {
       reason_code: reasonCode,
       receipt_id: receiptId,
-      // A tool's answer has the details alone.
       ...(reasonCode === "pushed_ref_refused" ||
       reasonCode === "session_stopped"
         ? { hint: message }
@@ -485,11 +488,15 @@ function refusedByGate(error: GitHubGateError): SessionServiceError {
   );
 }
 
-function unavailable(receiptId: string | null): SessionServiceError {
+function unavailable(
+  receiptId: string | null,
+  cause: Error,
+): SessionServiceError {
   return githubWriteNotTaken(
     "BACKEND_UNAVAILABLE",
     "GitHub did not take the call",
     receiptId === null ? null : { receipt_id: receiptId },
+    cause,
   );
 }
 

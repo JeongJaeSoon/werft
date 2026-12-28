@@ -1,5 +1,4 @@
 import type {
-  ActionRefusal,
   ActionResult,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GitHubMcpTool,
@@ -42,7 +41,7 @@ export type ToolArguments<Tool extends GitHubMcpTool> = z.infer<
   (typeof GITHUB_MCP_TOOL_ARGUMENTS)[Tool]
 >;
 
-/** One tool's body: the parsed arguments in, the result envelope out. */
+/** One tool's body: the parsed arguments in, the result out; it throws what failed. */
 export type ToolHandler<Tool extends GitHubMcpTool> = (
   context: ToolContext,
   args: ToolArguments<Tool>,
@@ -54,8 +53,4 @@ export type ToolHandlers = { [Tool in GitHubMcpTool]: ToolHandler<Tool> };
 export const done = (result: unknown): ActionResult<unknown> => ({
   ok: true,
   result,
-});
-export const refused = (refusal: ActionRefusal): ActionResult<unknown> => ({
-  ok: false,
-  refusal,
 });

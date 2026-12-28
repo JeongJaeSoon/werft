@@ -70,7 +70,7 @@ export {
 export {
   type SessionPlaceOf,
   type SessionToolsGate,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
   SharedToolsError,
   type SharedToolsRefusal,
 } from "./session-tools.ts";

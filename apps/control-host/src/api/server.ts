@@ -1470,6 +1470,7 @@ const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   tools,
   authorization,
+  consoleOrigin,
   ...githubMcpLogs(logger),
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
@@ -1733,10 +1734,11 @@ const workers = createWorkerGateway({
   checkpoints: checkpoints.verifier,
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
-  ...requestJudges(githubMcpStore, {
-    sessions: sessionShares,
-    channelMembers: slackChannelMembers,
-  }),
+  ...requestJudges(
+    githubMcpStore,
+    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    consoleOrigin,
+  ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,

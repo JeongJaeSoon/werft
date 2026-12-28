@@ -15,6 +15,7 @@ import {
   type AgentErrorCode,
   type AgentErrorRows,
   agentTellingOf,
+  isAgentErrorCode,
 } from "./error-definitions.ts";
 
 export type AgentError = {
@@ -43,6 +44,16 @@ type Slots<Message extends string> =
 type SlotsOf<Code extends AgentErrorCode> = Slots<
   AgentErrorRows[Code]["message"]
 >;
+
+/** A code whose message is whole as it is, for a place that maps a reason. */
+export type PlainAgentErrorCode = {
+  [Code in AgentErrorCode]: [SlotsOf<Code>] extends [never] ? Code : never;
+}[AgentErrorCode];
+
+export const isPlainAgentErrorCode = (
+  code: unknown,
+): code is PlainAgentErrorCode =>
+  isAgentErrorCode(code) && !agentTellingOf(code).message.includes("{");
 
 /** What an error's `where` is told with; absent, the way there in words. */
 export type AgentPlace = { consoleOrigin: string | null; agentId?: string };

@@ -204,8 +204,8 @@ const API_ROWS = {
   }),
   PULL_REQUEST_MERGE_BLOCKED: withAgent(row("conflict", 409), {
     message:
-      "GitHub did not merge the pull request: its rules or the pull request's state do not allow it now. Werft allowed the merge.",
-    next: ["ask_person"],
+      "GitHub did not merge the pull request; Werft allowed the merge. {why}",
+    next: ["ask_person", "fix_call", "retry_later"],
     who: "reviewer",
     actor: "github",
   }),
