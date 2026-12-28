@@ -6,9 +6,9 @@
 - **To move nothing**, keep "Count only" or set the days to `0`. Session history stops moving too. There is no setting for model calls alone.
 - **Moving starts once every server runs this release.** If a server of an earlier release is still up, or this cannot be checked, nothing moves and the next run looks again. The same goes when a monitoring tool or `psql` connects as the same database user as Werft. See [how to find the reason](/run-server/self-hosting/reference/storage#모델-호출-보관).
 - **The names of database connections change.** `application_name` now ends in `+moved-calls`. If an alert or a dashboard matches a whole name such as `werft:api`, change it to match the beginning only.
-- **Back up and restore with this release's checkout.** `scripts/backup.sh` and `scripts/restore.sh` up to `v0.7.0` do not copy the moved files.
+- **Back up and restore with this release's checkout.** `scripts/backup.sh` and `scripts/restore.sh` of an earlier release do not copy the moved files.
 
-You can roll back to `v0.7.0`. The list and the details of moved days still show.
+You can roll back as far as `v0.7.0`. The list and the details of moved days still show.
 
 **If you skip `v0.7.0` and then roll back to `v0.6.21`, the model calls of moved days look empty.** `v0.6.21` cannot read the moved files.
 
