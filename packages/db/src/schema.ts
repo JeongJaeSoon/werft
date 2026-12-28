@@ -28,6 +28,7 @@ export * from "./package-security/schema.ts";
 export * from "./routines/schema.ts";
 export * from "./routines/schema-look-around-channels.ts";
 export * from "./routines/schema-look-around-marks.ts";
+export * from "./routines/schema-person-routines.ts";
 export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {

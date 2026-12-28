@@ -74,6 +74,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
+  // As a routine's runs below.
+  person_routine_runs: "keep",
   provider_exchanges: "keep",
   pull_requests: "keep",
   push_follow_ups: "purge",

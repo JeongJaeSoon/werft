@@ -298,6 +298,8 @@ describe("database schema", () => {
       "pending_deletion_records",
       "pending_requests",
       "permission_grants",
+      "person_routine_runs",
+      "person_routines",
       "provider_call_line",
       "provider_connections",
       "provider_exchanges",

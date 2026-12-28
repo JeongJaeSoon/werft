@@ -267,6 +267,12 @@ export const agents = pgTable(
     // What agent_admins and api_keys reference, so neither can name another
     // workspace's agent.
     unique("agents_workspace_id_key").on(table.workspaceId, table.id),
+    // What a table only the assistant has rows in references.
+    unique("agents_workspace_id_kind_key").on(
+      table.workspaceId,
+      table.id,
+      table.kind,
+    ),
     foreignKey({
       name: "agents_active_release_fk",
       columns: [table.id, table.activeReleaseId],

@@ -430,6 +430,7 @@ export const SESSION_TABLE_ITEM = {
   no_approver_notices: "asks",
   pending_requests: ["asks", "history"],
   permission_grants: "asks",
+  person_routine_runs: "history",
   provider_exchanges: "usage",
   provider_usage: "usage",
   pull_requests: "places",
