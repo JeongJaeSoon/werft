@@ -1,8 +1,0 @@
-#### Release that calls people where the waiting work started [#승인을-기다리는-일을-시작된-자리에서-부르는-릴리스]
-
-From `v0.7.0`, work that waits for an approval or an answer [calls people where it started](/sessions/waiting-and-resume#who-is-called). There is nothing to do when you upgrade.
-
-- When work in a thread waits for an answer for more than four hours, or a routine that posts to a channel waits for an approval, the agent's admins are mentioned in that thread. Admins who are not in the public channel get a DM.
-- For work in a private channel, admins who are not in it are not told. The thread asks its members to invite them. **If you use an agent in a private channel, check that its admins are in that channel.**
-- What was already sent before the upgrade is not sent again.
-- You can roll back to `vPREVIOUS`. The changed index (`slack_outbox_settle_idx`) also serves the earlier release, so nothing in the database has to be changed.
