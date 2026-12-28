@@ -105,6 +105,19 @@ export const auditEventSchema = z
       description:
         "Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.",
     }),
+    package: z
+      .object({
+        registry: z.string(),
+        name: z.string(),
+        version: z.string(),
+        reason: z.string(),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on a `fetch_package` receipt, for who sees its session: the package that was refused (a `version` of `*` is every version), and why: `known_malware` or `release_too_new`.",
+      }),
     renamed: z
       .object({ before: z.string(), after: z.string() })
       .strict()

@@ -354,6 +354,45 @@ test("a session's title goes to those who see the session", async () => {
   );
 });
 
+test("a session is told as seen, titled or not, only to those who see it", async () => {
+  const seenBy = async (reader: SessionViewer, ids: string[]) =>
+    (
+      await auditTargetNames(
+        db,
+        acme,
+        reader,
+        ids.map((id) => ({ kind: "session", id })),
+      )
+    ).map(({ seen }) => seen === true);
+  const ids = [
+    session.open,
+    session.untitled,
+    session.managers,
+    session.dm,
+    session.channel,
+    session.cleaned,
+    session.elsewhere,
+  ];
+  expect(await seenBy(viewer(manager), ids)).toEqual([
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect(await seenBy(viewer(member), ids)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+});
+
 test("a target of an agent the reader is not told of goes whole", async () => {
   for (const [kind, id] of [
     ["agent", agent.alpha],

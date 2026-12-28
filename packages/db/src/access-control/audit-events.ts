@@ -349,6 +349,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                     ('allow_egress_destination', 'remove_egress_destination')
                     AND ${receipts.result} ->> 'kind' = 'block'
                   THEN true END`,
+                package: sql<AuditEvent["package"] | null>`CASE
+                  WHEN ${receipts.operation} = 'fetch_package'
+                  THEN jsonb_build_object(
+                    'registry', ${receipts.result} ->> 'registry',
+                    'name', ${receipts.result} ->> 'package',
+                    'version', ${receipts.result} ->> 'version',
+                    'reason', ${receipts.result} ->> 'reason_code') END`,
                 renamed: sql<AuditEvent["renamed"] | null>`CASE
                   WHEN ${receipts.operation} = 'rename_workspace'
                   THEN jsonb_build_object(
@@ -427,6 +434,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
             ...(row.egressBlock && { egress_block: true as const }),
+            ...(row.package && { package: row.package }),
             ...(row.renamed && { renamed: row.renamed }),
           };
         }),
