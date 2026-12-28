@@ -15,7 +15,7 @@ import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
 import {
   callerFor,
-  createAuthorizationPolicy,
+  createReadingPolicy,
   createSessionService,
 } from "@werft-ai/platform";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "@werft-ai/testkit/postgres";
@@ -72,6 +72,7 @@ interface Side {
 }
 
 const told_ = new Set<string>();
+const tops = new Map<string, number[]>();
 let toldErrors = 0;
 const told = (error: any, text: string) => {
   if (error && toldErrors++ < 5)
@@ -129,27 +130,32 @@ function side(name: string, keepStatements: boolean, at = url, max = 1): Side {
   } as any);
   made.service = createSessionService({
     place: { observe: async () => {} },
-    authorization: createAuthorizationPolicy({
-      identity: S.createDatabaseIdentityReader(made.db),
-      permissions: S.createPostgresPermissionStore(made.db),
-      agents: S.createDatabaseAgentAuthority(made.db),
-      slackGuests: S.createPostgresSlackGuestSetting(made.db),
-      sessions: S.createPostgresSessionShareStore(made.db),
-      channelMembers,
-      conversations: S.createPostgresConversationAccess(made.db, {
-        members: { subject: async () => ({}) },
+    authorization: ((policy: any) =>
+      name.includes("asked once")
+        ? policy
+        : { ...policy, forOneRead: undefined })(
+      createReadingPolicy({
+        identity: S.createDatabaseIdentityReader(made.db),
+        permissions: S.createPostgresPermissionStore(made.db),
+        agents: S.createDatabaseAgentAuthority(made.db),
+        slackGuests: S.createPostgresSlackGuestSetting(made.db),
+        sessions: S.createPostgresSessionShareStore(made.db),
         channelMembers,
-      }),
-      bindings: S.createPostgresSurfaceBindingStore(made.db),
-      decisions: S.createPostgresDecisionLog(made.db),
-      storageUnavailable: (e: any) => {
-        if (!told_.has(e?.message)) {
-          told_.add(e?.message);
-          console.log("policy error", e?.stack?.slice(0, 700));
-        }
-        return false;
-      },
-    } as any),
+        conversations: S.createPostgresConversationAccess(made.db, {
+          members: { subject: async () => ({}) },
+          channelMembers,
+        }),
+        bindings: S.createPostgresSurfaceBindingStore(made.db),
+        decisions: S.createPostgresDecisionLog(made.db),
+        storageUnavailable: (e: any) => {
+          if (!told_.has(e?.message)) {
+            told_.add(e?.message);
+            console.log("policy error", e?.stack?.slice(0, 700));
+          }
+          return false;
+        },
+      } as any),
+    ),
     catalog,
     controls: S.createPostgresSessionControl(made.db),
     reader: S.createPostgresSessionReader(made.db),
@@ -231,6 +237,16 @@ async function timed<T>(
   on.log = [];
   const started = performance.now();
   const answer = await work();
+  if (
+    scene === "skewed" &&
+    on.name === "kept" &&
+    /GET session|next input/.test(what)
+  )
+    for (const q of on.log) {
+      const k = `${what} | ${q.text.replace(/\s+/g, " ").slice(0, 420)}`;
+      const v = tops.get(k) ?? [0, 0];
+      tops.set(k, [v[0] + q.ms, v[1] + 1]);
+    }
   const all = performance.now() - started;
   const place = `${what} | ${on.name}`;
   if (!taken.has(place)) taken.set(place, []);
@@ -322,14 +338,14 @@ async function turns(
   label = "",
 ) {
   for (let i = 0; i < sessions; i++) {
-    const first = sides[i % 2]!;
+    const first = sides[i % sides.length]!;
     const id = await start(seed, user, release);
     const launch = await launchSession(seed.db, { sessionId: id });
     const w = await timed(`${label}claim`, first, () =>
       claim(first, id, launch),
     );
     for (let turn = 1; turn <= each; turn++) {
-      const on = sides[(i + turn) % 2]!;
+      const on = sides[(i + turn) % sides.length]!;
       const next: any = await timed(
         `${label}${turn === 1 ? "first input" : "next input"}`,
         on,
@@ -394,7 +410,11 @@ async function turns(
 
 const { seed, release, user } = await setUp();
 if (scene === "small") {
-  const sides = [side("plain", false), side("kept", true)];
+  const sides = [
+    side("plain", false),
+    side("kept", true),
+    side("kept, asked once", true),
+  ];
   await turns(sides, seed, user, release, Math.ceil(12 * size), 4, "warm-up ");
   taken.clear();
   await turns(sides, seed, user, release, Math.ceil(100 * size), 6);
@@ -763,4 +783,8 @@ if (scene === "migrating") {
   );
   await memory(s);
 }
+for (const [k, [ms, n]] of [...tops]
+  .sort((a, b) => b[1][0]! - a[1][0]!)
+  .slice(0, 12))
+  console.log("TOP", (ms! / n!).toFixed(1), "ms x", n, k);
 process.exit(0);

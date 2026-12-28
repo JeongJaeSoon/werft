@@ -14,8 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scene: small, round: 3 }
-          - { scene: skewed, round: 2 }
+          - { scene: small, round: 4, size: 1 }
+          - { scene: small, round: 5, size: 1 }
+          - { scene: skewed, round: 3, size: 0.2 }
     env:
       IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
     steps:
@@ -51,4 +52,4 @@ jobs:
           pgbouncer --version
           pgbouncer -d "$RUNNER_TEMP/pooler/pgbouncer.ini"
       - name: Measure
-        run: bun apps/control-host/src/zz-bench.ts ${{ matrix.scene }} postgresql://postgres@127.0.0.1:5432/sessions postgresql://postgres@127.0.0.1:6432/sessions 1
+        run: bun apps/control-host/src/zz-bench.ts ${{ matrix.scene }} postgresql://postgres@127.0.0.1:5432/sessions postgresql://postgres@127.0.0.1:6432/sessions ${{ matrix.size }}
