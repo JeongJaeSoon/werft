@@ -7,6 +7,7 @@ import {
   createPostgresConversationWaitStore,
   createPostgresLinkedAccountStore,
   createPostgresSharedChannelReader,
+  createPostgresTalkRecordStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
   followUpChain,
@@ -20,8 +21,10 @@ import {
   createConversationRepositoryReads,
   createConversationWaitTool,
   createFollowUpTool,
+  createTalkRecordTool,
   createTopicSessionChecks,
   type FOLLOW_UP_WAKING,
+  TALK_RECORD_TOOL,
   type ThreadPostTexts,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -152,6 +155,18 @@ export function wireConversationReads(
     clockZoneOf: clock.zoneOfConversation,
     sharingOf,
   });
+  const handoffs = wireConversationHandoffs({
+    turns: store,
+    agents: deps.agents,
+    channelReads: deps.channels,
+    sharingOf,
+    slack: deps,
+  });
+  const talkRecord = createTalkRecordTool({
+    turns: store,
+    record: createPostgresTalkRecordStore(deps.db),
+    postTexts: deps.postTexts,
+  });
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -198,12 +213,12 @@ export function wireConversationReads(
       logger: deps.logger,
     }),
     readTools,
-    handoffTools: wireConversationHandoffs({
-      turns: store,
-      agents: deps.agents,
-      channelReads: deps.channels,
-      sharingOf,
-      slack: deps,
-    }),
+    // The tools a turn carries whole.
+    handoffTools: {
+      call: (request: Parameters<typeof handoffs.call>[0]) =>
+        request.tool === TALK_RECORD_TOOL
+          ? talkRecord.call(request)
+          : handoffs.call(request),
+    },
   };
 }

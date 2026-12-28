@@ -3,6 +3,7 @@ import {
   FOLLOW_UP_WAKING,
   givingToolDefinitions,
   type QueuedConversationTurn,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/platform";
 import {
   createMentionConversationTurns,
@@ -356,7 +357,7 @@ describe("a mention's conversation turn", () => {
     expect(handing.length).toBeGreaterThan(0);
     expect(
       queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
-    ).toEqual([handing, handing, handing]);
+    ).toEqual([handing, handing, [...handing, TALK_RECORD_TOOL]]);
     // One who called may ask of another channel, from a channel or their DM.
     // This agent's app was approved for no search, nor for files.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([

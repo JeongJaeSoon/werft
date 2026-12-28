@@ -24,6 +24,7 @@ import {
   SOURCE_SET_LIMIT,
   type SourceKey,
 } from "./source-sets.ts";
+import { talkedBefore } from "./talk-before.ts";
 import { talkMessageText, withTalkPosts } from "./talk-memory.ts";
 
 /**
@@ -722,6 +723,23 @@ export function topicTurnContexts(
       return without.outcome === "assembled"
         ? { ...without, instructionsLeftOut: true, internal }
         : without;
+    },
+
+    /** What a DM's talk held before the message `turnId` answers. */
+    async talkBefore(topic: TopicRef, turnId: ConversationTurnId) {
+      const conversation = await source.conversationOf(topic);
+      if (conversation === null) return null;
+      const { fragments } = await readContext(
+        source,
+        conversation,
+        topic.topicId,
+        turnId,
+      );
+      return talkedBefore(
+        (await withPosts(topic, fragments)).flatMap((fragment) =>
+          fragment.kind === "talk_message" ? [fragment.message] : [],
+        ),
+      );
     },
 
     /**

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import type { ThreadPostTexts } from "@werft-ai/platform";
+import { createTalkRecordTool, type ThreadPostTexts } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -11,7 +11,11 @@ import { createPostgresConversationHiding } from "../surface/conversation-hiding
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { idOf, person } from "../testing/people.ts";
-import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
+import {
+  createPostgresTalkRecordStore,
+  createPostgresTopicTurnContexts,
+} from "./context-fragments.ts";
+import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import {
   createPostgresTalkFoldStore,
   talkStretches,
@@ -39,9 +43,12 @@ type Dm = Awaited<ReturnType<typeof world.person>>;
 
 /** What Slack holds now, by ts: every message written there and not deleted. */
 const inSlack = new Map<string, string>();
+/** The threads Slack was asked for. */
+const askedOfSlack: string[] = [];
 const postTexts: ThreadPostTexts = {
-  texts: async ({ posts }) =>
-    new Map(
+  texts: async ({ posts, thread }) => {
+    askedOfSlack.push(thread.ts);
+    return new Map(
       posts.map(({ ts }) => {
         const text = inSlack.get(ts);
         return [
@@ -49,7 +56,8 @@ const postTexts: ThreadPostTexts = {
           text === undefined ? { state: "deleted" } : { state: "read", text },
         ];
       }),
-    ),
+    );
+  },
 };
 const contexts = () =>
   createPostgresTopicTurnContexts(db, async () => "internal", postTexts);
@@ -229,6 +237,97 @@ describe("what a run of a DM's talk that starts anew is told", () => {
       at: new Date(),
     });
     expect(await notes(topicId)).toEqual([]);
+  });
+});
+
+describe("the DM's record, as a turn of it reads it", () => {
+  const store = () => createPostgresConversationReadToolStore(db);
+  /** What the turn is told, the messages' words alone. */
+  async function read(
+    turnId: ConversationTurnId,
+    args: Record<string, unknown> = {},
+  ) {
+    const turn = await store().toolTurn(turnId);
+    if (turn === null) throw new Error("no turn");
+    const answered = await createTalkRecordTool({
+      turns: { ...store(), admit: async () => ({ outcome: "admitted", turn }) },
+      record: createPostgresTalkRecordStore(db),
+      postTexts,
+    }).call({
+      runtimeId: "runtime" as never,
+      turnId,
+      leaseId: randomUUID() as never,
+      args,
+    });
+    if (answered.outcome !== "answered") throw new Error(answered.outcome);
+    const [data = "", more] = answered.text.split("\n");
+    return {
+      said: (
+        JSON.parse(data) as {
+          messages: { person: string | null; you: string | null }[];
+        }
+      ).messages.map(({ person: said, you }) => [said, you]),
+      more: more === undefined ? {} : (JSON.parse(more) as object),
+    };
+  }
+
+  test("holds what is summed up and what was said in threads, the newest first, and no other person's", async () => {
+    const [dm, other] = [await world.person(), await world.person()];
+    await onWeb(other, "their secret plan", "Their answer.");
+    const root = world.nextTs();
+    const old = await onSlack(dm, "the old plan", "Old, noted.", root);
+    askedOfSlack.length = 0;
+    const { topicId } = await onWeb(dm, "the new plan", "New, noted.");
+    await summedUp(topicId, "they made plans");
+    await onWeb(dm, "lunch", "Noodles.");
+    const now = await dm.writeOnWeb("which plan did we have?");
+
+    expect((await read(now.turnId)).said).toEqual([
+      ["lunch", "Noodles."],
+      ["the new plan", "New, noted."],
+      ["the old plan", "Old, noted."],
+    ]);
+    // A thread's post is not among the DM's own.
+    expect(askedOfSlack).toEqual([root]);
+    expect((await read(now.turnId, { words: "PLAN" })).said).toEqual([
+      ["the new plan", "New, noted."],
+      ["the old plan", "Old, noted."],
+    ]);
+    // What it was told is the turn's own to answer for.
+    const { rows } = await client.query<{ sources: string }>(
+      "SELECT sources::text AS sources FROM conversation_turns WHERE id = $1",
+      [now.turnId],
+    );
+    expect(rows[0]?.sources).toContain(old.ts);
+  });
+
+  test("goes on from where the last read ended", async () => {
+    const dm = await world.person();
+    for (let n = 0; n < 23; n += 1) await onWeb(dm, `message ${n}`, null);
+    const now = await dm.writeOnWeb("read back");
+    const first = await read(now.turnId);
+    expect(first.said[0]).toEqual(["message 22", null]);
+    expect(first.said).toHaveLength(20);
+    const rest = await read(now.turnId, first.more as never);
+    expect(rest).toEqual({
+      said: [
+        ["message 2", null],
+        ["message 1", null],
+        ["message 0", null],
+      ],
+      more: {},
+    });
+  });
+
+  test("[보안] holds nothing of a hidden thread, nor a message Slack deleted", async () => {
+    const dm = await world.person();
+    const hidden = await onSlack(dm, "the leak", "Seen.", world.nextTs());
+    const gone = await onSlack(dm, "a slip", "Heard the slip.");
+    await onWeb(dm, "keep this", "Kept.");
+    await hide(hidden.topicId);
+    await deletedInSlack(dm, gone.ts);
+    const now = await dm.writeOnWeb("read back");
+    expect((await read(now.turnId)).said).toEqual([["keep this", "Kept."]]);
   });
 });
 

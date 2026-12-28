@@ -188,6 +188,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { wireTaskReads } from "../wiring/talk-folding.ts";
 import { wireInbox } from "../wiring/waits.ts";
 import { slackAccountAskStep } from "./account-asks.ts";
 import { slackAppCleanupStep } from "./app-cleanups.ts";
@@ -715,7 +716,7 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
-    channelReads: wireChannelReadGate({
+    ...wireTaskReads({
       db,
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),

@@ -42,6 +42,7 @@ import type {
 } from "./channel-read-gate.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
@@ -252,6 +253,8 @@ export async function spawnConversationTask(
     repositoriesOf: AgentRepositoriesOf;
     /** What the turn read of other channels, as its task is opened. */
     channelReads: Pick<ChannelReadGate, "standing">;
+    /** What a thread of a DM's talk starts knowing of it. */
+    talkBefore?: TalkBefore;
     carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
@@ -437,7 +440,12 @@ async function openPendingTask(
       deps.logger.info("Conversation task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const standings = await deps.carriedAuthors(task, task.sources);
+  const { message, sources } = await toldTalkBefore(
+    task.floor && task.wokenBy === null ? deps : {},
+    task,
+    opening.message,
+  );
+  const standings = await deps.carriedAuthors(task, sources);
 
   link ??= await deps.threads.reserveLink({
     workspaceId: task.workspaceId,
@@ -459,6 +467,7 @@ async function openPendingTask(
   const topicId = await deps.store.threadOf(task);
   const opened = await openThreadTask(deps, caller, link, {
     ...opening,
+    message,
     ...(task.wokenBy && { wokenBy: task.wokenBy }),
     shareScope: task.shareScope ?? undefined,
     parent: { conversationId: task.conversationId },
@@ -476,13 +485,19 @@ async function openPendingTask(
         ...(task.wokenBy === null && {
           topic: { topicId, engagement: "mention" as const },
         }),
-        sources: task.sources,
+        sources,
         standings,
       },
     ),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),
   });
   if (!("sessionId" in opened)) {
+    // Something said before it, not the request: the next try leaves it out.
+    if (opened.reason === "source_deleted" && sources !== task.sources) {
+      if (!(await deps.store.sourceDeleted(task))) {
+        throw new Error("A message the task was told of was deleted");
+      }
+    }
     return told(opened.effect, opened.line, opened.reason);
   }
   await deps.store.settle(

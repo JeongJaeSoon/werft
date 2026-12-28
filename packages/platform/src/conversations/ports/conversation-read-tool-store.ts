@@ -23,6 +23,7 @@ import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-tu
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 import type { RoutineDraftSource } from "../routine-proposal-rules.ts";
+import type { TALK_RECORD_TOOL } from "../talk-record.ts";
 import type { WrittenPost } from "../text-authors.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */
@@ -194,8 +195,8 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool, the wait tool, the scheduled work tool or one that
-       * hands work on: each counts the same. Only a read tool's name is kept as
+       * follow-up tool, the wait tool, the scheduled work tool, one that hands
+       * work on or the one that reads a DM's record: each counts the same. Only a read tool's name is kept as
        * what the turn read.
        */
       tool:
@@ -206,7 +207,8 @@ export interface ConversationReadToolStore {
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL
         | typeof SCHEDULED_WORK_TOOL
-        | GivingToolName;
+        | GivingToolName
+        | typeof TALK_RECORD_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;

@@ -88,7 +88,11 @@ export function createPostgresTalkFoldStore(db: Database): TalkFoldStore {
         const [now] = rowsOf<{ at: string }>(
           await tx.execute(sql`SELECT clock_timestamp()::text AS at`),
         );
-        const messages = await talkMessages(tx, topicId, { limit: limit + 1 });
+        const messages = await talkMessages(
+          tx,
+          { floorTopicId: topicId },
+          { limit: limit + 1 },
+        );
         return {
           stretches: await talkStretches(tx, topicId),
           messages: messages.slice(0, limit),

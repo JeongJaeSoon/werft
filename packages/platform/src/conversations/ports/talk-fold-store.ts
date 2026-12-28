@@ -14,6 +14,8 @@ export type TalkMessage = {
   said: string | null;
   /** Its post in Slack; null for one Slack does not hold. */
   post: SourcePlace | null;
+  /** The Slack thread that post is in; null at the DM's top. */
+  threadTs: string | null;
   /** Written on the web, so its text is kept here. */
   web: boolean;
   /** The threads it went to. */
@@ -22,6 +24,8 @@ export type TalkMessage = {
     text: string;
     sources: SourceKey[];
     posts: SourcePlace[];
+    /** Made, in part or whole, from what another channel says. */
+    elsewhere: boolean;
   } | null;
 };
 

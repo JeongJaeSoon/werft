@@ -10,7 +10,7 @@ import {
   type TalkMessage,
   type TalkThread,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -20,6 +20,7 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { answerChannelsRead } from "./answer-channels.ts";
 import { taskTitle } from "./conversation-read-tools.ts";
 import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import {
@@ -40,6 +41,7 @@ type MessageRow = {
   team_id: string | null;
   channel_id: string | null;
   ts: string | null;
+  thread_ts: string | null;
   turn_id: ConversationTurnId | null;
   sources: unknown;
   answer_posts: { team_id: string; channel_id: string; ts: string }[];
@@ -52,26 +54,70 @@ type MessageRow = {
  * answers are read here; a message written in Slack comes with where it is.
  * One that went to a thread an admin hid is left out, as is one Slack deleted.
  * With `before`, only those written before the message that turn answers.
+ *
+ * Of a whole DM (`conversationId`) they are its messages in every thread not
+ * hidden, summed up or not, up to `until` and older than `olderThan`.
  */
 export async function talkMessages(
   tx: Database,
-  floorTopicId: string,
-  options: { limit: number; newest?: boolean; before?: ConversationTurnId },
+  of: { floorTopicId: string } | { conversationId: string },
+  options: {
+    limit: number;
+    newest?: boolean;
+    before?: ConversationTurnId;
+    olderThan?: string;
+    until?: Date;
+  },
 ): Promise<TalkMessage[]> {
   const order = sql.raw(options.newest === true ? "DESC" : "ASC");
+  const { before, olderThan, until } = options;
+  const inTalk = (topicId: SQL) =>
+    "floorTopicId" in of
+      ? sql`${topicId} = ${of.floorTopicId}::uuid`
+      : sql`${topicId} IN (SELECT tp.id FROM conversation_topics tp
+          WHERE tp.conversation_id = ${of.conversationId}::uuid
+            AND NOT ${topicHidden("tp")})`;
+  const asked = [
+    ...("floorTopicId" in of
+      ? [
+          sql`NOT EXISTS (
+            SELECT 1 FROM conversation_topic_summary_sources src
+            JOIN conversation_topic_summaries su ON su.id = src.summary_id
+            WHERE src.message_id = said.id
+              AND su.topic_id = ${of.floorTopicId}::uuid)`,
+        ]
+      : []),
+    ...(before === undefined
+      ? []
+      : [
+          sql`(said.at, said.id) < (
+            SELECT a.at, a.id FROM said a
+            JOIN conversation_turn_queue aq ON aq.input_id = a.id
+            WHERE aq.turn_id = ${before}::uuid)`,
+        ]),
+    ...(olderThan === undefined
+      ? []
+      : [
+          sql`(said.at, said.id) < (
+            SELECT a.at, a.id FROM said a WHERE a.id = ${olderThan}::uuid)`,
+        ]),
+    ...(until === undefined
+      ? []
+      : [sql`said.at <= ${until.toISOString()}::timestamptz`]),
+  ];
   const rows = rowsOf<MessageRow>(
     await tx.execute(sql`
       WITH said AS (
         SELECT i.id, i.workspace_id, i.received_at AS at, true AS web,
           i.slack_team_id AS team_id, i.slack_channel_id AS channel_id,
-          i.slack_ts AS ts
+          i.slack_ts AS ts, i.topic_id
         FROM conversation_inputs i
-        WHERE i.topic_id = ${floorTopicId}::uuid
+        WHERE ${inTalk(sql`i.topic_id`)}
           AND i.client_message_id IS NOT NULL
         UNION ALL
         SELECT t.* FROM (
           SELECT DISTINCT ON (q.input_id) q.input_id, ct.workspace_id,
-            ct.created_at, false, e.team_id, e.channel_id, e.ts
+            ct.created_at, false, e.team_id, e.channel_id, e.ts, ct.topic_id
           FROM conversation_turns ct
           JOIN conversation_turn_queue q ON q.turn_id = ct.id
           LEFT JOIN LATERAL (
@@ -79,18 +125,13 @@ export async function talkMessages(
             FROM conversation_engagements en
             WHERE en.conversation_turn_id = ct.id AND en.kind = 'mention'
             ORDER BY en.ts LIMIT 1) e ON true
-          WHERE ct.topic_id = ${floorTopicId}::uuid AND ct.origin = 'm2'
+          WHERE ${inTalk(sql`ct.topic_id`)} AND ct.origin = 'm2'
             AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
               WHERE w.id = q.input_id AND w.client_message_id IS NOT NULL)
           ORDER BY q.input_id, ct.created_at) t
       ), picked AS (
         SELECT said.* FROM said
         WHERE NOT EXISTS (
-            SELECT 1 FROM conversation_topic_summary_sources src
-            JOIN conversation_topic_summaries su ON su.id = src.summary_id
-            WHERE src.message_id = said.id
-              AND su.topic_id = ${floorTopicId}::uuid)
-          AND NOT EXISTS (
             SELECT 1 FROM conversation_message_threads mt
             WHERE mt.message_id = said.id
               AND ${topicIdHidden(sql`mt.topic_id`)})
@@ -99,24 +140,21 @@ export async function talkMessages(
             WHERE d.workspace_id = said.workspace_id
               AND d.team_id = said.team_id AND d.channel_id = said.channel_id
               AND d.ts = said.ts)
-          ${
-            options.before === undefined
-              ? sql``
-              : sql`AND (said.at, said.id) < (
-                  SELECT a.at, a.id FROM said a
-                  JOIN conversation_turn_queue aq ON aq.input_id = a.id
-                  WHERE aq.turn_id = ${options.before}::uuid)`
-          }
+          ${sql.join(
+            asked.map((each) => sql`AND ${each}`),
+            sql` `,
+          )}
         ORDER BY said.at ${order}, said.id ${order}
         LIMIT ${options.limit}
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
-        an.id AS turn_id, an.sources,
+        pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
           WHERE mt.message_id = p.id AND mt.moved_at IS NULL
           ORDER BY mt.placed_at) AS threads
       FROM picked p
+      JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
         SELECT ct.id, ct.sources, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
@@ -126,7 +164,7 @@ export async function talkMessages(
           WHERE ${POSTS_OF_TURN} AND o.slack_ts IS NOT NULL) AS posts
         FROM conversation_turns ct
         JOIN conversation_turn_queue q ON q.turn_id = ct.id
-        WHERE q.input_id = p.id AND ct.topic_id = ${floorTopicId}::uuid
+        WHERE q.input_id = p.id AND ct.topic_id = p.topic_id
           AND ct.state = 'decided' AND ct.answer_text IS NOT NULL
           AND NOT ${ANSWER_DELETED}
         ORDER BY ct.ended_at DESC LIMIT 1) an ON true
@@ -136,10 +174,11 @@ export async function talkMessages(
     tx,
     rows.flatMap((row) => (row.web ? [row.id] : [])),
   );
-  const answers = await answersForLaterTurns(
-    tx,
-    rows.flatMap((row) => (row.turn_id === null ? [] : [row.turn_id])),
+  const turnIds = rows.flatMap((row) =>
+    row.turn_id === null ? [] : [row.turn_id],
   );
+  const answers = await answersForLaterTurns(tx, turnIds);
+  const channelsRead = await answerChannelsRead(tx, turnIds);
   return rows.map((row) => {
     const post: SourcePlace | null =
       row.team_id === null || row.channel_id === null || row.ts === null
@@ -150,11 +189,13 @@ export async function talkMessages(
       row.turn_id === null || set.overflow
         ? undefined
         : answers.get(row.turn_id);
+    const sources = [...set.direct, ...set.inherited];
     return {
       id: row.id,
       at: new Date(row.at),
       said: row.web ? (texts.get(row.id) ?? null) : null,
       post,
+      threadTs: row.thread_ts,
       web: row.web,
       threads: row.threads,
       answer:
@@ -162,7 +203,13 @@ export async function talkMessages(
           ? null
           : {
               text: answer.text,
-              sources: [...set.direct, ...set.inherited],
+              sources,
+              elsewhere:
+                (row.turn_id !== null && channelsRead.has(row.turn_id)) ||
+                sources.some(
+                  ({ place }) =>
+                    place !== null && !place.channelId.startsWith("D"),
+                ),
               posts: row.answer_posts.map((each) => ({
                 teamId: each.team_id,
                 channelId: each.channel_id,

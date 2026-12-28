@@ -39,9 +39,10 @@ const web = (n: number, said = `message ${n}`): TalkMessage => ({
   at: new Date(Date.UTC(2026, 11, 20, 0, n)),
   said,
   post: null,
+  threadTs: null,
   web: true,
   threads: [],
-  answer: { text: `answer ${n}`, sources: [], posts: [] },
+  answer: { text: `answer ${n}`, sources: [], posts: [], elsewhere: false },
 });
 const slack = (n: number): TalkMessage => ({
   ...web(n),

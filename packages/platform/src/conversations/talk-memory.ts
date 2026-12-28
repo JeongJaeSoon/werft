@@ -41,25 +41,22 @@ export async function withTalkPosts(
   messages: readonly TalkMessage[],
 ): Promise<{ messages: TalkMessage[]; unread: Set<ConversationInputId> }> {
   const unread = new Set<ConversationInputId>();
-  const channels = new Map<string, { post: SourcePlace; of: TalkMessage[] }>();
+  const threads = new Map<string, { thread: SourcePlace; of: TalkMessage[] }>();
   for (const message of messages) {
     if (message.web || message.post === null) continue;
-    const channel = channels.get(message.post.channelId);
-    if (channel) channel.of.push(message);
-    else {
-      channels.set(message.post.channelId, {
-        post: message.post,
-        of: [message],
-      });
-    }
+    // With no thread, the DM itself.
+    const ts = message.threadTs ?? SLACK_CHANNEL_THREAD_TS;
+    const key = `${message.post.channelId}:${ts}`;
+    const thread = threads.get(key);
+    if (thread) thread.of.push(message);
+    else threads.set(key, { thread: { ...message.post, ts }, of: [message] });
   }
   const read = new Map<ConversationInputId, string | null>();
   await Promise.all(
-    [...channels.values()].map(async ({ post, of }) => {
+    [...threads.values()].map(async ({ thread, of }) => {
       const texts = await postTexts?.texts({
         ...ref,
-        // The DM itself, not a thread of it.
-        thread: { ...post, ts: SLACK_CHANNEL_THREAD_TS },
+        thread,
         dm: true,
         posts: of.map((message) => ({
           ts: (message.post as SourcePlace).ts,

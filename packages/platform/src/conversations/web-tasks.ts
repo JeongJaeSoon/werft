@@ -33,6 +33,7 @@ import {
 } from "./conversation-tasks.ts";
 import type { DmRequester } from "./direct-message-writes.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
 import type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
 
 /** A web message's turn whose decision on work has had no effect yet. */
@@ -105,6 +106,8 @@ type Deps = {
   requester: DmRequester;
   repositoriesOf: AgentRepositoriesOf;
   channelReads: Pick<ChannelReadGate, "standing">;
+  /** What a new thread starts knowing of the DM. */
+  talkBefore?: TalkBefore;
   carriedAuthors: CarriedAuthors;
   logger: {
     info(message: string, fields?: Record<string, unknown>): void;
@@ -212,7 +215,8 @@ async function openWebTask(
       deps.logger.info("Web task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const { message, repositoryId, ...terms } = opening;
+  const { message: asked, repositoryId, ...terms } = opening;
+  const { message, sources } = await toldTalkBefore(deps, task, asked);
   let sessionId: SessionId;
   try {
     const created = await deps.sessions.createSession(caller, {
@@ -225,12 +229,14 @@ async function openWebTask(
       ...terms,
       shareScope: "private",
       parentConversationId: task.conversationId,
-      readBefore: await readBeforeOf(deps, task),
+      readBefore: await readBeforeOf(deps, { ...task, sources }),
     });
     sessionId = parseSessionId(created.session_id);
   } catch (error) {
     const reason = finalRefusal(error);
     if (reason.code === "SOURCE_DELETED") {
+      // Something said before it, not the request: the next try leaves it out.
+      if (!(await deps.store.sourceDeleted(task))) throw error;
       return told("voided", null, "source_deleted");
     }
     return reason.code === "GITHUB_REFUSED"

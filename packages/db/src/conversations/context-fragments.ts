@@ -23,6 +23,8 @@ import {
   summaryFoldContexts,
   TALK_RECENT_MESSAGES,
   TALK_THREADS_TOLD,
+  type TalkMessage,
+  type TalkRecordStore,
   type TopicTurnContexts,
   talkMessageSources,
   topicTurnContexts,
@@ -559,47 +561,25 @@ async function talkRead(
 ): Promise<ContextRead> {
   const scope = scopeOfRow(conversation);
   // The messages first: one summed up meanwhile is then told twice, not lost.
-  const messages = await talkMessages(tx, topicId, {
-    limit: TALK_RECENT_MESSAGES,
-    newest: true,
-    ...(before === undefined ? {} : { before }),
-  });
+  const messages = await talkMessages(
+    tx,
+    { floorTopicId: topicId },
+    {
+      limit: TALK_RECENT_MESSAGES,
+      newest: true,
+      ...(before === undefined ? {} : { before }),
+    },
+  );
   const stretches = await talkStretches(tx, topicId);
   const threads = await talkThreads(tx, conversation, TALK_THREADS_TOLD);
-  const told: ContextFragment[] = [
-    ...threads.map(
-      (thread): ContextFragment => ({
-        kind: "talk_thread",
-        scope,
-        sources: thread.sources,
-        thread,
-      }),
-    ),
-    ...messages.map(
-      (message): ContextFragment => ({
-        kind: "talk_message",
-        scope,
-        sources: talkMessageSources(message),
-        message,
-      }),
-    ),
-  ];
-  const kept = await withoutDeletedSources(tx, conversation.workspace_id, told);
-  // An answer that read a message deleted since goes alone: what the person
-  // wrote did not come from it.
-  const left = told.flatMap((fragment): ContextFragment[] => {
-    if (kept.includes(fragment)) return [fragment];
-    if (fragment.kind !== "talk_message" || fragment.message.answer === null) {
-      return [];
-    }
-    const message = { ...fragment.message, answer: null };
-    return [{ ...fragment, message, sources: talkMessageSources(message) }];
-  });
-  const fragments = await withoutDeletedSources(
-    tx,
-    conversation.workspace_id,
-    left,
-  );
+  const { workspace_id: workspaceId } = conversation;
+  // Every mark lock at once, in their one order: the two below take no other.
+  await deletedAmong(tx, workspaceId, [
+    ...messages.flatMap(talkMessageSources),
+    ...threads.flatMap(({ sources }) => sources),
+  ]);
+  const keptMessages = await messagesNotDeleted(tx, workspaceId, messages);
+  const keptThreads = await withoutDeletedSources(tx, workspaceId, threads);
   return {
     // No sources of its own: a mark of any message it sums up removes it.
     fragments: [
@@ -611,9 +591,72 @@ async function talkRead(
           stretch,
         }),
       ),
-      ...fragments,
+      ...keptThreads.map(
+        (thread): ContextFragment => ({
+          kind: "talk_thread",
+          scope,
+          sources: thread.sources,
+          thread,
+        }),
+      ),
+      ...keptMessages.map(
+        (message): ContextFragment => ({
+          kind: "talk_message",
+          scope,
+          sources: talkMessageSources(message),
+          message,
+        }),
+      ),
     ],
-    unreadable: told.length - fragments.length,
+    unreadable:
+      messages.length -
+      keptMessages.length +
+      threads.length -
+      keptThreads.length,
+  };
+}
+
+/**
+ * The messages none of whose sources Slack deleted. An answer that read one
+ * deleted since goes alone: what the person wrote did not come from it.
+ */
+async function messagesNotDeleted(
+  tx: Database,
+  workspaceId: string,
+  messages: readonly TalkMessage[],
+): Promise<TalkMessage[]> {
+  const withSources = (message: TalkMessage) => ({
+    message,
+    sources: talkMessageSources(message),
+  });
+  const told = messages.map(withSources);
+  const kept = await withoutDeletedSources(tx, workspaceId, told);
+  const left = told.map((each) =>
+    kept.includes(each) ? each : withSources({ ...each.message, answer: null }),
+  );
+  return (await withoutDeletedSources(tx, workspaceId, left)).map(
+    ({ message }) => message,
+  );
+}
+
+/** What a DM's record holds, for the DM's own turns. */
+export function createPostgresTalkRecordStore(db: Database): TalkRecordStore {
+  return {
+    page({ workspaceId, conversationId, turnId, limit, ...at }) {
+      return db.transaction(async (tx) => {
+        const messages = await talkMessages(
+          tx,
+          { conversationId },
+          { limit: limit + 1, newest: true, before: turnId, ...at },
+        );
+        // Oldest first: the one past the limit is the first.
+        const asked = messages.slice(-limit);
+        return {
+          messages: await messagesNotDeleted(tx, workspaceId, asked),
+          olderThan: messages.length > limit ? (asked[0]?.id ?? null) : null,
+        };
+      });
+    },
   };
 }
 
@@ -623,23 +666,26 @@ async function talkRead(
  * whether any is deleted at all; only then is each fragment judged, under locks
  * this transaction already holds.
  */
-async function withoutDeletedSources(
+async function withoutDeletedSources<T extends { sources: SourceKey[] }>(
   tx: Database,
   workspaceId: string,
-  fragments: ContextFragment[],
-): Promise<ContextFragment[]> {
-  const judge = (direct: SourceKey[]) =>
-    lockedDeletedSource(tx, {
-      workspaceId,
-      sessionId: null,
-      sources: storedSourceSet({ direct, inherited: [], overflow: false }),
-      throughTurn: null,
-    });
+  fragments: T[],
+): Promise<T[]> {
   const all = fragments.flatMap((fragment) => fragment.sources);
-  if ((await judge(all)) === null) return fragments;
-  const kept: ContextFragment[] = [];
+  if ((await deletedAmong(tx, workspaceId, all)) === null) return fragments;
+  const kept: T[] = [];
   for (const fragment of fragments) {
-    if ((await judge(fragment.sources)) === null) kept.push(fragment);
+    if ((await deletedAmong(tx, workspaceId, fragment.sources)) === null) {
+      kept.push(fragment);
+    }
   }
   return kept;
 }
+
+const deletedAmong = (tx: Database, workspaceId: string, direct: SourceKey[]) =>
+  lockedDeletedSource(tx, {
+    workspaceId,
+    sessionId: null,
+    sources: storedSourceSet({ direct, inherited: [], overflow: false }),
+    throughTurn: null,
+  });
