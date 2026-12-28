@@ -42,6 +42,12 @@ export const HANDOFF_END_REASON_VALUES = [
   // Its session asked a person to allow or answer something, and nobody did
   // while the request was open.
   "not_answered",
+  // Some of the receiver's budget is left, but less than one call costs.
+  "budget_too_small",
+  // Its other work held what is left till the call's wait was over.
+  "budget_held",
+  // The receiver's session reached a limit of its own.
+  "session_limit",
   // The receiver's turn failed, or its session ended with no answer.
   "failed",
   // A person stopped the receiver's session alone.
@@ -53,6 +59,13 @@ export const HANDOFF_END_REASON_VALUES = [
 export type HandoffEndReason = (typeof HANDOFF_END_REASON_VALUES)[number];
 /** An end the receiver itself said nothing of. */
 export type HandoffFailure = Exclude<HandoffEndReason, "done" | "declined">;
+/** Ends that tell of a budget, which nobody outside the company is told of. */
+export const HANDOFF_BUDGET_ENDS: ReadonlySet<HandoffEndReason> = new Set([
+  "no_budget",
+  "budget_too_small",
+  "budget_held",
+  "session_limit",
+]);
 
 /**
  * What the two say to each other. The giver writes `request` and `answer`,

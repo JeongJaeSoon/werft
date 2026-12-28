@@ -23,6 +23,8 @@ import {
   handoffMessages,
   memberships,
   memberTeamMembers,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
   saveBudgetLimit,
   sessions,
   slackOutbox,
@@ -385,6 +387,8 @@ describe("who the work is done for", () => {
   });
 });
 
+type BudgetTurn = { sessionId: string; attemptId: string; turnId: string };
+
 describe("what the receiver's turn came to", () => {
   test.each<[TurnStatus, string | null, string | null, string]>([
     ["failed", null, null, "failed"],
@@ -409,6 +413,51 @@ describe("what the receiver's turn came to", () => {
       expect(await talkOf(db, id)).toHaveLength(1);
     },
   );
+
+  test.each<[string, (turn: BudgetTurn) => Promise<unknown>]>([
+    [
+      "no_budget",
+      (turn) => recordBudgetAccountRefusal(db, { ...turn, owner: "agent" }),
+    ],
+    [
+      "budget_too_small",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          reserveCostUsd: 4.85,
+          budgetLeftUsd: 1.2,
+        }),
+    ],
+    [
+      "budget_held",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          reserveCostUsd: 4.85,
+          budgetLeftUsd: 12.3,
+          budgetHeld: true,
+        }),
+    ],
+    [
+      "session_limit",
+      (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
+    ],
+  ])("a budget that ended its turn is named: %s", async (end, refuse) => {
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const turnRow = await endLastTurn(db, sessionId, "failed");
+    const [turn] = await db.select().from(turns).where(eq(turns.id, turnRow));
+    await refuse({
+      sessionId,
+      attemptId: turn?.attemptId as string,
+      turnId: String(turn?.sequence),
+    });
+    await pass();
+    expect(await stands(id)).toBe(`ended: ${end}`);
+  });
 
   test("[보안] a secret in its answer does not reach the giver", async () => {
     const id = await handIn(db, world);

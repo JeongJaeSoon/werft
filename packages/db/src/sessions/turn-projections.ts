@@ -187,6 +187,35 @@ export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
       AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit'))`;
 }
 
+/** How a budget ended a turn; `no_budget` where all of it was used up. */
+export type BudgetEnd =
+  | "no_budget"
+  | "budget_too_small"
+  | "budget_held"
+  | "session_limit";
+
+/**
+ * Which of a turn's budget refusals ended it, the last one kept; null where
+ * budgetRefusedOnTurn is false.
+ */
+export function budgetEndOfTurn(
+  sessionId: SQL,
+  turnRowId: SQL,
+): SQL<BudgetEnd | null> {
+  return sql<BudgetEnd | null>`(
+    SELECT CASE
+      WHEN NOT e.payload ? 'budget_owner' THEN 'session_limit'
+      WHEN e.payload->>'budget_held' = 'true' THEN 'budget_held'
+      WHEN e.payload ? 'reserve_cost_usd' THEN 'budget_too_small'
+      ELSE 'no_budget' END
+    FROM events e
+    WHERE e.session_id = ${sessionId} AND e.turn_id = ${turnRowId}
+      AND e.type = 'error'
+      AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
+    ORDER BY e.id DESC LIMIT 1)`;
+}
+
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
 // Not on one of unknown outcome: raising the limit does not decide it.

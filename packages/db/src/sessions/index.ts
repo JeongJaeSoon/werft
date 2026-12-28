@@ -451,6 +451,8 @@ export {
   answersSaid,
   attemptChecksFiles,
   attemptsJoined,
+  type BudgetEnd,
+  budgetEndOfTurn,
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,

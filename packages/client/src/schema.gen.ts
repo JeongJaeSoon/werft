@@ -20519,7 +20519,7 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 state: "opening" | "working" | "asking" | "held" | "ended";
-                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "not_answered" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
+                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "not_answered" | "budget_too_small" | "budget_held" | "session_limit" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
                 readable: boolean;
                 title: string | null;
                 giver: {
@@ -20563,7 +20563,7 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 state: "opening" | "working" | "asking" | "held" | "ended";
-                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "not_answered" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
+                end_reason: ("done" | "declined" | "agent_unavailable" | "agent_paused" | "no_budget" | "asker_gone" | "could_not_start" | "not_answered" | "budget_too_small" | "budget_held" | "session_limit" | "failed" | "stopped" | "giver_stopped" | "source_deleted") | null;
                 readable: boolean;
                 title: string | null;
                 giver: {

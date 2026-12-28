@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  HANDOFF_BUDGET_ENDS,
+  type HandoffFailure,
   type HandoffId,
   type HandoffMessageKind,
   type SessionId,
@@ -282,6 +284,25 @@ describe("the line of handed-on work as Slack draws it", () => {
       expect(JSON.stringify(blocks)).toContain(title);
     }
   });
+
+  test.each(USER_LOCALE_VALUES)(
+    "tells each way a budget ended it apart, naming no amount: %s",
+    (locale) => {
+      const one = work({ standing: "failed" });
+      const told = [...HANDOFF_BUDGET_ENDS].map((failure) =>
+        JSON.stringify(
+          slackHandoffLineBlocks({
+            locale,
+            line: lineOf({ ...one, failure: failure as HandoffFailure }),
+            lineId: "line",
+            consoleOrigin: null,
+          }),
+        ),
+      );
+      expect(new Set(told).size).toBe(4);
+      expect(told.filter((text) => /\$|USD/.test(text))).toEqual([]);
+    },
+  );
 
   test("calls nobody and links nowhere for what an agent wrote", () => {
     const { plan } = drawn(
