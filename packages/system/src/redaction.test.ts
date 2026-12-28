@@ -23,14 +23,24 @@ import { maskForReader, maskOrWithhold } from "./secret-mask.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { mint, WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
+/**
+ * Random characters start by chance as a token does (`-ab_…`), and are hidden
+ * for it. Such a `_` is drawn again.
+ */
+const redrawn = (value: string) =>
+  value.replaceAll(/(?<=[-_.](?!pat_)[a-z]{2,4})_/g, "0");
+
 const secretShapes = () =>
-  fakeSecrets().filter((fake) => fake.shape !== "private_key");
+  fakeSecrets()
+    .filter((fake) => fake.shape !== "private_key")
+    .map(({ shape, value, nearMisses }) => ({
+      shape,
+      value: redrawn(value),
+      nearMisses: nearMisses.map(redrawn),
+    }));
 
 const travelsInAddresses = (shape: string) =>
   shape.startsWith("platform_token") || shape === "mcp_grant";
-
-/** Random characters that by chance start as a token does, which is hidden. */
-const HOLDS_ANOTHER = /[-_][a-z]{2,4}_[0-9A-Za-z_-]{40}/;
 
 const FIXED_LENGTH = [
   "aws_access_key",
@@ -95,7 +105,6 @@ describe("masking", () => {
     // Not GitHub's and Slack's: their prefixes are found inside a word too.
     for (const fake of secretShapes()) {
       if (/^(?:github|slack)/.test(fake.shape)) continue;
-      if (HOLDS_ANOTHER.test(fake.value)) continue;
       for (const lead of ["ab", "9", "Q"]) {
         if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
           masked.push(`${fake.shape} after ${lead}`);
@@ -171,10 +180,9 @@ describe("masking", () => {
 
   test("a value glued to letters or digits stays when a percent sign is further back", () => {
     const masked: string[] = [];
-    for (const { shape, value } of fakeSecrets()) {
+    for (const { shape, value } of secretShapes()) {
       if (!travelsInAddresses(shape)) continue;
       for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
-        if (HOLDS_ANOTHER.test(value)) continue;
         const said = `${lead}${value}`;
         if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);
       }
@@ -419,11 +427,9 @@ describe("masking", () => {
           expect(error).toMatchObject({ code: "TIME_LIMIT" });
         }
         const ms = performance.now() - started;
-        // Ten times the limit, for a machine that is busy. A thousand texts
-        // still cost a little each once the time is spent, some 300 ms of it
-        // on a CI runner, so they get thirty.
-        const most = INLINE_LIMIT_MS * (way === "many short ones" ? 30 : 10);
-        expect([at, way, ms > most ? ms : "short"]).toEqual([at, way, "short"]);
+        // Ten times the limit, for a machine that is busy.
+        const long = ms > INLINE_LIMIT_MS * 10 ? ms : "short";
+        expect([at, way, long]).toEqual([at, way, "short"]);
       }
     }
   }, 20_000);

@@ -424,12 +424,13 @@ describe("the values that follow a secret name", () => {
       for (const name of NAMES) {
         for (const [kind, value] of Object.entries({
           hex: fakeBytes(`${name}${lead}`, 16).toString("hex"),
-          password: fakeSecret("strong-password"),
+          "a short password": fakeSecret("password"),
           UUID: uuid(`${name}${lead}`),
           "a UUID of few digits": plainUuid(`${name}${lead}`),
         })) {
-          // Marks alone end a value for the one rule that reads this place.
-          if (kind === "password" && what.endsWith("below")) continue;
+          // No random characters: read on the line of its name alone.
+          const near = !what.endsWith("below") && !name.includes(",");
+          if (kind === "a short password" && !near) continue;
           const text = `${name}${lead}${value}`;
           const start = text.length - value.length;
           for (const use of ["answer", "log"] as const) {
