@@ -4,14 +4,21 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CirclePause,
   Hourglass,
+  Info,
+  Lock,
   OctagonX,
   Pointer,
 } from "lucide-react";
 import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { Button, type ButtonProps } from "../primitives/button.tsx";
+import {
+  Button,
+  type ButtonProps,
+  buttonVariants,
+} from "../primitives/button.tsx";
 import { RowMenu } from "./row-menu.tsx";
 
 const MARKS = {
@@ -22,6 +29,10 @@ const MARKS = {
   done: [CircleCheck, "text-[var(--werft-tone-success-fg)]"],
   refused: [Ban, "text-muted-foreground"],
   ended: [OctagonX, "text-[var(--werft-tone-danger-fg)]"],
+  /** The work was cut off, and can be carried on. */
+  cut: [CirclePause, "text-[var(--werft-tone-danger-fg)]"],
+  /** Nothing is asked for: it only says. */
+  told: [Info, "text-muted-foreground"],
 } as const;
 
 /** Whose turn a request is, or how it went. The words beside it say it too. */
@@ -193,6 +204,72 @@ export function RequestAnswers({
 
 const ANSWER =
   "h-9 w-full min-w-0 px-3 font-semibold text-[0.9375rem] @max-[35rem]:h-11 @max-[35rem]:text-base";
+
+/** An answer that is a link, for a host that draws the anchor itself. */
+export const REQUEST_ANSWER_LINK = cn(buttonVariants(), ANSWER);
+
+export type RequestNoticeProps = Omit<ComponentProps<"article">, "title"> & {
+  /** Names the card's title. */
+  readonly rowId: string;
+  readonly mark: "mine" | "cut";
+  readonly title: ReactNode;
+  /** Said over the title when the reader alone is shown it. */
+  readonly onlyYou?: ReactNode;
+  /** The one thing to press: a `RequestAnswer`, or a link drawn as one. */
+  readonly answer: ReactNode;
+  /** What to know of it, small, under the title. */
+  readonly children?: ReactNode;
+};
+
+/**
+ * Something that waits on the reader over the message box and is no request:
+ * the box and the sizes of a `RequestLine`, with one answer and nothing to
+ * open.
+ */
+export function RequestNotice({
+  rowId,
+  mark,
+  title,
+  onlyYou,
+  answer,
+  className,
+  children,
+  ...props
+}: RequestNoticeProps): JSX.Element {
+  return (
+    <article
+      data-slot="request-notice"
+      aria-labelledby={`${rowId}-title`}
+      className={cn("flex min-w-0 flex-col gap-1 p-3", className)}
+      {...props}
+    >
+      {onlyYou ? (
+        <p className="m-0 flex items-center gap-1 text-caption text-muted-foreground">
+          <Lock className="size-3" strokeWidth={1.75} aria-hidden="true" />
+          {onlyYou}
+        </p>
+      ) : null}
+      <div className="flex min-w-0 items-start gap-x-4 gap-y-3 @max-[35rem]:flex-col @max-[35rem]:items-stretch">
+        <div className="flex min-w-0 flex-1 items-start gap-2 py-[7px] text-[0.9375rem] leading-[1.375rem] @max-[35rem]:py-0.5 @max-[35rem]:text-base @max-[35rem]:leading-6">
+          <span className="inline-flex h-[1lh] flex-none items-center">
+            <RequestMark of={mark} />
+          </span>
+          <div className="min-w-0 flex-1 break-keep wrap-anywhere">
+            <p id={`${rowId}-title`} className="m-0 font-semibold">
+              {title}
+            </p>
+            {children ? (
+              <div className="text-description text-muted-foreground">
+                {children}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="min-w-23 flex-none @max-[35rem]:w-full">{answer}</div>
+      </div>
+    </article>
+  );
+}
 
 export function RequestAnswer({
   className,

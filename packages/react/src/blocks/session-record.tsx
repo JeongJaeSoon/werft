@@ -18,6 +18,7 @@ import type { SessionEventFrame } from "../sessions.ts";
 import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
 import { groupTools } from "./session-chat-lines.ts";
 import { isByAgent } from "./session-handoff-lines.ts";
+import { cutTurnWords } from "./session-steps.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -240,13 +241,15 @@ export function SessionRecord({
           under: `${person}${from} · ${clock(item.at)}`,
         });
         started = true;
-      } else if (item.kind === "reply") {
-        if (item.error) {
+      } else if (item.kind === "reply" || item.kind === "cut") {
+        if (item.kind === "cut" || item.error) {
           out.push({
             id: item.id,
             at: item.at,
             tag: t("session.record.session"),
-            what: brief(item.text),
+            what: brief(
+              item.kind === "cut" ? cutTurnWords(item.turn, t) : item.text,
+            ),
             status: { dot: "failed", label: t("session.record.failed") },
             meta: [clock(item.at)],
           });
@@ -283,7 +286,9 @@ export function SessionRecord({
               ? t("session.record.lateForSlack")
               : item.kind === "unsentFiles"
                 ? t("session.unsentFiles.title")
-                : item.text,
+                : item.kind === "overQuota"
+                  ? t("session.chat.workspaceQuotaExceeded")
+                  : item.text,
           under: clock(item.at),
           signIn: item.kind === "notice" && item.signIn === true,
         });

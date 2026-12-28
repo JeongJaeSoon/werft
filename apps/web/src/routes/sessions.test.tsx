@@ -3120,8 +3120,8 @@ describe("session detail", () => {
       if (!found) throw new Error("no failed line yet");
       return found;
     });
-    expect(line.textContent).toBe(
-      "턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다",
+    expect(line.textContent).toMatch(
+      /^턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다 · \d\d:\d\d$/,
     );
     expect(line.className).toContain("text-center");
     expect(
@@ -3458,13 +3458,13 @@ describe("session detail", () => {
     await screen.findByText("Done on the old settings");
     const changed =
       "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.";
-    // Each row is its time, a dot, then the line.
+    // Each line is its words, a dot, then its time.
     const lines = [
       ...screen
         .getByRole("list", { name: "이벤트" })
-        .querySelectorAll(":scope > li"),
-    ].map((row) => (row.textContent ?? "").split(" · ").slice(1).join(" · "));
-    expect(lines.filter((line) => line !== "")).toEqual([
+        .querySelectorAll("[data-slot=chat-notice]"),
+    ].map((row) => (row.textContent ?? "").replace(/ · \d\d:\d\d$/, ""));
+    expect(lines).toEqual([
       `${changed} 모델: claude-sonnet-5 → claude-opus-5`,
       changed,
     ]);
@@ -4229,6 +4229,8 @@ describe("a turn its worker's lost lease cut off", () => {
   } as SessionDetail;
   const CUT =
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
+  /** The same under a title that has said it was cut off. */
+  const CUT_WHY = CUT.replace("작업이 중간에 끊겼습니다. ", "");
   const GONE = "하던 턴이 끊겼습니다.";
   const GONE_NOTE = "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.";
   const CONTINUE = { name: "이어서 하기" };
@@ -4254,13 +4256,29 @@ describe("a turn its worker's lost lease cut off", () => {
     return pageHead();
   };
 
-  test("reads 하던 일이 끊김 in the head and says why where the turn ended, with the way on", async () => {
-    render(() => [lost]);
-    const notice = (await screen.findByText(CUT)).closest(
-      "[data-slot='chat-message']",
+  /** The card over the message box, whose one answer goes on with the work. */
+  const card = async () =>
+    (await screen.findByRole("button", CONTINUE)).closest(
+      "[data-slot='request-notice']",
     ) as HTMLElement;
-    expect(notice.getAttribute("data-side")).toBe("other");
-    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
+
+  test("reads 하던 일이 끊김 in the head and says why over the message box, with the way on", async () => {
+    render(() => [lost]);
+    const asks = await card();
+    expect(within(asks).getByText(GONE)).toBeTruthy();
+    expect(within(asks).getByText(CUT_WHY)).toBeTruthy();
+    // Said to a screen reader as it comes, and once: not in the chat too.
+    expect(
+      screen
+        .getAllByText(GONE)
+        .map((said) => said.tagName)
+        .sort(),
+    ).toEqual(["OUTPUT", "P"]);
+    expect(document.querySelector("[data-slot=session-cut]") === null).toBe(
+      true,
+    );
+    // Everybody in the session sees it.
+    expect(asks.textContent).not.toContain("나에게만 표시");
     await waitFor(async () =>
       expect((await head()).textContent).toContain("하던 일이 끊김"),
     );
@@ -4271,14 +4289,11 @@ describe("a turn its worker's lost lease cut off", () => {
 
   test("a turn whose worker went away says so with no cause, with the way on and what may remain beside it", async () => {
     render(() => [{ ...lost, terminal_reason: "worker_gone" }]);
-    const notice = (await screen.findAllByText(GONE))
-      .map((line) => line.closest("[data-slot='chat-message']"))
-      .find((message) => message !== null) as HTMLElement;
-    expect(notice.getAttribute("data-side")).toBe("other");
-    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
-    expect(within(notice).getByText(GONE_NOTE)).toBeTruthy();
+    const asks = await card();
+    expect(within(asks).getByText(GONE)).toBeTruthy();
+    expect(within(asks).getByText(GONE_NOTE)).toBeTruthy();
     // Not the lost lease's words: no connection dropped.
-    expect(screen.queryByText(CUT)).toBeNull();
+    expect(asks.textContent).not.toContain("서버 연결이");
     await waitFor(async () =>
       expect((await head()).textContent).toContain("하던 일이 끊김"),
     );
@@ -4293,12 +4308,14 @@ describe("a turn its worker's lost lease cut off", () => {
       may_have_reached_outside: true,
     };
     render(() => [cut]);
-    // The chat's notice and the step's line each say it by their own button.
+    // The card and the step's line each say it by their own button.
     const said = () => screen.queryAllByText(`${GONE_NOTE} ${outside}`);
     await waitFor(() => expect(said()).toHaveLength(2));
     for (const note of said()) {
+      const by =
+        note.closest("[data-slot='request-notice']") ?? note.parentElement;
       expect(
-        within(note.parentElement as HTMLElement).getByRole("button", {
+        within(by as HTMLElement).getByRole("button", {
           name: /이어서 하기$/,
           // The steps are in a tab that is not open.
           hidden: true,
@@ -4389,8 +4406,108 @@ describe("a turn its worker's lost lease cut off", () => {
         started_at: null,
       },
     ]);
-    expect(await screen.findByText(CUT)).toBeTruthy();
-    expect(await screen.findByRole("button", CONTINUE)).toBeTruthy();
+    expect(within(await card()).getByText(CUT_WHY)).toBeTruthy();
+  });
+
+  const cutOff = (standing: string) => ({
+    ...lost,
+    notices: [{ name: "cut_off", standing }],
+  });
+
+  test("a turn carried on elsewhere asks for nothing here, and says in the chat that it goes on", async () => {
+    render(() => [cutOff("went_on")]);
+    const line = (await screen.findByText(CUT)).closest(
+      "[data-slot='session-cut']",
+    ) as HTMLElement;
+    expect(line.textContent).toMatch(/ · \d\d:\d\d이어서 하고 있습니다$/);
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
+  test("a cut-off turn nothing goes on from any more keeps its line, and says no more", async () => {
+    render(() => [cutOff("over")]);
+    const line = (await screen.findByText(CUT)).closest(
+      "[data-slot='session-cut']",
+    ) as HTMLElement;
+    expect(line.textContent).toMatch(/ · \d\d:\d\d$/);
+    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+  });
+
+  test("one still asked for shows its card", async () => {
+    render(() => [cutOff("up")]);
+    expect(within(await card()).getByText(GONE)).toBeTruthy();
+  });
+
+  describe("an account of the reader's own the work needs", () => {
+    const asks = (name: string, server: string) => ({
+      name,
+      standing: "up",
+      server,
+      only_you: true,
+    });
+    const refused = (turn_id: string, notices: unknown[]) => ({
+      ...lost,
+      turn_id,
+      status: "completed",
+      terminal_reason: "completed",
+      notices,
+    });
+    const cards = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>("[data-slot=request-notice]"),
+      ].map((one) => one.textContent);
+
+    test("is asked for once a server over the message box, for the reader alone, and the head says so", async () => {
+      render(() => [
+        refused("1", [asks("reconnect_account", "tracker")]),
+        refused("2", [
+          asks("reconnect_account", "tracker"),
+          asks("connect_account", "wiki"),
+        ]),
+      ]);
+      await waitFor(() =>
+        expect(cards()).toEqual([
+          "나에게만 표시tracker 연결이 필요합니다다시 연결한 뒤 한 번 더 부탁해 주세요.내 계정 열기",
+          "나에게만 표시wiki 연결이 필요합니다연결한 뒤 다시 부탁해 주세요.내 계정 열기",
+        ]),
+      );
+      const links = screen.getAllByRole("link", { name: "내 계정 열기" });
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(
+        links.map(() => "/account#linked-accounts"),
+      );
+      await waitFor(async () =>
+        expect((await head()).textContent).toContain("연결 필요"),
+      );
+    });
+
+    test("says nothing of who sees it in a session the reader has to themselves", async () => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, resting),
+        [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+          json(200, { answerable: true, items: [] }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: [refused("1", [asks("connect_account", "wiki")])],
+            next_cursor: null,
+          }),
+        [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
+          json(200, {
+            session_id: SESSION_ID,
+            scope: "private",
+            user_ids: [],
+            team_ids: [],
+            revision: 1,
+            updated_by: null,
+            updated_at: null,
+            audience_limited: false,
+          }),
+      });
+      await waitFor(() =>
+        expect(cards()).toEqual([
+          "wiki 연결이 필요합니다연결한 뒤 다시 부탁해 주세요.내 계정 열기",
+        ]),
+      );
+    });
   });
 
   test("a session already running again, though its turns lag behind, has no button", async () => {
