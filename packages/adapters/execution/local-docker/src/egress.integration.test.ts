@@ -2011,7 +2011,7 @@ const BIND_FIRST = `
 const { sendBind } = await import("/app/apps/worker/src/egress-bind.ts");
 const bindFirst = async (proxy) => {
   const url = new URL(proxy);
-  const status = await sendBind(url, decodeURIComponent(url.password), 10_000);
+  const status = await sendBind(url, decodeURIComponent(url.username), 10_000);
   if (status !== 200) throw new Error("the bind was answered " + status);
 };
 `;
