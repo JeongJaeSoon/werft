@@ -55,15 +55,21 @@ const STATES: ReadonlySet<WorkerEvent["event"]> = new Set([
   "result",
 ]);
 
-type Say = (text: string) => string;
+/** `field` is what holds the text; null in what a tool is asked. */
+type Say = (text: string, field: string | null) => string;
 
 /** `event` with each of its words through `say`. */
 function saying(event: WorkerEvent, say: Say): WorkerEvent {
   const state = STATES.has(event.event);
-  const walk = (value: unknown, words: boolean, asked: boolean): unknown => {
-    if (typeof value === "string") return words ? say(value) : value;
+  const walk = (
+    value: unknown,
+    words: boolean,
+    asked: boolean,
+    field: string | null,
+  ): unknown => {
+    if (typeof value === "string") return words ? say(value, field) : value;
     if (Array.isArray(value))
-      return value.map((item) => walk(item, words, asked));
+      return value.map((item) => walk(item, words, asked, field));
     if (value === null || typeof value !== "object") return value;
     const image = (value as { type?: unknown }).type === "base64";
     return Object.fromEntries(
@@ -71,50 +77,42 @@ function saying(event: WorkerEvent, say: Say): WorkerEvent {
         // What a tool is asked is the engine's own, whatever its fields are
         // called.
         if (asked || (!state && key === "input"))
-          return [key, walk(item, true, true)];
+          return [key, walk(item, true, true, null)];
         const isWords = state
           ? words || STATE_WORDS.has(key)
           : !(NO_WORDS.has(key) && typeof item === "string") &&
             !(image && key === "data");
-        return [key, walk(item, isWords, false)];
+        return [key, walk(item, isWords, false, key)];
       }),
     );
   };
-  return { ...event, data: walk(event.data, !state, false) } as WorkerEvent;
+  return {
+    ...event,
+    data: walk(event.data, !state, false, null),
+  } as WorkerEvent;
 }
 
-type TextBlock = { type?: unknown; text?: unknown };
+const ANSWER_FIELD = "text";
 type Said = { parent: unknown; text: string };
 
 /** The text of an event that is one piece of an answer, and whose it is. */
-export function answerPieceOf(event: {
-  event: string;
-  data: unknown;
-}): Said | null {
+function answerPieceOf(event: { event: string; data: unknown }): Said | null {
   if (event.event !== "assistant") return null;
-  const { message, parent_tool_use_id: parent = null } = event.data as {
-    message?: { content?: unknown };
+  const texts: string[] = [];
+  saying(event as WorkerEvent, (text, field) => {
+    if (field === ANSWER_FIELD) texts.push(text);
+    return text;
+  });
+  const [text] = texts;
+  if (text === undefined || texts.length > 1) return null;
+  const { parent_tool_use_id: parent = null } = event.data as {
     parent_tool_use_id?: unknown;
   };
-  const blocks = message?.content;
-  if (!Array.isArray(blocks) || blocks.length !== 1) return null;
-  const { type, text } = (blocks[0] ?? {}) as TextBlock;
-  return type === "text" && typeof text === "string" ? { parent, text } : null;
+  return { parent, text };
 }
 
-const withPiece = (event: WorkerEvent, text: string): WorkerEvent => {
-  const data = event.data as { message: { content: TextBlock[] } };
-  return {
-    ...event,
-    data: {
-      ...data,
-      message: {
-        ...data.message,
-        content: data.message.content.map((block) => ({ ...block, text })),
-      },
-    },
-  } as unknown as WorkerEvent;
-};
+const withPiece = (event: WorkerEvent, piece: string): WorkerEvent =>
+  saying(event, (text, field) => (field === ANSWER_FIELD ? piece : text));
 
 /** Where a worker or an engine left out the middle of a long text. */
 const LEFT_OUT =

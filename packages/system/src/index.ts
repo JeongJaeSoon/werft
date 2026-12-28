@@ -24,3 +24,4 @@ export * from "./text-language.ts";
 export * from "./unseen-text.ts";
 export * from "./upstream-http.ts";
 export * from "./wire-values.ts";
+export * from "./workspace-check.ts";

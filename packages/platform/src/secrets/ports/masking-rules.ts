@@ -5,6 +5,7 @@ import type {
   MaskingRuleId,
   MaskingRuleInput,
 } from "@werft-ai/contracts";
+import type { TextOwner } from "@werft-ai/system";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -60,18 +61,13 @@ type Refused =
 
 export type MaskingRuleWritten = Refused | { outcome: "name_taken" };
 
-/** Whose rules a text is checked by: a workspace's, or a session's own one's. */
-export type MaskingRuleSetOwner =
-  | { workspaceId: string }
-  | { sessionId: string };
-
 export interface MaskingRuleStore {
   /**
    * The workspace and where its set stands now, asked for each text; null
    * where no rule was ever kept, or the session has no workspace.
    */
   revisionOf(
-    owner: MaskingRuleSetOwner,
+    owner: TextOwner,
   ): Promise<{ workspaceId: string; revision: number } | null>;
   /** Both sources as of one moment: no rule is missing from each. */
   read(workspaceId: string): Promise<MaskingRuleSet>;

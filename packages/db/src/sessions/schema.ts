@@ -834,12 +834,10 @@ export const events = pgTable(
       .references(() => sessions.id),
     type: text().notNull(),
     payload: jsonb().notNull(),
-    // The engine-neutral fields the control plane derived from payload,
-    // kept apart so payload stays what the worker sent (a resend is compared
-    // against it). Null until derived; read merged under payload's own keys.
+    // The engine-neutral fields the control plane derived from payload. Null
+    // until derived; read merged under payload's own keys.
     neutral: jsonb(),
-    // Of what the worker sent, where a rule of the workspace hid part of it
-    // in `payload`. Null where `payload` is what was sent.
+    // Of what was sent, to know a resend by, where payload hides part of it.
     sentHash: text("sent_hash"),
     turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
     attemptId: text("attempt_id"),
@@ -1306,8 +1304,7 @@ export const pendingRequests = pgTable(
     attemptId: text("attempt_id").notNull(),
     kind: text().notNull(),
     payload: jsonb().notNull(),
-    // `payload` as people are shown it once nobody can answer any more, where
-    // the workspace's rules hide more of it then. Null where they do not.
+    // `payload` once nobody can answer any more, where more is hidden then.
     decidedPayload: jsonb("decided_payload"),
     inputHash: text("input_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

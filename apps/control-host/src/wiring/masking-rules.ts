@@ -32,12 +32,23 @@ export const maskingRuleReader: MaskingRuleReader & MaskingRuleFinder = {
   find: noReader,
 };
 
-/** The rules in use, for the places that check a text by them. */
-export const wireCompanyMasking = (db: Database): CompanyMasking =>
-  createCompanyMasking({
-    store: createPostgresMaskingRuleStore(db),
-    finder: maskingRuleReader,
-  });
+const maskingOf = new WeakMap<Database, CompanyMasking>();
+
+/**
+ * The rules in use, for the places that check a text by them: one for all that
+ * ask over the same database, as it keeps the rule files it read.
+ */
+export function wireCompanyMasking(db: Database): CompanyMasking {
+  let masking = maskingOf.get(db);
+  if (masking === undefined) {
+    masking = createCompanyMasking({
+      store: createPostgresMaskingRuleStore(db),
+      finder: maskingRuleReader,
+    });
+    maskingOf.set(db, masking);
+  }
+  return masking;
+}
 
 /** The workspace's masking rules: the screen's, and the company repository's. */
 export function wireMaskingRules(deps: {

@@ -1,13 +1,15 @@
 import type {
-  CompanyMasking,
-  MaskingRuleSetOwner,
   PushScanFile,
   PushScanFinding,
   PushScanner,
   PushScanResult,
   SecretScanner,
 } from "@werft-ai/platform";
-import type { CompanyFound } from "@werft-ai/system";
+import type {
+  CompanyFound,
+  TextOwner,
+  WorkspaceRulesOf,
+} from "@werft-ai/system";
 import type { skillSecretScanner, WerftScanner } from "./secret-scan.ts";
 import { failed, failureOf, newlines, piecesOf } from "./secret-scan-files.ts";
 
@@ -17,12 +19,10 @@ import { failed, failureOf, newlines, piecesOf } from "./secret-scan-files.ts";
 
 const COMPANY_SCAN_MS = 60_000;
 
-type RulesOf = CompanyMasking["rulesOf"];
-
 /** Each line a rule of the workspace matched on, once by each rule. */
 async function companyScan(
-  rulesOf: RulesOf,
-  owner: MaskingRuleSetOwner,
+  rulesOf: WorkspaceRulesOf,
+  owner: TextOwner,
   files: readonly PushScanFile[],
   counts: (found: CompanyFound) => boolean,
 ): Promise<PushScanResult> {
@@ -79,7 +79,7 @@ const both = async (
 /** A push is held back by the rules set to; a text on GitHub by all. */
 export function companyPushScanner(
   scanner: WerftScanner,
-  rulesOf: RulesOf,
+  rulesOf: WorkspaceRulesOf,
   what: "push" | "text",
 ): PushScanner {
   return {
@@ -98,7 +98,7 @@ export function companyPushScanner(
 /** A skill is held back by the rules a push is. */
 export function companySkillScanner(
   scanner: ReturnType<typeof skillSecretScanner>,
-  rulesOf: RulesOf,
+  rulesOf: WorkspaceRulesOf,
 ): SecretScanner {
   return {
     async scan(files, scheduled, workspaceId) {

@@ -1,7 +1,9 @@
 import {
+  type CheckedForWorkspace,
   type CompanyRules,
   checkedWith,
   companyRuleName,
+  type WorkspaceRulesOf,
 } from "@werft-ai/system";
 import {
   fileOfRules,
@@ -11,7 +13,6 @@ import {
 import type {
   MaskingRuleFinder,
   MaskingRuleSet,
-  MaskingRuleSetOwner,
   MaskingRuleStore,
 } from "./ports/masking-rules.ts";
 
@@ -21,21 +22,9 @@ import type {
 /** Workspaces whose rules are kept read. A rule file may be 1 MiB. */
 const HELD_MAX = 100;
 
-/**
- * Runs `run` with the rules of the workspace the text belongs to beside
- * Werft's, as `checkedWith` does. Throws `SecretFilterError` when a text could
- * not be checked by either, and what reading the rules threw.
- */
-export type CheckedForWorkspace = <T>(
-  owner: MaskingRuleSetOwner,
-  run: () => T,
-  /** `pushBlockingOnly`: leaves out the rules that do not block a push. */
-  options?: { pushBlockingOnly?: boolean },
-) => Promise<T>;
-
 export type CompanyMasking = {
   /** The rules in use; null for a workspace that has none of its own. */
-  rulesOf(owner: MaskingRuleSetOwner): Promise<CompanyRules | null>;
+  rulesOf: WorkspaceRulesOf;
   checked: CheckedForWorkspace;
 };
 

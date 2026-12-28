@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MaskingRuleSetOwner } from "@werft-ai/platform";
-import type { CompanyRules } from "@werft-ai/system";
+import type { CompanyRules, TextOwner } from "@werft-ai/system";
 import { companyRules } from "@werft-ai/testkit/company-rules";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
@@ -24,8 +23,8 @@ const file = (path: string, content: string) => ({
 });
 
 function scans(rules: () => CompanyRules | null) {
-  const asked: MaskingRuleSetOwner[] = [];
-  const rulesOf = async (owner: MaskingRuleSetOwner) => {
+  const asked: TextOwner[] = [];
+  const rulesOf = async (owner: TextOwner) => {
     asked.push(owner);
     return rules();
   };
