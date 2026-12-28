@@ -1,0 +1,202 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+
+// Where the server masks a text, and which of those places a workspace's own
+// rules are asked at. A file that begins to mask is put in one of the lists
+// below, so that no place is added without a word on it.
+
+const root = join(import.meta.dir, "..");
+const SERVER =
+  /^(?:packages\/(?:platform|db|adapters\/chat\/slack)|apps\/control-host)\/src\//;
+const isTest = (path: string): boolean =>
+  /\.(?:test|test-d|fixture)\.ts$/.test(path) ||
+  /\/(?:test-support|testing|__fixtures__)\//.test(path);
+const MASKS =
+  /\b(?:maskAnswer|maskFileSecrets|maskForReader|maskSecretShapes|maskSecrets|maskSecretsIn|redactValue|slackMaskedBody|slackMaskedCall)\b(?!["/-])/;
+const BY_RULES =
+  /\b(?:checked\(|checkedWith\(|handoffLineByRules\(|slackRowByRules\()/;
+
+/** Asks the workspace's rules itself. */
+const BY_WORKSPACE = [
+  "apps/control-host/src/ingest/company-words.ts",
+  "packages/adapters/chat/slack/src/slack-card-settle.ts",
+  "packages/adapters/chat/slack/src/slack-secret-mask.ts",
+  "packages/platform/src/conversations/conversation-call-executor.ts",
+  "packages/platform/src/extensions/builtin/parts/progress.ts",
+  "packages/platform/src/extensions/builtin/parts/repository-commands.ts",
+  "packages/platform/src/extensions/builtin/parts/thread-post.ts",
+  "packages/platform/src/handoffs/giving-tools.ts",
+  "packages/platform/src/handoffs/handoff-confirmation.ts",
+  "packages/platform/src/handoffs/session-handoffs.ts",
+  "packages/platform/src/memory/harvest-checks.ts",
+  "packages/platform/src/workers/approval-words.ts",
+  "packages/platform/src/workers/event-words.ts",
+];
+
+/**
+ * Masks what one of those places has checked or will, a caller's text inside
+ * its check, or what an agent reads.
+ */
+const BESIDE = [
+  "apps/control-host/src/api/app.ts",
+  "apps/control-host/src/cli/cli-args.ts",
+  "apps/control-host/src/ingest/engine-records.ts",
+  "packages/adapters/chat/slack/src/slack-config-api.ts",
+  "packages/adapters/chat/slack/src/slack-prompts.ts",
+  "packages/db/src/handoffs/handoff-ends.ts",
+  "packages/db/src/handoffs/handoff-lines.ts",
+  "packages/db/src/sessions/progress-notes.ts",
+  "packages/db/src/surface/thread-posts.ts",
+  "packages/platform/src/access-control/audit-log-service.ts",
+  "packages/platform/src/action/change-request/pull-request-read.ts",
+  "packages/platform/src/action/change-request/pull-request-text.ts",
+  "packages/platform/src/action/tools/approval-fields.ts",
+  "packages/platform/src/conversations/conversation-read-tools.ts",
+  "packages/platform/src/conversations/conversation-repository-reads.ts",
+  "packages/platform/src/conversations/handoff-tool.ts",
+  "packages/platform/src/conversations/repository-read-rules.ts",
+  "packages/platform/src/extensions/builtin/server.ts",
+  "packages/platform/src/extensions/ports/thread-post-store.ts",
+  "packages/platform/src/index.ts",
+  "packages/platform/src/memory/service.ts",
+  "packages/platform/src/text-checks.ts",
+];
+
+/** What hands each place the rules in use, as the server is put together. */
+const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
+  [
+    [
+      "what a worker says, and approval cards",
+      "api/server.ts",
+      /companyRules: \{\s*rulesOf: companyMasking\.rulesOf,/,
+    ],
+    [
+      "a session's files",
+      "api/server.ts",
+      /createCompanyFileCheck\(\{ company: companyMasking \}\)/,
+    ],
+    [
+      "logs",
+      "api/server.ts",
+      /companyRules: \(workspaceId\) => companyMasking\.rulesOf\(/,
+    ],
+    ["a push", "api/server.ts", /rulesOf: companyMasking\.rulesOf,\s*logger/],
+    [
+      "a text for GitHub",
+      "api/server.ts",
+      /wireWrittenTextCheck\(logger, companyMasking\.rulesOf\)/,
+    ],
+    [
+      "a skill",
+      "api/server.ts",
+      /repositorySkillGate\(db, companyMasking\.rulesOf\)/,
+    ],
+    [
+      "a GitHub call's card",
+      "api/server.ts",
+      /createGitHubMcpServer\(\{[^}]*checked: companyMasking\.checked,/,
+    ],
+    [
+      "handed-on work on the web",
+      "api/server.ts",
+      /handoffs: handoffs\.reader,\s*company: companyMasking,/,
+    ],
+    [
+      "memory files of a session",
+      "api/agent-memory.ts",
+      /wireCompanyMasking\(db\)\.rulesOf/,
+    ],
+    [
+      "memory files a person edits",
+      "api/agent-setting-routes.ts",
+      /rulesOf: wireCompanyMasking\(db\)\.rulesOf/,
+    ],
+    [
+      "notes, reasons and posts of a session",
+      "wiring/werft-mcp-stores.ts",
+      /checked: wireCompanyMasking\(db\)\.checked/,
+    ],
+    [
+      "a progress note",
+      "api/routes/extensions/builtin/werft-mcp.ts",
+      /progressPart\(deps\.progressNotes, deps\.checked\)/,
+    ],
+    [
+      "the reason of a repository's commands",
+      "api/routes/extensions/builtin/werft-mcp.ts",
+      /repositoryCommandsPart\(deps\.repositoryCommands, deps\.checked\)/,
+    ],
+    [
+      "a post to a thread",
+      "api/routes/extensions/builtin/werft-mcp.ts",
+      /threadPostPart\(\{[^}]*checked: deps\.checked,/,
+    ],
+    [
+      "work a session hands on",
+      "wiring/handoffs.ts",
+      /handoffPart\(\{[^}]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "work a conversation hands on",
+      "wiring/handoffs.ts",
+      /createConversationHandoffTools\(\{[^}]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "an answer of a call that serves no session",
+      "wiring/conversation-calls.ts",
+      /checked: wireCompanyMasking\(deps\.db\)\.checked/,
+    ],
+    [
+      "Slack's cards as they are pressed",
+      "wiring/slack-api.ts",
+      /company: wireCompanyMasking\(deps\.db\)/,
+    ],
+    [
+      "Slack's posts",
+      "slack/main.ts",
+      /const company = wireCompanyMasking\(db\)/,
+    ],
+    [
+      "Slack's posts, by the pass that sends them",
+      "wiring/slack-worker.ts",
+      /company: deps\.company/,
+    ],
+  ];
+
+async function masking(): Promise<Map<string, string>> {
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "-co", "--exclude-standard", "-z"],
+    { cwd: root },
+  );
+  expect(listed.exitCode).toBe(0);
+  const files = new Map<string, string>();
+  for (const path of listed.stdout.toString().split("\0")) {
+    if (!SERVER.test(path) || !path.endsWith(".ts") || isTest(path)) continue;
+    const file = Bun.file(join(root, path));
+    if (!(await file.exists())) continue;
+    const source = await file.text();
+    if (MASKS.test(source)) files.set(path, source);
+  }
+  return files;
+}
+
+describe("the places a text is masked at", () => {
+  test("are each in the table", async () => {
+    expect([...(await masking()).keys()].sort()).toEqual(
+      [...BY_WORKSPACE, ...BESIDE].sort(),
+    );
+  });
+
+  test("ask the workspace's rules where the table says so", async () => {
+    const files = await masking();
+    expect(
+      BY_WORKSPACE.filter((path) => !BY_RULES.test(files.get(path) ?? "")),
+    ).toEqual([]);
+  });
+
+  test.each(WIRED)("%s: gets the rules in use", async (_place, file, text) => {
+    expect(
+      await Bun.file(join(root, "apps/control-host/src", file)).text(),
+    ).toMatch(text);
+  });
+});
