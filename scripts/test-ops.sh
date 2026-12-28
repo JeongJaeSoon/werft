@@ -797,6 +797,24 @@ start_apps() {
   log "readyz: $(readyz)"
 }
 
+# Before start_apps, where every container of the installation but its stores
+# is down: a stopped one holds no address. Postgres comes up alone for it. Any
+# doubt leaves the addresses as they are.
+forget_stopped_addresses() {
+  local installation up=(--filter status=running --filter status=restarting --filter status=paused) found service
+  installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
+  [ -n "$installation" ] || return 0
+  found="$(docker ps -a "${up[@]}" --filter "label=com.docker.compose.project=${PROJECT}" \
+    --format '{{.Label "com.docker.compose.service"}}' \
+    && docker ps -a "${up[@]}" --filter "label=werft.installation=${installation}" --format worker)" || return 0
+  while IFS= read -r service; do
+    case "$service" in postgres | localstack | "") ;; *) return 0 ;; esac
+  done <<<"$found"
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres || return 0
+  forget_addresses ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q \
+    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)"
+}
+
 start_failed() {
   log "the installation did not become healthy; last log lines of the services that fail first:"
   ops_compose logs --no-color --tail 30 "$@" >&2 || true
@@ -1296,6 +1314,7 @@ start() {
     fi
   fi
   keep_conversation_runtime_choice
+  forget_stopped_addresses
   start_apps
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
     >> "${STATE_DIR}/history.log"
@@ -1452,6 +1471,7 @@ reseed() {
   restored="$(object_store "$PROJECT" "$bucket" count)" || die "could not count the objects in $bucket"
   [ "$restored" = "$expected" ] \
     || die "$restored objects in $bucket after the re-pin, the backup has $expected; the installation stays stopped"
+  forget_stopped_addresses
   start_apps
   printf '%s reseed by %s: %s objects from %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$restored" "$BACKUP_DIR" \
     >> "${STATE_DIR}/history.log"
